@@ -30,3 +30,13 @@ Build the standalone `live-web` broker and command-line client. Keep Pi configur
 - Keep live-browser and target-site checks explicit and opt-in.
 
 A change is complete when its focused tests pass, affected contracts and documentation agree, and no runtime data or generated browser artifacts are tracked.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `iluvshiwoon/live-web`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+This is a single-context repo. See `docs/agents/domain.md`.

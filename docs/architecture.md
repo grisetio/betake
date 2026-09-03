@@ -1,0 +1,68 @@
+# Architecture boundary
+
+## Purpose
+
+`live-web` gives local agents compact browser commands while one headed Camoufox process keeps authenticated state available for human takeover.
+
+This document separates responsibilities. It intentionally leaves implementation details open until a task needs them.
+
+## Responsibilities in this repository
+
+The implementation has five conceptual parts. Their final directories and package boundaries are not decided yet.
+
+1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events.
+2. The broker applies workspace ownership, takeover epochs, command ordering, mutation leases, and gated operations.
+3. The local transport accepts authenticated clients through a private Unix socket.
+4. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output.
+5. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
+
+The repository also owns tests for these contracts and attribution for adapted upstream code.
+
+## Responsibilities in `nix-hosts`
+
+`nix-hosts` installs a pinned build and supplies machine paths. Its Pi code owns the `/live-web` user interface, skill policy, worker capability grants, and parent or worker credentials.
+
+Pi integration may administer the broker through its public protocol. It must not become a second browser authority or duplicate broker state.
+
+## Runtime boundary
+
+Runtime files do not belong in either Git repository or in immutable Nix store paths.
+
+- A runtime directory holds the socket and process ownership record.
+- A data directory holds the persistent browser profile, stable identity, and audit journal.
+- A cache directory holds downloaded browser artifacts and disposable extraction output.
+
+The final path names and maintenance mechanism remain deployment decisions.
+
+## Settled constraints
+
+- One broker owns one headed persistent Camoufox context.
+- Independent Playwright clients do not attach to that context.
+- Workspaces own tab sets, not browser processes.
+- The broker enforces ownership and stale-action rejection.
+- The model uses the CLI and an on-demand skill rather than a browser tool schema.
+- The browser engine may reduce some automation signals but cannot promise invisibility.
+
+## Choices still open
+
+Do not encode these in the repository layout before the relevant task settles them:
+
+- package and release format
+- internal module boundaries
+- socket message serialization
+- process supervision mechanism
+- exact runtime paths
+- browser artifact installation and upgrade flow
+- manual-input detection beyond explicit takeover
+- the final split between adapted upstream modules and local implementations
+
+## Integration contract
+
+The first stable boundary between repositories should contain only:
+
+- the `live-web` executable
+- the broker socket contract and typed errors
+- generated command-reference output
+- user-only administration operations needed by the Pi extension
+
+Version that boundary before `nix-hosts` pins the package. Develop against a local source override, then replace it with a commit or release pin.

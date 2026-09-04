@@ -1,0 +1,1969 @@
+{
+  "generated_at": "2026-09-04T21:36:02.422070Z",
+  "run_id": "20260904T213602Z-70403",
+  "kind": "engine_finalists_validated_v1_results",
+  "question": "Across the same five hard read-only workflows, which engine renders usable target content, and which shows a challenge, interstitial, timeout, or unusable shell? Evidence: rendered text, aria snapshots, DOM signals, screenshots.",
+  "pins": "camoufox==0.5.5 on browser 152.0.4-beta.29; playwright==1.60.0 with its firefox-1522 build (Firefox 150.0.2); Python 3.12 via uv run --no-project; pillow for screenshot entropy",
+  "design": {
+    "order": "ALL camoufox blocks first (5 targets x 3 attempts), full close + leftover scan after each block, then ALL firefox blocks. Fixed engine order: cannot separate engine capability from engine position, and cannot prove or rule out IP contamination.",
+    "targets": 5,
+    "attempts_per_engine_per_target": 3,
+    "total_attempts": 30,
+    "profiles": "fresh isolated profile per engine per target under runtime/validated-final/profiles/<run_id>/; no cookie import, no authentication (anonymous)",
+    "nav_timeout_ms": 8000,
+    "settle_poll_s": 6,
+    "min_interval_between_attempts_s": 2,
+    "budget_s": 570,
+    "raw_evidence_dir": "/Users/kershuenlee/live-web/.work/wayfinder/1/4-test-engine-finalists-on-v1-workflow/runtime/validated-final/20260904T213602Z-70403/attempts"
+  },
+  "targets": [
+    {
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "note": "public scrape-practice page behind a live challenge (hypothesis, unverified)",
+      "dom_detector_names": [
+        "h_cloudflare",
+        "jsonld_anytype"
+      ]
+    },
+    {
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "note": "for-sale search listing workflow (hypothesis, unverified)",
+      "dom_detector_names": [
+        "property_card_testid",
+        "homedetails_links",
+        "tiled_listings"
+      ]
+    },
+    {
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "note": "category listing workflow (hypothesis, unverified)",
+      "dom_detector_names": [
+        "product_links",
+        "product_cards",
+        "jsonld_product"
+      ]
+    },
+    {
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "note": "job search results workflow (hypothesis, unverified)",
+      "dom_detector_names": [
+        "job_seen_beacon",
+        "data_jk_links",
+        "jsonld_jobposting"
+      ]
+    },
+    {
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "note": "product search results workflow (hypothesis, unverified)",
+      "dom_detector_names": [
+        "product_card_classes",
+        "product_links",
+        "jsonld_product"
+      ]
+    }
+  ],
+  "schedule": [
+    {
+      "seq": 1,
+      "engine": "camoufox",
+      "target": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "position": "camoufox",
+      "started_ts": "2026-09-04T21:36:02.422562Z",
+      "profile": "profiles/20260904T213602Z-70403/camoufox-scrapingcourse_cloudflare",
+      "finished_ts": "2026-09-04T21:36:16.267243Z"
+    },
+    {
+      "seq": 2,
+      "engine": "camoufox",
+      "target": "zillow_search",
+      "host": "www.zillow.com",
+      "position": "camoufox",
+      "started_ts": "2026-09-04T21:36:16.269065Z",
+      "profile": "profiles/20260904T213602Z-70403/camoufox-zillow_search",
+      "finished_ts": "2026-09-04T21:36:39.209077Z"
+    },
+    {
+      "seq": 3,
+      "engine": "camoufox",
+      "target": "g2_category",
+      "host": "www.g2.com",
+      "position": "camoufox",
+      "started_ts": "2026-09-04T21:36:39.211458Z",
+      "profile": "profiles/20260904T213602Z-70403/camoufox-g2_category",
+      "finished_ts": "2026-09-04T21:36:49.488767Z"
+    },
+    {
+      "seq": 4,
+      "engine": "camoufox",
+      "target": "indeed_search",
+      "host": "www.indeed.com",
+      "position": "camoufox",
+      "started_ts": "2026-09-04T21:36:49.491960Z",
+      "profile": "profiles/20260904T213602Z-70403/camoufox-indeed_search",
+      "finished_ts": "2026-09-04T21:36:58.520792Z"
+    },
+    {
+      "seq": 5,
+      "engine": "camoufox",
+      "target": "footlocker_search",
+      "host": "www.footlocker.com",
+      "position": "camoufox",
+      "started_ts": "2026-09-04T21:36:58.522725Z",
+      "profile": "profiles/20260904T213602Z-70403/camoufox-footlocker_search",
+      "finished_ts": "2026-09-04T21:37:22.327358Z"
+    },
+    {
+      "seq": 6,
+      "engine": "firefox",
+      "target": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "position": "firefox",
+      "started_ts": "2026-09-04T21:37:22.330633Z",
+      "profile": "profiles/20260904T213602Z-70403/firefox-scrapingcourse_cloudflare",
+      "finished_ts": "2026-09-04T21:38:47.508204Z"
+    },
+    {
+      "seq": 7,
+      "engine": "firefox",
+      "target": "zillow_search",
+      "host": "www.zillow.com",
+      "position": "firefox",
+      "started_ts": "2026-09-04T21:38:47.513106Z",
+      "profile": "profiles/20260904T213602Z-70403/firefox-zillow_search",
+      "finished_ts": "2026-09-04T21:39:10.128106Z"
+    },
+    {
+      "seq": 8,
+      "engine": "firefox",
+      "target": "g2_category",
+      "host": "www.g2.com",
+      "position": "firefox",
+      "started_ts": "2026-09-04T21:39:10.132255Z",
+      "profile": "profiles/20260904T213602Z-70403/firefox-g2_category",
+      "finished_ts": "2026-09-04T21:39:32.369529Z"
+    },
+    {
+      "seq": 9,
+      "engine": "firefox",
+      "target": "indeed_search",
+      "host": "www.indeed.com",
+      "position": "firefox",
+      "started_ts": "2026-09-04T21:39:32.374821Z",
+      "profile": "profiles/20260904T213602Z-70403/firefox-indeed_search",
+      "finished_ts": "2026-09-04T21:40:21.440102Z"
+    },
+    {
+      "seq": 10,
+      "engine": "firefox",
+      "target": "footlocker_search",
+      "host": "www.footlocker.com",
+      "position": "firefox",
+      "started_ts": "2026-09-04T21:40:21.445619Z",
+      "profile": "profiles/20260904T213602Z-70403/firefox-footlocker_search",
+      "finished_ts": "2026-09-04T21:40:45.995728Z"
+    }
+  ],
+  "attempts": [
+    {
+      "seq": 1,
+      "engine": "camoufox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:36:13.096305Z",
+      "elapsed_ms": 10673,
+      "http_status": 403,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": false,
+      "link_count": 1,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 161,
+      "aria_bytes": 240,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.511,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0043,
+        "edge_density": 0.0096,
+        "bbox_w": 0.34,
+        "bbox_h": 0.32,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "h_cloudflare": 2,
+        "jsonld_anytype": 0
+      },
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 1
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:h_cloudflare=2",
+        "render:fg=0.0043 edge=0.0096 bbox=0.34x0.32 nonblank=True"
+      ]
+    },
+    {
+      "seq": 1,
+      "engine": "camoufox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:36:13.909457Z",
+      "elapsed_ms": 11486,
+      "http_status": 200,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": false,
+      "link_count": 1,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 161,
+      "aria_bytes": 240,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.584,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.01,
+        "edge_density": 0.0137,
+        "bbox_w": 0.36,
+        "bbox_h": 0.32,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "h_cloudflare": 2,
+        "jsonld_anytype": 0
+      },
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 1
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:h_cloudflare=2",
+        "render:fg=0.01 edge=0.0137 bbox=0.36x0.32 nonblank=True"
+      ]
+    },
+    {
+      "seq": 1,
+      "engine": "camoufox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:36:15.699075Z",
+      "elapsed_ms": 13276,
+      "http_status": 200,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": false,
+      "link_count": 1,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 161,
+      "aria_bytes": 240,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.584,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.01,
+        "edge_density": 0.0137,
+        "bbox_w": 0.36,
+        "bbox_h": 0.32,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "h_cloudflare": 2,
+        "jsonld_anytype": 0
+      },
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 1
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:h_cloudflare=2",
+        "render:fg=0.01 edge=0.0137 bbox=0.36x0.32 nonblank=True"
+      ]
+    },
+    {
+      "seq": 2,
+      "engine": "camoufox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:36:25.570154Z",
+      "elapsed_ms": 9300,
+      "http_status": 200,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": false,
+      "link_count": 64,
+      "form_count": 1,
+      "input_count": 4,
+      "text_bytes": 3311,
+      "aria_bytes": 9252,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 2.875,
+        "nonblank": true
+      },
+      "render_metrics": {
+        "fg_fraction": 0.3765,
+        "edge_density": 0.1296,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 1
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "text:t_zestimate=1",
+        "render:fg=0.3765 edge=0.1296 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 2,
+      "engine": "camoufox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:36:31.983337Z",
+      "elapsed_ms": 15713,
+      "http_status": 403,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": false,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 175,
+      "aria_bytes": 127,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.869,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0102,
+        "edge_density": 0.0145,
+        "bbox_w": 0.42,
+        "bbox_h": 0.36,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 2,
+      "engine": "camoufox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:36:38.610602Z",
+      "elapsed_ms": 22341,
+      "http_status": 403,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": false,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 175,
+      "aria_bytes": 127,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.869,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0102,
+        "edge_density": 0.0145,
+        "bbox_w": 0.42,
+        "bbox_h": 0.36,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 3,
+      "engine": "camoufox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:36:44.955326Z",
+      "elapsed_ms": 5743,
+      "http_status": 403,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": false,
+      "link_count": 377,
+      "form_count": 9,
+      "input_count": 128,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.888,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0643,
+        "edge_density": 0.069,
+        "bbox_w": 1.0,
+        "bbox_h": 0.99,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 141,
+        "product_cards": 15,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 12,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:product_links=141",
+        "dom:product_cards=15",
+        "render:fg=0.0643 edge=0.069 bbox=1.0x0.99 nonblank=True"
+      ]
+    },
+    {
+      "seq": 3,
+      "engine": "camoufox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:36:46.458386Z",
+      "elapsed_ms": 7246,
+      "http_status": 200,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": false,
+      "link_count": 378,
+      "form_count": 9,
+      "input_count": 128,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.888,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0643,
+        "edge_density": 0.069,
+        "bbox_w": 1.0,
+        "bbox_h": 0.99,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 141,
+        "product_cards": 15,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 12,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:product_links=141",
+        "dom:product_cards=15",
+        "render:fg=0.0643 edge=0.069 bbox=1.0x0.99 nonblank=True"
+      ]
+    },
+    {
+      "seq": 3,
+      "engine": "camoufox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:36:48.648361Z",
+      "elapsed_ms": 9436,
+      "http_status": 200,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": false,
+      "link_count": 377,
+      "form_count": 9,
+      "input_count": 128,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.896,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0653,
+        "edge_density": 0.0704,
+        "bbox_w": 1.0,
+        "bbox_h": 0.99,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 141,
+        "product_cards": 15,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 12,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:product_links=141",
+        "dom:product_cards=15",
+        "render:fg=0.0653 edge=0.0704 bbox=1.0x0.99 nonblank=True"
+      ]
+    },
+    {
+      "seq": 4,
+      "engine": "camoufox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:36:53.586980Z",
+      "elapsed_ms": 4094,
+      "http_status": 200,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": false,
+      "link_count": 160,
+      "form_count": 1,
+      "input_count": 2,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.642,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0934,
+        "edge_density": 0.0786,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "job_seen_beacon": 16,
+        "data_jk_links": 66,
+        "jsonld_jobposting": 0
+      },
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:job_seen_beacon=16",
+        "dom:data_jk_links=66",
+        "render:fg=0.0934 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 4,
+      "engine": "camoufox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:36:55.733951Z",
+      "elapsed_ms": 6241,
+      "http_status": 200,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": false,
+      "link_count": 160,
+      "form_count": 1,
+      "input_count": 2,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.641,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0933,
+        "edge_density": 0.0786,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "job_seen_beacon": 16,
+        "data_jk_links": 66,
+        "jsonld_jobposting": 0
+      },
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:job_seen_beacon=16",
+        "dom:data_jk_links=66",
+        "render:fg=0.0933 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 4,
+      "engine": "camoufox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:36:57.782563Z",
+      "elapsed_ms": 8289,
+      "http_status": 200,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": false,
+      "link_count": 160,
+      "form_count": 1,
+      "input_count": 2,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.642,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0934,
+        "edge_density": 0.0786,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "job_seen_beacon": 16,
+        "data_jk_links": 66,
+        "jsonld_jobposting": 0
+      },
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:job_seen_beacon=16",
+        "dom:data_jk_links=66",
+        "render:fg=0.0934 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 5,
+      "engine": "camoufox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:37:08.077019Z",
+      "elapsed_ms": 9554,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": false,
+      "link_count": 18,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 681,
+      "aria_bytes": 6961,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.11,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0082,
+        "edge_density": 0.011,
+        "bbox_w": 0.35,
+        "bbox_h": 0.96,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    },
+    {
+      "seq": 5,
+      "engine": "camoufox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:37:15.261186Z",
+      "elapsed_ms": 16738,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": false,
+      "link_count": 36,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 1102,
+      "aria_bytes": 8390,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.921,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.6187,
+        "edge_density": 0.0262,
+        "bbox_w": 0.75,
+        "bbox_h": 0.94,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    },
+    {
+      "seq": 5,
+      "engine": "camoufox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:37:21.774356Z",
+      "elapsed_ms": 23251,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": false,
+      "link_count": 36,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 1102,
+      "aria_bytes": 8390,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 1.921,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.6187,
+        "edge_density": 0.0262,
+        "bbox_w": 0.75,
+        "bbox_h": 0.94,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    },
+    {
+      "seq": 6,
+      "engine": "firefox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:37:30.552102Z",
+      "elapsed_ms": 8220,
+      "http_status": 403,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": true,
+      "link_count": 2,
+      "form_count": 0,
+      "input_count": 1,
+      "text_bytes": 328,
+      "aria_bytes": 664,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.331,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0217,
+        "edge_density": 0.0256,
+        "bbox_w": 0.7,
+        "bbox_h": 0.81,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "h_cloudflare": 0,
+        "jsonld_anytype": 0
+      },
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 6,
+      "engine": "firefox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:38:08.676172Z",
+      "elapsed_ms": 46345,
+      "http_status": 0,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": null,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 371,
+      "aria_bytes": 0,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.331,
+        "nonblank": false
+      },
+      "render_metrics": null,
+      "dom_detector_counts": {},
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 0
+      },
+      "markers": {},
+      "status": "timeout",
+      "verdict_signals": []
+    },
+    {
+      "seq": 6,
+      "engine": "firefox",
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:38:46.856745Z",
+      "elapsed_ms": 84525,
+      "http_status": 0,
+      "final_host": "www.scrapingcourse.com",
+      "navigator_webdriver": null,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 371,
+      "aria_bytes": 0,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.331,
+        "nonblank": false
+      },
+      "render_metrics": null,
+      "dom_detector_counts": {},
+      "offline_text_detector_counts": {
+        "t_bypass_phrase": 0
+      },
+      "markers": {},
+      "status": "timeout",
+      "verdict_signals": []
+    },
+    {
+      "seq": 7,
+      "engine": "firefox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:38:56.261251Z",
+      "elapsed_ms": 8747,
+      "http_status": 200,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": true,
+      "link_count": 64,
+      "form_count": 1,
+      "input_count": 4,
+      "text_bytes": 3311,
+      "aria_bytes": 9252,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 3.105,
+        "nonblank": true
+      },
+      "render_metrics": {
+        "fg_fraction": 0.3756,
+        "edge_density": 0.1235,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 1
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "text:t_zestimate=1",
+        "render:fg=0.3756 edge=0.1235 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 7,
+      "engine": "firefox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:39:02.887179Z",
+      "elapsed_ms": 15373,
+      "http_status": 403,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": true,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 175,
+      "aria_bytes": 127,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 0.888,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0111,
+        "edge_density": 0.0144,
+        "bbox_w": 0.42,
+        "bbox_h": 0.42,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 7,
+      "engine": "firefox",
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:39:09.496131Z",
+      "elapsed_ms": 21982,
+      "http_status": 403,
+      "final_host": "www.zillow.com",
+      "navigator_webdriver": true,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 175,
+      "aria_bytes": 127,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 0.888,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0111,
+        "edge_density": 0.0144,
+        "bbox_w": 0.42,
+        "bbox_h": 0.42,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "property_card_testid": 0,
+        "homedetails_links": 0,
+        "tiled_listings": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_zestimate": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 8,
+      "engine": "firefox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:39:18.376611Z",
+      "elapsed_ms": 8243,
+      "http_status": 403,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": true,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 36,
+      "aria_bytes": 8,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 1.094,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0312,
+        "edge_density": 0.0181,
+        "bbox_w": 0.33,
+        "bbox_h": 0.96,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 0,
+        "product_cards": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 0,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 8,
+      "engine": "firefox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:39:25.105642Z",
+      "elapsed_ms": 14972,
+      "http_status": 403,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": true,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 36,
+      "aria_bytes": 8,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 1.094,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0312,
+        "edge_density": 0.0181,
+        "bbox_w": 0.33,
+        "bbox_h": 0.96,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 0,
+        "product_cards": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 0,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 8,
+      "engine": "firefox",
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:39:31.738262Z",
+      "elapsed_ms": 21605,
+      "http_status": 403,
+      "final_host": "www.g2.com",
+      "navigator_webdriver": true,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 36,
+      "aria_bytes": 8,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 1.094,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0312,
+        "edge_density": 0.0181,
+        "bbox_w": 0.33,
+        "bbox_h": 0.96,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_links": 0,
+        "product_cards": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_project_management": 0,
+        "t_review_pill": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 9,
+      "engine": "firefox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:39:35.687129Z",
+      "elapsed_ms": 3311,
+      "http_status": 200,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": true,
+      "link_count": 159,
+      "form_count": 1,
+      "input_count": 2,
+      "text_bytes": 6000,
+      "aria_bytes": 30000,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 1.884,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.09,
+        "edge_density": 0.0771,
+        "bbox_w": 1.0,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "job_seen_beacon": 16,
+        "data_jk_links": 65,
+        "jsonld_jobposting": 0
+      },
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "usable",
+      "verdict_signals": [
+        "dom:job_seen_beacon=16",
+        "dom:data_jk_links=65",
+        "render:fg=0.09 edge=0.0771 bbox=1.0x0.97 nonblank=True"
+      ]
+    },
+    {
+      "seq": 9,
+      "engine": "firefox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:39:42.678305Z",
+      "elapsed_ms": 10302,
+      "http_status": 403,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": true,
+      "link_count": 14,
+      "form_count": 0,
+      "input_count": 1,
+      "text_bytes": 300,
+      "aria_bytes": 1331,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.336,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0219,
+        "edge_density": 0.0226,
+        "bbox_w": 0.97,
+        "bbox_h": 0.5,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "job_seen_beacon": 0,
+        "data_jk_links": 0,
+        "jsonld_jobposting": 0
+      },
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "challenge",
+      "verdict_signals": []
+    },
+    {
+      "seq": 9,
+      "engine": "firefox",
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:40:20.802854Z",
+      "elapsed_ms": 48427,
+      "http_status": 0,
+      "final_host": "www.indeed.com",
+      "navigator_webdriver": null,
+      "link_count": 0,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 339,
+      "aria_bytes": 0,
+      "screenshot": {
+        "width": 2560,
+        "height": 1600,
+        "entropy_bits": 0.336,
+        "nonblank": false
+      },
+      "render_metrics": null,
+      "dom_detector_counts": {},
+      "offline_text_detector_counts": {
+        "t_posted_ago": 0,
+        "t_easily_apply": 0
+      },
+      "markers": {},
+      "status": "timeout",
+      "verdict_signals": []
+    },
+    {
+      "seq": 10,
+      "engine": "firefox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 1,
+      "ts": "2026-09-04T21:40:30.665058Z",
+      "elapsed_ms": 9218,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": true,
+      "link_count": 18,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 681,
+      "aria_bytes": 6961,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 0.123,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0077,
+        "edge_density": 0.0106,
+        "bbox_w": 0.35,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    },
+    {
+      "seq": 10,
+      "engine": "firefox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 2,
+      "ts": "2026-09-04T21:40:37.707518Z",
+      "elapsed_ms": 16261,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": true,
+      "link_count": 18,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 681,
+      "aria_bytes": 6961,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 0.123,
+        "nonblank": false
+      },
+      "render_metrics": {
+        "fg_fraction": 0.0077,
+        "edge_density": 0.0106,
+        "bbox_w": 0.35,
+        "bbox_h": 0.97,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    },
+    {
+      "seq": 10,
+      "engine": "firefox",
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "attempt": 3,
+      "ts": "2026-09-04T21:40:45.378530Z",
+      "elapsed_ms": 23932,
+      "http_status": 200,
+      "final_host": "www.footlocker.eu",
+      "navigator_webdriver": true,
+      "link_count": 36,
+      "form_count": 0,
+      "input_count": 0,
+      "text_bytes": 1102,
+      "aria_bytes": 8390,
+      "screenshot": {
+        "width": 1280,
+        "height": 800,
+        "entropy_bits": 2.019,
+        "nonblank": true
+      },
+      "render_metrics": {
+        "fg_fraction": 0.6192,
+        "edge_density": 0.0228,
+        "bbox_w": 0.75,
+        "bbox_h": 0.94,
+        "nonblank": true,
+        "method": "v2-pixel-band-edge"
+      },
+      "dom_detector_counts": {
+        "product_card_classes": 0,
+        "product_links": 0,
+        "jsonld_product": 0
+      },
+      "offline_text_detector_counts": {
+        "t_price_listings": 0,
+        "t_running_shoes": 0,
+        "t_quick_view": 0
+      },
+      "markers": {
+        "challenge": [],
+        "consent": [],
+        "geoblock": [],
+        "error": []
+      },
+      "status": "geoblock",
+      "verdict_signals": []
+    }
+  ],
+  "per_target": [
+    {
+      "case": "scrapingcourse_cloudflare",
+      "host": "www.scrapingcourse.com",
+      "camoufox": {
+        "verdict": "Supported",
+        "statuses": [
+          "usable",
+          "usable",
+          "usable"
+        ],
+        "usable_attempts": 3,
+        "verdict_signals": [
+          [
+            "dom:h_cloudflare=2",
+            "render:fg=0.0043 edge=0.0096 bbox=0.34x0.32 nonblank=True"
+          ],
+          [
+            "dom:h_cloudflare=2",
+            "render:fg=0.01 edge=0.0137 bbox=0.36x0.32 nonblank=True"
+          ],
+          [
+            "dom:h_cloudflare=2",
+            "render:fg=0.01 edge=0.0137 bbox=0.36x0.32 nonblank=True"
+          ]
+        ]
+      },
+      "firefox": {
+        "verdict": "Inconclusive",
+        "statuses": [
+          "challenge",
+          "timeout",
+          "timeout"
+        ],
+        "usable_attempts": 0,
+        "verdict_signals": [
+          [],
+          [],
+          []
+        ]
+      },
+      "comparison": "camoufox_better"
+    },
+    {
+      "case": "zillow_search",
+      "host": "www.zillow.com",
+      "camoufox": {
+        "verdict": "Unsupported",
+        "statuses": [
+          "usable",
+          "challenge",
+          "challenge"
+        ],
+        "usable_attempts": 1,
+        "verdict_signals": [
+          [
+            "text:t_zestimate=1",
+            "render:fg=0.3765 edge=0.1296 bbox=1.0x0.97 nonblank=True"
+          ],
+          [],
+          []
+        ]
+      },
+      "firefox": {
+        "verdict": "Unsupported",
+        "statuses": [
+          "usable",
+          "challenge",
+          "challenge"
+        ],
+        "usable_attempts": 1,
+        "verdict_signals": [
+          [
+            "text:t_zestimate=1",
+            "render:fg=0.3756 edge=0.1235 bbox=1.0x0.97 nonblank=True"
+          ],
+          [],
+          []
+        ]
+      },
+      "comparison": "same"
+    },
+    {
+      "case": "g2_category",
+      "host": "www.g2.com",
+      "camoufox": {
+        "verdict": "Supported",
+        "statuses": [
+          "usable",
+          "usable",
+          "usable"
+        ],
+        "usable_attempts": 3,
+        "verdict_signals": [
+          [
+            "dom:product_links=141",
+            "dom:product_cards=15",
+            "render:fg=0.0643 edge=0.069 bbox=1.0x0.99 nonblank=True"
+          ],
+          [
+            "dom:product_links=141",
+            "dom:product_cards=15",
+            "render:fg=0.0643 edge=0.069 bbox=1.0x0.99 nonblank=True"
+          ],
+          [
+            "dom:product_links=141",
+            "dom:product_cards=15",
+            "render:fg=0.0653 edge=0.0704 bbox=1.0x0.99 nonblank=True"
+          ]
+        ]
+      },
+      "firefox": {
+        "verdict": "Unsupported",
+        "statuses": [
+          "challenge",
+          "challenge",
+          "challenge"
+        ],
+        "usable_attempts": 0,
+        "verdict_signals": [
+          [],
+          [],
+          []
+        ]
+      },
+      "comparison": "camoufox_better"
+    },
+    {
+      "case": "indeed_search",
+      "host": "www.indeed.com",
+      "camoufox": {
+        "verdict": "Supported",
+        "statuses": [
+          "usable",
+          "usable",
+          "usable"
+        ],
+        "usable_attempts": 3,
+        "verdict_signals": [
+          [
+            "dom:job_seen_beacon=16",
+            "dom:data_jk_links=66",
+            "render:fg=0.0934 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+          ],
+          [
+            "dom:job_seen_beacon=16",
+            "dom:data_jk_links=66",
+            "render:fg=0.0933 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+          ],
+          [
+            "dom:job_seen_beacon=16",
+            "dom:data_jk_links=66",
+            "render:fg=0.0934 edge=0.0786 bbox=1.0x0.97 nonblank=True"
+          ]
+        ]
+      },
+      "firefox": {
+        "verdict": "Inconclusive",
+        "statuses": [
+          "usable",
+          "challenge",
+          "timeout"
+        ],
+        "usable_attempts": 1,
+        "verdict_signals": [
+          [
+            "dom:job_seen_beacon=16",
+            "dom:data_jk_links=65",
+            "render:fg=0.09 edge=0.0771 bbox=1.0x0.97 nonblank=True"
+          ],
+          [],
+          []
+        ]
+      },
+      "comparison": "camoufox_better"
+    },
+    {
+      "case": "footlocker_search",
+      "host": "www.footlocker.com",
+      "camoufox": {
+        "verdict": "Unsupported",
+        "statuses": [
+          "geoblock",
+          "geoblock",
+          "geoblock"
+        ],
+        "usable_attempts": 0,
+        "verdict_signals": [
+          [],
+          [],
+          []
+        ]
+      },
+      "firefox": {
+        "verdict": "Unsupported",
+        "statuses": [
+          "geoblock",
+          "geoblock",
+          "geoblock"
+        ],
+        "usable_attempts": 0,
+        "verdict_signals": [
+          [],
+          [],
+          []
+        ]
+      },
+      "comparison": "same"
+    }
+  ],
+  "verdict_summary": {
+    "scrapingcourse_cloudflare": {
+      "camoufox": "Supported",
+      "firefox": "Inconclusive",
+      "comparison": "camoufox_better"
+    },
+    "zillow_search": {
+      "camoufox": "Unsupported",
+      "firefox": "Unsupported",
+      "comparison": "same"
+    },
+    "g2_category": {
+      "camoufox": "Supported",
+      "firefox": "Unsupported",
+      "comparison": "camoufox_better"
+    },
+    "indeed_search": {
+      "camoufox": "Supported",
+      "firefox": "Inconclusive",
+      "comparison": "camoufox_better"
+    },
+    "footlocker_search": {
+      "camoufox": "Unsupported",
+      "firefox": "Unsupported",
+      "comparison": "same"
+    }
+  },
+  "aggregates": {
+    "by_engine": {
+      "camoufox": {
+        "attempts": 15,
+        "usable": 10,
+        "challenge": 2,
+        "consent": 0,
+        "geoblock": 3,
+        "generic_error": 0,
+        "unusable_shell": 0,
+        "timeout": 0,
+        "error": 0,
+        "no_positive_signal": 0,
+        "webdriver_true": 0,
+        "webdriver_false": 15,
+        "webdriver_unobserved": 0
+      },
+      "firefox": {
+        "attempts": 15,
+        "usable": 2,
+        "challenge": 7,
+        "consent": 0,
+        "geoblock": 3,
+        "generic_error": 0,
+        "unusable_shell": 0,
+        "timeout": 3,
+        "error": 0,
+        "no_positive_signal": 0,
+        "webdriver_true": 12,
+        "webdriver_false": 0,
+        "webdriver_unobserved": 3
+      }
+    }
+  },
+  "audit": {
+    "classifier_version": "v2-renderfix",
+    "change": "Screenshot usability no longer gates on grayscale Shannon entropy. The classifier now computes render metrics offline from each saved PNG (PIL, grayscale, downscaled to <=1280 px): occupied-pixel fraction outside the dominant 16-step grayscale band (fg_fraction), edge density (PIL FIND_EDGES > 24), and the bounding box of non-background pixels. nonblank = fg >= 0.002 AND edge >= 0.004 AND bbox >= 0.02 x 0.02. Sparse text on white now measures as visibly rendered. The stage-1 entropy observable is retained as a diagnostic but is not a gate. Thresholds chosen against this run: every page the parent saw as rendered has fg >= 0.0043 and edge >= 0.0096; a blank page is fg ~ 0, edge ~ 0.",
+    "why": "v1-initial required entropy >= 2.0 bits/pixel for nonblank. White-background pages with strong target-specific DOM evidence measured below that and were misclassified unusable_shell: Camoufox G2 (1.888-1.896 bits, 141 product links and 15 cards per attempt), Camoufox Indeed (1.641-1.642 bits, 16 job beacons and 66 data-jk links per attempt), Camoufox scrapingcourse challenge-bypass page (0.511-0.584 bits, 'You bypassed the Cloudflare challenge! :D'), and Firefox Indeed attempt 1 (1.884 bits, 16 job beacons). The v1 bare 'cloudflare' text needle also misread the Firefox challenge-page footer ('Performance and Security by Cloudflare') as content; v2 matches the success phrase 'bypassed the Cloudflare challenge' instead.",
+    "visual_cross_check": "Parent visual inspection of representative screenshots for every engine-target pair agrees with the v2 statuses: (1) scrapingcourse: Camoufox attempts render the explicit successful challenge-bypass page (usable); Firefox renders the interactive security-verification challenge or times out (challenge/timeout). (2) G2: Camoufox renders the full project-management listing with product cards (usable, matching the DOM counts); Firefox renders 'Access is temporarily restricted.' (challenge). (3) Indeed: Camoufox renders actual software-engineer job results (usable); Firefox attempt 1 renders results (usable) while later attempts challenge or time out. (4) Zillow: attempt 1 renders the search application for both engines (usable); later attempts challenge. (5) Footlocker: both engines render only a country chooser, not the requested product-search workflow (geoblock). v2 offline classification matches all of these observations; no page was reclassified against visual evidence.",
+    "scope": "Offline reclassification only over run 20260904T213602Z-70403: no target was revisited, no stage-1 observable was changed, and all 30 attempts are preserved. The superseded v1-initial statuses are not retained in this file."
+  },
+  "verdict_definitions": {
+    "Supported": "all 3 attempts rendered usable target content (target-specific semantic signals + nonblank screenshot) with no challenge/interstitial",
+    "Conditional": "exactly 2 of 3 attempts rendered usable target content",
+    "Unsupported": "at most 1 usable attempt and at least 2 challenge/interstitial attempts: repeatedly blocked",
+    "Inconclusive": "evidence could not attribute the result (single usable attempt, or no usable attempts without repeated challenges, e.g. timeouts, shells, 200-no-signal)"
+  },
+  "detector_registry": {
+    "version": "v2-renderfix",
+    "render_metric": {
+      "method": "v2-pixel-band-edge",
+      "fg_fraction_min": 0.002,
+      "edge_density_min": 0.004,
+      "bbox_span_min": 0.02,
+      "note": "entropy is a stage-1 diagnostic only, not a gate"
+    },
+    "dom_detectors": {
+      "scrapingcourse_cloudflare": [
+        "h_cloudflare",
+        "jsonld_anytype"
+      ],
+      "zillow_search": [
+        "property_card_testid",
+        "homedetails_links",
+        "tiled_listings"
+      ],
+      "g2_category": [
+        "product_links",
+        "product_cards",
+        "jsonld_product"
+      ],
+      "indeed_search": [
+        "job_seen_beacon",
+        "data_jk_links",
+        "jsonld_jobposting"
+      ],
+      "footlocker_search": [
+        "product_card_classes",
+        "product_links",
+        "jsonld_product"
+      ]
+    },
+    "offline_text_detectors": {
+      "scrapingcourse_cloudflare": [
+        "t_bypass_phrase"
+      ],
+      "zillow_search": [
+        "t_price_listings",
+        "t_zestimate"
+      ],
+      "g2_category": [
+        "t_project_management",
+        "t_review_pill"
+      ],
+      "indeed_search": [
+        "t_posted_ago",
+        "t_easily_apply"
+      ],
+      "footlocker_search": [
+        "t_price_listings",
+        "t_running_shoes",
+        "t_quick_view"
+      ]
+    },
+    "offline_text_markers": {
+      "challenge": [
+        "just a moment",
+        "verify you are human",
+        "press & hold",
+        "security verification",
+        "additional verification required",
+        "access to this page has been denied",
+        "access is temporarily restricted"
+      ],
+      "geoblock": [
+        "choose your country"
+      ]
+    }
+  },
+  "limitations": [
+    "Fixed engine order requested for this run: ALL Camoufox blocks ran first, then ALL Firefox blocks. This order cannot separate engine capability from engine position and cannot prove or rule out IP-reputation contamination in either direction. One IP, one machine.",
+    "Usable = target-specific semantic signals AND a visibly rendered screenshot (v2 pixel render metric, not entropy). HTTP 200 alone, large text alone, or a generic home page is insufficient. A diagnostic page load is not a workflow pass.",
+    "Firefox navigator.webdriver=true is a measured page-visible automation marker when observed; unobserved on timeout/error attempts is recorded as unobserved, not assumed.",
+    "Camoufox fingerprint persistence is a separate question and remains Inconclusive; this run did not probe identity.",
+    "Superseded provisional scores from earlier ticket-#4 runs are not reused here; this result set stands alone.",
+    "Raw evidence (screenshots, bounded text, aria snapshots, profiles, logs) lives under runtime/validated-final/ and is disposable; it must not enter Git. The final result set holds detector names, booleans, counts, and marker classes only."
+  ]
+}

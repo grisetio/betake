@@ -1,0 +1,351 @@
+{
+ "run_id": "20260907T014602Z-45244",
+ "completed_at": "2026-09-07T01:47:22.358Z",
+ "host": {
+  "os": "macOS 26.5",
+  "arch": "arm64"
+ },
+ "versions": {
+  "camoufox_python": "0.5.5",
+  "playwright": "1.60.0",
+  "python": "3.12.13",
+  "camoufox_browser": "152.0.4-beta.29-620d3328"
+ },
+ "checks": [
+  {
+   "id": "C1",
+   "title": "not-running before start; user-invoked start launches",
+   "status": "pass",
+   "evidence": {
+    "pre_start_results": [
+     {
+      "cmd": "open",
+      "type": "not_running"
+     },
+     {
+      "cmd": "snapshot",
+      "type": "not_running"
+     },
+     {
+      "cmd": "read",
+      "type": "not_running"
+     }
+    ],
+    "start": {
+     "ms": 1641,
+     "pid": 45265,
+     "identity_reused": false
+    }
+   }
+  },
+  {
+   "id": "C6a",
+   "title": "identity capture on first launch; auth sentinel set",
+   "status": "pass",
+   "evidence": {
+    "identity_fields_captured": [
+     "canvas_hash",
+     "devicePixelRatio",
+     "elapsed_ms",
+     "hardwareConcurrency",
+     "innerSize",
+     "languages",
+     "oscpu",
+     "parked_during_takeover",
+     "platform",
+     "screen",
+     "timezone",
+     "userAgent",
+     "webglRenderer",
+     "webglVendor"
+    ],
+    "sentinel": "localStorage lw_sentinel + cookie lw_auth on fixture origin"
+   }
+  },
+  {
+   "id": "C2",
+   "title": "acceptance order, independent workspaces, one input lane",
+   "status": "pass",
+   "evidence": {
+    "acceptance_order_preserved": true,
+    "executed_order_ws_a": [
+     {
+      "seq": 7,
+      "type": "ok"
+     },
+     {
+      "seq": 8,
+      "type": "ok"
+     },
+     {
+      "seq": 9,
+      "type": "ok"
+     }
+    ],
+    "slow_request_intervals": [
+     {
+      "path": "/slow?ms=1800&tag=B",
+      "t_start": 869598.848,
+      "t_end": 869600.6489
+     },
+     {
+      "path": "/slow?ms=1800&tag=A",
+      "t_start": 869598.8492,
+      "t_end": 869600.6494
+     }
+    ],
+    "slow_overlap_seconds": 1.8,
+    "slow_overlap_direct": true,
+    "slow_nav_wall_seconds": 2.16,
+    "slow_nav_wall_bound_seconds": 3.6,
+    "slow_nav_sum_of_parts_seconds": 4.17,
+    "concurrent_progress": true,
+    "lane_events": [
+     {
+      "ws": "ws-a",
+      "op": "type",
+      "t_start": 869600.7659,
+      "t_end": 869600.9084
+     },
+     {
+      "ws": "ws-b",
+      "op": "type",
+      "t_start": 869600.9085,
+      "t_end": 869601.0424
+     }
+    ],
+    "lane_non_overlapping": true,
+    "typed_values_correct": true
+   }
+  },
+  {
+   "id": "C3",
+   "title": "popup attributed to opener's workspace",
+   "status": "pass",
+   "evidence": {
+    "popup": {
+     "workspace": "ws-a",
+     "url": "http://127.0.0.1:56339/popup-target"
+    },
+    "ws_popups": [
+     "http://127.0.0.1:56339/popup-target"
+    ]
+   }
+  },
+  {
+   "id": "C4",
+   "title": "takeover parks; release bumps epoch; stale rejected",
+   "status": "pass",
+   "evidence": {
+    "takeover": {
+     "epoch": 0,
+     "parked": true
+    },
+    "release": {
+     "epoch_before": 0,
+     "epoch_after": 1
+    },
+    "release2": {
+     "epoch_before": 1,
+     "epoch_after": 2
+    },
+    "parked_observation_completed_after_release": true,
+    "observation": {
+     "submitted_wall": "2026-09-07T01:46:38.722Z",
+     "executed_wall": "2026-09-07T01:46:39.747Z"
+    },
+    "stale_accepted_click": {
+     "type": "browser_state_changed",
+     "executed": false
+    },
+    "stale_prepared": {
+     "type": "browser_state_changed",
+     "staged_epoch": 1,
+     "current_epoch": 2,
+     "executed": false
+    },
+    "fresh_click_after_release": "ok",
+    "title_before_fresh_click": "input-fixture",
+    "title_after_fresh_click": "clicked"
+   }
+  },
+  {
+   "id": "C5",
+   "title": "aria snapshot without DOM markers; bounded read with metadata",
+   "status": "pass",
+   "evidence": {
+    "snapshot": {
+     "parked_during_takeover": false,
+     "snapshot_len": 36458,
+     "snapshot_head": "- heading \"Bounded reading fixture\" [level=1]\n- paragraph: The fixture page renders deterministic prose fo...(+36352 chars)",
+     "ref_like_attributes": [],
+     "elapsed_ms": 22
+    },
+    "bounded_read": {
+     "parked_during_takeover": false,
+     "returned_chars": 2000,
+     "total_chars": 36424,
+     "truncated": true,
+     "limit": 2000,
+     "full_output_path": "full-read/ws-a-26-full.txt",
+     "full_output_bytes": 36424,
+     "elapsed_ms": 3
+    }
+   }
+  },
+  {
+   "id": "C6b",
+   "title": "clean restart: identity stable, sentinel survives",
+   "status": "pass",
+   "evidence": {
+    "identity_reused_from_file": true,
+    "identity_equal": true,
+    "sentinel": {
+     "sentinel_ok": true,
+     "cookie_ok": true
+    }
+   }
+  },
+  {
+   "id": "C7",
+   "title": "forced crash yields typed recovery; state preserved",
+   "status": "pass",
+   "evidence": {
+    "forced_pid": 45310,
+    "state_after_kill": "crashed",
+    "typed_result_under_crash": {
+     "type": "browser_crashed"
+    },
+    "recovery_result": "recovered",
+    "profile_dir_preserved": true,
+    "identity_equal": true,
+    "sentinel": {
+     "sentinel_ok": true,
+     "cookie_ok": true
+    },
+    "fixture_saw_auth_cookie": true,
+    "journal_events": [
+     "workspace_opened",
+     "workspace_opened",
+     "identity_persisted",
+     "browser_launched",
+     "popup_observed",
+     "popup_observed",
+     "popup_observed",
+     "takeover_started",
+     "takeover_released",
+     "takeover_started",
+     "takeover_released",
+     "browser_stopped_gracefully",
+     "browser_launched",
+     "workspace_opened",
+     "popup_observed",
+     "crash_forced",
+     "crash_detected",
+     "recovery_started",
+     "browser_launched",
+     "workspace_opened",
+     "recovery_completed",
+     "popup_observed"
+    ]
+   }
+  }
+ ],
+ "human_evaluation": {
+  "mode": "interactive",
+  "gates_shown": 6,
+  "escape_hatch": "LIVE_WEB_PROTOTYPE_NONINTERACTIVE=1 disables gates; gates are also disabled when stdin is not a TTY",
+  "note": "Enter gates pace the run only; human observations remain unresolved"
+ },
+ "human_observations": [
+  {
+   "id": "H1-startup-focus",
+   "at": "C1",
+   "claim": "one-time focus change when the headed window opens (camoufox#739)",
+   "automation_sees": "launch completed in 1641 ms",
+   "human_must_confirm": "the window appears and steals focus once, not repeatedly",
+   "observation_status": "unresolved",
+   "prompt_shown": true
+  },
+  {
+   "id": "H2-manual-window",
+   "at": "C6b",
+   "claim": "the reopened headed window is an ordinary Firefox window",
+   "automation_sees": "second headed launch; profile and storage retained",
+   "human_must_confirm": "manual interaction (e.g. a manual login) is feasible",
+   "observation_status": "unresolved",
+   "prompt_shown": true
+  },
+  {
+   "id": "H3-recovery-focus",
+   "at": "C7",
+   "claim": "one-time focus change on the crash-recovery relaunch",
+   "automation_sees": "recovery relaunch completed with typed result recovered",
+   "human_must_confirm": "the recovered window takes focus once; live tabs are lost, the profile persists",
+   "observation_status": "unresolved",
+   "prompt_shown": true
+  }
+ ],
+ "identity_captures": {
+  "first_launch": {
+   "canvas_hash": "1f6d99b05aebe075",
+   "devicePixelRatio": 2,
+   "hardwareConcurrency": 12,
+   "innerSize": "1482x897",
+   "languages": "en-US,en",
+   "oscpu": "Intel Mac OS X 10.15",
+   "platform": "MacIntel",
+   "screen": "2816x1584x2816x1551x30",
+   "timezone": "Europe/Paris",
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:152.0) Gecko/20100101 Firefox/152.0",
+   "webglRenderer": "Apple M1, or similar",
+   "webglVendor": "Apple"
+  },
+  "clean_restart": {
+   "canvas_hash": "2aa36b95e0316290",
+   "devicePixelRatio": 2,
+   "hardwareConcurrency": 12,
+   "innerSize": "1482x897",
+   "languages": "en-US,en",
+   "oscpu": "Intel Mac OS X 10.15",
+   "platform": "MacIntel",
+   "screen": "2816x1584x2816x1551x30",
+   "timezone": "Europe/Paris",
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:152.0) Gecko/20100101 Firefox/152.0",
+   "webglRenderer": "Apple M1, or similar",
+   "webglVendor": "Apple"
+  },
+  "crash_restart": {
+   "canvas_hash": "d48a3fecc6fedba7",
+   "devicePixelRatio": 2,
+   "hardwareConcurrency": 12,
+   "innerSize": "1482x897",
+   "languages": "en-US,en",
+   "oscpu": "Intel Mac OS X 10.15",
+   "platform": "MacIntel",
+   "screen": "2816x1584x2816x1551x30",
+   "timezone": "Europe/Paris",
+   "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:152.0) Gecko/20100101 Firefox/152.0",
+   "webglRenderer": "Apple M1, or similar",
+   "webglVendor": "Apple"
+  }
+ },
+ "canvas_hashes": {
+  "note": "diagnostic only; expected to vary across launches (camoufox#442)",
+  "per_launch": {
+   "first_launch": "1f6d99b05aebe075",
+   "clean_restart": "2aa36b95e0316290",
+   "crash_restart": "d48a3fecc6fedba7"
+  }
+ },
+ "constraints": [
+  "Official Camoufox has no first-party agent CLI: snapshot, rendered reading, workspace, and takeover behavior must be built on pinned Playwright over Juggler (measured pair here: camoufox 0.5.5 / playwright 1.60.0 / browser 152.0.4-beta.29).",
+  "Stable identity requires persisting the generated camoufox config dict beside the profile: without it camoufox regenerates fingerprint, seeds, font and voice subsets, and window size on every launch. The fill-if-absent merge means a replayed config fully controls page-visible identity.",
+  "Canvas hash varies across launches even with the config pinned: beta.29 uses Firefox-native canvas randomization and ignores canvas:seed (daijro/camoufox#442). Canvas variation is diagnostic only.",
+  "Headed launch on macOS takes keyboard/mouse focus one time at window show (daijro/camoufox#739): a one-time UX cost for the user; requires human confirmation on this host.",
+  "A persistent context cannot be served over Playwright launchServer; only one in-process broker can own the shared authenticated profile (camoufox docs, daijro/camoufox#161/#253).",
+  "Popup attribution relies on Playwright page.opener; popups without a discoverable opener would remain unattributed and fall under manual-tab rules.",
+  "A crash loses live tabs by design; recovery relaunches a fresh context from the same profile, identity config, sentinel storage, and journal.",
+  "Context/page creation is serialized in the broker because parallel creation can deadlock Juggler (daijro/camoufox#553)."
+ ]
+}

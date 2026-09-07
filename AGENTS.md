@@ -24,6 +24,8 @@ Build the standalone `live-web` broker and command-line client. Keep Pi configur
 
 ## Workflow
 
+- Run Python project commands with `devenv shell -- uv run <command>`; plain `python` does not use the synced project environment.
+- Regenerate `uv.lock` with `devenv shell -- uv lock` after dependency changes. Run `devenv test` after changing project or Devenv metadata.
 - Keep task scratch files under `.work/<task>/` and remove them when the task ends.
 - Make small atomic commits. Do not combine browser-runtime work with unrelated integration or packaging changes.
 - Test state and protocol logic without launching a browser where possible.

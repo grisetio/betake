@@ -2,7 +2,7 @@
 
 `live-web` will provide local, headed, authenticated browser access through Camoufox. It will expose a compact command-line client while one broker owns the browser process and persistent profile.
 
-This repository currently defines ownership boundaries and carries the completed research. It does not yet choose a package layout, wire format, service manager, or release process.
+This repository defines the product boundary and v1 contract. Implementation ships as one uv-managed Python distribution; protocol and runtime work will land by responsibility as it is implemented.
 
 ## Repository ownership
 
@@ -24,6 +24,16 @@ The `nix-hosts` repository owns:
 - machine-specific paths and lifecycle wiring
 
 Browser profiles, cookies, sockets, journals, downloads, and other runtime data stay outside both repositories.
+
+## Development
+
+The Devenv shell provides Python 3.12 and uv, then installs the locked project environment. Enter it directly:
+
+```console
+$ devenv shell
+```
+
+With direnv installed, run `direnv allow` once instead. Run project commands through `uv run`, and check the locked environment with `devenv test`.
 
 ## Start here
 

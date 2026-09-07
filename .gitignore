@@ -2,3 +2,15 @@
 .work/
 result
 result-*
+
+# Devenv
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+
+# direnv
+.direnv/
+
+# Python
+.venv/
+__pycache__/

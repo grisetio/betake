@@ -47,7 +47,6 @@ The final path names and maintenance mechanism remain deployment decisions.
 
 Do not encode these in the repository layout before the relevant task settles them:
 
-- package and release format
 - internal module boundaries
 - socket message serialization
 - process supervision mechanism

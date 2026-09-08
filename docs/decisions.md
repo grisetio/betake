@@ -60,8 +60,8 @@ A successful design must reduce automation detection in practice. No browser can
 
 ### User administration
 
-- Browser status, tab claims, maintenance, and shutdown belong in a user-only `/live-web` TUI command, not model tools.
-- Maintenance and shutdown require confirmation and no active worker workspaces.
+- Browser status, tab claims, maintenance, and shutdown use the terminal-only `live-web admin` namespace. Pi uses the same public client contract instead of a second control plane.
+- The broker enforces prepare-and-confirm nonces for destructive operations and rechecks runtime safety before acting.
 - Protect against mistakes and normal model behavior. A hostile worker with unrestricted `bash` is outside this task.
 
 ## Decisions reopened by the engine change

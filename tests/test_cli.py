@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+import io
+import unittest
+
+from live_web.cli import OperationError, ParsedCommand, main, parse_command
+
+
+class ParserContractTests(unittest.TestCase):
+    def test_workspace_grammar_maps_to_semantic_operations(self) -> None:
+        cases = {
+            ("open", "https://example.com"): "page.open",
+            ("back",): "page.back",
+            ("forward",): "page.forward",
+            ("reload",): "page.reload",
+            ("read",): "page.read",
+            ("read", "@e1", "--full"): "page.read",
+            ("snapshot", "-i", "@e2", "--full"): "page.snapshot",
+            ("find", "role", "button", "--name", "Save"): "page.find_role",
+            ("find", "label", "Email", "--full"): "page.find_label",
+            ("find", "text", "Sign in"): "page.find_text",
+            ("click", "@e3"): "page.click",
+            ("hover", "@e3"): "page.hover",
+            ("check", "@e3"): "page.check",
+            ("uncheck", "@e3"): "page.uncheck",
+            ("fill", "@e3", "replacement"): "page.fill",
+            ("type", "@e3", "append"): "page.type",
+            ("press", "@e3", "Enter"): "page.press",
+            ("select", "@e3", "option-value"): "page.select",
+            ("scroll", "down", "600"): "page.scroll",
+            ("scroll", "@e3", "left", "25"): "page.scroll",
+            ("wait", "@e3"): "page.wait_ref",
+            ("wait", "@e3", "--state", "hidden"): "page.wait_ref",
+            ("wait", "--url", "https://example.com/*"): "page.wait_url",
+            ("wait", "--text", "Loaded"): "page.wait_text",
+            ("get", "url"): "page.get_url",
+            ("get", "title"): "page.get_title",
+            ("get", "text", "@e4", "--full"): "page.get_text",
+            ("get", "value", "@e4"): "page.get_value",
+            ("get", "attribute", "@e4", "href"): "page.get_attribute",
+            ("tab", "list", "--full"): "tab.list",
+            ("tab", "new"): "tab.new",
+            ("tab", "new", "http://127.0.0.1:8080/"): "tab.new",
+            ("tab", "select", "tab-2"): "tab.select",
+            ("tab", "close", "tab-2"): "tab.close",
+            (
+                "request",
+                "status",
+                "550e8400-e29b-41d4-a716-446655440000",
+            ): "request.status",
+        }
+        for argv, operation in cases.items():
+            with self.subTest(argv=argv):
+                self.assertEqual(operation, parse_command(list(argv)).operation)
+
+    def test_administrator_grammar_maps_to_semantic_operations(self) -> None:
+        cases = {
+            ("admin", "setup"): "admin.setup",
+            ("admin", "status"): "admin.status",
+            ("admin", "browser", "start"): "admin.browser.start",
+            ("admin", "browser", "stop"): "admin.browser.stop",
+            ("admin", "takeover", "begin"): "admin.takeover.begin",
+            ("admin", "takeover", "release"): "admin.takeover.release",
+            ("admin", "workspace", "create"): "admin.workspace.create",
+            ("admin", "workspace", "list"): "admin.workspace.list",
+            ("admin", "workspace", "rotate", "workspace-1"): "admin.workspace.rotate",
+            (
+                "admin",
+                "workspace",
+                "close",
+                "workspace-1",
+                "--tabs",
+                "release",
+            ): "admin.workspace.close",
+            ("admin", "tab", "list"): "admin.tab.list",
+            ("admin", "tab", "claim", "tab-1", "workspace-1"): "admin.tab.claim",
+            ("admin", "tab", "release", "tab-1"): "admin.tab.release",
+            ("admin", "tab", "close", "tab-1"): "admin.tab.close",
+            ("admin", "request", "list"): "admin.request.list",
+            ("admin", "request", "status", "request-1"): "admin.request.status",
+            ("admin", "audit", "list"): "admin.audit.list",
+            ("admin", "login", "https://example.com/login"): "admin.login",
+            ("admin", "cookies", "import", "/Users/me/profile"): "admin.cookies.import",
+            ("admin", "identity", "reset"): "admin.identity.reset",
+            ("admin", "recovery", "status"): "admin.recovery.status",
+            ("admin", "recovery", "retry"): "admin.recovery.retry",
+            ("admin", "broker", "shutdown"): "admin.broker.shutdown",
+        }
+        for argv, operation in cases.items():
+            with self.subTest(argv=argv):
+                self.assertEqual(operation, parse_command(list(argv)).operation)
+
+    def test_shared_flags_are_typed_and_kept_out_of_shell_payload(self) -> None:
+        parsed = parse_command(
+            [
+                "click",
+                "@e9",
+                "--tab",
+                "tab-7",
+                "--timeout",
+                "1.5s",
+                "--queue-timeout",
+                "2m",
+                "--json",
+            ]
+        )
+        self.assertEqual(
+            {
+                "ref": "@e9",
+                "tab_id": "tab-7",
+                "timeout_ms": 1500,
+                "queue_timeout_ms": 120_000,
+            },
+            dict(parsed.arguments),
+        )
+        self.assertTrue(parsed.json)
+        self.assertNotIn("click", parsed.arguments.values())
+
+    def test_registry_defaults_are_applied(self) -> None:
+        self.assertEqual(
+            30_000,
+            parse_command(["open", "https://example.com"]).arguments["timeout_ms"],
+        )
+        self.assertEqual(
+            10_000, parse_command(["click", "@e1"]).arguments["timeout_ms"]
+        )
+        self.assertEqual(30_000, parse_command(["wait", "@e1"]).arguments["timeout_ms"])
+        self.assertEqual(10_000, parse_command(["tab", "new"]).arguments["timeout_ms"])
+        self.assertEqual(
+            10_000,
+            parse_command(["tab", "select", "tab-1"]).arguments["timeout_ms"],
+        )
+        self.assertEqual(
+            10_000,
+            parse_command(["tab", "close", "tab-1"]).arguments["timeout_ms"],
+        )
+        self.assertEqual(
+            120_000, parse_command(["get", "url"]).arguments["queue_timeout_ms"]
+        )
+        self.assertEqual("visible", parse_command(["wait", "@e1"]).arguments["state"])
+
+    def test_options_can_precede_or_follow_positionals(self) -> None:
+        before = parse_command(["snapshot", "--tab", "tab-1", "-i", "@e2"])
+        after = parse_command(["snapshot", "@e2", "-i", "--tab", "tab-1"])
+        self.assertEqual(before.arguments, after.arguments)
+
+    def test_separator_allows_option_like_text(self) -> None:
+        parsed = parse_command(["fill", "@e1", "--", "--not-an-option"])
+        self.assertEqual("--not-an-option", parsed.arguments["text"])
+
+    def test_separator_allows_option_like_option_values(self) -> None:
+        parsed = parse_command(["wait", "--text", "--", "--not-ready"])
+        self.assertEqual("--not-ready", parsed.arguments["text"])
+
+    def test_invalid_arguments_raise_usage_error(self) -> None:
+        invalid = [
+            [],
+            ["unknown"],
+            ["open"],
+            ["open", "file:///etc/passwd"],
+            ["open", "example.com"],
+            ["open", "https://exa mple.com"],
+            ["open", "https://example.com:not-a-port"],
+            ["back", "extra"],
+            ["read", "@e1", "@e2"],
+            ["snapshot", "-i", "-i"],
+            ["find", "role"],
+            ["find", "role", "button", "--name"],
+            ["find", "role", "button", "--name", "--json"],
+            ["find", "label"],
+            ["find", "text"],
+            ["click"],
+            ["click", "button.save"],
+            ["click", "@e0"],
+            ["fill", "@e1"],
+            ["press", "@e1"],
+            ["select", "@e1"],
+            ["scroll", "sideways", "10"],
+            ["scroll", "down", "0"],
+            ["scroll", "@e1", "down"],
+            ["wait", "@e1", "--url", "https://example.com/*"],
+            ["wait", "--url", "*", "--text", "done"],
+            ["wait", "--url", "--json"],
+            ["wait", "--state", "visible"],
+            ["get", "html"],
+            ["get", "attribute", "@e1"],
+            ["tab", "new", "about:blank"],
+            ["tab", "select"],
+            ["tab", "close"],
+            ["request", "status"],
+            ["read", "--name", "x"],
+            ["get", "url", "--full"],
+            ["tab", "list", "--tab", "tab-1"],
+            ["request", "status", "request-1", "--timeout", "1s"],
+            ["click", "@e1", "--timeout", "0s"],
+            ["click", "@e1", "--timeout", "ten"],
+            ["click", "@e1", "--json", "--json"],
+            ["admin"],
+            ["admin", "browser"],
+            ["admin", "workspace", "rotate"],
+            ["admin", "workspace", "close", "workspace-1"],
+            ["admin", "workspace", "close", "workspace-1", "--tabs", "keep"],
+            ["admin", "tab", "claim", "tab-1"],
+            ["admin", "tab", "release"],
+            ["admin", "tab", "close"],
+            ["admin", "request", "status"],
+            ["admin", "login"],
+            ["admin", "login", "http://example.com"],
+            ["admin", "cookies", "import"],
+            ["admin", "identity", "reset", "now"],
+        ]
+        for argv in invalid:
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                parse_command(argv)
+
+
+class CliContractTests(unittest.TestCase):
+    def run_cli(self, argv: list[str], *, tty: bool = True):
+        sent: list[ParsedCommand] = []
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        status = main(
+            argv,
+            dispatch=lambda command: sent.append(command) or 0,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: tty,
+        )
+        return status, stdout.getvalue(), stderr.getvalue(), sent
+
+    def test_invalid_syntax_exits_2_before_dispatch(self) -> None:
+        status, stdout, stderr, sent = self.run_cli(["click", "#submit"])
+        self.assertEqual(2, status)
+        self.assertEqual("", stdout)
+        self.assertIn("live-web: error:", stderr)
+        self.assertEqual([], sent)
+
+    def test_invalid_combination_exits_2_before_dispatch(self) -> None:
+        status, _, _, sent = self.run_cli(["wait", "@e1", "--text", "done"])
+        self.assertEqual(2, status)
+        self.assertEqual([], sent)
+
+    def test_valid_command_dispatches_one_typed_command(self) -> None:
+        status, _, _, sent = self.run_cli(["scroll", "@e8", "down", "250"])
+        self.assertEqual(0, status)
+        self.assertEqual(1, len(sent))
+        self.assertEqual("page.scroll", sent[0].operation)
+        self.assertEqual(250, sent[0].arguments["pixels"])
+
+    def test_typed_operation_failure_exits_1_with_registry_recovery(self) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        def fail(_command: ParsedCommand) -> int:
+            raise OperationError("unknown_outcome", "the click may have started")
+
+        status = main(
+            ["click", "@e1"],
+            dispatch=fail,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: True,
+        )
+        self.assertEqual(1, status)
+        self.assertEqual("", stdout.getvalue())
+        self.assertEqual(
+            "unknown_outcome: the click may have started\n"
+            "Try:\n"
+            "  live-web request status REQUEST_ID\n",
+            stderr.getvalue(),
+        )
+
+    def test_admin_request_requires_a_controlling_terminal_before_dispatch(
+        self,
+    ) -> None:
+        status, _, stderr, sent = self.run_cli(["admin", "status"], tty=False)
+        self.assertEqual(2, status)
+        self.assertIn("controlling terminal", stderr)
+        self.assertEqual([], sent)
+
+    def test_help_never_dispatches(self) -> None:
+        status, stdout, stderr, sent = self.run_cli(["--help"], tty=False)
+        self.assertEqual(0, status)
+        self.assertIn("live-web open URL", stdout)
+        self.assertEqual("", stderr)
+        self.assertEqual([], sent)
+
+    def test_unknown_help_topic_exits_2_without_dispatch(self) -> None:
+        for argv in (["unknown", "--help"], ["admin", "unknown", "--help"]):
+            with self.subTest(argv=argv):
+                status, stdout, stderr, sent = self.run_cli(argv)
+                self.assertEqual(2, status)
+                self.assertEqual("", stdout)
+                self.assertIn("unknown help topic", stderr)
+                self.assertEqual([], sent)
+
+    def test_help_token_after_separator_is_dispatched_as_text(self) -> None:
+        for text in ("-h", "--help"):
+            with self.subTest(text=text):
+                status, stdout, stderr, sent = self.run_cli(["fill", "@e1", "--", text])
+                self.assertEqual(0, status)
+                self.assertEqual("", stdout)
+                self.assertEqual("", stderr)
+                self.assertEqual(1, len(sent))
+                self.assertEqual(text, sent[0].arguments["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

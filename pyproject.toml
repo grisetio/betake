@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
+[project.scripts]
+live-web = "live_web.cli:main"
+
 [build-system]
 requires = ["uv_build==0.12.5"]
 build-backend = "uv_build"

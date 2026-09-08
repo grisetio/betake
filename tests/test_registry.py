@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import unittest
+
+from live_web import registry
+from live_web.registry import (
+    REGISTRY,
+    Audience,
+    Authority,
+    CommandKind,
+    CommonOption,
+    Gate,
+    InputLane,
+    OutputBound,
+)
+
+WORKSPACE_SYNTAXES = {
+    "live-web open URL",
+    "live-web back",
+    "live-web forward",
+    "live-web reload",
+    "live-web read [@REF] [--full]",
+    "live-web snapshot [-i] [@REF] [--full]",
+    "live-web find role ROLE [--name NAME]",
+    "live-web find label LABEL",
+    "live-web find text TEXT",
+    "live-web click @REF",
+    "live-web hover @REF",
+    "live-web check @REF",
+    "live-web uncheck @REF",
+    "live-web fill @REF TEXT",
+    "live-web type @REF TEXT",
+    "live-web press @REF KEY",
+    "live-web select @REF VALUE",
+    "live-web scroll [@REF] DIRECTION PIXELS",
+    "live-web wait @REF [--state visible|hidden]",
+    "live-web wait --url GLOB",
+    "live-web wait --text TEXT",
+    "live-web get url",
+    "live-web get title",
+    "live-web get text @REF",
+    "live-web get value @REF",
+    "live-web get attribute @REF NAME",
+    "live-web tab list",
+    "live-web tab new [URL]",
+    "live-web tab select TAB_ID",
+    "live-web tab close TAB_ID",
+    "live-web request status REQUEST_ID",
+}
+
+ADMIN_SYNTAXES = {
+    "live-web admin setup",
+    "live-web admin status",
+    "live-web admin browser start",
+    "live-web admin browser stop",
+    "live-web admin takeover begin",
+    "live-web admin takeover release",
+    "live-web admin workspace create",
+    "live-web admin workspace list",
+    "live-web admin workspace rotate WORKSPACE_ID",
+    "live-web admin workspace close WORKSPACE_ID --tabs close|release",
+    "live-web admin tab list",
+    "live-web admin tab claim TAB_ID WORKSPACE_ID",
+    "live-web admin tab release TAB_ID",
+    "live-web admin tab close TAB_ID",
+    "live-web admin request list",
+    "live-web admin request status REQUEST_ID",
+    "live-web admin audit list",
+    "live-web admin login URL",
+    "live-web admin cookies import SOURCE",
+    "live-web admin identity reset",
+    "live-web admin recovery status",
+    "live-web admin recovery retry",
+    "live-web admin broker shutdown",
+}
+
+ADMIN_PATHS = {
+    ("admin", "setup"),
+    ("admin", "status"),
+    ("admin", "browser", "start"),
+    ("admin", "browser", "stop"),
+    ("admin", "takeover", "begin"),
+    ("admin", "takeover", "release"),
+    ("admin", "workspace", "create"),
+    ("admin", "workspace", "list"),
+    ("admin", "workspace", "rotate"),
+    ("admin", "workspace", "close"),
+    ("admin", "tab", "list"),
+    ("admin", "tab", "claim"),
+    ("admin", "tab", "release"),
+    ("admin", "tab", "close"),
+    ("admin", "request", "list"),
+    ("admin", "request", "status"),
+    ("admin", "audit", "list"),
+    ("admin", "login"),
+    ("admin", "cookies", "import"),
+    ("admin", "identity", "reset"),
+    ("admin", "recovery", "status"),
+    ("admin", "recovery", "retry"),
+    ("admin", "broker", "shutdown"),
+}
+
+
+class RegistryContractTests(unittest.TestCase):
+    def test_registry_contains_every_fixed_workspace_syntax(self) -> None:
+        self.assertEqual(
+            WORKSPACE_SYNTAXES,
+            {
+                command.syntax
+                for command in REGISTRY
+                if command.audience is Audience.MODEL
+            },
+        )
+
+    def test_registry_contains_every_fixed_administrator_command(self) -> None:
+        admin_commands = {
+            command
+            for command in REGISTRY
+            if command.authority is Authority.ADMINISTRATOR
+        }
+        self.assertEqual(ADMIN_PATHS, {command.path for command in admin_commands})
+        self.assertEqual(ADMIN_SYNTAXES, {command.syntax for command in admin_commands})
+
+    def test_every_declaration_has_complete_policy(self) -> None:
+        operations = set()
+        for command in REGISTRY:
+            self.assertTrue(command.syntax.startswith("live-web "))
+            self.assertTrue(command.operation)
+            self.assertIsInstance(command.audience, Audience)
+            self.assertIsInstance(command.authority, Authority)
+            self.assertIsInstance(command.kind, CommandKind)
+            self.assertIsInstance(command.input_lane, InputLane)
+            self.assertIsInstance(command.gates, frozenset)
+            self.assertTrue(all(isinstance(gate, Gate) for gate in command.gates))
+            self.assertNotIn(command.operation, operations)
+            operations.add(command.operation)
+
+    def test_workspace_observation_and_action_classification_is_complete(self) -> None:
+        observations = {
+            command.operation
+            for command in REGISTRY
+            if command.authority is Authority.WORKSPACE
+            and command.kind is CommandKind.OBSERVATION
+        }
+        self.assertEqual(
+            {
+                "page.read",
+                "page.snapshot",
+                "page.find_role",
+                "page.find_label",
+                "page.find_text",
+                "page.wait_ref",
+                "page.wait_url",
+                "page.wait_text",
+                "page.get_url",
+                "page.get_title",
+                "page.get_text",
+                "page.get_value",
+                "page.get_attribute",
+                "tab.list",
+                "request.status",
+            },
+            observations,
+        )
+        actions = {
+            command.operation
+            for command in REGISTRY
+            if command.authority is Authority.WORKSPACE
+            and command.kind is CommandKind.ACTION
+        }
+        self.assertEqual(
+            {
+                "page.open",
+                "page.back",
+                "page.forward",
+                "page.reload",
+                "page.click",
+                "page.hover",
+                "page.check",
+                "page.uncheck",
+                "page.fill",
+                "page.type",
+                "page.press",
+                "page.select",
+                "page.scroll",
+                "tab.new",
+                "tab.select",
+                "tab.close",
+            },
+            actions,
+        )
+
+    def test_registry_declares_fixed_execution_timeout_defaults(self) -> None:
+        navigation = {"page.open", "page.back", "page.forward", "page.reload"}
+        waits = {"page.wait_ref", "page.wait_url", "page.wait_text"}
+        for command in REGISTRY:
+            with self.subTest(operation=command.operation):
+                if command.operation in navigation | waits:
+                    self.assertEqual(30_000, command.timeout_default_ms)
+                elif command.kind is CommandKind.ACTION:
+                    self.assertEqual(10_000, command.timeout_default_ms)
+
+    def test_workspace_actions_using_visible_input_are_explicit(self) -> None:
+        lane_operations = {
+            command.operation
+            for command in REGISTRY
+            if command.input_lane is InputLane.REQUIRED
+        }
+        self.assertEqual(
+            {
+                "page.click",
+                "page.hover",
+                "page.check",
+                "page.uncheck",
+                "page.fill",
+                "page.type",
+                "page.press",
+                "page.select",
+                "page.scroll",
+            },
+            lane_operations,
+        )
+
+    def test_bounded_results_accept_the_single_shared_full_option(self) -> None:
+        bounded = {
+            command.operation
+            for command in REGISTRY
+            if command.output_bound is not OutputBound.NONE
+        }
+        full = {
+            command.operation
+            for command in REGISTRY
+            if CommonOption.FULL in command.common_options
+        }
+        self.assertEqual(bounded, full)
+
+    def test_every_recovery_rule_uses_declared_registry_tags(self) -> None:
+        target_tags = {tag for command in REGISTRY for tag in command.recovery_tags}
+        rule_tags = {tag for tags in registry.RECOVERY_RULES.values() for tag in tags}
+        self.assertEqual(target_tags, rule_tags)
+        self.assertTrue(all(tag in registry.RECOVERY_ARGUMENTS for tag in target_tags))
+
+    def test_every_administrator_command_requires_terminal_gate(self) -> None:
+        for command in REGISTRY:
+            if command.authority is Authority.ADMINISTRATOR:
+                self.assertIn(Gate.CONTROLLING_TERMINAL, command.gates)
+
+    def test_prepare_confirm_gate_is_declared_for_fixed_operations(self) -> None:
+        gated = {
+            command.operation
+            for command in REGISTRY
+            if Gate.PREPARE_CONFIRM in command.gates
+        }
+        self.assertEqual(
+            {
+                "admin.browser.stop",
+                "admin.tab.close",
+                "admin.cookies.import",
+                "admin.identity.reset",
+                "admin.recovery.retry",
+                "admin.broker.shutdown",
+            },
+            gated,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

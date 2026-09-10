@@ -42,6 +42,22 @@ The `wayfinder:map` label and the `wayfinder:<type>` ticket labels are provision
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes, Decisions-so-far, and Fog body. Create it with `gh issue create --label wayfinder:map`.
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue. Where sub-issues are unavailable, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Use a `wayfinder:<type>` label: `research`, `prototype`, `grilling`, or `task`. Once claimed, assign the ticket to the driving developer.
 - **Blocking**: use GitHub's native issue dependencies. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`. Obtain the blocker's numeric database ID with `gh api repos/<owner>/<repo>/issues/<n> --jq .id`. Where dependencies are unavailable, put `Blocked by: #<n>, #<n>` at the top of the child body.
-- **Frontier query**: list the map's open children, remove assigned tickets and tickets with open blockers, then take the first ticket in map order.
+- **Frontier query**: run the canonical read-only query below. Its open, unblocked, unassigned results form the frontier. Where native relationships are unavailable, apply the same filters to the map task list and `Blocked by:` lines.
+
+  ```bash
+  map=<map-number>
+  gh issue view "$map" --json subIssues --jq '.subIssues.nodes[] | select(.state == "OPEN") | .number' |
+    while read -r number; do
+      gh issue view "$number" --json number,title,assignees,parent,subIssues,blockedBy,blocking
+    done |
+    jq -s --argjson map "$map" '[
+      .[]
+      | select((.parent?.number // null) == $map)
+      | select((.assignees | length) == 0)
+      | select(.blockedBy.nodes | all(.state == "CLOSED"))
+      | {number, title, subIssues: [.subIssues.nodes[].number], blocking: [.blocking.nodes[].number]}
+    ]'
+  ```
+
 - **Claim**: `gh issue edit <n> --add-assignee @me`. This is the session's first write.
-- **Resolve**: comment with the answer, close the ticket, then append a context pointer with a summary and link to the map's Decisions-so-far section.
+- **Resolve**: comment with the answer, close the ticket, then apply Wayfinder's current-decision map update.

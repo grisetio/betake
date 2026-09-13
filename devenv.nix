@@ -19,6 +19,7 @@
   enterTest = ''
     uv lock --check
     uv run python -c "import live_web"
+    uv run python -m unittest discover -s tests -v
     python --version
     uv --version
   '';

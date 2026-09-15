@@ -1,0 +1,5 @@
+{
+  "kind": "malformed-frame",
+  "bytes_hex": "0000001f7b2274797065223a2268656c6c6f222c2274797065223a22616761696e227d",
+  "violation": "duplicate_key"
+}

@@ -1,0 +1,18 @@
+{
+  "kind": "negotiation",
+  "client": {
+    "major": 2,
+    "minors": [
+      0
+    ]
+  },
+  "broker": {
+    "major": 1,
+    "minors": [
+      0
+    ]
+  },
+  "expected": {
+    "error": "incompatible_protocol"
+  }
+}

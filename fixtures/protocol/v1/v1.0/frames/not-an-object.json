@@ -1,0 +1,5 @@
+{
+  "kind": "malformed-frame",
+  "bytes_hex": "000000055b312c325d",
+  "violation": "not_an_object"
+}

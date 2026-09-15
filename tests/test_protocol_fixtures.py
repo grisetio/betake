@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+from typing import Any
+
+from live_web.protocol import (
+    MAX_FRAME_BYTES,
+    PROTOCOL_MAJOR,
+    STABLE_ERROR_CODES,
+    SUPPORTED_MINORS,
+    FrameDecoder,
+    Handshake,
+    HandshakeResult,
+    ProtocolError,
+    ProtocolRange,
+    ProtocolVersion,
+    ProtocolViolation,
+    decode_frame,
+    encode_frame,
+    ensure_operation_available,
+    negotiate,
+)
+
+FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "protocol" / "v1"
+MANIFEST_PATH = FIXTURE_ROOT / "manifest.json"
+
+
+def fixture_files() -> list[Path]:
+    return sorted(
+        path for path in FIXTURE_ROOT.rglob("*.json") if path != MANIFEST_PATH
+    )
+
+
+def load(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class ProtocolFixtureTests(unittest.TestCase):
+    def test_manifest_matches_the_implementation(self) -> None:
+        manifest = load(MANIFEST_PATH)
+
+        self.assertEqual(manifest["major"], PROTOCOL_MAJOR)
+        self.assertEqual(manifest["minors"], sorted(SUPPORTED_MINORS))
+        self.assertEqual(manifest["frame_limit_bytes"], MAX_FRAME_BYTES)
+        self.assertEqual(set(manifest["stable_error_codes"]), STABLE_ERROR_CODES)
+
+    def test_manifest_indexes_every_fixture_file(self) -> None:
+        manifest = load(MANIFEST_PATH)
+
+        indexed = {FIXTURE_ROOT / relative for relative in manifest["fixtures"]}
+        self.assertEqual(indexed, set(fixture_files()))
+
+    def test_handshake_fixtures_replay_byte_for_byte(self) -> None:
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "handshake":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                frame = bytes.fromhex(fixture["bytes_hex"])
+
+                self.assertEqual(encode_frame(fixture["message"]), frame)
+                self.assertEqual(decode_frame(frame), fixture["message"])
+                if fixture["message"]["type"] == "hello":
+                    Handshake.parse(decode_frame(frame))
+                else:
+                    HandshakeResult.parse(decode_frame(frame))
+
+    def test_malformed_frame_fixtures_are_rejected_with_the_recorded_reason(
+        self,
+    ) -> None:
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "malformed-frame":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                frame = bytes.fromhex(fixture["bytes_hex"])
+
+                with self.assertRaises(ProtocolViolation) as caught:
+                    decode_frame(frame)
+
+                self.assertEqual(caught.exception.reason, fixture["violation"])
+
+                error = caught.exception.to_protocol_error()
+                error_frame = encode_frame(error.to_message())
+                self.assertEqual(FrameDecoder().feed(error_frame), [error.to_message()])
+
+    def test_negotiation_fixtures_select_or_fail_as_recorded(self) -> None:
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "negotiation":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                client = ProtocolRange(
+                    fixture["client"]["major"], frozenset(fixture["client"]["minors"])
+                )
+                broker = ProtocolRange(
+                    fixture["broker"]["major"], frozenset(fixture["broker"]["minors"])
+                )
+
+                expected = fixture["expected"]
+                if "version" in expected:
+                    selected = expected["version"]
+                    self.assertEqual(
+                        negotiate(client, broker),
+                        ProtocolVersion(selected["major"], selected["minor"]),
+                    )
+                else:
+                    with self.assertRaises(ProtocolError) as caught:
+                        negotiate(client, broker)
+                    self.assertEqual(caught.exception.code, expected["error"])
+
+    def test_error_code_fixtures_cover_every_stable_v1_code(self) -> None:
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "error-code":
+                continue
+            with self.subTest(code=fixture["code"]):
+                message = decode_frame(bytes.fromhex(fixture["bytes_hex"]))
+
+                self.assertEqual(message["error"]["code"], fixture["code"])  # type: ignore[index]
+                self.assertEqual(message["error"]["detail"], fixture["detail"])  # type: ignore[index]
+                self.assertIn(fixture["code"], STABLE_ERROR_CODES)
+                seen.add(fixture["code"])
+
+        self.assertEqual(seen, STABLE_ERROR_CODES)
+
+    def test_operation_fixtures_match_availability_contract(self) -> None:
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "operation":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                if fixture["expected"] == "available":
+                    ensure_operation_available(
+                        fixture["operation"], fixture["negotiated_minor"]
+                    )
+                else:
+                    with self.assertRaises(ProtocolError) as caught:
+                        ensure_operation_available(
+                            fixture["operation"], fixture["negotiated_minor"]
+                        )
+                    self.assertEqual(caught.exception.code, fixture["expected"])
+
+
+if __name__ == "__main__":
+    unittest.main()

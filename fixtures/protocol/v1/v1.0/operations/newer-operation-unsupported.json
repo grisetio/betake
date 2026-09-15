@@ -1,0 +1,6 @@
+{
+  "kind": "operation",
+  "operation": "page.export_session",
+  "negotiated_minor": 0,
+  "expected": "unsupported_operation"
+}

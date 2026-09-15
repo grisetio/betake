@@ -1,0 +1,84 @@
+"""Typed protocol violations and the v1 stable error codes.
+
+A protocol violation is a connection-level failure: the peer sent
+something the framing or decoding rules reject. The connection sends a
+typed protocol error and closes. Operation failures use the stable error
+codes instead and keep the connection open.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+INVALID_UTF8: Final[str] = "invalid_utf8"
+DUPLICATE_KEY: Final[str] = "duplicate_key"
+NON_FINITE_NUMBER: Final[str] = "non_finite_number"
+MALFORMED_JSON: Final[str] = "malformed_json"
+NOT_AN_OBJECT: Final[str] = "not_an_object"
+FRAME_TOO_LARGE: Final[str] = "frame_too_large"
+INVALID_HANDSHAKE: Final[str] = "invalid_handshake"
+
+VIOLATION_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        INVALID_UTF8,
+        DUPLICATE_KEY,
+        NON_FINITE_NUMBER,
+        MALFORMED_JSON,
+        NOT_AN_OBJECT,
+        FRAME_TOO_LARGE,
+        INVALID_HANDSHAKE,
+    }
+)
+
+# Connection-level code used when a peer violates the framing or decoding
+# rules. Not one of the stable operation error codes.
+PROTOCOL_VIOLATION: Final[str] = "protocol_violation"
+
+STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
+    {
+        "queue_timeout",
+        "browser_state_changed",
+        "not_running",
+        "browser_crashed",
+        "unknown_outcome",
+        "stale_ref",
+        "not_found",
+        "output_too_large",
+        "unsupported_operation",
+        "incompatible_protocol",
+        "identity_incompatible",
+        "profile_in_use",
+        "import_recovery_required",
+    }
+)
+
+INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
+UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"
+
+
+class ProtocolViolation(Exception):
+    """A peer frame that the protocol closing rules reject."""
+
+    def __init__(self, reason: str, detail: str) -> None:
+        super().__init__(f"{reason}: {detail}")
+        self.reason = reason
+        self.detail = detail
+
+    def to_protocol_error(self) -> ProtocolError:
+        """Render this violation as the typed error sent before closing."""
+
+        return ProtocolError(PROTOCOL_VIOLATION, f"{self.reason}: {self.detail}")
+
+
+class ProtocolError(Exception):
+    """A typed protocol error carrying a stable error code."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+    def to_message(self) -> dict[str, object]:
+        """Render this error as the connection-level error frame payload."""
+
+        return {"type": "error", "error": {"code": self.code, "detail": self.detail}}

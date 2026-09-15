@@ -1,0 +1,53 @@
+{
+  "major": 1,
+  "minors": [
+    0
+  ],
+  "frame_limit_bytes": 67108864,
+  "stable_error_codes": [
+    "browser_crashed",
+    "browser_state_changed",
+    "identity_incompatible",
+    "import_recovery_required",
+    "incompatible_protocol",
+    "not_found",
+    "not_running",
+    "output_too_large",
+    "profile_in_use",
+    "queue_timeout",
+    "stale_ref",
+    "unknown_outcome",
+    "unsupported_operation"
+  ],
+  "fixtures": [
+    "v1.0/errors/browser_crashed.json",
+    "v1.0/errors/browser_state_changed.json",
+    "v1.0/errors/identity_incompatible.json",
+    "v1.0/errors/import_recovery_required.json",
+    "v1.0/errors/incompatible_protocol.json",
+    "v1.0/errors/not_found.json",
+    "v1.0/errors/not_running.json",
+    "v1.0/errors/output_too_large.json",
+    "v1.0/errors/profile_in_use.json",
+    "v1.0/errors/queue_timeout.json",
+    "v1.0/errors/stale_ref.json",
+    "v1.0/errors/unknown_outcome.json",
+    "v1.0/errors/unsupported_operation.json",
+    "v1.0/frames/duplicate-key.json",
+    "v1.0/frames/invalid-utf8.json",
+    "v1.0/frames/malformed-json.json",
+    "v1.0/frames/non-finite-number.json",
+    "v1.0/frames/not-an-object.json",
+    "v1.0/frames/oversized-length.json",
+    "v1.0/handshake/command-hello.json",
+    "v1.0/handshake/events-hello.json",
+    "v1.0/handshake/welcome-with-unknown-optional-field.json",
+    "v1.0/handshake/welcome.json",
+    "v1.0/negotiation/accepts-older-client.json",
+    "v1.0/negotiation/rejects-empty-minor-intersection.json",
+    "v1.0/negotiation/rejects-major-mismatch.json",
+    "v1.0/negotiation/selects-highest-common-minor.json",
+    "v1.0/operations/newer-operation-unsupported.json",
+    "v1.0/operations/shipped-operation-available.json"
+  ]
+}

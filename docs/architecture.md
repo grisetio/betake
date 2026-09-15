@@ -41,6 +41,7 @@ The final path names and maintenance mechanism remain deployment decisions.
 - Workspaces own tab sets, not browser processes.
 - The broker enforces ownership and stale-action rejection.
 - The model uses the CLI and an on-demand skill rather than a browser tool schema.
+- Protocol messages use one framed strict UTF-8 JSON object with explicit version negotiation and typed errors. The contract lives in [Protocol v1](protocol.md).
 - The browser engine may reduce some automation signals but cannot promise invisibility.
 
 ## Choices still open
@@ -48,7 +49,6 @@ The final path names and maintenance mechanism remain deployment decisions.
 Do not encode these in the repository layout before the relevant task settles them:
 
 - internal module boundaries
-- socket message serialization
 - process supervision mechanism
 - exact runtime paths
 - browser artifact installation and upgrade flow

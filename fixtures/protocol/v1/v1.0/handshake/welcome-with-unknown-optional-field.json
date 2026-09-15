@@ -1,0 +1,20 @@
+{
+  "kind": "handshake",
+  "message": {
+    "type": "welcome",
+    "protocol": {
+      "major": 1,
+      "minor": 0
+    },
+    "broker_instance_id": "broker-instance-1",
+    "principal": "ws-research",
+    "authority": "workspace",
+    "workspace": {
+      "id": "ws-research"
+    },
+    "unknown_optional_field": {
+      "added_in_minor": 1
+    }
+  },
+  "bytes_hex": "000000dd7b2274797065223a2277656c636f6d65222c2270726f746f636f6c223a7b226d616a6f72223a312c226d696e6f72223a307d2c2262726f6b65725f696e7374616e63655f6964223a2262726f6b65722d696e7374616e63652d31222c227072696e636970616c223a2277732d7265736561726368222c22617574686f72697479223a22776f726b7370616365222c22776f726b7370616365223a7b226964223a2277732d7265736561726368227d2c22756e6b6e6f776e5f6f7074696f6e616c5f6669656c64223a7b2261646465645f696e5f6d696e6f72223a317d7d"
+}

@@ -1,0 +1,5 @@
+{
+  "kind": "malformed-frame",
+  "bytes_hex": "000000087b2274797065223a",
+  "violation": "malformed_json"
+}

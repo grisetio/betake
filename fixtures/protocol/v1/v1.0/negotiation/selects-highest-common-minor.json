@@ -1,0 +1,24 @@
+{
+  "kind": "negotiation",
+  "client": {
+    "major": 1,
+    "minors": [
+      0,
+      1
+    ]
+  },
+  "broker": {
+    "major": 1,
+    "minors": [
+      0,
+      1,
+      2
+    ]
+  },
+  "expected": {
+    "version": {
+      "major": 1,
+      "minor": 1
+    }
+  }
+}

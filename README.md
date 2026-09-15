@@ -39,4 +39,5 @@ With direnv installed, run `direnv allow` once instead. Run project commands thr
 
 - [Architecture boundary](docs/architecture.md)
 - [Accepted decisions](docs/decisions.md)
+- [Protocol v1 contract](docs/protocol.md)
 - [Research reports](docs/research/)

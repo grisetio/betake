@@ -1,0 +1,6 @@
+{
+  "kind": "operation",
+  "operation": "page.open",
+  "negotiated_minor": 0,
+  "expected": "available"
+}

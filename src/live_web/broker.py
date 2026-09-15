@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
-import hashlib
-import hmac
 import os
 import socket
 import uuid
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from .authority import (
+    AdministratorCredential,
+    WorkspaceAuthorityStore,
+    WorkspaceCredential,
+)
 from .driver import SemanticDriver
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
@@ -33,6 +35,7 @@ from .protocol import (
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
     INVALID_HANDSHAKE,
+    NOT_FOUND,
     UNSUPPORTED_OPERATION,
 )
 from .protocol.requests import INVALID_REQUEST
@@ -40,35 +43,7 @@ from .registry import REGISTRY, Authority, Command
 
 _READ_CHUNK_BYTES = 64 * 1024
 
-
-def _credential_digest(principal: str, workspace_id: str, credential: str) -> bytes:
-    value = f"live-web-v1\0{principal}\0{workspace_id}\0{credential}".encode()
-    return hashlib.sha256(value).digest()
-
-
-@dataclass(frozen=True)
-class WorkspaceCredential:
-    """Stored verifier and immutable workspace scope."""
-
-    principal: str
-    workspace_id: str
-    verifier: bytes
-
-    @classmethod
-    def create(
-        cls, *, principal: str, workspace_id: str, credential: str
-    ) -> WorkspaceCredential:
-        if not principal or not workspace_id or not credential:
-            raise ValueError("credential scope and value must be non-empty")
-        return cls(
-            principal=principal,
-            workspace_id=workspace_id,
-            verifier=_credential_digest(principal, workspace_id, credential),
-        )
-
-    def matches(self, credential: str) -> bool:
-        candidate = _credential_digest(self.principal, self.workspace_id, credential)
-        return hmac.compare_digest(self.verifier, candidate)
+_AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 
 
 def _peer_effective_uid(connection: socket.socket) -> int:
@@ -125,16 +100,23 @@ class Broker:
         *,
         credentials: Iterable[WorkspaceCredential],
         driver: SemanticDriver,
+        administrator_credentials: Iterable[AdministratorCredential] = (),
+        workspace_authority_path: Path | None = None,
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
         effective_uid: int | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
-        self._credentials = tuple(credentials)
+        self._workspace_authority = WorkspaceAuthorityStore(
+            workspace_authority_path, credentials
+        )
+        self._administrator_credentials = tuple(administrator_credentials)
         self._driver = driver
         self._peer_uid = peer_uid
         self._effective_uid = os.geteuid() if effective_uid is None else effective_uid
         self._server: asyncio.Server | None = None
+        self._socket_identity: tuple[int, int] | None = None
         self._instance_id = str(uuid.uuid4())
+        self._request_statuses: dict[tuple[str, str], str] = {}
 
     async def start(self) -> None:
         if self._server is not None:
@@ -146,6 +128,8 @@ class Broker:
             self._handle_connection, path=self.socket_path
         )
         self.socket_path.chmod(0o600)
+        metadata = self.socket_path.stat()
+        self._socket_identity = (metadata.st_dev, metadata.st_ino)
 
     async def close(self) -> None:
         if self._server is None:
@@ -153,13 +137,22 @@ class Broker:
         self._server.close()
         await self._server.wait_closed()
         self._server = None
+        try:
+            metadata = self.socket_path.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            if self._socket_identity == (metadata.st_dev, metadata.st_ino):
+                self.socket_path.unlink()
+        self._socket_identity = None
 
-    def _authenticate(self, credential: str) -> WorkspaceCredential | None:
-        match: WorkspaceCredential | None = None
-        for candidate in self._credentials:
+    def _authenticate(self, credential: str) -> _AuthenticatedCredential | None:
+        administrator_match: AdministratorCredential | None = None
+        for candidate in self._administrator_credentials:
             if candidate.matches(credential):
-                match = candidate
-        return match
+                administrator_match = candidate
+        workspace_match = self._workspace_authority.authenticate(credential)
+        return administrator_match if administrator_match is not None else workspace_match
 
     async def _reject(self, writer: asyncio.StreamWriter) -> None:
         error = ProtocolError(
@@ -192,6 +185,12 @@ class Broker:
                     "this broker path requires a command connection",
                 )
             version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
+            authority = self._authority(credential)
+            workspace_id = (
+                credential.workspace_id
+                if isinstance(credential, WorkspaceCredential)
+                else None
+            )
             await _send_message(
                 writer,
                 {
@@ -199,14 +198,21 @@ class Broker:
                     "protocol": {"major": version.major, "minor": version.minor},
                     "broker_instance_id": self._instance_id,
                     "principal": credential.principal,
-                    "authority": Authority.WORKSPACE.value,
-                    "workspace": {"id": credential.workspace_id},
+                    "authority": authority.value,
+                    "workspace": (
+                        {"id": workspace_id} if workspace_id is not None else None
+                    ),
                 },
             )
 
             request = Request.parse(await messages.receive())
-            command = self._workspace_command(request.operation)
-            if command is not None:
+            if isinstance(credential, WorkspaceCredential):
+                current = self._workspace_authority.authenticate(handshake.credential)
+                if current != credential:
+                    await self._reject(writer)
+                    return
+            command = self._command(request.operation)
+            if command is not None and command.authority is authority:
                 try:
                     command.validate_wire_arguments(request.arguments)
                 except ValueError as error:
@@ -214,11 +220,17 @@ class Broker:
             await _send_message(writer, Acceptance(request.request_id).to_message())
             try:
                 ensure_operation_available(request.operation, version.minor)
-                result = await self._execute(request.operation, request.arguments)
+                result = await self._execute(
+                    credential, request.operation, request.arguments
+                )
             except ProtocolError as error:
                 terminal = TerminalResult(request.request_id, error=error)
             else:
                 terminal = TerminalResult(request.request_id, result=result)
+            if isinstance(credential, WorkspaceCredential):
+                self._request_statuses[(credential.workspace_id, request.request_id)] = (
+                    "succeeded" if terminal.succeeded else "failed"
+                )
             await _send_message(writer, terminal.to_message())
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
@@ -231,29 +243,70 @@ class Broker:
             await writer.wait_closed()
 
     @staticmethod
-    def _workspace_command(operation: str) -> Command | None:
+    def _authority(credential: _AuthenticatedCredential) -> Authority:
+        if isinstance(credential, AdministratorCredential):
+            return Authority.ADMINISTRATOR
+        return Authority.WORKSPACE
+
+    @staticmethod
+    def _command(operation: str) -> Command | None:
         return next(
-            (
-                candidate
-                for candidate in REGISTRY
-                if candidate.operation == operation
-                and candidate.authority is Authority.WORKSPACE
-            ),
+            (candidate for candidate in REGISTRY if candidate.operation == operation),
             None,
         )
 
     async def _execute(
-        self, operation: str, arguments: Mapping[str, object]
+        self,
+        credential: _AuthenticatedCredential,
+        operation: str,
+        arguments: Mapping[str, object],
     ) -> Mapping[str, object]:
-        command = self._workspace_command(operation)
-        if command is None:
+        command = self._command(operation)
+        if command is None or command.authority is not self._authority(credential):
             raise ProtocolError(
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
-        if operation != "page.get_url":
-            raise ProtocolError(
-                UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"
+        if operation == "page.get_url":
+            tab_id = arguments.get("tab_id")
+            return {"url": await self._driver.get_url(cast("str | None", tab_id))}
+        if operation == "request.status":
+            workspace = cast("WorkspaceCredential", credential)
+            request_id = cast("str", arguments["request_id"])
+            status = self._request_statuses.get((workspace.workspace_id, request_id))
+            if status is None:
+                raise ProtocolError(NOT_FOUND, "request was not found")
+            return {"request_id": request_id, "status": status}
+        if operation == "admin.workspace.create":
+            return self._workspace_authority.create().to_result()
+        if operation == "admin.workspace.list":
+            return {
+                "workspaces": [
+                    {
+                        "workspace_id": workspace.workspace_id,
+                        "principal": workspace.principal,
+                    }
+                    for workspace in self._workspace_authority.list()
+                ]
+            }
+        if operation == "admin.workspace.rotate":
+            workspace_id = cast("str", arguments["workspace_id"])
+            issued = self._workspace_authority.rotate(workspace_id)
+            if issued is None:
+                raise ProtocolError(NOT_FOUND, "workspace was not found")
+            return issued.to_result()
+        if operation == "admin.workspace.close":
+            workspace_id = cast("str", arguments["workspace_id"])
+            if not any(
+                item.workspace_id == workspace_id
+                for item in self._workspace_authority.list()
+            ):
+                raise ProtocolError(NOT_FOUND, "workspace was not found")
+            await self._driver.dispose_workspace_tabs(
+                workspace_id, cast("str", arguments["tabs"])
             )
-
-        tab_id = arguments.get("tab_id")
-        return {"url": await self._driver.get_url(cast("str | None", tab_id))}
+            if self._workspace_authority.close(workspace_id) is None:
+                raise ProtocolError(NOT_FOUND, "workspace was not found")
+            return {"workspace_id": workspace_id}
+        raise ProtocolError(
+            UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"
+        )

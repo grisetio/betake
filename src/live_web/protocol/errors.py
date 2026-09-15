@@ -43,6 +43,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
 
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
+NOT_FOUND: Final[str] = "not_found"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"
 
 

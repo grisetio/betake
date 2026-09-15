@@ -46,6 +46,11 @@ class FakeDriver:
             raise ProtocolError("not_found", "tab was not found")
         return self.url
 
+    async def dispose_workspace_tabs(
+        self, workspace_id: str, disposition: str
+    ) -> None:
+        pass
+
 
 class SingleReplyBroker:
     def __init__(self, socket_path: Path, reply: dict[str, object]) -> None:

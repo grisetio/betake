@@ -11,3 +11,9 @@ class SemanticDriver(Protocol):
     async def get_url(self, tab_id: str | None) -> str:
         """Return the current URL for the selected fake or real tab."""
         ...
+
+    async def dispose_workspace_tabs(
+        self, workspace_id: str, disposition: str
+    ) -> None:
+        """Close or release every tab owned by a closed workspace."""
+        ...

@@ -62,6 +62,13 @@ class OutputBound(Enum):
     LIST = "list"
 
 
+class PlainResult(Enum):
+    NONE = "none"
+    FIELD = "field"
+    WORKSPACE_CREDENTIAL = "workspace_credential"
+    WORKSPACE_LIST = "workspace_list"
+
+
 class CommonOption(Enum):
     FULL = "full"
     TAB = "tab"
@@ -234,6 +241,7 @@ class Command:
     arguments: tuple[Argument, ...] = ()
     declared_common_options: frozenset[CommonOption] = frozenset()
     output_bound: OutputBound = OutputBound.NONE
+    plain_result: PlainResult = PlainResult.NONE
     plain_result_field: str | None = None
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
@@ -347,6 +355,11 @@ def _workspace(
         arguments=arguments,
         declared_common_options=declared_common_options,
         output_bound=output_bound,
+        plain_result=(
+            PlainResult.FIELD
+            if plain_result_field is not None
+            else PlainResult.NONE
+        ),
         plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
         recovery_tags=recovery_tags,
@@ -362,6 +375,7 @@ def _admin(
     arguments: tuple[Argument, ...] = (),
     gates: frozenset[Gate] = ADMIN_GATES,
     output_bound: OutputBound = OutputBound.NONE,
+    plain_result: PlainResult = PlainResult.NONE,
     timeout_default_ms: int | None = None,
 ) -> Command:
     return Command(
@@ -376,6 +390,7 @@ def _admin(
         arguments=arguments,
         declared_common_options=ADMIN_OPTIONS,
         output_bound=output_bound,
+        plain_result=plain_result,
         timeout_default_ms=(
             timeout_default_ms
             if timeout_default_ms is not None
@@ -701,6 +716,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.workspace.create",
         "Create a workspace credential.",
         ACT,
+        plain_result=PlainResult.WORKSPACE_CREDENTIAL,
     ),
     _admin(
         ("admin", "workspace", "list"),
@@ -708,6 +724,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "List workspaces.",
         OBS,
         output_bound=OutputBound.LIST,
+        plain_result=PlainResult.WORKSPACE_LIST,
     ),
     _admin(
         ("admin", "workspace", "rotate"),
@@ -715,6 +732,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Rotate a workspace credential.",
         ACT,
         arguments=(ID("workspace_id", "WORKSPACE_ID"),),
+        plain_result=PlainResult.WORKSPACE_CREDENTIAL,
     ),
     _admin(
         ("admin", "workspace", "close"),

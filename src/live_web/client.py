@@ -88,12 +88,12 @@ def _error_fields(message: Mapping[str, object]) -> tuple[str, str] | None:
 def _credential(path: Path) -> str:
     metadata = path.stat()
     if not stat.S_ISREG(metadata.st_mode):
-        raise RuntimeError("workspace credential path is not a regular file")
+        raise RuntimeError("credential path is not a regular file")
     if stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise RuntimeError("workspace credential file must have mode 0600")
+        raise RuntimeError("credential file must have mode 0600")
     value = path.read_text(encoding="utf-8").strip()
     if not value:
-        raise RuntimeError("workspace credential file is empty")
+        raise RuntimeError("credential file is empty")
     return value
 
 

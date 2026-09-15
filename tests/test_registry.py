@@ -12,6 +12,7 @@ from live_web.registry import (
     Gate,
     InputLane,
     OutputBound,
+    PlainResult,
 )
 
 WORKSPACE_SYNTAXES = {
@@ -229,11 +230,25 @@ class RegistryContractTests(unittest.TestCase):
 
     def test_plain_result_rendering_is_declared_in_the_registry(self) -> None:
         rendered = {
-            command.operation: command.plain_result_field
+            command.operation: (command.plain_result, command.plain_result_field)
             for command in REGISTRY
-            if command.plain_result_field is not None
+            if command.plain_result is not PlainResult.NONE
         }
-        self.assertEqual({"page.get_url": "url"}, rendered)
+        self.assertEqual(
+            {
+                "page.get_url": (PlainResult.FIELD, "url"),
+                "admin.workspace.create": (
+                    PlainResult.WORKSPACE_CREDENTIAL,
+                    None,
+                ),
+                "admin.workspace.list": (PlainResult.WORKSPACE_LIST, None),
+                "admin.workspace.rotate": (
+                    PlainResult.WORKSPACE_CREDENTIAL,
+                    None,
+                ),
+            },
+            rendered,
+        )
 
     def test_bounded_results_derive_full_from_declared_common_options(self) -> None:
         bounded = {

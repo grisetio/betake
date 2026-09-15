@@ -75,6 +75,22 @@ A structurally invalid hello or welcome is rejected as an `invalid_handshake` pr
 
 The broker checks the Unix peer UID and credential before returning `welcome`. Either failure returns the same `authentication_failed` connection error and closes. This code is not a stable operation error. Its detail does not identify which check failed.
 
+## Authority and workspace credentials
+
+The authenticated record determines the connection authority and workspace scope. A workspace credential can issue only workspace operations. An administrator credential can issue only administrator operations. A cross-authority request receives `unsupported_operation` after acceptance.
+
+`admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
+
+```json
+{"workspace_id":"workspace-example","principal":"principal-example","credential":"one-time-secret"}
+```
+
+The broker returns each credential only in that operation result. Persistent broker storage contains the immutable principal, workspace ID, and a bound verifier, never the credential. The active verifier survives broker restart. Rotation replaces it without a grace period.
+
+`admin.workspace.list` returns `{"workspaces":[{"workspace_id":"workspace-example","principal":"principal-example"}]}` and never returns a credential or verifier. `admin.workspace.close` requires `tabs` to be `close` or `release`, revokes the credential, completes that tab disposition, and returns `{"workspace_id":"workspace-example"}`. Unknown workspace IDs return `not_found`. Closed credentials return `authentication_failed`, including after broker restart.
+
+The `live-web` CLI checks for a controlling terminal before opening the socket for every administrator command. It exits locally with status 2 when no controlling terminal exists. Administrator help remains local and does not open a connection.
+
 ## Negotiation
 
 The broker selects the highest minor that both sides support under one shared major. A major mismatch or an empty minor intersection fails with a typed `incompatible_protocol` error before any request executes. Negotiation happens once, during the handshake.
@@ -94,7 +110,7 @@ After `welcome`, a command connection submits exactly one request. The shipped C
 
 `request_id` is a non-empty opaque string to the broker. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
 
-The broker validates the request envelope before accepting it. For a recognized workspace operation, it also validates the arguments against the registry. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
+The broker validates the request envelope before accepting it. For a recognized operation allowed by the authenticated authority, it also validates the arguments against the registry. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
 
 For a valid request, the broker confirms ownership before execution:
 
@@ -115,6 +131,8 @@ Failure carries a typed operation error:
 ```
 
 The broker closes this command connection after the terminal result.
+
+The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. Request status does not survive broker restart.
 
 ## Compatibility within major 1
 

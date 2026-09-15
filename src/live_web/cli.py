@@ -21,6 +21,7 @@ from .registry import (
     Audience,
     Command,
     Gate,
+    PlainResult,
 )
 
 
@@ -278,8 +279,29 @@ def _render_success(parsed: ParsedCommand, response: ClientResult, out: TextIO) 
             + "\n"
         )
         return
+    if parsed.command.plain_result is PlainResult.WORKSPACE_CREDENTIAL:
+        fields = ("workspace_id", "principal", "credential")
+        values = [response.result.get(field) for field in fields]
+        if not all(isinstance(value, str) for value in values):
+            raise RuntimeError("broker returned an invalid workspace credential result")
+        for field, value in zip(fields, values, strict=True):
+            out.write(f"{field}: {value}\n")
+        return
+    if parsed.command.plain_result is PlainResult.WORKSPACE_LIST:
+        workspaces = response.result.get("workspaces")
+        if not isinstance(workspaces, list):
+            raise RuntimeError("broker returned an invalid workspace list result")
+        for workspace in workspaces:
+            if not isinstance(workspace, Mapping):
+                raise RuntimeError("broker returned an invalid workspace list result")
+            workspace_id = workspace.get("workspace_id")
+            principal = workspace.get("principal")
+            if not isinstance(workspace_id, str) or not isinstance(principal, str):
+                raise RuntimeError("broker returned an invalid workspace list result")
+            out.write(f"{workspace_id}\t{principal}\n")
+        return
     field = parsed.command.plain_result_field
-    if field is not None:
+    if parsed.command.plain_result is PlainResult.FIELD and field is not None:
         value = response.result.get(field)
         if not isinstance(value, str):
             raise RuntimeError(f"broker returned an invalid {field.upper()} result")

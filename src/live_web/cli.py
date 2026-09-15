@@ -150,7 +150,7 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
         argument for argument in command.arguments if argument.is_option
     ]
     declared_options.extend(
-        COMMON_ARGUMENTS[option] for option in command.common_options
+        COMMON_ARGUMENTS[option] for option in command.accepted_common_options
     )
     option_by_flag = {
         flag: argument for argument in declared_options for flag in argument.flags

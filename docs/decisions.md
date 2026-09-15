@@ -159,7 +159,7 @@ Copy agent-browser's proven core grammar, not its product identity.
 - Name the managed command `live-web`. Do not shadow the upstream `agent-browser` binary or claim full compatibility.
 - Match agent-browser semantics exactly for implemented core commands: `open`, `read`, `snapshot`, refs, `click`, `fill`, `type`, `press`, `wait`, `get`, `find`, and owned-tab operations.
 - Keep snapshot and ref output familiar. Preserve concise plain-text output, JSON mode where useful, shell redirection, stable exit behavior, and typed recovery errors.
-- Omit startup, profile, session, daemon, installation, CDP, and browser-wide close commands. The broker and TUI own those operations.
+- Keep startup, profile, session, daemon, installation, CDP, and browser-wide operations out of the model-facing surface. The terminal-only `live-web admin` namespace owns supported administrator operations, and the broker enforces them.
 - Do not add a command under a familiar name with different semantics. Use a new explicit command when exact parity is impossible.
 - Put the complete common-path command reference in the live-web skill. Loading the skill must be enough to open, read, snapshot, act, wait, inspect, filter output, and manage owned tabs without first calling `--help`.
 - Do not instruct models to run `live-web --help` at startup. Help is a fallback for uncommon syntax or after a typed usage error.

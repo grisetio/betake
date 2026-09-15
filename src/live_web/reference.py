@@ -8,6 +8,7 @@ from .registry import (
     RECOVERY_ARGUMENTS,
     RECOVERY_RULES,
     REGISTRY,
+    ArgumentType,
     Audience,
     Command,
 )
@@ -21,7 +22,7 @@ def _invocation(command: Command, optional_arguments: Iterable[str] = ()) -> str
             continue
         if argument.is_option:
             parts.append(argument.flags[0])
-            if argument.kind.value != "boolean":
+            if argument.kind is not ArgumentType.BOOLEAN:
                 parts.append(argument.metavar or argument.name.upper())
         else:
             parts.append(argument.metavar or argument.name.upper())

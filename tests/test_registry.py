@@ -21,9 +21,9 @@ WORKSPACE_SYNTAXES = {
     "live-web reload",
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
-    "live-web find role ROLE [--name NAME]",
-    "live-web find label LABEL",
-    "live-web find text TEXT",
+    "live-web find role ROLE [--name NAME] [--full]",
+    "live-web find label LABEL [--full]",
+    "live-web find text TEXT [--full]",
     "live-web click @REF",
     "live-web hover @REF",
     "live-web check @REF",
@@ -38,10 +38,10 @@ WORKSPACE_SYNTAXES = {
     "live-web wait --text TEXT",
     "live-web get url",
     "live-web get title",
-    "live-web get text @REF",
+    "live-web get text @REF [--full]",
     "live-web get value @REF",
     "live-web get attribute @REF NAME",
-    "live-web tab list",
+    "live-web tab list [--full]",
     "live-web tab new [URL]",
     "live-web tab select TAB_ID",
     "live-web tab close TAB_ID",
@@ -56,16 +56,16 @@ ADMIN_SYNTAXES = {
     "live-web admin takeover begin",
     "live-web admin takeover release",
     "live-web admin workspace create",
-    "live-web admin workspace list",
+    "live-web admin workspace list [--full]",
     "live-web admin workspace rotate WORKSPACE_ID",
     "live-web admin workspace close WORKSPACE_ID --tabs close|release",
-    "live-web admin tab list",
+    "live-web admin tab list [--full]",
     "live-web admin tab claim TAB_ID WORKSPACE_ID",
     "live-web admin tab release TAB_ID",
     "live-web admin tab close TAB_ID",
-    "live-web admin request list",
+    "live-web admin request list [--full]",
     "live-web admin request status REQUEST_ID",
-    "live-web admin audit list",
+    "live-web admin audit list [--full]",
     "live-web admin login URL",
     "live-web admin cookies import SOURCE",
     "live-web admin identity reset",
@@ -191,7 +191,13 @@ class RegistryContractTests(unittest.TestCase):
         )
 
     def test_registry_declares_fixed_execution_timeout_defaults(self) -> None:
-        navigation = {"page.open", "page.back", "page.forward", "page.reload"}
+        navigation = {
+            "page.open",
+            "page.back",
+            "page.forward",
+            "page.reload",
+            "admin.login",
+        }
         waits = {"page.wait_ref", "page.wait_url", "page.wait_text"}
         for command in REGISTRY:
             with self.subTest(operation=command.operation):
@@ -230,9 +236,12 @@ class RegistryContractTests(unittest.TestCase):
         full = {
             command.operation
             for command in REGISTRY
-            if CommonOption.FULL in command.common_options
+            if CommonOption.FULL in command.accepted_common_options
         }
         self.assertEqual(bounded, full)
+        self.assertTrue(
+            all(CommonOption.FULL not in command.common_options for command in REGISTRY)
+        )
 
     def test_every_recovery_rule_uses_declared_registry_tags(self) -> None:
         target_tags = {tag for command in REGISTRY for tag in command.recovery_tags}

@@ -116,11 +116,9 @@ class GeneratedReferenceContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "command-reference.md"
             path.write_text("stale\n")
-            stdout = io.StringIO()
             stderr = io.StringIO()
-            status = generate_main(["--check", str(path)], stdout=stdout, stderr=stderr)
+            status = generate_main(["--check", str(path)], stderr=stderr)
         self.assertEqual(1, status)
-        self.assertEqual("", stdout.getvalue())
         self.assertIn("stale generated command reference", stderr.getvalue())
 
     def test_generator_writes_an_artifact_that_passes_freshness_check(self) -> None:

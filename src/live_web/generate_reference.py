@@ -31,7 +31,6 @@ def write_reference(path: Path = DEFAULT_REFERENCE) -> None:
 def main(
     argv: Sequence[str] | None = None,
     *,
-    stdout: TextIO | None = None,
     stderr: TextIO | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -43,7 +42,6 @@ def main(
         "--write", metavar="PATH", nargs="?", const=str(DEFAULT_REFERENCE)
     )
     namespace = parser.parse_args(argv)
-    _ = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
 
     if namespace.write is not None:

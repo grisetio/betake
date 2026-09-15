@@ -129,19 +129,21 @@ class Command:
     gates: frozenset[Gate]
     arguments: tuple[Argument, ...] = ()
     common_options: frozenset[CommonOption] = frozenset()
-    inline_options: frozenset[CommonOption] = frozenset()
     output_bound: OutputBound = OutputBound.NONE
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
 
     @property
+    def accepted_common_options(self) -> frozenset[CommonOption]:
+        if self.output_bound is OutputBound.NONE:
+            return self.common_options
+        return self.common_options | {CommonOption.FULL}
+
+    @property
     def syntax(self) -> str:
         arguments = list(self.arguments)
-        arguments.extend(
-            COMMON_ARGUMENTS[option]
-            for option in CommonOption
-            if option in self.inline_options
-        )
+        if CommonOption.FULL in self.accepted_common_options:
+            arguments.append(COMMON_ARGUMENTS[CommonOption.FULL])
         suffix = " ".join(argument.usage() for argument in arguments)
         command = "live-web " + " ".join(self.path)
         return f"{command} {suffix}" if suffix else command
@@ -150,7 +152,8 @@ class Command:
         common = " ".join(
             COMMON_ARGUMENTS[option].usage()
             for option in CommonOption
-            if option in self.common_options and option not in self.inline_options
+            if option in self.accepted_common_options
+            and option is not CommonOption.FULL
         )
         return f"{self.syntax} {common}" if common else self.syntax
 
@@ -198,14 +201,11 @@ def _workspace(
     *,
     arguments: tuple[Argument, ...] = (),
     common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
-    inline_options: frozenset[CommonOption] = frozenset(),
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
 ) -> Command:
-    if output_bound is not OutputBound.NONE:
-        common_options = common_options | {CommonOption.FULL}
     return Command(
         path=path,
         operation=operation,
@@ -217,7 +217,6 @@ def _workspace(
         gates=frozenset(),
         arguments=arguments,
         common_options=common_options,
-        inline_options=inline_options,
         output_bound=output_bound,
         timeout_default_ms=timeout_default_ms,
         recovery_tags=recovery_tags,
@@ -233,10 +232,8 @@ def _admin(
     arguments: tuple[Argument, ...] = (),
     gates: frozenset[Gate] = ADMIN_GATES,
     output_bound: OutputBound = OutputBound.NONE,
+    timeout_default_ms: int | None = None,
 ) -> Command:
-    common_options = ADMIN_OPTIONS
-    if output_bound is not OutputBound.NONE:
-        common_options = common_options | {CommonOption.FULL}
     return Command(
         path=path,
         operation=operation,
@@ -247,9 +244,13 @@ def _admin(
         input_lane=InputLane.NOT_REQUIRED,
         gates=gates,
         arguments=arguments,
-        common_options=common_options,
+        common_options=ADMIN_OPTIONS,
         output_bound=output_bound,
-        timeout_default_ms=10_000 if kind is CommandKind.ACTION else None,
+        timeout_default_ms=(
+            timeout_default_ms
+            if timeout_default_ms is not None
+            else 10_000 if kind is CommandKind.ACTION else None
+        ),
     )
 
 
@@ -293,7 +294,6 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Read rendered page text.",
         OBS,
         arguments=(REF(False),),
-        inline_options=frozenset({CommonOption.FULL}),
         output_bound=OutputBound.CONTENT,
         recovery_tags=frozenset({"scoped_read"}),
     ),
@@ -303,7 +303,6 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Take an accessibility snapshot.",
         OBS,
         arguments=(FLAG("interactive", "-i"), REF(False)),
-        inline_options=frozenset({CommonOption.FULL}),
         output_bound=OutputBound.CONTENT,
         recovery_tags=frozenset(
             {"fresh_snapshot", "interactive_snapshot", "scoped_snapshot"}
@@ -658,6 +657,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(Argument("url", ArgumentType.HTTPS_URL, "URL"),),
         gates=frozenset({Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL}),
+        timeout_default_ms=30_000,
     ),
     _admin(
         ("admin", "cookies", "import"),

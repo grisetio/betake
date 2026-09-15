@@ -5,24 +5,24 @@ from __future__ import annotations
 import os
 import socket
 import stat
-import struct
 import uuid
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
 from .protocol import (
-    MAX_FRAME_BYTES,
     Acceptance,
+    FrameDecoder,
     HandshakeResult,
+    ProtocolViolation,
     Request,
     TerminalResult,
-    decode_payload,
     encode_frame,
 )
 
-_LENGTH_PREFIX = struct.Struct(">I")
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 class SemanticCommand(Protocol):
@@ -51,21 +51,21 @@ class ClientOperationError(Exception):
         self.request_id = request_id
 
 
-def _receive_exact(connection: socket.socket, length: int) -> bytes:
-    chunks = bytearray()
-    while len(chunks) < length:
-        chunk = connection.recv(length - len(chunks))
-        if not chunk:
-            raise RuntimeError("broker closed the connection")
-        chunks.extend(chunk)
-    return bytes(chunks)
+class _MessageReceiver:
+    """Adapt blocking socket reads to the protocol's streaming decoder."""
 
+    def __init__(self, connection: socket.socket) -> None:
+        self._connection = connection
+        self._decoder = FrameDecoder()
+        self._messages: deque[dict[str, object]] = deque()
 
-def _receive_message(connection: socket.socket) -> dict[str, object]:
-    (length,) = _LENGTH_PREFIX.unpack(_receive_exact(connection, _LENGTH_PREFIX.size))
-    if length > MAX_FRAME_BYTES:
-        raise RuntimeError("broker sent an oversized frame")
-    return decode_payload(_receive_exact(connection, length))
+    def receive(self) -> dict[str, object]:
+        while not self._messages:
+            data = self._connection.recv(_READ_CHUNK_BYTES)
+            if not data:
+                raise RuntimeError("broker closed the connection")
+            self._messages.extend(self._decoder.feed(data))
+        return self._messages.popleft()
 
 
 def _send_message(connection: socket.socket, message: Mapping[str, object]) -> None:
@@ -110,43 +110,51 @@ def dispatch(command: SemanticCommand) -> ClientResult:
     request_id = str(uuid.uuid4())
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.connect(socket_value)
-        _send_message(
-            connection,
-            {
-                "type": "hello",
-                "protocol": {"major": 1, "minors": [0]},
-                "role": "command",
-                "credential": _credential(Path(credential_value)),
-                "client": "live-web",
-            },
-        )
-        welcome = _receive_message(connection)
-        error = _error_fields(welcome)
-        if error is not None:
-            raise ClientOperationError(*error)
-        HandshakeResult.parse(welcome)
-
-        _send_message(
-            connection,
-            Request(request_id, command.operation, command.arguments).to_message(),
-        )
-        accepted_message = _receive_message(connection)
-        error = _error_fields(accepted_message)
-        if error is not None:
-            raise ClientOperationError(*error, request_id=request_id)
-        accepted = Acceptance.parse(accepted_message)
-        if accepted.request_id != request_id:
-            raise RuntimeError("broker accepted a different request")
-
-        terminal_message = _receive_message(connection)
-        error = _error_fields(terminal_message)
-        if error is not None:
-            raise ClientOperationError(*error, request_id=request_id)
-        terminal = TerminalResult.parse(terminal_message)
-        if terminal.request_id != request_id:
-            raise RuntimeError("broker returned a different request")
-        if terminal.error is not None:
-            raise ClientOperationError(
-                terminal.error.code, terminal.error.detail, request_id
+        receiver = _MessageReceiver(connection)
+        try:
+            _send_message(
+                connection,
+                {
+                    "type": "hello",
+                    "protocol": {"major": 1, "minors": [0]},
+                    "role": "command",
+                    "credential": _credential(Path(credential_value)),
+                    "client": "live-web",
+                },
             )
-        return ClientResult(request_id, cast("Mapping[str, object]", terminal.result))
+            welcome = receiver.receive()
+            error = _error_fields(welcome)
+            if error is not None:
+                raise ClientOperationError(*error)
+            HandshakeResult.parse(welcome)
+
+            _send_message(
+                connection,
+                Request(request_id, command.operation, command.arguments).to_message(),
+            )
+            accepted_message = receiver.receive()
+            error = _error_fields(accepted_message)
+            if error is not None:
+                raise ClientOperationError(*error, request_id=request_id)
+            accepted = Acceptance.parse(accepted_message)
+            if accepted.request_id != request_id:
+                raise RuntimeError("broker accepted a different request")
+
+            terminal_message = receiver.receive()
+            error = _error_fields(terminal_message)
+            if error is not None:
+                raise ClientOperationError(*error, request_id=request_id)
+            terminal = TerminalResult.parse(terminal_message)
+            if terminal.request_id != request_id:
+                raise RuntimeError("broker returned a different request")
+            if terminal.error is not None:
+                raise ClientOperationError(
+                    terminal.error.code, terminal.error.detail, request_id
+                )
+            return ClientResult(
+                request_id, cast("Mapping[str, object]", terminal.result)
+            )
+        except ProtocolViolation as error:
+            raise MalformedBrokerResponse(
+                f"broker sent an invalid protocol message: {error}"
+            ) from error

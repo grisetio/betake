@@ -8,8 +8,8 @@ import hashlib
 import hmac
 import os
 import socket
-import struct
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,22 +18,27 @@ from typing import cast
 from .driver import SemanticDriver
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
-    MAX_FRAME_BYTES,
     Acceptance,
     ConnectionRole,
+    FrameDecoder,
     Handshake,
     ProtocolError,
     ProtocolViolation,
     Request,
     TerminalResult,
-    decode_payload,
     encode_frame,
     ensure_operation_available,
     negotiate_handshake,
 )
-from .registry import REGISTRY, Authority
+from .protocol.errors import (
+    AUTHENTICATION_FAILED,
+    INVALID_HANDSHAKE,
+    UNSUPPORTED_OPERATION,
+)
+from .protocol.requests import INVALID_REQUEST
+from .registry import REGISTRY, Authority, Command
 
-_LENGTH_PREFIX = struct.Struct(">I")
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 def _credential_digest(principal: str, workspace_id: str, credential: str) -> bytes:
@@ -83,15 +88,21 @@ def _peer_effective_uid(connection: socket.socket) -> int:
     return uid.value
 
 
-async def _read_message(reader: asyncio.StreamReader) -> dict[str, object]:
-    prefix = await reader.readexactly(_LENGTH_PREFIX.size)
-    (length,) = _LENGTH_PREFIX.unpack(prefix)
-    if length > MAX_FRAME_BYTES:
-        raise ProtocolViolation(
-            "frame_too_large",
-            f"declared frame of {length} bytes exceeds the {MAX_FRAME_BYTES}-byte limit",
-        )
-    return decode_payload(await reader.readexactly(length))
+class _AsyncMessageReader:
+    """Adapt an asyncio byte stream to the protocol's streaming decoder."""
+
+    def __init__(self, reader: asyncio.StreamReader) -> None:
+        self._reader = reader
+        self._decoder = FrameDecoder()
+        self._messages: deque[dict[str, object]] = deque()
+
+    async def receive(self) -> dict[str, object]:
+        while not self._messages:
+            data = await self._reader.read(_READ_CHUNK_BYTES)
+            if not data:
+                raise asyncio.IncompleteReadError(b"", 1)
+            self._messages.extend(self._decoder.feed(data))
+        return self._messages.popleft()
 
 
 async def _send_message(
@@ -147,16 +158,10 @@ class Broker:
         return match
 
     async def _reject(self, writer: asyncio.StreamWriter) -> None:
-        await _send_message(
-            writer,
-            {
-                "type": "error",
-                "error": {
-                    "code": "authentication_failed",
-                    "detail": "peer or credential was not accepted",
-                },
-            },
+        error = ProtocolError(
+            AUTHENTICATION_FAILED, "peer or credential was not accepted"
         )
+        await _send_message(writer, error.to_message())
 
     async def _handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -171,14 +176,15 @@ class Broker:
                 await self._reject(writer)
                 return
 
-            handshake = Handshake.parse(await _read_message(reader))
+            messages = _AsyncMessageReader(reader)
+            handshake = Handshake.parse(await messages.receive())
             credential = self._authenticate(handshake.credential)
             if credential is None:
                 await self._reject(writer)
                 return
             if handshake.role is not ConnectionRole.COMMAND:
                 raise ProtocolViolation(
-                    "invalid_handshake",
+                    INVALID_HANDSHAKE,
                     "this broker path requires a command connection",
                 )
             version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
@@ -194,7 +200,13 @@ class Broker:
                 },
             )
 
-            request = Request.parse(await _read_message(reader))
+            request = Request.parse(await messages.receive())
+            command = self._workspace_command(request.operation)
+            if command is not None:
+                try:
+                    command.validate_wire_arguments(request.arguments)
+                except ValueError as error:
+                    raise ProtocolViolation(INVALID_REQUEST, str(error)) from error
             await _send_message(writer, Acceptance(request.request_id).to_message())
             try:
                 ensure_operation_available(request.operation, version.minor)
@@ -214,44 +226,30 @@ class Broker:
             writer.close()
             await writer.wait_closed()
 
+    @staticmethod
+    def _workspace_command(operation: str) -> Command | None:
+        return next(
+            (
+                candidate
+                for candidate in REGISTRY
+                if candidate.operation == operation
+                and candidate.authority is Authority.WORKSPACE
+            ),
+            None,
+        )
+
     async def _execute(
         self, operation: str, arguments: Mapping[str, object]
     ) -> Mapping[str, object]:
-        command = next(
-            (candidate for candidate in REGISTRY if candidate.operation == operation),
-            None,
-        )
-        if command is None or command.authority is not Authority.WORKSPACE:
+        command = self._workspace_command(operation)
+        if command is None:
             raise ProtocolError(
-                "unsupported_operation", f"operation {operation!r} is unavailable"
+                UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
         if operation != "page.get_url":
             raise ProtocolError(
-                "unsupported_operation", f"operation {operation!r} is not implemented"
+                UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"
             )
 
         tab_id = arguments.get("tab_id")
-        if tab_id is not None and not isinstance(tab_id, str):
-            raise ProtocolViolation("invalid_request", "tab_id must be a string")
-        queue_timeout = arguments.get("queue_timeout_ms")
-        if (
-            isinstance(queue_timeout, bool)
-            or not isinstance(queue_timeout, int)
-            or queue_timeout <= 0
-        ):
-            raise ProtocolViolation(
-                "invalid_request", "queue_timeout_ms must be a positive integer"
-            )
-        unknown = set(arguments) - {"tab_id", "timeout_ms", "queue_timeout_ms"}
-        if unknown:
-            raise ProtocolViolation(
-                "invalid_request", f"unknown arguments: {', '.join(sorted(unknown))}"
-            )
-        timeout = arguments.get("timeout_ms")
-        if timeout is not None and (
-            isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0
-        ):
-            raise ProtocolViolation(
-                "invalid_request", "timeout_ms must be a positive integer"
-            )
-        return {"url": await self._driver.get_url(tab_id)}
+        return {"url": await self._driver.get_url(cast("str | None", tab_id))}

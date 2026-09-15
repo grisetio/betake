@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from live_web import registry
 from live_web.protocol import (
     MAX_FRAME_BYTES,
     PROTOCOL_MAJOR,
@@ -152,6 +153,40 @@ class ProtocolFixtureTests(unittest.TestCase):
                     TerminalResult.parse(message)
 
         self.assertEqual({"request", "accepted", "result"}, seen)
+
+    def test_request_rejection_fixtures_replay_before_acceptance(self) -> None:
+        seen = 0
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "request-rejection":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                seen += 1
+                request_fixture = fixture["request"]
+                request_frame = bytes.fromhex(request_fixture["bytes_hex"])
+                request_message = decode_frame(request_frame)
+                self.assertEqual(request_fixture["message"], request_message)
+                self.assertEqual(request_frame, encode_frame(request_message))
+                request = Request.parse(request_message)
+                command = next(
+                    command
+                    for command in registry.REGISTRY
+                    if command.operation == request.operation
+                )
+                with self.assertRaises(ValueError):
+                    command.validate_wire_arguments(request.arguments)
+
+                response_fixture = fixture["response"]
+                response_frame = bytes.fromhex(response_fixture["bytes_hex"])
+                response_message = decode_frame(response_frame)
+                self.assertEqual(response_fixture["message"], response_message)
+                self.assertEqual(response_frame, encode_frame(response_message))
+                self.assertEqual("error", response_message["type"])
+                error = response_message["error"]
+                self.assertEqual("protocol_violation", error["code"])  # type: ignore[index]
+                self.assertTrue(error["detail"].startswith("invalid_request: "))  # type: ignore[index]
+
+        self.assertEqual(1, seen)
 
     def test_operation_fixtures_match_availability_contract(self) -> None:
         for path in fixture_files():

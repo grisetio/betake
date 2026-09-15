@@ -6,9 +6,16 @@ policy metadata attached to each semantic operation.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
+from urllib.parse import urlsplit
+
+_DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
+_REF = re.compile(r"@e[1-9]\d*")
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
 
 class Audience(Enum):
@@ -88,6 +95,103 @@ class Argument:
         value = self.metavar or self.name.upper()
         return value if self.required else f"[{value}]"
 
+    def parse_cli_value(self, value: str) -> object:
+        """Parse one shell argument according to this declaration."""
+
+        label = self.metavar or self.name.upper()
+        if self.kind is ArgumentType.TEXT:
+            return value
+        if self.kind is ArgumentType.REF:
+            if not _REF.fullmatch(value):
+                raise ValueError(f"{label} must be a broker ref such as @e1")
+            return value
+        if self.kind in {ArgumentType.URL, ArgumentType.HTTPS_URL}:
+            _validate_url(self, value)
+            return value
+        if self.kind is ArgumentType.IDENTIFIER:
+            if not _IDENTIFIER.fullmatch(value):
+                raise ValueError(f"{label} is not a valid identifier")
+            return value
+        if self.kind is ArgumentType.POSITIVE_INTEGER:
+            try:
+                number = int(value, 10)
+            except ValueError as error:
+                raise ValueError(f"{label} must be a positive integer") from error
+            if number <= 0:
+                raise ValueError(f"{label} must be a positive integer")
+            return number
+        if self.kind is ArgumentType.DURATION:
+            match = _DURATION.fullmatch(value)
+            if not match:
+                raise ValueError(
+                    f"{label} must be a positive duration with ms, s, m, or h units"
+                )
+            number = float(match.group("number"))
+            multiplier = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}[
+                match.group("unit")
+            ]
+            milliseconds = number * multiplier
+            if milliseconds < 1 or not milliseconds.is_integer():
+                raise ValueError(f"{label} must resolve to whole positive milliseconds")
+            return int(milliseconds)
+        if self.kind is ArgumentType.CHOICE:
+            if value not in self.choices:
+                raise ValueError(f"{label} must be one of: {', '.join(self.choices)}")
+            return value
+        raise ValueError(f"unsupported argument type: {self.kind.value}")
+
+    def validate_wire_value(self, value: object) -> None:
+        """Validate one decoded JSON value against this declaration."""
+
+        label = self.name
+        if self.kind is ArgumentType.TEXT:
+            valid = isinstance(value, str)
+        elif self.kind is ArgumentType.REF:
+            valid = isinstance(value, str) and _REF.fullmatch(value) is not None
+        elif self.kind in {ArgumentType.URL, ArgumentType.HTTPS_URL}:
+            if not isinstance(value, str):
+                valid = False
+            else:
+                try:
+                    _validate_url(self, value)
+                except ValueError:
+                    valid = False
+                else:
+                    valid = True
+        elif self.kind is ArgumentType.IDENTIFIER:
+            valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
+        elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
+            valid = not isinstance(value, bool) and isinstance(value, int) and value > 0
+        elif self.kind is ArgumentType.CHOICE:
+            valid = isinstance(value, str) and value in self.choices
+        elif self.kind is ArgumentType.BOOLEAN:
+            valid = isinstance(value, bool)
+        else:
+            valid = False
+        if not valid:
+            raise ValueError(f"{label} has an invalid {self.kind.value} value")
+
+
+def _validate_url(argument: Argument, value: str) -> None:
+    allowed = (
+        {"https"} if argument.kind is ArgumentType.HTTPS_URL else {"http", "https"}
+    )
+    schemes = "HTTPS" if argument.kind is ArgumentType.HTTPS_URL else "HTTP or HTTPS"
+    label = argument.metavar or argument.name.upper()
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        _port = parsed.port
+    except ValueError as error:
+        raise ValueError(f"{label} must be an absolute {schemes} URL") from error
+    if (
+        parsed.scheme.lower() not in allowed
+        or not parsed.netloc
+        or hostname is None
+        or any(character.isspace() for character in value)
+    ):
+        raise ValueError(f"{label} must be an absolute {schemes} URL")
+
 
 COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
     CommonOption.TAB: Argument(
@@ -130,6 +234,7 @@ class Command:
     arguments: tuple[Argument, ...] = ()
     declared_common_options: frozenset[CommonOption] = frozenset()
     output_bound: OutputBound = OutputBound.NONE
+    plain_result_field: str | None = None
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
 
@@ -156,6 +261,29 @@ class Command:
             and option is not CommonOption.FULL
         )
         return f"{self.syntax} {common}" if common else self.syntax
+
+    def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
+        """Validate decoded protocol arguments from this registry declaration."""
+
+        declared = list(self.arguments)
+        declared.extend(
+            COMMON_ARGUMENTS[option]
+            for option in self.accepted_common_options
+            if option is not CommonOption.JSON
+        )
+        by_name = {argument.name: argument for argument in declared}
+        unknown = set(values) - set(by_name)
+        if unknown:
+            raise ValueError(f"unknown arguments: {', '.join(sorted(unknown))}")
+        missing = [
+            argument.name
+            for argument in declared
+            if argument.required and argument.name not in values
+        ]
+        if missing:
+            raise ValueError(f"missing required arguments: {', '.join(missing)}")
+        for name, value in values.items():
+            by_name[name].validate_wire_value(value)
 
 
 REF = lambda required=True: Argument("ref", ArgumentType.REF, "@REF", required=required)
@@ -203,6 +331,7 @@ def _workspace(
     declared_common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
+    plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
 ) -> Command:
@@ -218,6 +347,7 @@ def _workspace(
         arguments=arguments,
         declared_common_options=declared_common_options,
         output_bound=output_bound,
+        plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
         recovery_tags=recovery_tags,
     )
@@ -249,7 +379,9 @@ def _admin(
         timeout_default_ms=(
             timeout_default_ms
             if timeout_default_ms is not None
-            else 10_000 if kind is CommandKind.ACTION else None
+            else 10_000
+            if kind is CommandKind.ACTION
+            else None
         ),
     )
 
@@ -465,6 +597,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.get_url",
         "Get the current URL.",
         OBS,
+        plain_result_field="url",
         recovery_tags=frozenset({"confirm_url"}),
     ),
     _workspace(("get", "title"), "page.get_title", "Get the current title.", OBS),

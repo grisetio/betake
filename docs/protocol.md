@@ -32,7 +32,7 @@ On rejection the connection sends one typed error frame and closes. The connecti
 {"type":"error","error":{"code":"protocol_violation","detail":"invalid_utf8: payload is not valid UTF-8"}}
 ```
 
-The `detail` starts with one of these violation reasons: `invalid_utf8`, `duplicate_key`, `non_finite_number`, `malformed_json`, `malformed_frame`, `not_an_object`, `frame_too_large`, `invalid_handshake`. `malformed_frame` covers an incomplete prefix or a byte-count mismatch. Reasons are diagnostic text, not a stable contract; parse the `code`.
+The `detail` starts with one of these violation reasons: `invalid_utf8`, `duplicate_key`, `non_finite_number`, `malformed_json`, `malformed_frame`, `not_an_object`, `frame_too_large`, `invalid_handshake`, `invalid_request`. `malformed_frame` covers an incomplete prefix or a byte-count mismatch. Reasons are diagnostic text, not a stable contract; parse the `code`.
 
 ## Connection roles
 
@@ -94,7 +94,9 @@ After `welcome`, a command connection submits exactly one request. The shipped C
 
 `request_id` is a non-empty opaque string to the broker. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
 
-The broker confirms ownership of the submitted request before execution:
+The broker validates the request envelope before accepting it. For a recognized workspace operation, it also validates the arguments against the registry. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
+
+For a valid request, the broker confirms ownership before execution:
 
 ```json
 {"type":"accepted","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1"}
@@ -112,7 +114,7 @@ Failure carries a typed operation error:
 {"type":"result","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1","status":"failed","error":{"code":"not_found","detail":"tab was not found"}}
 ```
 
-The broker closes this command connection after the terminal result. A malformed request is a `protocol_violation` whose detail starts with `invalid_request`.
+The broker closes this command connection after the terminal result.
 
 ## Compatibility within major 1
 
@@ -153,7 +155,8 @@ Operation errors are delivered in a failed terminal result. The error fixtures a
 - `negotiation`: a client range and a broker range with the selected version or the expected `incompatible_protocol` failure. Broker ranges in these vectors describe the ranges being negotiated, not today's shipped minor set.
 - `error-code`: one stable code with an example typed error frame.
 - `operation`: an operation name and negotiated minor with `available` or `unsupported_operation`.
-- `request-lifecycle`: one request, acceptance, succeeded result, or failed result with exact frame bytes.
+- `request-lifecycle`: one valid request, acceptance, succeeded result, or failed result with exact frame bytes.
+- `request-rejection`: one malformed request and its pre-acceptance `protocol_violation` response with exact frame bytes.
 
 Replay means: decode `bytes_hex` and compare against the recorded message, or assert the rejection. The retained set must keep replaying against every future v1.x implementation.
 

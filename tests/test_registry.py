@@ -227,6 +227,14 @@ class RegistryContractTests(unittest.TestCase):
             lane_operations,
         )
 
+    def test_plain_result_rendering_is_declared_in_the_registry(self) -> None:
+        rendered = {
+            command.operation: command.plain_result_field
+            for command in REGISTRY
+            if command.plain_result_field is not None
+        }
+        self.assertEqual({"page.get_url": "url"}, rendered)
+
     def test_bounded_results_derive_full_from_declared_common_options(self) -> None:
         bounded = {
             command.operation

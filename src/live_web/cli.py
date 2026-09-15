@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TextIO
-from urllib.parse import urlsplit
 
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
@@ -24,10 +22,6 @@ from .registry import (
     Command,
     Gate,
 )
-
-_DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
-_REF = re.compile(r"@e[1-9]\d*")
-_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 
 
 class OperationError(Exception):
@@ -51,75 +45,6 @@ class ParsedCommand:
         return self.command.operation
 
 
-def _typed_value(argument: Argument, value: str) -> object:
-    if argument.kind is ArgumentType.TEXT:
-        return value
-    if argument.kind is ArgumentType.REF:
-        if not _REF.fullmatch(value):
-            raise ValueError(f"{argument.metavar} must be a broker ref such as @e1")
-        return value
-    if argument.kind in {ArgumentType.URL, ArgumentType.HTTPS_URL}:
-        allowed = (
-            {"https"} if argument.kind is ArgumentType.HTTPS_URL else {"http", "https"}
-        )
-        schemes = (
-            "HTTPS" if argument.kind is ArgumentType.HTTPS_URL else "HTTP or HTTPS"
-        )
-        try:
-            parsed = urlsplit(value)
-            hostname = parsed.hostname
-            _port = parsed.port
-        except ValueError as error:
-            raise ValueError(
-                f"{argument.metavar} must be an absolute {schemes} URL"
-            ) from error
-        if (
-            parsed.scheme.lower() not in allowed
-            or not parsed.netloc
-            or hostname is None
-            or any(character.isspace() for character in value)
-        ):
-            raise ValueError(f"{argument.metavar} must be an absolute {schemes} URL")
-        return value
-    if argument.kind is ArgumentType.IDENTIFIER:
-        if not _IDENTIFIER.fullmatch(value):
-            raise ValueError(f"{argument.metavar} is not a valid identifier")
-        return value
-    if argument.kind is ArgumentType.POSITIVE_INTEGER:
-        try:
-            number = int(value, 10)
-        except ValueError as error:
-            raise ValueError(
-                f"{argument.metavar} must be a positive integer"
-            ) from error
-        if number <= 0:
-            raise ValueError(f"{argument.metavar} must be a positive integer")
-        return number
-    if argument.kind is ArgumentType.DURATION:
-        match = _DURATION.fullmatch(value)
-        if not match:
-            raise ValueError(
-                f"{argument.metavar} must be a positive duration with ms, s, m, or h units"
-            )
-        number = float(match.group("number"))
-        multiplier = {"ms": 1, "s": 1_000, "m": 60_000, "h": 3_600_000}[
-            match.group("unit")
-        ]
-        milliseconds = number * multiplier
-        if milliseconds < 1 or not milliseconds.is_integer():
-            raise ValueError(
-                f"{argument.metavar} must resolve to whole positive milliseconds"
-            )
-        return int(milliseconds)
-    if argument.kind is ArgumentType.CHOICE:
-        if value not in argument.choices:
-            raise ValueError(
-                f"{argument.metavar} must be one of: {', '.join(argument.choices)}"
-            )
-        return value
-    raise ValueError(f"unsupported argument type: {argument.kind.value}")
-
-
 def _parse_positionals(
     arguments: Sequence[Argument], raw_values: Sequence[str]
 ) -> dict[str, object]:
@@ -133,7 +58,7 @@ def _parse_positionals(
         argument = arguments[argument_index]
         if value_index < len(raw_values):
             try:
-                value = _typed_value(argument, raw_values[value_index])
+                value = argument.parse_cli_value(raw_values[value_index])
             except ValueError:
                 pass
             else:
@@ -210,7 +135,7 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
             values[argument.name] = (
                 True
                 if argument.kind is ArgumentType.BOOLEAN
-                else _typed_value(argument, str(raw))
+                else argument.parse_cli_value(str(raw))
             )
         elif argument.required:
             raise ValueError(f"required option missing: {argument.flags[0]}")
@@ -353,11 +278,12 @@ def _render_success(parsed: ParsedCommand, response: ClientResult, out: TextIO) 
             + "\n"
         )
         return
-    if parsed.operation == "page.get_url":
-        url = response.result.get("url")
-        if not isinstance(url, str):
-            raise RuntimeError("broker returned an invalid URL result")
-        out.write(url + "\n")
+    field = parsed.command.plain_result_field
+    if field is not None:
+        value = response.result.get(field)
+        if not isinstance(value, str):
+            raise RuntimeError(f"broker returned an invalid {field.upper()} result")
+        out.write(value + "\n")
 
 
 def _render_failure(

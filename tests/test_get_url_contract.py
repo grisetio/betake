@@ -21,6 +21,20 @@ from live_web.protocol import ProtocolError, decode_payload, encode_frame
 _LENGTH_PREFIX = struct.Struct(">I")
 
 
+def receive_message(connection: socket.socket) -> dict[str, object]:
+    prefix = connection.recv(_LENGTH_PREFIX.size)
+    if len(prefix) != _LENGTH_PREFIX.size:
+        raise RuntimeError("connection closed before the frame prefix")
+    (length,) = _LENGTH_PREFIX.unpack(prefix)
+    payload = bytearray()
+    while len(payload) < length:
+        chunk = connection.recv(length - len(payload))
+        if not chunk:
+            raise RuntimeError("connection closed before the frame payload")
+        payload.extend(chunk)
+    return decode_payload(bytes(payload))
+
+
 class FakeDriver:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -31,6 +45,41 @@ class FakeDriver:
         if tab_id == "missing-tab":
             raise ProtocolError("not_found", "tab was not found")
         return self.url
+
+
+class SingleReplyBroker:
+    def __init__(self, socket_path: Path, reply: dict[str, object]) -> None:
+        self.socket_path = socket_path
+        self.reply = reply
+        self.listener: socket.socket | None = None
+        self.error: Exception | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        assert self.listener is not None
+        try:
+            connection, _ = self.listener.accept()
+            with connection:
+                receive_message(connection)
+                connection.sendall(encode_frame(self.reply))
+        except (AssertionError, OSError, RuntimeError) as error:
+            self.error = error
+
+    def __enter__(self) -> Self:
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(str(self.socket_path))
+        self.listener.listen()
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        assert self.listener is not None
+        self.listener.close()
+        self.thread.join(5)
+        if self.thread.is_alive():
+            raise RuntimeError("reply broker did not stop")
+        if self.error is not None:
+            raise self.error
 
 
 class RunningBroker:
@@ -142,6 +191,25 @@ class GetUrlContractTests(unittest.TestCase):
             self.assertNotEqual(first_id, second_id)
             self.assertEqual(["tab-7", None], driver.tab_ids)
 
+    def test_invalid_broker_frame_has_a_clean_cli_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.seed_credential(root)
+
+            results: list[subprocess.CompletedProcess[str]] = []
+            for arguments in (("get", "url"), ("get", "url", "--json")):
+                with SingleReplyBroker(root / "broker.sock", {"type": "welcome"}):
+                    results.append(self.run_cli(root, *arguments))
+                (root / "broker.sock").unlink()
+
+            for completed in results:
+                with self.subTest(arguments=completed.args):
+                    self.assertEqual(1, completed.returncode)
+                    self.assertEqual("", completed.stdout)
+                    self.assertTrue(completed.stderr.startswith("live-web: "))
+                    self.assertIn("invalid_handshake", completed.stderr)
+                    self.assertNotIn("Traceback", completed.stderr)
+
     def test_typed_failure_uses_the_selected_output_channel_and_exit_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -167,16 +235,50 @@ class GetUrlContractTests(unittest.TestCase):
             )
             self.assertEqual(4, uuid.UUID(output["request_id"]).version)
 
-    def test_wrong_uid_and_wrong_credential_are_rejected(self) -> None:
-        def receive(connection: socket.socket) -> dict[str, object]:
-            prefix = connection.recv(_LENGTH_PREFIX.size)
-            self.assertEqual(_LENGTH_PREFIX.size, len(prefix))
-            (length,) = _LENGTH_PREFIX.unpack(prefix)
-            payload = bytearray()
-            while len(payload) < length:
-                payload.extend(connection.recv(length - len(payload)))
-            return decode_payload(bytes(payload))
+    def test_invalid_registry_argument_is_rejected_before_acceptance(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver("https://example.test/fake-tab")
+            with (
+                RunningBroker(self.broker(root, driver)),
+                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
+            ):
+                connection.settimeout(2)
+                connection.connect(str(root / "broker.sock"))
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "hello",
+                            "protocol": {"major": 1, "minors": [0]},
+                            "role": "command",
+                            "credential": self.credential,
+                        }
+                    )
+                )
+                self.assertEqual("welcome", receive_message(connection)["type"])
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "request",
+                            "request_id": "request-invalid-tab",
+                            "operation": "page.get_url",
+                            "arguments": {
+                                "tab_id": "",
+                                "queue_timeout_ms": 120_000,
+                            },
+                        }
+                    )
+                )
 
+                rejected = receive_message(connection)
+                self.assertEqual(b"", connection.recv(1))
+
+            self.assertEqual("error", rejected["type"])
+            self.assertEqual("protocol_violation", rejected["error"]["code"])  # type: ignore[index]
+            self.assertIn("invalid_request", rejected["error"]["detail"])  # type: ignore[index]
+            self.assertEqual([], driver.tab_ids)
+
+    def test_wrong_uid_and_wrong_credential_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver("https://example.test/fake-tab")
@@ -196,7 +298,7 @@ class GetUrlContractTests(unittest.TestCase):
                         }
                     )
                 )
-                wrong_credential = receive(connection)
+                wrong_credential = receive_message(connection)
                 self.assertEqual(b"", connection.recv(1))
 
             wrong_uid_root = root / "wrong-uid"
@@ -211,7 +313,7 @@ class GetUrlContractTests(unittest.TestCase):
             ):
                 connection.settimeout(2)
                 connection.connect(str(wrong_uid_root / "broker.sock"))
-                rejected_uid = receive(connection)
+                rejected_uid = receive_message(connection)
                 self.assertEqual(b"", connection.recv(1))
 
         expected = {

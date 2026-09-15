@@ -54,6 +54,7 @@
     "v1.0/operations/shipped-operation-available.json",
     "v1.0/requests/accepted.json",
     "v1.0/requests/failed.json",
+    "v1.0/requests/invalid-arguments.json",
     "v1.0/requests/request.json",
     "v1.0/requests/succeeded.json"
   ]

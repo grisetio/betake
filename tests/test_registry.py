@@ -227,7 +227,7 @@ class RegistryContractTests(unittest.TestCase):
             lane_operations,
         )
 
-    def test_bounded_results_accept_the_single_shared_full_option(self) -> None:
+    def test_bounded_results_derive_full_from_declared_common_options(self) -> None:
         bounded = {
             command.operation
             for command in REGISTRY
@@ -240,7 +240,10 @@ class RegistryContractTests(unittest.TestCase):
         }
         self.assertEqual(bounded, full)
         self.assertTrue(
-            all(CommonOption.FULL not in command.common_options for command in REGISTRY)
+            all(
+                CommonOption.FULL not in command.declared_common_options
+                for command in REGISTRY
+            )
         )
 
     def test_every_recovery_rule_uses_declared_registry_tags(self) -> None:

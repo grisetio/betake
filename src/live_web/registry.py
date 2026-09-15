@@ -128,7 +128,7 @@ class Command:
     input_lane: InputLane
     gates: frozenset[Gate]
     arguments: tuple[Argument, ...] = ()
-    common_options: frozenset[CommonOption] = frozenset()
+    declared_common_options: frozenset[CommonOption] = frozenset()
     output_bound: OutputBound = OutputBound.NONE
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
@@ -136,8 +136,8 @@ class Command:
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
         if self.output_bound is OutputBound.NONE:
-            return self.common_options
-        return self.common_options | {CommonOption.FULL}
+            return self.declared_common_options
+        return self.declared_common_options | {CommonOption.FULL}
 
     @property
     def syntax(self) -> str:
@@ -200,7 +200,7 @@ def _workspace(
     kind: CommandKind,
     *,
     arguments: tuple[Argument, ...] = (),
-    common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
+    declared_common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
     timeout_default_ms: int | None = None,
@@ -216,7 +216,7 @@ def _workspace(
         input_lane=input_lane,
         gates=frozenset(),
         arguments=arguments,
-        common_options=common_options,
+        declared_common_options=declared_common_options,
         output_bound=output_bound,
         timeout_default_ms=timeout_default_ms,
         recovery_tags=recovery_tags,
@@ -244,7 +244,7 @@ def _admin(
         input_lane=InputLane.NOT_REQUIRED,
         gates=gates,
         arguments=arguments,
-        common_options=ADMIN_OPTIONS,
+        declared_common_options=ADMIN_OPTIONS,
         output_bound=output_bound,
         timeout_default_ms=(
             timeout_default_ms
@@ -495,7 +495,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "tab.list",
         "List owned tabs.",
         OBS,
-        common_options=NO_TAB_OPTIONS,
+        declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
     ),
     _workspace(
@@ -504,7 +504,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Create an owned tab.",
         ACT,
         arguments=(URL(False),),
-        common_options=NO_TAB_OPTIONS,
+        declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
     ),
     _workspace(
@@ -513,7 +513,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Select the workspace's current tab.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
-        common_options=NO_TAB_OPTIONS,
+        declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
     ),
     _workspace(
@@ -522,7 +522,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Close an owned tab.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
-        common_options=NO_TAB_OPTIONS,
+        declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
     ),
     _workspace(
@@ -531,7 +531,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Get one request's terminal state.",
         OBS,
         arguments=(ID("request_id", "REQUEST_ID"),),
-        common_options=STATUS_OPTIONS,
+        declared_common_options=STATUS_OPTIONS,
         recovery_tags=frozenset({"request_status"}),
     ),
     _admin(

@@ -18,18 +18,6 @@ NOT_AN_OBJECT: Final[str] = "not_an_object"
 FRAME_TOO_LARGE: Final[str] = "frame_too_large"
 INVALID_HANDSHAKE: Final[str] = "invalid_handshake"
 
-VIOLATION_REASONS: Final[frozenset[str]] = frozenset(
-    {
-        INVALID_UTF8,
-        DUPLICATE_KEY,
-        NON_FINITE_NUMBER,
-        MALFORMED_JSON,
-        NOT_AN_OBJECT,
-        FRAME_TOO_LARGE,
-        INVALID_HANDSHAKE,
-    }
-)
-
 # Connection-level code used when a peer violates the framing or decoding
 # rules. Not one of the stable operation error codes.
 PROTOCOL_VIOLATION: Final[str] = "protocol_violation"

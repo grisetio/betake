@@ -8,6 +8,7 @@ from live_web.protocol import (
     HandshakeResult,
     ProtocolViolation,
 )
+from live_web.registry import Authority
 
 
 def hello_message() -> dict[str, object]:
@@ -47,6 +48,11 @@ class HandshakeTests(unittest.TestCase):
                 )
                 self.assertIsNone(handshake.client)
                 self.assertIsNone(handshake.package_version)
+
+    def test_representation_does_not_expose_credential(self) -> None:
+        handshake = Handshake.parse(hello_message())
+
+        self.assertNotIn("synthetic-credential-not-secret", repr(handshake))
 
     def test_optional_client_diagnostics_are_kept(self) -> None:
         message = hello_message()
@@ -107,7 +113,7 @@ class HandshakeResultTests(unittest.TestCase):
         self.assertEqual(result.minor, 0)
         self.assertEqual(result.broker_instance_id, "broker-instance-1")
         self.assertEqual(result.principal, "ws-research")
-        self.assertEqual(result.authority, "workspace")
+        self.assertIs(result.authority, Authority.WORKSPACE)
         self.assertEqual(result.workspace_id, "ws-research")
 
     def test_administrator_welcome_has_no_workspace_scope(self) -> None:
@@ -117,7 +123,7 @@ class HandshakeResultTests(unittest.TestCase):
 
         result = HandshakeResult.parse(message)
 
-        self.assertEqual(result.authority, "administrator")
+        self.assertIs(result.authority, Authority.ADMINISTRATOR)
         self.assertIsNone(result.workspace_id)
 
     def test_unknown_optional_welcome_fields_are_ignored(self) -> None:

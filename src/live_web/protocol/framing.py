@@ -103,7 +103,9 @@ def decode_frame(frame: bytes) -> dict[str, object]:
     """Decode exactly one complete frame; trailing bytes are an error."""
 
     if len(frame) < _LENGTH_PREFIX.size:
-        raise ValueError("frame is shorter than its four-byte length prefix")
+        raise ProtocolViolation(
+            MALFORMED_JSON, "frame is shorter than its four-byte length prefix"
+        )
     (length,) = _LENGTH_PREFIX.unpack_from(frame)
     if length > MAX_FRAME_BYTES:
         raise ProtocolViolation(
@@ -112,7 +114,9 @@ def decode_frame(frame: bytes) -> dict[str, object]:
         )
     end = _LENGTH_PREFIX.size + length
     if len(frame) != end:
-        raise ValueError("frame length prefix does not match the payload size")
+        raise ProtocolViolation(
+            MALFORMED_JSON, "frame length prefix does not match the payload size"
+        )
     return decode_payload(frame[_LENGTH_PREFIX.size : end])
 
 

@@ -15,7 +15,7 @@ heard of.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import cast
 
@@ -26,9 +26,6 @@ from .errors import INVALID_HANDSHAKE, NOT_AN_OBJECT, ProtocolViolation
 class ConnectionRole(Enum):
     COMMAND = "command"
     EVENTS = "events"
-
-
-_AUTHORITY_VALUES = frozenset(authority.value for authority in Authority)
 
 
 def _require_object(message: object) -> Mapping[str, object]:
@@ -69,7 +66,7 @@ class Handshake:
     major: int
     minors: frozenset[int]
     role: ConnectionRole
-    credential: str
+    credential: str = field(repr=False)
     client: str | None = None
     package_version: str | None = None
 
@@ -140,7 +137,7 @@ class HandshakeResult:
     minor: int
     broker_instance_id: str
     principal: str
-    authority: str
+    authority: Authority
     workspace_id: str | None
 
     @classmethod
@@ -164,13 +161,15 @@ class HandshakeResult:
                 INVALID_HANDSHAKE, "protocol minor must be non-negative"
             )
 
-        authority = _require_text(
+        authority_value = _require_text(
             fields, "authority", "authority must be 'workspace' or 'administrator'"
         )
-        if authority not in _AUTHORITY_VALUES:
+        try:
+            authority = Authority(authority_value)
+        except ValueError:
             raise ProtocolViolation(
-                INVALID_HANDSHAKE, f"unknown authority {authority!r}"
-            )
+                INVALID_HANDSHAKE, f"unknown authority {authority_value!r}"
+            ) from None
 
         workspace_value = fields.get("workspace")
         workspace_id: str | None = None
@@ -182,11 +181,11 @@ class HandshakeResult:
             workspace_id = _require_text(
                 workspace_value, "id", "workspace id must be a non-empty string"
             )
-        if authority == Authority.WORKSPACE.value and workspace_id is None:
+        if authority is Authority.WORKSPACE and workspace_id is None:
             raise ProtocolViolation(
                 INVALID_HANDSHAKE, "workspace authority requires workspace scope"
             )
-        if authority == Authority.ADMINISTRATOR.value and workspace_id is not None:
+        if authority is Authority.ADMINISTRATOR and workspace_id is not None:
             raise ProtocolViolation(
                 INVALID_HANDSHAKE, "administrator authority cannot have workspace scope"
             )

@@ -84,6 +84,22 @@ class FrameCodecTests(unittest.TestCase):
 
                 self.assertEqual(caught.exception.reason, "not_an_object")
 
+    def test_incomplete_or_misaligned_frame_is_a_protocol_violation(self) -> None:
+        cases = {
+            "short prefix": b"\x00\x00\x00",
+            "short payload": struct.pack(">I", 3) + b"{}",
+            "trailing bytes": struct.pack(">I", 2) + b"{}x",
+        }
+
+        for label, frame in cases.items():
+            with self.subTest(case=label):
+                with self.assertRaises(ProtocolViolation) as caught:
+                    decode_frame(frame)
+
+                self.assertEqual(
+                    caught.exception.to_protocol_error().code, PROTOCOL_VIOLATION
+                )
+
     def test_rejects_oversized_frame_declaration_without_reading_body(self) -> None:
         too_long = MAX_FRAME_BYTES + 1
         frame = struct.pack(">I", too_long)

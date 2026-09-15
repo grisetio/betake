@@ -17,6 +17,7 @@ from .framing import (
     encode_frame,
 )
 from .handshake import ConnectionRole, Handshake, HandshakeResult
+from .requests import Acceptance, Request, TerminalResult
 from .version import (
     BROKER_PROTOCOL_RANGE,
     PROTOCOL_MAJOR,
@@ -35,6 +36,7 @@ __all__ = [
     "PROTOCOL_VIOLATION",
     "STABLE_ERROR_CODES",
     "SUPPORTED_MINORS",
+    "Acceptance",
     "ConnectionRole",
     "FrameDecoder",
     "Handshake",
@@ -43,6 +45,8 @@ __all__ = [
     "ProtocolRange",
     "ProtocolVersion",
     "ProtocolViolation",
+    "Request",
+    "TerminalResult",
     "decode_frame",
     "decode_payload",
     "encode_frame",

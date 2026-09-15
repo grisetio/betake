@@ -1,7 +1,8 @@
-"""Browser-free command-line parsing and dispatch seam."""
+"""Command-line parsing, broker dispatch, and result rendering."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -11,6 +12,8 @@ from types import MappingProxyType
 from typing import TextIO
 from urllib.parse import urlsplit
 
+from .client import ClientOperationError, ClientResult
+from .client import dispatch as dispatch_client
 from .reference import format_recovery
 from .registry import (
     COMMON_ARGUMENTS,
@@ -30,10 +33,11 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 class OperationError(Exception):
     """Typed terminal operation failure returned by a dispatcher."""
 
-    def __init__(self, code: str, failure: str) -> None:
+    def __init__(self, code: str, failure: str, request_id: str | None = None) -> None:
         super().__init__(failure)
         self.code = code
         self.failure = failure
+        self.request_id = request_id
 
 
 @dataclass(frozen=True)
@@ -328,24 +332,67 @@ def _has_controlling_terminal() -> bool:
     return True
 
 
-def _missing_dispatch(_command: ParsedCommand) -> int:
-    raise RuntimeError("broker transport is not implemented")
+def _default_dispatch(command: ParsedCommand) -> ClientResult:
+    try:
+        return dispatch_client(command)
+    except ClientOperationError as error:
+        raise OperationError(error.code, error.detail, error.request_id) from error
+
+
+def _render_success(parsed: ParsedCommand, response: ClientResult, out: TextIO) -> None:
+    if parsed.json:
+        out.write(
+            json.dumps(
+                {
+                    "request_id": response.request_id,
+                    "status": "succeeded",
+                    "result": dict(response.result),
+                },
+                separators=(",", ":"),
+            )
+            + "\n"
+        )
+        return
+    if parsed.operation == "page.get_url":
+        url = response.result.get("url")
+        if not isinstance(url, str):
+            raise RuntimeError("broker returned an invalid URL result")
+        out.write(url + "\n")
+
+
+def _render_failure(
+    parsed: ParsedCommand, error: OperationError, out: TextIO, err: TextIO
+) -> None:
+    if parsed.json:
+        out.write(
+            json.dumps(
+                {
+                    "request_id": error.request_id,
+                    "status": "failed",
+                    "error": {"code": error.code, "detail": error.failure},
+                },
+                separators=(",", ":"),
+            )
+            + "\n"
+        )
+        return
+    err.write(format_recovery(error.code, error.failure, parsed.operation))
 
 
 def main(
     argv: Sequence[str] | None = None,
     *,
-    dispatch: Callable[[ParsedCommand], int | None] | None = None,
+    dispatch: Callable[[ParsedCommand], int | ClientResult | None] | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     is_tty: Callable[[], bool] | None = None,
 ) -> int:
-    """Run the local CLI frontend without owning protocol transport."""
+    """Run the local CLI frontend through its broker transport."""
 
     args = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
-    send = _missing_dispatch if dispatch is None else dispatch
+    send = _default_dispatch if dispatch is None else dispatch
     terminal = _has_controlling_terminal if is_tty is None else is_tty
 
     help_index = _help_index(args)
@@ -370,14 +417,21 @@ def main(
         return 2
 
     try:
-        status = send(parsed)
+        response = send(parsed)
     except OperationError as error:
-        err.write(format_recovery(error.code, error.failure, parsed.operation))
+        _render_failure(parsed, error, out, err)
         return 1
-    except RuntimeError as error:
+    except (OSError, RuntimeError) as error:
         err.write(f"live-web: {error}\n")
         return 1
-    return 0 if status is None else status
+    if isinstance(response, ClientResult):
+        try:
+            _render_success(parsed, response, out)
+        except RuntimeError as error:
+            err.write(f"live-web: {error}\n")
+            return 1
+        return 0
+    return 0 if response is None else response
 
 
 if __name__ == "__main__":

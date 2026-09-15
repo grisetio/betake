@@ -270,6 +270,27 @@ class CliContractTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    def test_transport_os_error_has_a_clean_diagnostic(self) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        def fail(_command: ParsedCommand) -> int:
+            raise FileNotFoundError(2, "No such file or directory", "broker.sock")
+
+        status = main(
+            ["get", "url"],
+            dispatch=fail,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: True,
+        )
+        self.assertEqual(1, status)
+        self.assertEqual("", stdout.getvalue())
+        self.assertEqual(
+            "live-web: [Errno 2] No such file or directory: 'broker.sock'\n",
+            stderr.getvalue(),
+        )
+
     def test_admin_request_requires_a_controlling_terminal_before_dispatch(
         self,
     ) -> None:

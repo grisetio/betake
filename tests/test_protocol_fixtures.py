@@ -10,6 +10,7 @@ from live_web.protocol import (
     PROTOCOL_MAJOR,
     STABLE_ERROR_CODES,
     SUPPORTED_MINORS,
+    Acceptance,
     FrameDecoder,
     Handshake,
     HandshakeResult,
@@ -17,6 +18,8 @@ from live_web.protocol import (
     ProtocolRange,
     ProtocolVersion,
     ProtocolViolation,
+    Request,
+    TerminalResult,
     decode_frame,
     encode_frame,
     ensure_operation_available,
@@ -126,6 +129,29 @@ class ProtocolFixtureTests(unittest.TestCase):
                 seen.add(fixture["code"])
 
         self.assertEqual(seen, STABLE_ERROR_CODES)
+
+    def test_request_lifecycle_fixtures_replay_byte_for_byte(self) -> None:
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "request-lifecycle":
+                continue
+            with self.subTest(fixture=path.relative_to(FIXTURE_ROOT).as_posix()):
+                frame = bytes.fromhex(fixture["bytes_hex"])
+                message = decode_frame(frame)
+
+                self.assertEqual(fixture["message"], message)
+                self.assertEqual(frame, encode_frame(message))
+                message_type = message["type"]
+                seen.add(message_type)
+                if message_type == "request":
+                    Request.parse(message)
+                elif message_type == "accepted":
+                    Acceptance.parse(message)
+                else:
+                    TerminalResult.parse(message)
+
+        self.assertEqual({"request", "accepted", "result"}, seen)
 
     def test_operation_fixtures_match_availability_contract(self) -> None:
         for path in fixture_files():

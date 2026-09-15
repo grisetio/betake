@@ -1,0 +1,152 @@
+"""Synchronous client transport for one command connection."""
+
+from __future__ import annotations
+
+import os
+import socket
+import stat
+import struct
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol, cast
+
+from .protocol import (
+    MAX_FRAME_BYTES,
+    Acceptance,
+    HandshakeResult,
+    Request,
+    TerminalResult,
+    decode_payload,
+    encode_frame,
+)
+
+_LENGTH_PREFIX = struct.Struct(">I")
+
+
+class SemanticCommand(Protocol):
+    @property
+    def operation(self) -> str: ...
+
+    @property
+    def arguments(self) -> Mapping[str, object]: ...
+
+
+@dataclass(frozen=True)
+class ClientResult:
+    request_id: str
+    result: Mapping[str, object]
+
+
+class MalformedBrokerResponse(RuntimeError):
+    pass
+
+
+class ClientOperationError(Exception):
+    def __init__(self, code: str, detail: str, request_id: str | None = None) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
+        self.request_id = request_id
+
+
+def _receive_exact(connection: socket.socket, length: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < length:
+        chunk = connection.recv(length - len(chunks))
+        if not chunk:
+            raise RuntimeError("broker closed the connection")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def _receive_message(connection: socket.socket) -> dict[str, object]:
+    (length,) = _LENGTH_PREFIX.unpack(_receive_exact(connection, _LENGTH_PREFIX.size))
+    if length > MAX_FRAME_BYTES:
+        raise RuntimeError("broker sent an oversized frame")
+    return decode_payload(_receive_exact(connection, length))
+
+
+def _send_message(connection: socket.socket, message: Mapping[str, object]) -> None:
+    connection.sendall(encode_frame(message))
+
+
+def _error_fields(message: Mapping[str, object]) -> tuple[str, str] | None:
+    if message.get("type") != "error":
+        return None
+    error = message.get("error")
+    if not isinstance(error, Mapping):
+        raise MalformedBrokerResponse("broker sent a malformed error")
+    code = error.get("code")
+    detail = error.get("detail")
+    if not isinstance(code, str) or not isinstance(detail, str):
+        raise MalformedBrokerResponse("broker sent a malformed error")
+    return code, detail
+
+
+def _credential(path: Path) -> str:
+    metadata = path.stat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise RuntimeError("workspace credential path is not a regular file")
+    if stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise RuntimeError("workspace credential file must have mode 0600")
+    value = path.read_text(encoding="utf-8").strip()
+    if not value:
+        raise RuntimeError("workspace credential file is empty")
+    return value
+
+
+def dispatch(command: SemanticCommand) -> ClientResult:
+    """Send one typed semantic command to the configured local broker."""
+
+    socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
+    credential_value = os.environ.get("LIVE_WEB_CREDENTIAL_PATH")
+    if not socket_value or not credential_value:
+        raise RuntimeError(
+            "LIVE_WEB_SOCKET_PATH and LIVE_WEB_CREDENTIAL_PATH must name the local broker and credential file"
+        )
+
+    request_id = str(uuid.uuid4())
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.connect(socket_value)
+        _send_message(
+            connection,
+            {
+                "type": "hello",
+                "protocol": {"major": 1, "minors": [0]},
+                "role": "command",
+                "credential": _credential(Path(credential_value)),
+                "client": "live-web",
+            },
+        )
+        welcome = _receive_message(connection)
+        error = _error_fields(welcome)
+        if error is not None:
+            raise ClientOperationError(*error)
+        HandshakeResult.parse(welcome)
+
+        _send_message(
+            connection,
+            Request(request_id, command.operation, command.arguments).to_message(),
+        )
+        accepted_message = _receive_message(connection)
+        error = _error_fields(accepted_message)
+        if error is not None:
+            raise ClientOperationError(*error, request_id=request_id)
+        accepted = Acceptance.parse(accepted_message)
+        if accepted.request_id != request_id:
+            raise RuntimeError("broker accepted a different request")
+
+        terminal_message = _receive_message(connection)
+        error = _error_fields(terminal_message)
+        if error is not None:
+            raise ClientOperationError(*error, request_id=request_id)
+        terminal = TerminalResult.parse(terminal_message)
+        if terminal.request_id != request_id:
+            raise RuntimeError("broker returned a different request")
+        if terminal.error is not None:
+            raise ClientOperationError(
+                terminal.error.code, terminal.error.detail, request_id
+            )
+        return ClientResult(request_id, cast("Mapping[str, object]", terminal.result))

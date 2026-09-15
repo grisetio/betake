@@ -2,7 +2,7 @@
 
 This page is the language-neutral reference for protocol v1.x over the broker's private Unix socket. Client authors need only this page and the fixtures; Python module paths are private. The package semantic version and the protocol version are separate: package 0.1.0 speaks protocol 1.0.
 
-Protocol v1.x is one of the two supported public interfaces, next to the CLI contract. Request lifecycle, deduplication, events, and the broker behavior around them land under the same major in later work; this page covers framing, decoding, roles, handshake, negotiation, errors, and compatibility, which are settled now.
+Protocol v1.x is one of the two supported public interfaces, next to the CLI contract. This page covers framing, decoding, roles, handshake, negotiation, one-command request lifecycles, errors, and compatibility. Deduplication and events will land under the same major in later work.
 
 ## Frames
 
@@ -73,9 +73,46 @@ A successful handshake returns a `welcome` frame:
 
 A structurally invalid hello or welcome is rejected as an `invalid_handshake` protocol violation. Unknown optional fields are not structure violations; see compatibility below.
 
+The broker checks the Unix peer UID and credential before returning `welcome`. Either failure returns the same `authentication_failed` connection error and closes. This code is not a stable operation error. Its detail does not identify which check failed.
+
 ## Negotiation
 
 The broker selects the highest minor that both sides support under one shared major. A major mismatch or an empty minor intersection fails with a typed `incompatible_protocol` error before any request executes. Negotiation happens once, during the handshake.
+
+## Command request lifecycle
+
+After `welcome`, a command connection submits exactly one request. The shipped CLI generates a random UUID for each invocation and sends the semantic operation with typed arguments:
+
+```json
+{
+  "type": "request",
+  "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+  "operation": "page.get_url",
+  "arguments": {"tab_id": "tab-7", "queue_timeout_ms": 1500}
+}
+```
+
+`request_id` is a non-empty opaque string to the broker. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
+
+The broker confirms ownership of the submitted request before execution:
+
+```json
+{"type":"accepted","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1"}
+```
+
+It then sends one terminal result. Success carries an operation-specific result object:
+
+```json
+{"type":"result","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1","status":"succeeded","result":{"url":"https://example.test/fake-tab"}}
+```
+
+Failure carries a typed operation error:
+
+```json
+{"type":"result","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1","status":"failed","error":{"code":"not_found","detail":"tab was not found"}}
+```
+
+The broker closes this command connection after the terminal result. A malformed request is a `protocol_violation` whose detail starts with `invalid_request`.
 
 ## Compatibility within major 1
 
@@ -105,7 +142,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `profile_in_use` | The profile lock is unusable. |
 | `import_recovery_required` | Cookie-import rollback could not be verified. |
 
-Operation errors are delivered with the request lifecycle, which later work defines; the fixtures pin the typed error shape `{"type":"error","error":{"code":...,"detail":...}}` at the connection level.
+Operation errors are delivered in a failed terminal result. The error fixtures also pin the typed connection-error shape `{"type":"error","error":{"code":...,"detail":...}}`.
 
 ## Fixtures
 
@@ -116,9 +153,10 @@ Operation errors are delivered with the request lifecycle, which later work defi
 - `negotiation`: a client range and a broker range with the selected version or the expected `incompatible_protocol` failure. Broker ranges in these vectors describe the ranges being negotiated, not today's shipped minor set.
 - `error-code`: one stable code with an example typed error frame.
 - `operation`: an operation name and negotiated minor with `available` or `unsupported_operation`.
+- `request-lifecycle`: one request, acceptance, succeeded result, or failed result with exact frame bytes.
 
 Replay means: decode `bytes_hex` and compare against the recorded message, or assert the rejection. The retained set must keep replaying against every future v1.x implementation.
 
 ## The Python seam
 
-`live_web.protocol` implements this contract with `encode_frame`, `decode_frame`, `FrameDecoder`, `Handshake`, `HandshakeResult`, `negotiate`, `ensure_operation_available`, `ProtocolError`, and `ProtocolViolation`. The seam exists for the broker, the CLI, and protocol tests; it is not a public SDK.
+`live_web.protocol` implements this contract with `encode_frame`, `decode_frame`, `FrameDecoder`, `Handshake`, `HandshakeResult`, `Request`, `Acceptance`, `TerminalResult`, `negotiate`, `ensure_operation_available`, `ProtocolError`, and `ProtocolViolation`. The seam exists for the broker, the CLI, and protocol tests; it is not a public SDK.

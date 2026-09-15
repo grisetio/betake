@@ -84,7 +84,7 @@ class FrameCodecTests(unittest.TestCase):
 
                 self.assertEqual(caught.exception.reason, "not_an_object")
 
-    def test_incomplete_or_misaligned_frame_is_a_protocol_violation(self) -> None:
+    def test_rejects_incomplete_or_misaligned_frame_as_malformed_frame(self) -> None:
         cases = {
             "short prefix": b"\x00\x00\x00",
             "short payload": struct.pack(">I", 3) + b"{}",
@@ -96,6 +96,7 @@ class FrameCodecTests(unittest.TestCase):
                 with self.assertRaises(ProtocolViolation) as caught:
                     decode_frame(frame)
 
+                self.assertEqual(caught.exception.reason, "malformed_frame")
                 self.assertEqual(
                     caught.exception.to_protocol_error().code, PROTOCOL_VIOLATION
                 )

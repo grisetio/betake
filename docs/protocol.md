@@ -18,7 +18,9 @@ Every frame is one JSON object prefixed by its payload length.
 The receiver rejects a frame that is any of:
 
 - invalid UTF-8
-- malformed JSON, including trailing content after the object
+- an incomplete four-byte length prefix
+- a payload whose byte count does not match the declared length, including trailing bytes
+- malformed JSON, including trailing content inside the declared payload after the object
 - an object with duplicate keys, at any nesting depth
 - a non-finite number: the `NaN`, `Infinity`, and `-Infinity` literals, or a number such as `1e400` that overflows to infinity
 - a message that is not a JSON object
@@ -30,7 +32,7 @@ On rejection the connection sends one typed error frame and closes. The connecti
 {"type":"error","error":{"code":"protocol_violation","detail":"invalid_utf8: payload is not valid UTF-8"}}
 ```
 
-The `detail` starts with one of these violation reasons: `invalid_utf8`, `duplicate_key`, `non_finite_number`, `malformed_json`, `not_an_object`, `frame_too_large`, `invalid_handshake`. Reasons are diagnostic text, not a stable contract; parse the `code`.
+The `detail` starts with one of these violation reasons: `invalid_utf8`, `duplicate_key`, `non_finite_number`, `malformed_json`, `malformed_frame`, `not_an_object`, `frame_too_large`, `invalid_handshake`. `malformed_frame` covers an incomplete prefix or a byte-count mismatch. Reasons are diagnostic text, not a stable contract; parse the `code`.
 
 ## Connection roles
 

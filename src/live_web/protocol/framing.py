@@ -20,6 +20,7 @@ from .errors import (
     DUPLICATE_KEY,
     FRAME_TOO_LARGE,
     INVALID_UTF8,
+    MALFORMED_FRAME,
     MALFORMED_JSON,
     NON_FINITE_NUMBER,
     NOT_AN_OBJECT,
@@ -104,7 +105,7 @@ def decode_frame(frame: bytes) -> dict[str, object]:
 
     if len(frame) < _LENGTH_PREFIX.size:
         raise ProtocolViolation(
-            MALFORMED_JSON, "frame is shorter than its four-byte length prefix"
+            MALFORMED_FRAME, "frame is shorter than its four-byte length prefix"
         )
     (length,) = _LENGTH_PREFIX.unpack_from(frame)
     if length > MAX_FRAME_BYTES:
@@ -115,7 +116,7 @@ def decode_frame(frame: bytes) -> dict[str, object]:
     end = _LENGTH_PREFIX.size + length
     if len(frame) != end:
         raise ProtocolViolation(
-            MALFORMED_JSON, "frame length prefix does not match the payload size"
+            MALFORMED_FRAME, "frame length prefix does not match the payload size"
         )
     return decode_payload(frame[_LENGTH_PREFIX.size : end])
 

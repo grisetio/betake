@@ -88,6 +88,10 @@ def _peer_effective_uid(connection: socket.socket) -> int:
     return uid.value
 
 
+class _PeerClosedConnection(Exception):
+    """Signal that the peer closed its connection between protocol messages."""
+
+
 class _AsyncMessageReader:
     """Adapt an asyncio byte stream to the protocol's streaming decoder."""
 
@@ -100,7 +104,7 @@ class _AsyncMessageReader:
         while not self._messages:
             data = await self._reader.read(_READ_CHUNK_BYTES)
             if not data:
-                raise asyncio.IncompleteReadError(b"", 1)
+                raise _PeerClosedConnection
             self._messages.extend(self._decoder.feed(data))
         return self._messages.popleft()
 
@@ -220,7 +224,7 @@ class Broker:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
             await _send_message(writer, error.to_message())
-        except asyncio.IncompleteReadError:
+        except _PeerClosedConnection:
             pass
         finally:
             writer.close()

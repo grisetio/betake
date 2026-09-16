@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import threading
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Self
+
+from live_web.broker import Broker
+from live_web.driver import (
+    DriverPageOpened,
+    DriverTab,
+    HistoryDirection,
+    LoadState,
+    PageOpenedHandler,
+)
+from live_web.protocol import ProtocolError, decode_payload
+
+_LENGTH_PREFIX = struct.Struct(">I")
+
+
+class FakeDriver:
+    """Shared semantic-driver fake with per-test failure and timing controls."""
+
+    def __init__(
+        self,
+        url: str | None = None,
+        *,
+        disposition_failures: int = 0,
+    ) -> None:
+        self.url = url
+        self.disposition_failures = disposition_failures
+        self.tabs: dict[str, DriverTab] = {}
+        self.next_tab = 1
+        self.navigation_calls: list[tuple[str, str, LoadState]] = []
+        self.history_calls: list[tuple[str, HistoryDirection, LoadState]] = []
+        self.reload_calls: list[tuple[str, LoadState]] = []
+        self.get_url_calls: list[str] = []
+        self.tab_ids = self.get_url_calls
+        self.closed_tabs: list[str] = []
+        self.activated_tabs: list[str] = []
+        self.workspace_dispositions: list[tuple[str, str]] = []
+        self.page_opened_handler: PageOpenedHandler | None = None
+        self.popup_on_next_create_from: str | None = None
+        self.block_navigation = False
+        self.navigation_started = threading.Event()
+        self.navigation_release = threading.Event()
+        self.close_called = threading.Event()
+
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
+        self.page_opened_handler = handler
+
+    async def emit_page(self, opener_tab_id: str | None) -> DriverTab:
+        tab = self._new_tab("https://popup.test/", "Popup")
+        if self.page_opened_handler is None:
+            raise RuntimeError("page-opened handler was not registered")
+        await self.page_opened_handler(DriverPageOpened(tab, opener_tab_id))
+        return tab
+
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = self._new_tab(url or "about:blank", "")
+        opener_tab_id = self.popup_on_next_create_from
+        self.popup_on_next_create_from = None
+        if opener_tab_id is not None:
+            popup = self._new_tab("https://popup.test/", "Popup")
+            if self.page_opened_handler is None:
+                raise RuntimeError("page-opened handler was not registered")
+            asyncio.ensure_future(
+                self.page_opened_handler(DriverPageOpened(popup, opener_tab_id))
+            )
+            await asyncio.sleep(0)
+        return tab
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: LoadState
+    ) -> DriverTab:
+        self.navigation_calls.append((tab_id, url, wait_until))
+        if self.block_navigation:
+            self.navigation_started.set()
+            while not self.navigation_release.is_set():
+                await asyncio.sleep(0.01)
+        tab = DriverTab(tab_id, url + "/final", "Final title")
+        self.tabs[tab_id] = tab
+        return tab
+
+    async def traverse_history(
+        self,
+        tab_id: str,
+        direction: HistoryDirection,
+        *,
+        wait_until: LoadState,
+    ) -> DriverTab:
+        self.history_calls.append((tab_id, direction, wait_until))
+        return self.tabs.get(tab_id, DriverTab(tab_id, self.url or "about:blank", ""))
+
+    async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
+        self.reload_calls.append((tab_id, wait_until))
+        return self.tabs.get(tab_id, DriverTab(tab_id, self.url or "about:blank", ""))
+
+    async def get_url(self, tab_id: str) -> str:
+        self.get_url_calls.append(tab_id)
+        if tab_id == "missing-tab":
+            raise ProtocolError("not_found", "tab was not found")
+        if self.url is not None:
+            return self.url
+        return self.tabs[tab_id].url
+
+    async def close_tab(self, tab_id: str) -> None:
+        self.close_called.set()
+        self.closed_tabs.append(tab_id)
+        self.tabs.pop(tab_id, None)
+
+    async def dispose_workspace_tabs(
+        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
+    ) -> None:
+        self.workspace_dispositions.append((workspace_id, disposition))
+        if self.disposition_failures:
+            self.disposition_failures -= 1
+            raise ProtocolError("browser_crashed", "tab disposition failed")
+
+    def _new_tab(self, url: str, title: str) -> DriverTab:
+        tab = DriverTab(f"tab-{self.next_tab}", url, title)
+        self.next_tab += 1
+        self.tabs[tab.tab_id] = tab
+        return tab
+
+
+class RunningBroker:
+    def __init__(self, broker: Broker) -> None:
+        self.broker = broker
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+
+    def __enter__(self) -> Self:
+        self.thread.start()
+        asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+        self.loop.close()
+
+
+def receive_message(connection: socket.socket) -> dict[str, object]:
+    prefix = connection.recv(_LENGTH_PREFIX.size)
+    if len(prefix) != _LENGTH_PREFIX.size:
+        raise RuntimeError("connection closed before the frame prefix")
+    (length,) = _LENGTH_PREFIX.unpack(prefix)
+    payload = bytearray()
+    while len(payload) < length:
+        chunk = connection.recv(length - len(payload))
+        if not chunk:
+            raise RuntimeError("connection closed before the frame payload")
+        payload.extend(chunk)
+    return decode_payload(bytes(payload))
+
+
+def run_cli(
+    root: Path,
+    arguments: Sequence[str],
+    *,
+    credential_path: Path,
+    administrator_tty: bool = False,
+    start_new_session: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
+    environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
+    executable = shutil.which("live-web")
+    if executable is None:
+        raise RuntimeError("live-web executable was not found")
+    command = [executable, *arguments]
+    if administrator_tty:
+        command = ["/usr/bin/script", "-q", "/dev/null", *command]
+    completed = subprocess.run(
+        command,
+        text=True,
+        capture_output=True,
+        env=environment,
+        check=False,
+        start_new_session=start_new_session,
+        timeout=10,
+    )
+    if not administrator_tty:
+        return completed
+    return subprocess.CompletedProcess(
+        completed.args,
+        completed.returncode,
+        completed.stdout.removeprefix("^D\b\b").replace("\r\n", "\n"),
+        completed.stderr.replace("\r\n", "\n"),
+    )

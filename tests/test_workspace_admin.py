@@ -1,107 +1,30 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
-import os
-import shutil
 import socket
 import stat
-import struct
 import subprocess
 import tempfile
-import threading
 import unittest
 from pathlib import Path
-from typing import Self
 
+from tests.broker_test_support import (
+    FakeDriver as SharedFakeDriver,
+    RunningBroker,
+    receive_message,
+    run_cli,
+)
 from live_web.broker import AdministratorCredential, Broker
-from live_web.driver import DriverTab, PageOpenedHandler
-from live_web.protocol import ProtocolError, decode_payload, encode_frame
-
-_LENGTH_PREFIX = struct.Struct(">I")
+from live_web.protocol import encode_frame
 
 
-def receive_message(connection: socket.socket) -> dict[str, object]:
-    prefix = connection.recv(_LENGTH_PREFIX.size)
-    if len(prefix) != _LENGTH_PREFIX.size:
-        raise RuntimeError("connection closed before the frame prefix")
-    (length,) = _LENGTH_PREFIX.unpack(prefix)
-    payload = bytearray()
-    while len(payload) < length:
-        chunk = connection.recv(length - len(payload))
-        if not chunk:
-            raise RuntimeError("connection closed before the frame payload")
-        payload.extend(chunk)
-    return decode_payload(bytes(payload))
-
-
-class FakeDriver:
+class FakeDriver(SharedFakeDriver):
     def __init__(self, *, disposition_failures: int = 0) -> None:
-        self.disposition_failures = disposition_failures
-        self.get_url_calls: list[str | None] = []
-        self.workspace_dispositions: list[tuple[str, str]] = []
-        self.next_tab = 1
-
-    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
-        pass
-
-    async def create_tab(self, url: str | None = None) -> DriverTab:
-        tab = DriverTab(f"tab-{self.next_tab}", "about:blank", "")
-        self.next_tab += 1
-        return tab
-
-    async def navigate(
-        self, tab_id: str, url: str, *, wait_until: str
-    ) -> DriverTab:
-        return DriverTab(tab_id, url, "")
-
-    async def traverse_history(
-        self, tab_id: str, direction: str, *, wait_until: str
-    ) -> DriverTab:
-        return DriverTab(tab_id, "https://example.test/fake-tab", "")
-
-    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
-        return DriverTab(tab_id, "https://example.test/fake-tab", "")
-
-    async def get_url(self, tab_id: str) -> str:
-        self.get_url_calls.append(tab_id)
-        if tab_id == "missing-tab":
-            raise ProtocolError("not_found", "tab was not found")
-        return "https://example.test/fake-tab"
-
-    async def close_tab(self, tab_id: str) -> None:
-        pass
-
-    async def dispose_workspace_tabs(
-        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-        self.workspace_dispositions.append((workspace_id, disposition))
-        if self.disposition_failures:
-            self.disposition_failures -= 1
-            raise ProtocolError("browser_crashed", "tab disposition failed")
-
-
-class RunningBroker:
-    def __init__(self, broker: Broker) -> None:
-        self.broker = broker
-        self.loop = asyncio.new_event_loop()
-        self.thread = threading.Thread(target=self._run, daemon=True)
-
-    def _run(self) -> None:
-        asyncio.set_event_loop(self.loop)
-        self.loop.run_forever()
-
-    def __enter__(self) -> Self:
-        self.thread.start()
-        asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(5)
-        self.loop.close()
+        super().__init__(
+            "https://example.test/fake-tab",
+            disposition_failures=disposition_failures,
+        )
 
 
 class WorkspaceAdministrationContractTests(unittest.TestCase):
@@ -130,50 +53,21 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
     def run_cli(
         self, root: Path, credential_path: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        environment = os.environ.copy()
-        environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
-        executable = shutil.which("live-web")
-        self.assertIsNotNone(executable)
-        return subprocess.run(
-            [executable or "live-web", *arguments],
-            text=True,
-            capture_output=True,
-            env=environment,
-            check=False,
+        return run_cli(
+            root,
+            arguments,
+            credential_path=credential_path,
             start_new_session=True,
-            timeout=10,
         )
 
     def run_admin_cli(
         self, root: Path, credential_path: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        environment = os.environ.copy()
-        environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
-        executable = shutil.which("live-web")
-        self.assertIsNotNone(executable)
-        completed = subprocess.run(
-            [
-                "/usr/bin/script",
-                "-q",
-                "/dev/null",
-                executable or "live-web",
-                "admin",
-                *arguments,
-            ],
-            text=True,
-            capture_output=True,
-            env=environment,
-            check=False,
-            timeout=10,
-        )
-        stdout = completed.stdout.removeprefix("^D\b\b").replace("\r\n", "\n")
-        return subprocess.CompletedProcess(
-            completed.args,
-            completed.returncode,
-            stdout,
-            completed.stderr.replace("\r\n", "\n"),
+        return run_cli(
+            root,
+            ("admin", *arguments),
+            credential_path=credential_path,
+            administrator_tty=True,
         )
 
     def test_admin_cli_without_a_controlling_terminal_sends_no_request(self) -> None:
@@ -245,18 +139,12 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
             root = Path(directory)
             admin_path = self.seed_admin_credential(root)
             with RunningBroker(self.broker(root, FakeDriver())):
-                created = self.run_admin_cli(
-                    root, admin_path, "workspace", "create"
-                )
+                created = self.run_admin_cli(root, admin_path, "workspace", "create")
                 listed = self.run_admin_cli(root, admin_path, "workspace", "list")
 
-            fields = dict(
-                line.split(": ", 1) for line in created.stdout.splitlines()
-            )
+            fields = dict(line.split(": ", 1) for line in created.stdout.splitlines())
             self.assertEqual(0, created.returncode)
-            self.assertEqual(
-                {"workspace_id", "principal", "credential"}, set(fields)
-            )
+            self.assertEqual({"workspace_id", "principal", "credential"}, set(fields))
             self.assertEqual(
                 f"{fields['workspace_id']}\t{fields['principal']}\n", listed.stdout
             )
@@ -371,9 +259,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
             self.assertEqual(workspace_id, rotated_result["workspace_id"])
             self.assertEqual(created_result["principal"], rotated_result["principal"])
             self.assertNotEqual(old_secret, new_secret)
-            self.assertEqual(
-                32, len(base64.urlsafe_b64decode(new_secret + "="))
-            )
+            self.assertEqual(32, len(base64.urlsafe_b64decode(new_secret + "=")))
             self.assertNotIn(new_secret, authority_text)
             self.assertNotIn(old_secret, authority_text)
             self.assertEqual(1, rejected_old.returncode)
@@ -386,9 +272,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 "not_found", json.loads(unknown_rotation.stdout)["error"]["code"]
             )
             self.assertEqual(0, after_restart.returncode)
-            self.assertEqual(
-                "https://example.test/fake-tab\n", after_restart.stdout
-            )
+            self.assertEqual("https://example.test/fake-tab\n", after_restart.stdout)
 
     def test_request_status_hides_foreign_and_unknown_request_ids(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -488,9 +372,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 )
                 workspace_path.chmod(0o600)
 
-                admin_page_read = self.run_cli(
-                    root, admin_path, "get", "url", "--json"
-                )
+                admin_page_read = self.run_cli(root, admin_path, "get", "url", "--json")
                 workspace_admin = self.run_admin_cli(
                     root, workspace_path, "workspace", "list", "--json"
                 )
@@ -520,9 +402,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 )
                 result = json.loads(created.stdout)["result"]
                 workspace_path = root / "workspace.credential"
-                workspace_path.write_text(
-                    result["credential"] + "\n", encoding="utf-8"
-                )
+                workspace_path.write_text(result["credential"] + "\n", encoding="utf-8")
                 workspace_path.chmod(0o600)
 
                 failed_close = self.run_admin_cli(
@@ -591,9 +471,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                     "release",
                     "--json",
                 )
-                rejected = self.run_cli(
-                    root, workspace_path, "get", "url", "--json"
-                )
+                rejected = self.run_cli(root, workspace_path, "get", "url", "--json")
                 listed = self.run_admin_cli(
                     root, admin_path, "workspace", "list", "--json"
                 )
@@ -626,9 +504,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 )
             self.assertEqual([], json.loads(listed.stdout)["result"]["workspaces"])
             self.assertEqual(1, unknown.returncode)
-            self.assertEqual(
-                "not_found", json.loads(unknown.stdout)["error"]["code"]
-            )
+            self.assertEqual("not_found", json.loads(unknown.stdout)["error"]["code"])
 
 
 if __name__ == "__main__":

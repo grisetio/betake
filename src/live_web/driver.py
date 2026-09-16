@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 
@@ -27,6 +28,19 @@ class DriverPageOpened:
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 
 
+class LoadState(StrEnum):
+    """Browser load states accepted by the semantic driver."""
+
+    DOM_CONTENT_LOADED = "domcontentloaded"
+
+
+class HistoryDirection(StrEnum):
+    """History traversal directions accepted by the semantic driver."""
+
+    BACK = "back"
+    FORWARD = "forward"
+
+
 class SemanticDriver(Protocol):
     """Browser operations used by broker policy."""
 
@@ -39,18 +53,22 @@ class SemanticDriver(Protocol):
         ...
 
     async def navigate(
-        self, tab_id: str, url: str, *, wait_until: str
+        self, tab_id: str, url: str, *, wait_until: LoadState
     ) -> DriverTab:
         """Navigate a tab and return after the requested load state."""
         ...
 
     async def traverse_history(
-        self, tab_id: str, direction: str, *, wait_until: str
+        self,
+        tab_id: str,
+        direction: HistoryDirection,
+        *,
+        wait_until: LoadState,
     ) -> DriverTab:
         """Move through navigation history and wait for the requested load state."""
         ...
 
-    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
+    async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
         """Reload a tab and wait for the requested load state."""
         ...
 

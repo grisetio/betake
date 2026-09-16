@@ -2,109 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import shutil
 import subprocess
 import tempfile
-import threading
 import unittest
-from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Self
 
+from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
-from live_web.driver import DriverPageOpened, DriverTab
-
-
-class FakeDriver:
-    def __init__(self) -> None:
-        self.tabs: dict[str, DriverTab] = {}
-        self.next_tab = 1
-        self.navigation_calls: list[tuple[str, str, str]] = []
-        self.history_calls: list[tuple[str, str, str]] = []
-        self.reload_calls: list[tuple[str, str]] = []
-        self.closed_tabs: list[str] = []
-        self.activated_tabs: list[str] = []
-        self.workspace_dispositions: list[tuple[str, str]] = []
-        self.page_opened_handler: Callable[[DriverPageOpened], Awaitable[None]] | None = None
-
-    def set_page_opened_handler(
-        self, handler: Callable[[DriverPageOpened], Awaitable[None]]
-    ) -> None:
-        self.page_opened_handler = handler
-
-    async def emit_page(self, opener_tab_id: str | None) -> DriverTab:
-        tab_id = f"tab-{self.next_tab}"
-        self.next_tab += 1
-        tab = DriverTab(tab_id, "https://popup.test/", "Popup")
-        self.tabs[tab_id] = tab
-        if self.page_opened_handler is None:
-            raise RuntimeError("page-opened handler was not registered")
-        await self.page_opened_handler(DriverPageOpened(tab, opener_tab_id))
-        return tab
-
-    async def create_tab(self, url: str | None = None) -> DriverTab:
-        tab_id = f"tab-{self.next_tab}"
-        self.next_tab += 1
-        tab = DriverTab(tab_id, "about:blank", "")
-        self.tabs[tab_id] = tab
-        return tab
-
-    async def navigate(
-        self, tab_id: str, url: str, *, wait_until: str
-    ) -> DriverTab:
-        self.navigation_calls.append((tab_id, url, wait_until))
-        tab = DriverTab(tab_id, url + "/final", "Final title")
-        self.tabs[tab_id] = tab
-        return tab
-
-    async def traverse_history(
-        self, tab_id: str, direction: str, *, wait_until: str
-    ) -> DriverTab:
-        self.history_calls.append((tab_id, direction, wait_until))
-        return self.tabs[tab_id]
-
-    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
-        self.reload_calls.append((tab_id, wait_until))
-        return self.tabs[tab_id]
-
-    async def get_url(self, tab_id: str) -> str:
-        return self.tabs[tab_id].url
-
-    async def close_tab(self, tab_id: str) -> None:
-        self.closed_tabs.append(tab_id)
-        self.tabs.pop(tab_id)
-
-    async def activate_tab(self, tab_id: str) -> None:
-        self.activated_tabs.append(tab_id)
-
-    async def dispose_workspace_tabs(
-        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-        self.workspace_dispositions.append((workspace_id, disposition))
-
-
-class RunningBroker:
-    def __init__(self, broker: Broker) -> None:
-        self.broker = broker
-        self.loop = asyncio.new_event_loop()
-        self.thread = threading.Thread(target=self._run, daemon=True)
-
-    def _run(self) -> None:
-        asyncio.set_event_loop(self.loop)
-        self.loop.run_forever()
-
-    def __enter__(self) -> Self:
-        self.thread.start()
-        asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
-        self.loop.call_soon_threadsafe(self.loop.stop)
-        self.thread.join(5)
-        self.loop.close()
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
@@ -147,19 +53,10 @@ class NavigationAndTabContractTests(unittest.TestCase):
         *arguments: str,
         credential_path: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        environment = os.environ.copy()
-        environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(
-            credential_path or root / "workspace.credential"
-        )
-        executable = shutil.which("live-web")
-        self.assertIsNotNone(executable)
-        return subprocess.run(
-            [executable or "live-web", *arguments],
-            text=True,
-            capture_output=True,
-            env=environment,
-            check=False,
+        return run_cli(
+            root,
+            arguments,
+            credential_path=credential_path or root / "workspace.credential",
         )
 
     def run_admin_cli(
@@ -168,31 +65,11 @@ class NavigationAndTabContractTests(unittest.TestCase):
         credential_path = root / "admin.credential"
         credential_path.write_text(self.admin_credential + "\n", encoding="utf-8")
         credential_path.chmod(0o600)
-        environment = os.environ.copy()
-        environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
-        executable = shutil.which("live-web")
-        self.assertIsNotNone(executable)
-        completed = subprocess.run(
-            [
-                "/usr/bin/script",
-                "-q",
-                "/dev/null",
-                executable or "live-web",
-                "admin",
-                *arguments,
-            ],
-            text=True,
-            capture_output=True,
-            env=environment,
-            check=False,
-            timeout=10,
-        )
-        return subprocess.CompletedProcess(
-            completed.args,
-            completed.returncode,
-            completed.stdout.removeprefix("^D\b\b").replace("\r\n", "\n"),
-            completed.stderr.replace("\r\n", "\n"),
+        return run_cli(
+            root,
+            ("admin", *arguments),
+            credential_path=credential_path,
+            administrator_tty=True,
         )
 
     def test_open_waits_for_dom_content_loaded_and_returns_final_page(self) -> None:
@@ -230,7 +107,40 @@ class NavigationAndTabContractTests(unittest.TestCase):
             driver.navigation_calls,
         )
 
-    def test_workspace_navigation_accepts_http_loopback_and_rejects_other_schemes_before_the_driver(self) -> None:
+    def test_same_workspace_commands_execute_in_arrival_order(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.seed_credential(root)
+            driver = FakeDriver()
+            driver.block_navigation = True
+            with (
+                RunningBroker(self.broker(root, driver)),
+                ThreadPoolExecutor(max_workers=2) as executor,
+            ):
+                opened_future = executor.submit(
+                    self.run_cli,
+                    root,
+                    "open",
+                    "https://example.test/slow",
+                    "--json",
+                )
+                self.assertTrue(driver.navigation_started.wait(2))
+                closed_future = executor.submit(
+                    self.run_cli, root, "tab", "close", "tab-1", "--json"
+                )
+                close_ran_during_navigation = driver.close_called.wait(1)
+                driver.navigation_release.set()
+                opened = opened_future.result(5)
+                closed = closed_future.result(5)
+
+        self.assertFalse(close_ran_during_navigation)
+        self.assertEqual(0, opened.returncode)
+        self.assertEqual(0, closed.returncode)
+        self.assertEqual(["tab-1"], driver.closed_tabs)
+
+    def test_workspace_navigation_accepts_http_loopback_and_rejects_other_schemes_before_the_driver(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.seed_credential(root)
@@ -257,7 +167,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
             driver.navigation_calls,
         )
 
-    def test_owned_tab_lifecycle_and_override_preserve_the_selected_tab_without_activation(self) -> None:
+    def test_owned_tab_lifecycle_and_override_preserve_the_selected_tab_without_activation(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.seed_credential(root)
@@ -301,7 +213,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
             {"url": "about:blank"}, json.loads(current_url.stdout)["result"]
         )
         listed_tabs = json.loads(listed.stdout)["result"]["tabs"]
-        self.assertEqual("tab-1", next(tab for tab in listed_tabs if tab["current"])["tab_id"])
+        self.assertEqual(
+            "tab-1", next(tab for tab in listed_tabs if tab["current"])["tab_id"]
+        )
         self.assertEqual([], driver.activated_tabs)
 
     def test_foreign_tabs_are_hidden_from_every_workspace_tab_operation(self) -> None:
@@ -348,14 +262,20 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     )
                 ]
 
-        self.assertEqual("tab-1", json.loads(first.stdout)["result"]["tabs"][0]["tab_id"])
-        self.assertEqual("tab-2", json.loads(second.stdout)["result"]["tabs"][0]["tab_id"])
+        self.assertEqual(
+            "tab-1", json.loads(first.stdout)["result"]["tabs"][0]["tab_id"]
+        )
+        self.assertEqual(
+            "tab-2", json.loads(second.stdout)["result"]["tabs"][0]["tab_id"]
+        )
         for completed in foreign_results:
             self.assertEqual(1, completed.returncode)
             self.assertEqual("not_found", json.loads(completed.stdout)["error"]["code"])
         self.assertEqual([], driver.closed_tabs)
 
-    def test_closing_the_last_owned_tab_immediately_creates_a_current_blank_tab(self) -> None:
+    def test_closing_the_last_owned_tab_immediately_creates_a_current_blank_tab(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.seed_credential(root)
@@ -410,7 +330,41 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertEqual(8, len(driver.tabs))
         self.assertEqual(8, json.loads(listed.stdout)["result"]["count"])
 
-    def test_popups_inherit_owned_openers_and_unmatched_openerless_pages_are_unowned(self) -> None:
+    def test_popup_opened_during_tab_creation_warns_on_the_triggering_command(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.seed_credential(root)
+            driver = FakeDriver()
+            with RunningBroker(self.broker(root, driver)):
+                self.run_cli(root, "tab", "list", "--json")
+                for _ in range(6):
+                    self.run_cli(root, "tab", "new", "--json")
+                driver.popup_on_next_create_from = "tab-1"
+                created = self.run_cli(root, "tab", "new", "--json")
+                next_command = self.run_cli(root, "tab", "list", "--json")
+
+        self.assertEqual(0, created.returncode)
+        self.assertEqual("", created.stderr)
+        self.assertEqual(
+            [
+                {
+                    "code": "popup_closed_tab_limit",
+                    "detail": "popup tab-9 from tab-1 was closed because workspace workspace-1 already owns 8 tabs",
+                    "tab_id": "tab-9",
+                    "opener_tab_id": "tab-1",
+                    "limit": 8,
+                }
+            ],
+            json.loads(created.stdout)["warnings"],
+        )
+        self.assertNotIn("warnings", json.loads(next_command.stdout))
+        self.assertNotIn("tab-9", driver.tabs)
+
+    def test_popups_inherit_owned_openers_and_unmatched_openerless_pages_are_unowned(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.seed_credential(root)
@@ -521,12 +475,8 @@ class NavigationAndTabContractTests(unittest.TestCase):
             )
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver, credentials)):
-                self.run_cli(
-                    root, "tab", "list", "--json", credential_path=first_path
-                )
-                self.run_cli(
-                    root, "tab", "list", "--json", credential_path=second_path
-                )
+                self.run_cli(root, "tab", "list", "--json", credential_path=first_path)
+                self.run_cli(root, "tab", "list", "--json", credential_path=second_path)
                 released = self.run_admin_cli(
                     root,
                     "workspace",
@@ -583,13 +533,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     "workspace-1",
                     "--json",
                 )
-                released = self.run_admin_cli(
-                    root, "tab", "release", "tab-1", "--json"
-                )
+                released = self.run_admin_cli(root, "tab", "release", "tab-1", "--json")
                 workspace_tabs = self.run_cli(root, "tab", "list", "--json")
-                closed = self.run_admin_cli(
-                    root, "tab", "close", "tab-1", "--json"
-                )
+                closed = self.run_admin_cli(root, "tab", "close", "tab-1", "--json")
                 all_tabs = self.run_admin_cli(root, "tab", "list", "--json")
 
         self.assertEqual(
@@ -611,9 +557,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
             ],
             json.loads(workspace_tabs.stdout)["result"]["tabs"],
         )
-        self.assertEqual(
-            {"tab_id": "tab-1"}, json.loads(closed.stdout)["result"]
-        )
+        self.assertEqual({"tab_id": "tab-1"}, json.loads(closed.stdout)["result"])
         self.assertEqual(
             ["tab-2"],
             [tab["tab_id"] for tab in json.loads(all_tabs.stdout)["result"]["tabs"]],
@@ -642,9 +586,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
             ],
             driver.history_calls,
         )
-        self.assertEqual(
-            [("tab-1", "domcontentloaded")], driver.reload_calls
-        )
+        self.assertEqual([("tab-1", "domcontentloaded")], driver.reload_calls)
 
 
 if __name__ == "__main__":

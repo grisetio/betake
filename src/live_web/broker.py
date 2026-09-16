@@ -17,7 +17,13 @@ from .authority import (
     WorkspaceAuthorityStore,
     WorkspaceCredential,
 )
-from .driver import DriverPageOpened, DriverTab, SemanticDriver
+from .driver import (
+    DriverPageOpened,
+    DriverTab,
+    HistoryDirection,
+    LoadState,
+    SemanticDriver,
+)
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
     Acceptance,
@@ -36,11 +42,11 @@ from .protocol.errors import (
     AUTHENTICATION_FAILED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
-    TAB_LIMIT_REACHED,
     UNSUPPORTED_OPERATION,
 )
 from .protocol.requests import INVALID_REQUEST
 from .registry import REGISTRY, Authority, Command
+from .tab_state import TabState
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
@@ -119,11 +125,10 @@ class Broker:
         self._socket_identity: tuple[int, int] | None = None
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
-        self._tabs: dict[str, tuple[str | None, DriverTab]] = {}
-        self._workspace_tab_ids: dict[str, list[str]] = {}
-        self._current_tabs: dict[str, str] = {}
+        self._tabs = TabState(driver, workspace_limit=_MAX_WORKSPACE_TABS)
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
-        self._tab_lock = asyncio.Lock()
+        self._workspace_command_locks: dict[str, asyncio.Lock] = {}
+        self._administrator_tab_lock = asyncio.Lock()
         self._driver.set_page_opened_handler(self._page_opened)
 
     async def start(self) -> None:
@@ -160,7 +165,9 @@ class Broker:
             if candidate.matches(credential):
                 administrator_match = candidate
         workspace_match = self._workspace_authority.authenticate(credential)
-        return administrator_match if administrator_match is not None else workspace_match
+        return (
+            administrator_match if administrator_match is not None else workspace_match
+        )
 
     async def _reject(self, writer: asyncio.StreamWriter) -> None:
         error = ProtocolError(
@@ -225,32 +232,28 @@ class Broker:
                     command.validate_wire_arguments(request.arguments)
                 except ValueError as error:
                     raise ProtocolViolation(INVALID_REQUEST, str(error)) from error
-            await _send_message(writer, Acceptance(request.request_id).to_message())
-            result: Mapping[str, object] | None = None
-            operation_error: ProtocolError | None = None
-            try:
-                ensure_operation_available(request.operation, version.minor)
-                result = await self._execute(
-                    credential, request.operation, request.arguments
-                )
-            except ProtocolError as error:
-                operation_error = error
-            warnings = (
-                self._drain_warnings(credential.workspace_id)
-                if isinstance(credential, WorkspaceCredential)
-                else ()
-            )
-            terminal = TerminalResult(
-                request.request_id,
-                result=result,
-                error=operation_error,
-                warnings=warnings,
-            )
             if isinstance(credential, WorkspaceCredential):
-                self._request_statuses[(credential.workspace_id, request.request_id)] = (
-                    "succeeded" if terminal.succeeded else "failed"
-                )
-            await _send_message(writer, terminal.to_message())
+                async with self._workspace_command_lock(credential.workspace_id):
+                    current = self._workspace_authority.authenticate(
+                        handshake.credential
+                    )
+                    if current != credential:
+                        await self._reject(writer)
+                        return
+                    await _send_message(
+                        writer, Acceptance(request.request_id).to_message()
+                    )
+                    terminal = await self._run_request(
+                        credential, request, version.minor
+                    )
+                    self._request_statuses[
+                        (credential.workspace_id, request.request_id)
+                    ] = "succeeded" if terminal.succeeded else "failed"
+                    await _send_message(writer, terminal.to_message())
+            else:
+                await _send_message(writer, Acceptance(request.request_id).to_message())
+                terminal = await self._run_request(credential, request, version.minor)
+                await _send_message(writer, terminal.to_message())
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
@@ -274,9 +277,37 @@ class Broker:
             None,
         )
 
-    def _drain_warnings(
-        self, workspace_id: str
-    ) -> tuple[Mapping[str, object], ...]:
+    async def _run_request(
+        self,
+        credential: _AuthenticatedCredential,
+        request: Request,
+        protocol_minor: int,
+    ) -> TerminalResult:
+        result: Mapping[str, object] | None = None
+        operation_error: ProtocolError | None = None
+        try:
+            ensure_operation_available(request.operation, protocol_minor)
+            result = await self._execute(
+                credential, request.operation, request.arguments
+            )
+        except ProtocolError as error:
+            operation_error = error
+        warnings = (
+            self._drain_warnings(credential.workspace_id)
+            if isinstance(credential, WorkspaceCredential)
+            else ()
+        )
+        return TerminalResult(
+            request.request_id,
+            result=result,
+            error=operation_error,
+            warnings=warnings,
+        )
+
+    def _workspace_command_lock(self, workspace_id: str) -> asyncio.Lock:
+        return self._workspace_command_locks.setdefault(workspace_id, asyncio.Lock())
+
+    def _drain_warnings(self, workspace_id: str) -> tuple[Mapping[str, object], ...]:
         warnings = self._workspace_warnings.get(workspace_id)
         if not warnings:
             return ()
@@ -285,62 +316,37 @@ class Broker:
         return drained
 
     async def _page_opened(self, event: DriverPageOpened) -> None:
-        owner: str | None = None
-        async with self._tab_lock:
-            if event.opener_tab_id is not None:
-                opener = self._tabs.get(event.opener_tab_id)
-                if opener is not None:
-                    owner = opener[0]
-            owned_tabs = (
-                self._workspace_tab_ids.setdefault(owner, [])
-                if owner is not None
-                else []
-            )
-            overflow = owner is not None and len(owned_tabs) >= _MAX_WORKSPACE_TABS
-            if not overflow:
-                self._tabs[event.tab.tab_id] = (owner, event.tab)
-                if owner is not None:
-                    owned_tabs.append(event.tab.tab_id)
-        if not overflow:
+        overflow = await self._tabs.page_opened(event)
+        if overflow is None:
             return
-        assert owner is not None
-        await self._driver.close_tab(event.tab.tab_id)
         detail = (
-            f"popup {event.tab.tab_id} from {event.opener_tab_id} was closed "
-            f"because workspace {owner} already owns {_MAX_WORKSPACE_TABS} tabs"
+            f"popup {overflow.tab_id} from {overflow.opener_tab_id} was closed "
+            f"because workspace {overflow.workspace_id} already owns "
+            f"{overflow.limit} tabs"
         )
         warning: dict[str, object] = {
             "code": "popup_closed_tab_limit",
             "detail": detail,
-            "tab_id": event.tab.tab_id,
-            "opener_tab_id": event.opener_tab_id,
-            "limit": _MAX_WORKSPACE_TABS,
+            "tab_id": overflow.tab_id,
+            "opener_tab_id": overflow.opener_tab_id,
+            "limit": overflow.limit,
         }
-        self._workspace_warnings.setdefault(owner, deque()).append(warning)
+        self._workspace_warnings.setdefault(overflow.workspace_id, deque()).append(
+            warning
+        )
 
     async def _workspace_tab(
-        self, workspace_id: str, requested_tab_id: object | None
-    ) -> DriverTab:
-        if requested_tab_id is not None:
-            tab_id = cast("str", requested_tab_id)
-            owned = self._tabs.get(tab_id)
-            if owned is None or owned[0] != workspace_id:
-                raise ProtocolError(NOT_FOUND, "tab was not found")
-            return owned[1]
-        current_id = self._current_tabs.get(workspace_id)
-        if current_id is not None:
-            return self._tabs[current_id][1]
-        tab = await self._driver.create_tab()
-        self._tabs[tab.tab_id] = (workspace_id, tab)
-        self._workspace_tab_ids.setdefault(workspace_id, []).append(tab.tab_id)
-        self._current_tabs[workspace_id] = tab.tab_id
-        return tab
+        self, credential: _AuthenticatedCredential, requested_tab_id: object | None
+    ) -> tuple[str, DriverTab]:
+        workspace = cast("WorkspaceCredential", credential)
+        return workspace.workspace_id, await self._tabs.resolve(
+            workspace.workspace_id, requested_tab_id
+        )
 
     async def _record_navigation(
         self, workspace_id: str, tab: DriverTab
     ) -> Mapping[str, object]:
-        async with self._tab_lock:
-            self._tabs[tab.tab_id] = (workspace_id, tab)
+        await self._tabs.record_navigation(workspace_id, tab)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
 
     async def _execute(
@@ -355,120 +361,76 @@ class Broker:
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
         if operation == "page.open":
-            workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab = await self._workspace_tab(
-                    workspace.workspace_id, arguments.get("tab_id")
-                )
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
             navigated = await self._driver.navigate(
                 tab.tab_id,
                 cast("str", arguments["url"]),
-                wait_until="domcontentloaded",
+                wait_until=LoadState.DOM_CONTENT_LOADED,
             )
-            return await self._record_navigation(workspace.workspace_id, navigated)
+            return await self._record_navigation(workspace_id, navigated)
         if operation in {"page.back", "page.forward", "page.reload"}:
-            workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab = await self._workspace_tab(
-                    workspace.workspace_id, arguments.get("tab_id")
-                )
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
             if operation == "page.reload":
                 navigated = await self._driver.reload(
-                    tab.tab_id, wait_until="domcontentloaded"
+                    tab.tab_id, wait_until=LoadState.DOM_CONTENT_LOADED
                 )
             else:
+                direction = (
+                    HistoryDirection.BACK
+                    if operation == "page.back"
+                    else HistoryDirection.FORWARD
+                )
                 navigated = await self._driver.traverse_history(
                     tab.tab_id,
-                    operation.removeprefix("page."),
-                    wait_until="domcontentloaded",
+                    direction,
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
-            return await self._record_navigation(workspace.workspace_id, navigated)
+            return await self._record_navigation(workspace_id, navigated)
         if operation == "page.get_url":
-            workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab = await self._workspace_tab(
-                    workspace.workspace_id, arguments.get("tab_id")
-                )
+            _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
             return {"url": await self._driver.get_url(tab.tab_id)}
         if operation == "tab.list":
             workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                await self._workspace_tab(workspace.workspace_id, None)
-                current_id = self._current_tabs[workspace.workspace_id]
-                tabs = [
-                    self._tabs[tab_id][1]
-                    for tab_id in self._workspace_tab_ids[workspace.workspace_id]
-                ]
+            tabs = await self._tabs.list_workspace(workspace.workspace_id)
             return {
                 "tabs": [
                     {
                         "tab_id": tab.tab_id,
                         "url": tab.url,
                         "title": tab.title,
-                        "current": tab.tab_id == current_id,
+                        "current": current,
                     }
-                    for tab in tabs
+                    for tab, current in tabs
                 ],
                 "count": len(tabs),
                 "limit": _MAX_WORKSPACE_TABS,
             }
         if operation == "tab.new":
             workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab_ids = self._workspace_tab_ids.setdefault(
-                    workspace.workspace_id, []
-                )
-                if len(tab_ids) >= _MAX_WORKSPACE_TABS:
-                    raise ProtocolError(
-                        TAB_LIMIT_REACHED,
-                        "workspace already owns the maximum of 8 tabs",
-                    )
-                tab = await self._driver.create_tab()
-                self._tabs[tab.tab_id] = (workspace.workspace_id, tab)
-                self._workspace_tab_ids.setdefault(workspace.workspace_id, []).append(
-                    tab.tab_id
-                )
-                self._current_tabs[workspace.workspace_id] = tab.tab_id
+            tab = await self._tabs.create(workspace.workspace_id)
             url = arguments.get("url")
             if url is not None:
                 tab = await self._driver.navigate(
                     tab.tab_id,
                     cast("str", url),
-                    wait_until="domcontentloaded",
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
-                await self._record_navigation(workspace.workspace_id, tab)
+                await self._tabs.record_navigation(workspace.workspace_id, tab)
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "tab.select":
             workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab = await self._workspace_tab(
-                    workspace.workspace_id, arguments["tab_id"]
-                )
-                self._current_tabs[workspace.workspace_id] = tab.tab_id
+            tab = await self._tabs.select(workspace.workspace_id, arguments["tab_id"])
             return {"tab_id": tab.tab_id}
         if operation == "tab.close":
             workspace = cast("WorkspaceCredential", credential)
-            async with self._tab_lock:
-                tab = await self._workspace_tab(
-                    workspace.workspace_id, arguments["tab_id"]
-                )
-            await self._driver.close_tab(tab.tab_id)
-            async with self._tab_lock:
-                tab_ids = self._workspace_tab_ids[workspace.workspace_id]
-                tab_ids.remove(tab.tab_id)
-                self._tabs.pop(tab.tab_id)
-                if not tab_ids:
-                    replacement = await self._driver.create_tab()
-                    self._tabs[replacement.tab_id] = (
-                        workspace.workspace_id,
-                        replacement,
-                    )
-                    tab_ids.append(replacement.tab_id)
-                current_id = self._current_tabs.get(workspace.workspace_id)
-                if current_id == tab.tab_id or current_id is None:
-                    self._current_tabs[workspace.workspace_id] = tab_ids[-1]
-                current_id = self._current_tabs[workspace.workspace_id]
-            return {"closed_tab_id": tab.tab_id, "current_tab_id": current_id}
+            closed_id, current_id = await self._tabs.close_workspace_tab(
+                workspace.workspace_id, arguments["tab_id"]
+            )
+            return {"closed_tab_id": closed_id, "current_tab_id": current_id}
         if operation == "request.status":
             workspace = cast("WorkspaceCredential", credential)
             request_id = cast("str", arguments["request_id"])
@@ -477,85 +439,59 @@ class Broker:
                 raise ProtocolError(NOT_FOUND, "request was not found")
             return {"request_id": request_id, "status": status}
         if operation == "admin.tab.list":
-            async with self._tab_lock:
-                tabs = tuple(self._tabs.values())
-                current_tabs = dict(self._current_tabs)
+            tabs = await self._tabs.snapshots()
             return {
                 "tabs": [
                     {
-                        "tab_id": tab.tab_id,
-                        "url": tab.url,
-                        "title": tab.title,
-                        "ownership": "owned" if owner is not None else "unowned",
+                        "tab_id": snapshot.tab.tab_id,
+                        "url": snapshot.tab.url,
+                        "title": snapshot.tab.title,
+                        "ownership": (
+                            "owned" if snapshot.owner is not None else "unowned"
+                        ),
                         **(
                             {
-                                "workspace_id": owner,
-                                "current": current_tabs.get(owner) == tab.tab_id,
+                                "workspace_id": snapshot.owner,
+                                "current": snapshot.current,
                             }
-                            if owner is not None
+                            if snapshot.owner is not None
                             else {}
                         ),
                     }
-                    for owner, tab in tabs
+                    for snapshot in tabs
                 ]
             }
         if operation == "admin.tab.claim":
             tab_id = cast("str", arguments["tab_id"])
             workspace_id = cast("str", arguments["workspace_id"])
-            if not any(
-                workspace.workspace_id == workspace_id
-                for workspace in self._workspace_authority.list()
-            ):
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
-            async with self._tab_lock:
-                record = self._tabs.get(tab_id)
-                if record is None or record[0] is not None:
-                    raise ProtocolError(NOT_FOUND, "unowned tab was not found")
-                tab_ids = self._workspace_tab_ids.setdefault(workspace_id, [])
-                if len(tab_ids) >= _MAX_WORKSPACE_TABS:
-                    raise ProtocolError(
-                        TAB_LIMIT_REACHED,
-                        "workspace already owns the maximum of 8 tabs",
-                    )
-                self._tabs[tab_id] = (workspace_id, record[1])
-                tab_ids.append(tab_id)
-                self._current_tabs.setdefault(workspace_id, tab_id)
+            async with self._administrator_tab_lock:
+                async with self._workspace_command_lock(workspace_id):
+                    if not any(
+                        workspace.workspace_id == workspace_id
+                        for workspace in self._workspace_authority.list()
+                    ):
+                        raise ProtocolError(NOT_FOUND, "workspace was not found")
+                    await self._tabs.claim(tab_id, workspace_id)
             return {"tab_id": tab_id, "workspace_id": workspace_id}
         if operation == "admin.tab.release":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._tab_lock:
-                record = self._tabs.get(tab_id)
-                if record is None or record[0] is None:
-                    raise ProtocolError(NOT_FOUND, "owned tab was not found")
-                owner = record[0]
-                self._tabs[tab_id] = (None, record[1])
-                tab_ids = self._workspace_tab_ids[owner]
-                tab_ids.remove(tab_id)
-                if self._current_tabs.get(owner) == tab_id:
-                    if tab_ids:
-                        self._current_tabs[owner] = tab_ids[-1]
-                    else:
-                        self._current_tabs.pop(owner, None)
+            async with self._administrator_tab_lock:
+                owner = await self._tabs.owner(tab_id)
+                if owner is None:
+                    await self._tabs.release(tab_id)
+                else:
+                    async with self._workspace_command_lock(owner):
+                        await self._tabs.release(tab_id)
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._tab_lock:
-                record = self._tabs.get(tab_id)
-                if record is None:
-                    raise ProtocolError(NOT_FOUND, "tab was not found")
-            await self._driver.close_tab(tab_id)
-            async with self._tab_lock:
-                self._tabs.pop(tab_id)
-                owner = record[0]
-                if owner is not None:
-                    tab_ids = self._workspace_tab_ids[owner]
-                    tab_ids.remove(tab_id)
-                    if not tab_ids:
-                        replacement = await self._driver.create_tab()
-                        self._tabs[replacement.tab_id] = (owner, replacement)
-                        tab_ids.append(replacement.tab_id)
-                    if self._current_tabs.get(owner) == tab_id:
-                        self._current_tabs[owner] = tab_ids[-1]
+            async with self._administrator_tab_lock:
+                owner = await self._tabs.owner(tab_id)
+                if owner is None:
+                    await self._tabs.close_admin_tab(tab_id)
+                else:
+                    async with self._workspace_command_lock(owner):
+                        await self._tabs.close_admin_tab(tab_id)
             return {"tab_id": tab_id}
         if operation == "admin.workspace.create":
             return self._workspace_authority.create().to_result()
@@ -577,31 +513,18 @@ class Broker:
             return issued.to_result()
         if operation == "admin.workspace.close":
             workspace_id = cast("str", arguments["workspace_id"])
-            if not any(
-                item.workspace_id == workspace_id
-                for item in self._workspace_authority.list()
-            ):
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
             disposition = cast("str", arguments["tabs"])
-            async with self._tab_lock:
-                tab_ids = tuple(self._workspace_tab_ids.get(workspace_id, ()))
-            await self._driver.dispose_workspace_tabs(
-                workspace_id, tab_ids, disposition
-            )
-            async with self._tab_lock:
-                self._workspace_tab_ids.pop(workspace_id, None)
-                for tab_id in tab_ids:
-                    owned = self._tabs.get(tab_id)
-                    if owned is None:
-                        continue
-                    if disposition == "release":
-                        self._tabs[tab_id] = (None, owned[1])
-                    else:
-                        self._tabs.pop(tab_id)
-                self._current_tabs.pop(workspace_id, None)
-                self._workspace_warnings.pop(workspace_id, None)
-            if self._workspace_authority.close(workspace_id) is None:
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
+            async with self._administrator_tab_lock:
+                async with self._workspace_command_lock(workspace_id):
+                    if not any(
+                        item.workspace_id == workspace_id
+                        for item in self._workspace_authority.list()
+                    ):
+                        raise ProtocolError(NOT_FOUND, "workspace was not found")
+                    await self._tabs.dispose_workspace(workspace_id, disposition)
+                    self._workspace_warnings.pop(workspace_id, None)
+                    if self._workspace_authority.close(workspace_id) is None:
+                        raise ProtocolError(NOT_FOUND, "workspace was not found")
             return {"workspace_id": workspace_id}
         raise ProtocolError(
             UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"

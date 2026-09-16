@@ -64,6 +64,8 @@ class OutputBound(Enum):
 class PlainResult(Enum):
     NONE = "none"
     FIELD = "field"
+    NAVIGATION = "navigation"
+    TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
     WORKSPACE_LIST = "workspace_list"
 
@@ -337,6 +339,7 @@ def _workspace(
     declared_common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
+    plain_result: PlainResult = PlainResult.NONE,
     plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
@@ -354,9 +357,7 @@ def _workspace(
         declared_common_options=declared_common_options,
         output_bound=output_bound,
         plain_result=(
-            PlainResult.FIELD
-            if plain_result_field is not None
-            else PlainResult.NONE
+            PlainResult.FIELD if plain_result_field is not None else plain_result
         ),
         plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
@@ -410,6 +411,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Open an HTTP or HTTPS URL.",
         ACT,
         arguments=(URL(),),
+        plain_result=PlainResult.NAVIGATION,
         timeout_default_ms=30_000,
     ),
     _workspace(
@@ -639,18 +641,20 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _workspace(
         ("tab", "list"),
         "tab.list",
-        "List owned tabs.",
+        "List up to eight owned tabs and show the current tab.",
         OBS,
         declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
+        plain_result=PlainResult.TAB_LIST,
     ),
     _workspace(
         ("tab", "new"),
         "tab.new",
-        "Create an owned tab.",
+        "Create and select an owned tab; each workspace can own eight.",
         ACT,
         arguments=(URL(False),),
         declared_common_options=NO_TAB_OPTIONS,
+        plain_result_field="tab_id",
         timeout_default_ms=10_000,
     ),
     _workspace(
@@ -660,12 +664,13 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
+        plain_result_field="tab_id",
         timeout_default_ms=10_000,
     ),
     _workspace(
         ("tab", "close"),
         "tab.close",
-        "Close an owned tab.",
+        "Close an owned tab; closing the last creates a blank current tab.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,

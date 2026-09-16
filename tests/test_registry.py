@@ -222,7 +222,11 @@ class RegistryContractTests(unittest.TestCase):
         }
         self.assertEqual(
             {
+                "page.open": (PlainResult.NAVIGATION, None),
                 "page.get_url": (PlainResult.FIELD, "url"),
+                "tab.list": (PlainResult.TAB_LIST, None),
+                "tab.new": (PlainResult.FIELD, "tab_id"),
+                "tab.select": (PlainResult.FIELD, "tab_id"),
                 "admin.workspace.create": (
                     PlainResult.WORKSPACE_CREDENTIAL,
                     None,

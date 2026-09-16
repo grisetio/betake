@@ -4,6 +4,8 @@
 
 Use broker-minted refs such as `@e1` for element actions. Durations require `ms`, `s`, `m`, or `h` units. Commands target the workspace's current tab unless `--tab TAB_ID` is accepted and supplied.
 
+Each workspace owns at most eight tabs. Reuse or close tabs before opening more. The broker closes an overflow popup and reports `popup_closed_tab_limit`; plain mode writes the warning to standard error, while JSON mode includes it in `warnings`.
+
 ## Commands
 
 `live-web open URL [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
@@ -112,11 +114,11 @@ Get a named attribute from an observed element.
 
 `live-web tab list [--full] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
-List owned tabs.
+List up to eight owned tabs and show the current tab.
 
 `live-web tab new [URL] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
-Create an owned tab.
+Create and select an owned tab; each workspace can own eight.
 
 `live-web tab select TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
@@ -124,7 +126,7 @@ Select the workspace's current tab.
 
 `live-web tab close TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
-Close an owned tab.
+Close an owned tab; closing the last creates a blank current tab.
 
 `live-web request status REQUEST_ID [--queue-timeout DURATION] [--json]`
 

@@ -2,18 +2,68 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol
+
+
+@dataclass(frozen=True)
+class DriverTab:
+    """Browser page metadata returned after a DOM-content-loaded operation."""
+
+    tab_id: str
+    url: str
+    title: str
+
+
+@dataclass(frozen=True)
+class DriverPageOpened:
+    """A page created outside an explicit broker create-tab request."""
+
+    tab: DriverTab
+    opener_tab_id: str | None
+
+
+PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 
 
 class SemanticDriver(Protocol):
     """Browser operations used by broker policy."""
 
-    async def get_url(self, tab_id: str | None) -> str:
-        """Return the current URL for the selected fake or real tab."""
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
+        """Register the broker callback for popups and unmatched pages."""
+        ...
+
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        """Create a browser tab, optionally navigating before returning."""
+        ...
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: str
+    ) -> DriverTab:
+        """Navigate a tab and return after the requested load state."""
+        ...
+
+    async def traverse_history(
+        self, tab_id: str, direction: str, *, wait_until: str
+    ) -> DriverTab:
+        """Move through navigation history and wait for the requested load state."""
+        ...
+
+    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
+        """Reload a tab and wait for the requested load state."""
+        ...
+
+    async def get_url(self, tab_id: str) -> str:
+        """Return the current URL for a browser tab."""
+        ...
+
+    async def close_tab(self, tab_id: str) -> None:
+        """Close one browser tab."""
         ...
 
     async def dispose_workspace_tabs(
-        self, workspace_id: str, disposition: str
+        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
     ) -> None:
-        """Close or release every tab owned by a closed workspace."""
+        """Close or release a workspace's browser tabs as one operation."""
         ...

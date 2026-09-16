@@ -37,6 +37,7 @@ class SemanticCommand(Protocol):
 class ClientResult:
     request_id: str
     result: Mapping[str, object]
+    warnings: tuple[Mapping[str, object], ...] = ()
 
 
 class MalformedBrokerResponse(RuntimeError):
@@ -44,11 +45,18 @@ class MalformedBrokerResponse(RuntimeError):
 
 
 class ClientOperationError(Exception):
-    def __init__(self, code: str, detail: str, request_id: str | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        detail: str,
+        request_id: str | None = None,
+        warnings: tuple[Mapping[str, object], ...] = (),
+    ) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
         self.request_id = request_id
+        self.warnings = warnings
 
 
 class _MessageReceiver:
@@ -149,10 +157,15 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                 raise RuntimeError("broker returned a different request")
             if terminal.error is not None:
                 raise ClientOperationError(
-                    terminal.error.code, terminal.error.detail, request_id
+                    terminal.error.code,
+                    terminal.error.detail,
+                    request_id,
+                    terminal.warnings,
                 )
             return ClientResult(
-                request_id, cast("Mapping[str, object]", terminal.result)
+                request_id,
+                cast("Mapping[str, object]", terminal.result),
+                terminal.warnings,
             )
         except ProtocolViolation as error:
             raise MalformedBrokerResponse(

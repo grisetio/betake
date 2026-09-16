@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Self
 
 from live_web.broker import AdministratorCredential, Broker
+from live_web.driver import DriverTab, PageOpenedHandler
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 
 _LENGTH_PREFIX = struct.Struct(">I")
@@ -40,15 +41,40 @@ class FakeDriver:
         self.disposition_failures = disposition_failures
         self.get_url_calls: list[str | None] = []
         self.workspace_dispositions: list[tuple[str, str]] = []
+        self.next_tab = 1
 
-    async def get_url(self, tab_id: str | None) -> str:
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
+        pass
+
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = DriverTab(f"tab-{self.next_tab}", "about:blank", "")
+        self.next_tab += 1
+        return tab
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: str
+    ) -> DriverTab:
+        return DriverTab(tab_id, url, "")
+
+    async def traverse_history(
+        self, tab_id: str, direction: str, *, wait_until: str
+    ) -> DriverTab:
+        return DriverTab(tab_id, "https://example.test/fake-tab", "")
+
+    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
+        return DriverTab(tab_id, "https://example.test/fake-tab", "")
+
+    async def get_url(self, tab_id: str) -> str:
         self.get_url_calls.append(tab_id)
         if tab_id == "missing-tab":
             raise ProtocolError("not_found", "tab was not found")
         return "https://example.test/fake-tab"
 
+    async def close_tab(self, tab_id: str) -> None:
+        pass
+
     async def dispose_workspace_tabs(
-        self, workspace_id: str, disposition: str
+        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
     ) -> None:
         self.workspace_dispositions.append((workspace_id, disposition))
         if self.disposition_failures:

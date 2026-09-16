@@ -28,11 +28,18 @@ from .registry import (
 class OperationError(Exception):
     """Typed terminal operation failure returned by a dispatcher."""
 
-    def __init__(self, code: str, failure: str, request_id: str | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        failure: str,
+        request_id: str | None = None,
+        warnings: tuple[Mapping[str, object], ...] = (),
+    ) -> None:
         super().__init__(failure)
         self.code = code
         self.failure = failure
         self.request_id = request_id
+        self.warnings = warnings
 
 
 @dataclass(frozen=True)
@@ -222,6 +229,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
             [
                 "",
                 "Durations use ms, s, m, or h units. Element actions accept broker refs only.",
+                "Each workspace owns at most eight tabs; overflow popups close with a warning.",
             ]
         )
     return "\n".join(lines) + "\n"
@@ -262,22 +270,70 @@ def _default_dispatch(command: ParsedCommand) -> ClientResult:
     try:
         return dispatch_client(command)
     except ClientOperationError as error:
-        raise OperationError(error.code, error.detail, error.request_id) from error
+        raise OperationError(
+            error.code, error.detail, error.request_id, error.warnings
+        ) from error
 
 
-def _render_success(parsed: ParsedCommand, response: ClientResult, out: TextIO) -> None:
+def _warning_message(warning: Mapping[str, object]) -> str:
+    code = warning.get("code")
+    detail = warning.get("detail")
+    if not isinstance(code, str) or not isinstance(detail, str):
+        raise RuntimeError("broker returned an invalid warning")
+    return f"{code}: {detail}\n"
+
+
+def _render_success(
+    parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
+) -> None:
     if parsed.json:
-        out.write(
-            json.dumps(
-                {
-                    "request_id": response.request_id,
-                    "status": "succeeded",
-                    "result": dict(response.result),
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-        )
+        document: dict[str, object] = {
+            "request_id": response.request_id,
+            "status": "succeeded",
+            "result": dict(response.result),
+        }
+        if response.warnings:
+            document["warnings"] = [dict(warning) for warning in response.warnings]
+        out.write(json.dumps(document, separators=(",", ":")) + "\n")
+        return
+    for warning in response.warnings:
+        err.write(_warning_message(warning))
+    if parsed.command.plain_result is PlainResult.NAVIGATION:
+        fields = ("tab_id", "final_url", "title")
+        values = [response.result.get(field) for field in fields]
+        if not all(isinstance(value, str) for value in values):
+            raise RuntimeError("broker returned an invalid navigation result")
+        for field, value in zip(fields, values, strict=True):
+            out.write(f"{field}: {value}\n")
+        return
+    if parsed.command.plain_result is PlainResult.TAB_LIST:
+        tabs = response.result.get("tabs")
+        count = response.result.get("count")
+        limit = response.result.get("limit")
+        if (
+            not isinstance(tabs, list)
+            or not isinstance(count, int)
+            or not isinstance(limit, int)
+        ):
+            raise RuntimeError("broker returned an invalid tab list result")
+        out.write(f"tabs: {count}/{limit}\n")
+        for tab in tabs:
+            if not isinstance(tab, Mapping):
+                raise RuntimeError("broker returned an invalid tab list result")
+            tab_id = tab.get("tab_id")
+            url = tab.get("url")
+            title = tab.get("title")
+            current = tab.get("current")
+            if (
+                not isinstance(tab_id, str)
+                or not isinstance(url, str)
+                or not isinstance(title, str)
+                or not isinstance(current, bool)
+            ):
+                raise RuntimeError("broker returned an invalid tab list result")
+            marker = "* " if current else "  "
+            suffix = f"\t{title}" if title else ""
+            out.write(f"{marker}{tab_id}\t{url}{suffix}\n")
         return
     if parsed.command.plain_result is PlainResult.WORKSPACE_CREDENTIAL:
         fields = ("workspace_id", "principal", "credential")
@@ -312,18 +368,17 @@ def _render_failure(
     parsed: ParsedCommand, error: OperationError, out: TextIO, err: TextIO
 ) -> None:
     if parsed.json:
-        out.write(
-            json.dumps(
-                {
-                    "request_id": error.request_id,
-                    "status": "failed",
-                    "error": {"code": error.code, "detail": error.failure},
-                },
-                separators=(",", ":"),
-            )
-            + "\n"
-        )
+        document: dict[str, object] = {
+            "request_id": error.request_id,
+            "status": "failed",
+            "error": {"code": error.code, "detail": error.failure},
+        }
+        if error.warnings:
+            document["warnings"] = [dict(warning) for warning in error.warnings]
+        out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
+    for warning in error.warnings:
+        err.write(_warning_message(warning))
     err.write(format_recovery(error.code, error.failure, parsed.operation))
 
 
@@ -374,7 +429,7 @@ def main(
         return 1
     if isinstance(response, ClientResult):
         try:
-            _render_success(parsed, response, out)
+            _render_success(parsed, response, out, err)
         except RuntimeError as error:
             err.write(f"live-web: {error}\n")
             return 1

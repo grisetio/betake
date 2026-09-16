@@ -79,6 +79,7 @@ class TerminalResult:
     request_id: str
     result: Mapping[str, object] | None = None
     error: ProtocolError | None = None
+    warnings: tuple[Mapping[str, object], ...] = ()
 
     @property
     def succeeded(self) -> bool:
@@ -91,6 +92,18 @@ class TerminalResult:
         request_id = _non_empty_text(
             message, "request_id", "request_id must be a non-empty string"
         )
+        raw_warnings = message.get("warnings", [])
+        if not isinstance(raw_warnings, list):
+            raise ProtocolViolation(INVALID_REQUEST, "warnings must be an array")
+        warnings: list[Mapping[str, object]] = []
+        for warning in raw_warnings:
+            if not isinstance(warning, Mapping):
+                raise ProtocolViolation(
+                    INVALID_REQUEST, "each warning must be an object"
+                )
+            _non_empty_text(warning, "code", "warning code must be non-empty")
+            _non_empty_text(warning, "detail", "warning detail must be non-empty")
+            warnings.append(MappingProxyType(dict(warning)))
         status = message.get("status")
         if status == "succeeded":
             result = message.get("result")
@@ -98,7 +111,11 @@ class TerminalResult:
                 raise ProtocolViolation(
                     INVALID_REQUEST, "a succeeded result must contain a result object"
                 )
-            return cls(request_id, result=MappingProxyType(dict(result)))
+            return cls(
+                request_id,
+                result=MappingProxyType(dict(result)),
+                warnings=tuple(warnings),
+            )
         if status == "failed":
             error = message.get("error")
             if not isinstance(error, Mapping):
@@ -107,14 +124,18 @@ class TerminalResult:
                 )
             code = _non_empty_text(error, "code", "error code must be non-empty")
             detail = _non_empty_text(error, "detail", "error detail must be non-empty")
-            return cls(request_id, error=ProtocolError(code, detail))
+            return cls(
+                request_id,
+                error=ProtocolError(code, detail),
+                warnings=tuple(warnings),
+            )
         raise ProtocolViolation(
             INVALID_REQUEST, "result status must be 'succeeded' or 'failed'"
         )
 
     def to_message(self) -> dict[str, object]:
         if self.error is not None:
-            return {
+            message: dict[str, object] = {
                 "type": "result",
                 "request_id": self.request_id,
                 "status": "failed",
@@ -123,9 +144,13 @@ class TerminalResult:
                     "detail": self.error.detail,
                 },
             }
-        return {
-            "type": "result",
-            "request_id": self.request_id,
-            "status": "succeeded",
-            "result": dict(self.result or {}),
-        }
+        else:
+            message = {
+                "type": "result",
+                "request_id": self.request_id,
+                "status": "succeeded",
+                "result": dict(self.result or {}),
+            }
+        if self.warnings:
+            message["warnings"] = [dict(warning) for warning in self.warnings]
+        return message

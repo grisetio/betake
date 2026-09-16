@@ -66,6 +66,8 @@ def render_command_reference() -> str:
         "",
         "Use broker-minted refs such as `@e1` for element actions. Durations require `ms`, `s`, `m`, or `h` units. Commands target the workspace's current tab unless `--tab TAB_ID` is accepted and supplied.",
         "",
+        "Each workspace owns at most eight tabs. Reuse or close tabs before opening more. The broker closes an overflow popup and reports `popup_closed_tab_limit`; plain mode writes the warning to standard error, while JSON mode includes it in `warnings`.",
+        "",
         "## Commands",
         "",
     ]

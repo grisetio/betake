@@ -49,6 +49,27 @@ class RequestMessageTests(unittest.TestCase):
         self.assertEqual({"url": "https://example.test/fake-tab"}, result.result)
         self.assertIsNone(result.error)
 
+    def test_terminal_result_preserves_structured_warnings(self) -> None:
+        message = {
+            "type": "result",
+            "request_id": "9de9ddf5-e377-4469-be29-47e9b3b01cd1",
+            "status": "succeeded",
+            "result": {"tabs": [], "count": 0, "limit": 8},
+            "warnings": [
+                {
+                    "code": "popup_closed_tab_limit",
+                    "detail": "popup tab-9 was closed",
+                    "tab_id": "tab-9",
+                    "limit": 8,
+                }
+            ],
+        }
+
+        result = TerminalResult.parse(message)
+
+        self.assertEqual(message, result.to_message())
+        self.assertEqual("popup_closed_tab_limit", result.warnings[0]["code"])
+
     def test_failed_result_carries_a_typed_error(self) -> None:
         message = {
             "type": "result",

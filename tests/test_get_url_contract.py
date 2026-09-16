@@ -12,10 +12,12 @@ import tempfile
 import threading
 import unittest
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
 from live_web.broker import Broker, WorkspaceCredential
+from live_web.driver import DriverTab, PageOpenedHandler
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 
 _LENGTH_PREFIX = struct.Struct(">I")
@@ -39,15 +41,40 @@ class FakeDriver:
     def __init__(self, url: str) -> None:
         self.url = url
         self.tab_ids: list[str | None] = []
+        self.next_tab = 1
 
-    async def get_url(self, tab_id: str | None) -> str:
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
+        pass
+
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = DriverTab(f"tab-{self.next_tab}", "about:blank", "")
+        self.next_tab += 1
+        return tab
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: str
+    ) -> DriverTab:
+        return DriverTab(tab_id, url, "")
+
+    async def traverse_history(
+        self, tab_id: str, direction: str, *, wait_until: str
+    ) -> DriverTab:
+        return DriverTab(tab_id, self.url, "")
+
+    async def reload(self, tab_id: str, *, wait_until: str) -> DriverTab:
+        return DriverTab(tab_id, self.url, "")
+
+    async def get_url(self, tab_id: str) -> str:
         self.tab_ids.append(tab_id)
         if tab_id == "missing-tab":
             raise ProtocolError("not_found", "tab was not found")
         return self.url
 
+    async def close_tab(self, tab_id: str) -> None:
+        pass
+
     async def dispose_workspace_tabs(
-        self, workspace_id: str, disposition: str
+        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
     ) -> None:
         pass
 
@@ -117,18 +144,28 @@ class GetUrlContractTests(unittest.TestCase):
         path.write_text(self.credential + "\n", encoding="utf-8")
         path.chmod(0o600)
 
-    def broker(self, root: Path, driver: FakeDriver, **kwargs: object) -> Broker:
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        peer_uid: Callable[[socket.socket], int] | None = None,
+    ) -> Broker:
+        credentials = (
+            WorkspaceCredential.create(
+                principal="researcher",
+                workspace_id="workspace-1",
+                credential=self.credential,
+            ),
+        )
+        if peer_uid is None:
+            return Broker(
+                root / "broker.sock", credentials=credentials, driver=driver
+            )
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
+            credentials=credentials,
             driver=driver,
-            **kwargs,
+            peer_uid=peer_uid,
         )
 
     def run_cli(self, root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -160,7 +197,7 @@ class GetUrlContractTests(unittest.TestCase):
             self.assertEqual("https://example.test/fake-tab\n", completed.stdout)
             self.assertEqual("", completed.stderr)
             self.assertEqual(0o600, socket_mode)
-            self.assertEqual([None], driver.tab_ids)
+            self.assertEqual(["tab-1"], driver.tab_ids)
 
     def test_json_get_url_has_a_fresh_random_request_id_and_typed_tab(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -169,12 +206,13 @@ class GetUrlContractTests(unittest.TestCase):
             driver = FakeDriver("https://example.test/fake-tab")
 
             with RunningBroker(self.broker(root, driver)):
+                self.run_cli(root, "tab", "list", "--json")
                 first = self.run_cli(
                     root,
                     "get",
                     "url",
                     "--tab",
-                    "tab-7",
+                    "tab-1",
                     "--queue-timeout",
                     "1.5s",
                     "--json",
@@ -194,7 +232,7 @@ class GetUrlContractTests(unittest.TestCase):
             self.assertEqual(4, first_id.version)
             self.assertEqual(4, second_id.version)
             self.assertNotEqual(first_id, second_id)
-            self.assertEqual(["tab-7", None], driver.tab_ids)
+            self.assertEqual(["tab-1", "tab-1"], driver.tab_ids)
 
     def test_invalid_broker_frame_has_a_clean_cli_diagnostic(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -279,8 +317,11 @@ class GetUrlContractTests(unittest.TestCase):
                 self.assertEqual(b"", connection.recv(1))
 
             self.assertEqual("error", rejected["type"])
-            self.assertEqual("protocol_violation", rejected["error"]["code"])  # type: ignore[index]
-            self.assertIn("invalid_request", rejected["error"]["detail"])  # type: ignore[index]
+            error = rejected["error"]
+            self.assertIsInstance(error, dict)
+            assert isinstance(error, dict)
+            self.assertEqual("protocol_violation", error["code"])
+            self.assertIn("invalid_request", error["detail"])
             self.assertEqual([], driver.tab_ids)
 
     def test_wrong_uid_and_wrong_credential_are_rejected(self) -> None:

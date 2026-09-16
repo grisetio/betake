@@ -79,6 +79,10 @@ The broker checks the Unix peer UID and credential before returning `welcome`. E
 
 The authenticated record determines the connection authority and workspace scope. A workspace credential can issue only workspace operations. An administrator credential can issue only administrator operations. A cross-authority request receives `unsupported_operation` after acceptance.
 
+Workspace commands target the workspace's current owned tab unless they carry a `tab_id` override. An override applies to one command and does not change the current tab. `tab.select` changes the current-tab pointer without activating the headed browser window. Unknown, unowned, and foreign tab IDs all return `not_found`.
+
+A workspace owns at most eight tabs. `tab new` returns `tab_limit_reached` when it already owns eight. Closing its last owned tab creates a blank replacement and makes that tab current. Popups inherit the workspace that owns their opener. The broker closes a popup that would exceed the limit and queues a `popup_closed_tab_limit` warning for that workspace. Unmatched openerless pages are tracked as unowned and appear only to administrator tab commands until claimed.
+
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
 ```json
@@ -130,6 +134,8 @@ Failure carries a typed operation error:
 {"type":"result","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1","status":"failed","error":{"code":"not_found","detail":"tab was not found"}}
 ```
 
+A terminal result may include a `warnings` array. Each warning has non-empty `code` and `detail` strings and may contain warning-specific fields. Warnings do not change the succeeded or failed status. `popup_closed_tab_limit` also includes `tab_id`, `opener_tab_id`, and `limit`. The broker attaches it to the command during which the popup closed, or queues it for the workspace's next command if the command already finished. The plain CLI writes warnings to standard error while keeping command data on standard output. JSON mode includes warnings in the JSON document and writes nothing to standard error.
+
 The broker closes this command connection after the terminal result.
 
 The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. Request status does not survive broker restart.
@@ -155,6 +161,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `unknown_outcome` | The action may have started; inspect state instead of replaying it. |
 | `stale_ref` | The referenced element no longer exists. |
 | `not_found` | Unknown or foreign identifier. |
+| `tab_limit_reached` | A workspace already owns eight tabs. |
 | `output_too_large` | Full output exceeds the ceiling; narrow the request. |
 | `unsupported_operation` | The operation does not exist in the negotiated minor. |
 | `incompatible_protocol` | Major mismatch or empty minor intersection. |

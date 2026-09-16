@@ -16,6 +16,7 @@
     "profile_in_use",
     "queue_timeout",
     "stale_ref",
+    "tab_limit_reached",
     "unknown_outcome",
     "unsupported_operation"
   ],
@@ -31,6 +32,7 @@
     "v1.0/errors/profile_in_use.json",
     "v1.0/errors/queue_timeout.json",
     "v1.0/errors/stale_ref.json",
+    "v1.0/errors/tab_limit_reached.json",
     "v1.0/errors/unknown_outcome.json",
     "v1.0/errors/unsupported_operation.json",
     "v1.0/frames/duplicate-key.json",

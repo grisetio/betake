@@ -11,7 +11,7 @@ This document separates responsibilities. It intentionally leaves implementation
 The implementation has five conceptual parts. Their final directories and package boundaries are not decided yet.
 
 1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events.
-2. The broker applies workspace ownership, takeover epochs, command ordering, mutation leases, and gated operations.
+2. The broker applies workspace ownership, takeover epochs, command ordering, and visible-input serialization.
 3. The local transport accepts authenticated clients through a private Unix socket.
 4. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output.
 5. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
@@ -29,7 +29,7 @@ Pi integration may administer the broker through its public protocol. It must no
 Runtime files do not belong in either Git repository or in immutable Nix store paths.
 
 - A runtime directory holds the socket and process ownership record.
-- A data directory holds the persistent browser profile, stable identity, and audit journal.
+- A data directory holds the persistent browser profile and stable identity.
 - A cache directory holds downloaded browser artifacts and disposable extraction output.
 
 The final path names and maintenance mechanism remain deployment decisions.
@@ -54,6 +54,11 @@ Do not encode these in the repository layout before the relevant task settles th
 - browser artifact installation and upgrade flow
 - manual-input detection beyond explicit takeover
 - the final split between adapted upstream modules and local implementations
+- event delivery and durable request history
+- advanced scheduling and target pacing
+- cookie import and destructive identity reset
+- an independent confirmation authority
+- persistent audit projections
 
 ## Integration contract
 
@@ -65,3 +70,7 @@ The first stable boundary between repositories should contain only:
 - user-only administration operations needed by the Pi extension
 
 Version that boundary before `nix-hosts` pins the package. Develop against a local source override, then replace it with a commit or release pin.
+
+## MVP rule
+
+V1 contains only the complete agent workflow defined in [Accepted decisions](decisions.md). A capability without a current consumer or reproduced failure stays in the post-v1 tracker under GitHub issue #52. Existing reserved protocol fields and fixtures do not require their planned features to ship in the MVP.

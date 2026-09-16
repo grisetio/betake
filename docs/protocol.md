@@ -2,7 +2,7 @@
 
 This page is the language-neutral reference for protocol v1.x over the broker's private Unix socket. Client authors need only this page and the fixtures; Python module paths are private. The package semantic version and the protocol version are separate: package 0.1.0 speaks protocol 1.0.
 
-Protocol v1.x is one of the two supported public interfaces, next to the CLI contract. This page covers framing, decoding, roles, handshake, negotiation, one-command request lifecycles, errors, and compatibility. Deduplication and events will land under the same major in later work.
+Protocol v1.x is one of the two supported public interfaces, next to the CLI contract. This page covers framing, decoding, roles, handshake, negotiation, one-command request lifecycles, errors, and compatibility. The MVP retains the existing event role as a reserved handshake value but defines no event subscription lifecycle.
 
 ## Frames
 
@@ -36,7 +36,7 @@ The `detail` starts with one of these violation reasons: `invalid_utf8`, `duplic
 
 ## Connection roles
 
-A connection declares exactly one role in its handshake: `command` or `events`. Command connections carry request lifecycles; event connections carry one scoped subscription. The roles are separate connections and a handshake cannot claim both.
+A connection declares exactly one role in its handshake: `command` or `events`. Command connections carry request lifecycles. `events` is reserved for a future additive protocol change and has no subscription behavior in the MVP. A broker command endpoint rejects that role.
 
 ## Handshake
 

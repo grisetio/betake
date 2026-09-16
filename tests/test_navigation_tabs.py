@@ -2,15 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 import subprocess
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    receive_message,
+    run_cli,
+)
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
+from live_web.protocol import encode_frame
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
@@ -137,6 +144,156 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertEqual(0, opened.returncode)
         self.assertEqual(0, closed.returncode)
         self.assertEqual(["tab-1"], driver.closed_tabs)
+
+    def test_queued_workspace_command_returns_queue_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.seed_credential(root)
+            driver = FakeDriver()
+            driver.block_navigation = True
+            with (
+                RunningBroker(self.broker(root, driver)),
+                ThreadPoolExecutor(max_workers=1) as executor,
+            ):
+                opened_future = executor.submit(
+                    self.run_cli,
+                    root,
+                    "open",
+                    "https://example.test/slow",
+                    "--json",
+                )
+                self.assertTrue(driver.navigation_started.wait(2))
+                try:
+                    queued = run_cli(
+                        root,
+                        (
+                            "tab",
+                            "close",
+                            "tab-1",
+                            "--queue-timeout",
+                            "50ms",
+                            "--json",
+                        ),
+                        credential_path=root / "workspace.credential",
+                        timeout=2,
+                    )
+                finally:
+                    driver.navigation_release.set()
+                    opened = opened_future.result(5)
+
+        self.assertEqual(0, opened.returncode)
+        self.assertEqual(1, queued.returncode)
+        self.assertEqual(
+            {
+                "code": "queue_timeout",
+                "detail": "request waited past the queue deadline without starting",
+            },
+            json.loads(queued.stdout)["error"],
+        )
+        self.assertEqual([], driver.closed_tabs)
+
+    def test_queued_administrator_operation_does_not_stall_other_workspaces(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first_path = root / "first.credential"
+            second_path = root / "second.credential"
+            first_secret = "44" * 32
+            second_secret = "55" * 32
+            for path, secret in (
+                (first_path, first_secret),
+                (second_path, second_secret),
+            ):
+                path.write_text(secret + "\n", encoding="utf-8")
+                path.chmod(0o600)
+            credentials = (
+                WorkspaceCredential.create(
+                    principal="first",
+                    workspace_id="workspace-1",
+                    credential=first_secret,
+                ),
+                WorkspaceCredential.create(
+                    principal="second",
+                    workspace_id="workspace-2",
+                    credential=second_secret,
+                ),
+            )
+            driver = FakeDriver()
+            driver.block_navigation = True
+            with (
+                RunningBroker(self.broker(root, driver, credentials)),
+                ThreadPoolExecutor(max_workers=1) as executor,
+                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
+            ):
+                opened_future = executor.submit(
+                    self.run_cli,
+                    root,
+                    "open",
+                    "https://example.test/slow",
+                    "--json",
+                    credential_path=first_path,
+                )
+                self.assertTrue(driver.navigation_started.wait(2))
+                connection.settimeout(2)
+                connection.connect(str(root / "broker.sock"))
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "hello",
+                            "protocol": {"major": 1, "minors": [0]},
+                            "role": "command",
+                            "credential": self.admin_credential,
+                        }
+                    )
+                )
+                self.assertEqual("welcome", receive_message(connection)["type"])
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "request",
+                            "request_id": "blocked-admin-close",
+                            "operation": "admin.workspace.close",
+                            "arguments": {
+                                "workspace_id": "workspace-1",
+                                "tabs": "close",
+                                "queue_timeout_ms": 500,
+                            },
+                        }
+                    )
+                )
+                self.assertEqual("accepted", receive_message(connection)["type"])
+                try:
+                    healthy = self.run_admin_cli(
+                        root,
+                        "workspace",
+                        "close",
+                        "workspace-2",
+                        "--tabs",
+                        "close",
+                        "--queue-timeout",
+                        "100ms",
+                        "--json",
+                    )
+                    blocked = receive_message(connection)
+                finally:
+                    driver.navigation_release.set()
+                    opened = opened_future.result(5)
+
+        self.assertEqual(0, opened.returncode)
+        self.assertEqual(0, healthy.returncode)
+        self.assertEqual(
+            {
+                "type": "result",
+                "request_id": "blocked-admin-close",
+                "status": "failed",
+                "error": {
+                    "code": "queue_timeout",
+                    "detail": "request waited past the queue deadline without starting",
+                },
+            },
+            blocked,
+        )
 
     def test_workspace_navigation_accepts_http_loopback_and_rejects_other_schemes_before_the_driver(
         self,

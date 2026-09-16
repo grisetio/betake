@@ -9,8 +9,6 @@ from .driver import DriverPageOpened, DriverTab, SemanticDriver
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND, TAB_LIMIT_REACHED
 
-_TAB_LIMIT_DETAIL = "workspace already owns the maximum of 8 tabs"
-
 
 @dataclass(frozen=True)
 class PopupLimitWarning:
@@ -271,7 +269,10 @@ class TabState:
 
     def _require_capacity(self, workspace_id: str) -> None:
         if self._owned_count(workspace_id) >= self._workspace_limit:
-            raise ProtocolError(TAB_LIMIT_REACHED, _TAB_LIMIT_DETAIL)
+            raise ProtocolError(
+                TAB_LIMIT_REACHED,
+                f"workspace already owns the maximum of {self._workspace_limit} tabs",
+            )
 
     def _release_reservation(self, workspace_id: str) -> None:
         remaining = self._reserved_creations[workspace_id] - 1

@@ -173,6 +173,7 @@ def run_cli(
     credential_path: Path,
     administrator_tty: bool = False,
     start_new_session: bool = False,
+    timeout: float = 10,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
@@ -190,7 +191,7 @@ def run_cli(
         env=environment,
         check=False,
         start_new_session=start_new_session,
-        timeout=10,
+        timeout=timeout,
     )
     if not administrator_tty:
         return completed

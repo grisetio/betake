@@ -45,6 +45,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 NOT_FOUND: Final[str] = "not_found"
+QUEUE_TIMEOUT: Final[str] = "queue_timeout"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"
 

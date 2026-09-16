@@ -8,7 +8,8 @@ import os
 import socket
 import uuid
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
@@ -42,14 +43,19 @@ from .protocol.errors import (
     AUTHENTICATION_FAILED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
+    QUEUE_TIMEOUT,
     UNSUPPORTED_OPERATION,
 )
 from .protocol.requests import INVALID_REQUEST
-from .registry import REGISTRY, Authority, Command
+from .registry import COMMON_ARGUMENTS, REGISTRY, Authority, Command, CommonOption
 from .tab_state import TabState
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
+_QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
+_QUEUE_TIMEOUT_DEFAULT_MS = cast(
+    "int", COMMON_ARGUMENTS[CommonOption.QUEUE_TIMEOUT].default
+)
 
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 
@@ -221,38 +227,67 @@ class Broker:
             )
 
             request = Request.parse(await messages.receive())
-            if isinstance(credential, WorkspaceCredential):
-                current = self._workspace_authority.authenticate(handshake.credential)
-                if current != credential:
-                    await self._reject(writer)
-                    return
+            if isinstance(
+                credential, WorkspaceCredential
+            ) and not await self._reauthenticate_workspace(
+                credential, handshake.credential, writer
+            ):
+                return
             command = self._command(request.operation)
+            queue_deadline: float | None = None
             if command is not None and command.authority is authority:
                 try:
                     command.validate_wire_arguments(request.arguments)
                 except ValueError as error:
                     raise ProtocolViolation(INVALID_REQUEST, str(error)) from error
-            if isinstance(credential, WorkspaceCredential):
-                async with self._workspace_command_lock(credential.workspace_id):
-                    current = self._workspace_authority.authenticate(
-                        handshake.credential
+                queue_timeout_ms = cast(
+                    "int",
+                    request.arguments.get(
+                        "queue_timeout_ms", _QUEUE_TIMEOUT_DEFAULT_MS
+                    ),
+                )
+                queue_deadline = (
+                    asyncio.get_running_loop().time() + queue_timeout_ms / 1000
+                )
+            if (
+                isinstance(credential, WorkspaceCredential)
+                and queue_deadline is not None
+            ):
+                workspace_lock = self._workspace_command_lock(credential.workspace_id)
+                try:
+                    await self._acquire_before_deadline(workspace_lock, queue_deadline)
+                except ProtocolError as error:
+                    if not await self._reauthenticate_workspace(
+                        credential, handshake.credential, writer
+                    ):
+                        return
+                    await _send_message(
+                        writer, Acceptance(request.request_id).to_message()
                     )
-                    if current != credential:
-                        await self._reject(writer)
+                    terminal = TerminalResult(request.request_id, error=error)
+                    self._record_workspace_terminal(credential, request, terminal)
+                    await _send_message(writer, terminal.to_message())
+                    return
+                try:
+                    if not await self._reauthenticate_workspace(
+                        credential, handshake.credential, writer
+                    ):
                         return
                     await _send_message(
                         writer, Acceptance(request.request_id).to_message()
                     )
                     terminal = await self._run_request(
-                        credential, request, version.minor
+                        credential, request, version.minor, queue_deadline
                     )
-                    self._request_statuses[
-                        (credential.workspace_id, request.request_id)
-                    ] = "succeeded" if terminal.succeeded else "failed"
+                    self._record_workspace_terminal(credential, request, terminal)
                     await _send_message(writer, terminal.to_message())
+                finally:
+                    workspace_lock.release()
             else:
                 await _send_message(writer, Acceptance(request.request_id).to_message())
-                terminal = await self._run_request(credential, request, version.minor)
+                terminal = await self._run_request(
+                    credential, request, version.minor, queue_deadline
+                )
                 await _send_message(writer, terminal.to_message())
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
@@ -263,6 +298,89 @@ class Broker:
         finally:
             writer.close()
             await writer.wait_closed()
+
+    async def _reauthenticate_workspace(
+        self,
+        credential: WorkspaceCredential,
+        supplied_credential: str,
+        writer: asyncio.StreamWriter,
+    ) -> bool:
+        current = self._workspace_authority.authenticate(supplied_credential)
+        if current == credential:
+            return True
+        await self._reject(writer)
+        return False
+
+    async def _acquire_before_deadline(
+        self, lock: asyncio.Lock, deadline: float
+    ) -> None:
+        remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=remaining)
+        except TimeoutError as error:
+            raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
+
+    def _record_workspace_terminal(
+        self,
+        credential: WorkspaceCredential,
+        request: Request,
+        terminal: TerminalResult,
+    ) -> None:
+        self._request_statuses[(credential.workspace_id, request.request_id)] = (
+            "succeeded" if terminal.succeeded else "failed"
+        )
+
+    @asynccontextmanager
+    async def _lock_before_deadline(
+        self, lock: asyncio.Lock, deadline: float
+    ) -> AsyncIterator[None]:
+        await self._acquire_before_deadline(lock, deadline)
+        try:
+            yield
+        finally:
+            lock.release()
+
+    @asynccontextmanager
+    async def _administrator_workspace_turn(
+        self, workspace_id: str, deadline: float
+    ) -> AsyncIterator[None]:
+        async with self._lock_before_deadline(
+            self._workspace_command_lock(workspace_id), deadline
+        ):
+            async with self._lock_before_deadline(
+                self._administrator_tab_lock, deadline
+            ):
+                yield
+
+    @asynccontextmanager
+    async def _administrator_tab_turn(
+        self, tab_id: str, deadline: float
+    ) -> AsyncIterator[str | None]:
+        while True:
+            observed_owner = await self._tabs.owner(tab_id)
+            workspace_lock = (
+                self._workspace_command_lock(observed_owner)
+                if observed_owner is not None
+                else None
+            )
+            if workspace_lock is not None:
+                await self._acquire_before_deadline(workspace_lock, deadline)
+            try:
+                await self._acquire_before_deadline(
+                    self._administrator_tab_lock, deadline
+                )
+                actual_owner = await self._tabs.owner(tab_id)
+                if actual_owner != observed_owner:
+                    self._administrator_tab_lock.release()
+                    continue
+                try:
+                    yield actual_owner
+                finally:
+                    self._administrator_tab_lock.release()
+                return
+            finally:
+                if workspace_lock is not None:
+                    workspace_lock.release()
 
     @staticmethod
     def _authority(credential: _AuthenticatedCredential) -> Authority:
@@ -282,13 +400,14 @@ class Broker:
         credential: _AuthenticatedCredential,
         request: Request,
         protocol_minor: int,
+        queue_deadline: float | None,
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
         try:
             ensure_operation_available(request.operation, protocol_minor)
             result = await self._execute(
-                credential, request.operation, request.arguments
+                credential, request.operation, request.arguments, queue_deadline
             )
         except ProtocolError as error:
             operation_error = error
@@ -354,12 +473,15 @@ class Broker:
         credential: _AuthenticatedCredential,
         operation: str,
         arguments: Mapping[str, object],
+        queue_deadline: float | None,
     ) -> Mapping[str, object]:
         command = self._command(operation)
         if command is None or command.authority is not self._authority(credential):
             raise ProtocolError(
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
+        if queue_deadline is None:
+            raise RuntimeError("validated command has no queue deadline")
         if operation == "page.open":
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
@@ -464,34 +586,23 @@ class Broker:
         if operation == "admin.tab.claim":
             tab_id = cast("str", arguments["tab_id"])
             workspace_id = cast("str", arguments["workspace_id"])
-            async with self._administrator_tab_lock:
-                async with self._workspace_command_lock(workspace_id):
-                    if not any(
-                        workspace.workspace_id == workspace_id
-                        for workspace in self._workspace_authority.list()
-                    ):
-                        raise ProtocolError(NOT_FOUND, "workspace was not found")
-                    await self._tabs.claim(tab_id, workspace_id)
+            async with self._administrator_workspace_turn(workspace_id, queue_deadline):
+                if not any(
+                    workspace.workspace_id == workspace_id
+                    for workspace in self._workspace_authority.list()
+                ):
+                    raise ProtocolError(NOT_FOUND, "workspace was not found")
+                await self._tabs.claim(tab_id, workspace_id)
             return {"tab_id": tab_id, "workspace_id": workspace_id}
         if operation == "admin.tab.release":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._administrator_tab_lock:
-                owner = await self._tabs.owner(tab_id)
-                if owner is None:
-                    await self._tabs.release(tab_id)
-                else:
-                    async with self._workspace_command_lock(owner):
-                        await self._tabs.release(tab_id)
+            async with self._administrator_tab_turn(tab_id, queue_deadline):
+                await self._tabs.release(tab_id)
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._administrator_tab_lock:
-                owner = await self._tabs.owner(tab_id)
-                if owner is None:
-                    await self._tabs.close_admin_tab(tab_id)
-                else:
-                    async with self._workspace_command_lock(owner):
-                        await self._tabs.close_admin_tab(tab_id)
+            async with self._administrator_tab_turn(tab_id, queue_deadline):
+                await self._tabs.close_admin_tab(tab_id)
             return {"tab_id": tab_id}
         if operation == "admin.workspace.create":
             return self._workspace_authority.create().to_result()
@@ -514,17 +625,16 @@ class Broker:
         if operation == "admin.workspace.close":
             workspace_id = cast("str", arguments["workspace_id"])
             disposition = cast("str", arguments["tabs"])
-            async with self._administrator_tab_lock:
-                async with self._workspace_command_lock(workspace_id):
-                    if not any(
-                        item.workspace_id == workspace_id
-                        for item in self._workspace_authority.list()
-                    ):
-                        raise ProtocolError(NOT_FOUND, "workspace was not found")
-                    await self._tabs.dispose_workspace(workspace_id, disposition)
-                    self._workspace_warnings.pop(workspace_id, None)
-                    if self._workspace_authority.close(workspace_id) is None:
-                        raise ProtocolError(NOT_FOUND, "workspace was not found")
+            async with self._administrator_workspace_turn(workspace_id, queue_deadline):
+                if not any(
+                    item.workspace_id == workspace_id
+                    for item in self._workspace_authority.list()
+                ):
+                    raise ProtocolError(NOT_FOUND, "workspace was not found")
+                await self._tabs.dispose_workspace(workspace_id, disposition)
+                self._workspace_warnings.pop(workspace_id, None)
+                if self._workspace_authority.close(workspace_id) is None:
+                    raise ProtocolError(NOT_FOUND, "workspace was not found")
             return {"workspace_id": workspace_id}
         raise ProtocolError(
             UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"

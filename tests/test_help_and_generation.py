@@ -27,8 +27,21 @@ class HelpContractTests(unittest.TestCase):
     def test_administrator_help_is_available_only_on_explicit_topic(self) -> None:
         help_text = render_help(("admin",))
         self.assertIn("live-web admin setup", help_text)
+        self.assertIn("live-web admin browser stop", help_text)
+        self.assertIn("live-web admin workspace rotate WORKSPACE_ID", help_text)
+        self.assertIn("live-web admin workspace close WORKSPACE_ID", help_text)
+        self.assertIn("live-web admin tab close TAB_ID", help_text)
         self.assertIn("live-web admin broker shutdown", help_text)
         self.assertNotIn("live-web open URL", help_text)
+
+        for removed in (
+            "live-web admin request",
+            "live-web admin audit",
+            "live-web admin cookies",
+            "live-web admin identity",
+            "live-web admin recovery",
+        ):
+            self.assertNotIn(removed, help_text)
 
     def test_command_help_uses_only_options_valid_for_that_command(self) -> None:
         read_help = render_help(("read",))

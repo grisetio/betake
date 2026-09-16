@@ -76,14 +76,7 @@ class ParserContractTests(unittest.TestCase):
             ("admin", "tab", "claim", "tab-1", "workspace-1"): "admin.tab.claim",
             ("admin", "tab", "release", "tab-1"): "admin.tab.release",
             ("admin", "tab", "close", "tab-1"): "admin.tab.close",
-            ("admin", "request", "list"): "admin.request.list",
-            ("admin", "request", "status", "request-1"): "admin.request.status",
-            ("admin", "audit", "list"): "admin.audit.list",
             ("admin", "login", "https://example.com/login"): "admin.login",
-            ("admin", "cookies", "import", "/Users/me/profile"): "admin.cookies.import",
-            ("admin", "identity", "reset"): "admin.identity.reset",
-            ("admin", "recovery", "status"): "admin.recovery.status",
-            ("admin", "recovery", "retry"): "admin.recovery.retry",
             ("admin", "broker", "shutdown"): "admin.broker.shutdown",
         }
         for argv, operation in cases.items():
@@ -203,11 +196,15 @@ class ParserContractTests(unittest.TestCase):
             ["admin", "tab", "claim", "tab-1"],
             ["admin", "tab", "release"],
             ["admin", "tab", "close"],
-            ["admin", "request", "status"],
+            ["admin", "request", "list"],
+            ["admin", "request", "status", "request-1"],
+            ["admin", "audit", "list"],
             ["admin", "login"],
             ["admin", "login", "http://example.com"],
-            ["admin", "cookies", "import"],
-            ["admin", "identity", "reset", "now"],
+            ["admin", "cookies", "import", "/Users/me/profile"],
+            ["admin", "identity", "reset"],
+            ["admin", "recovery", "status"],
+            ["admin", "recovery", "retry"],
         ]
         for argv in invalid:
             with self.subTest(argv=argv), self.assertRaises(ValueError):

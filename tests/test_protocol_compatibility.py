@@ -23,6 +23,19 @@ class CompatibilityTests(unittest.TestCase):
 
         self.assertEqual(caught.exception.code, "unsupported_operation")
 
+    def test_deferred_v1_operations_are_unsupported(self) -> None:
+        for operation in (
+            "admin.request.list",
+            "admin.request.status",
+            "admin.audit.list",
+            "admin.cookies.import",
+            "admin.identity.reset",
+            "admin.recovery.status",
+            "admin.recovery.retry",
+        ):
+            with self.subTest(operation=operation), self.assertRaises(ProtocolError):
+                ensure_operation_available(operation, 0)
+
     def test_operation_introduced_after_negotiated_minor_is_unsupported(self) -> None:
         introduced = {"page.read": 0, "page.future": 1}
 

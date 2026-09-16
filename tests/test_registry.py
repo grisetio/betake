@@ -64,14 +64,7 @@ ADMIN_SYNTAXES = {
     "live-web admin tab claim TAB_ID WORKSPACE_ID",
     "live-web admin tab release TAB_ID",
     "live-web admin tab close TAB_ID",
-    "live-web admin request list [--full]",
-    "live-web admin request status REQUEST_ID",
-    "live-web admin audit list [--full]",
     "live-web admin login URL",
-    "live-web admin cookies import SOURCE",
-    "live-web admin identity reset",
-    "live-web admin recovery status",
-    "live-web admin recovery retry",
     "live-web admin broker shutdown",
 }
 
@@ -90,14 +83,7 @@ ADMIN_PATHS = {
     ("admin", "tab", "claim"),
     ("admin", "tab", "release"),
     ("admin", "tab", "close"),
-    ("admin", "request", "list"),
-    ("admin", "request", "status"),
-    ("admin", "audit", "list"),
     ("admin", "login"),
-    ("admin", "cookies", "import"),
-    ("admin", "identity", "reset"),
-    ("admin", "recovery", "status"),
-    ("admin", "recovery", "retry"),
     ("admin", "broker", "shutdown"),
 }
 
@@ -275,28 +261,19 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(target_tags, rule_tags)
         self.assertTrue(all(tag in registry.RECOVERY_ARGUMENTS for tag in target_tags))
 
-    def test_every_administrator_command_requires_terminal_gate(self) -> None:
+    def test_gate_contract_contains_only_v1_gates(self) -> None:
+        self.assertEqual(
+            {Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL},
+            set(Gate),
+        )
+
+    def test_every_administrator_command_uses_only_its_v1_gates(self) -> None:
         for command in REGISTRY:
             if command.authority is Authority.ADMINISTRATOR:
-                self.assertIn(Gate.CONTROLLING_TERMINAL, command.gates)
-
-    def test_prepare_confirm_gate_is_declared_for_fixed_operations(self) -> None:
-        gated = {
-            command.operation
-            for command in REGISTRY
-            if Gate.PREPARE_CONFIRM in command.gates
-        }
-        self.assertEqual(
-            {
-                "admin.browser.stop",
-                "admin.tab.close",
-                "admin.cookies.import",
-                "admin.identity.reset",
-                "admin.recovery.retry",
-                "admin.broker.shutdown",
-            },
-            gated,
-        )
+                expected = {Gate.CONTROLLING_TERMINAL}
+                if command.operation == "admin.login":
+                    expected.add(Gate.HTTPS_URL)
+                self.assertEqual(expected, set(command.gates))
 
 
 if __name__ == "__main__":

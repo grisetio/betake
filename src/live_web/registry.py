@@ -40,7 +40,6 @@ class InputLane(Enum):
 
 class Gate(Enum):
     CONTROLLING_TERMINAL = "controlling_terminal"
-    PREPARE_CONFIRM = "prepare_confirm"
     HTTPS_URL = "https_url"
 
 
@@ -326,7 +325,6 @@ ADMIN_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
 ADMIN_GATES = frozenset({Gate.CONTROLLING_TERMINAL})
-ADMIN_CONFIRM_GATES = frozenset({Gate.CONTROLLING_TERMINAL, Gate.PREPARE_CONFIRM})
 
 
 def _workspace(
@@ -697,7 +695,6 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.browser.stop",
         "Stop the managed browser.",
         ACT,
-        gates=ADMIN_CONFIRM_GATES,
     ),
     _admin(
         ("admin", "takeover", "begin"),
@@ -778,28 +775,6 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Close a tab.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
-        gates=ADMIN_CONFIRM_GATES,
-    ),
-    _admin(
-        ("admin", "request", "list"),
-        "admin.request.list",
-        "List bounded request projections.",
-        OBS,
-        output_bound=OutputBound.LIST,
-    ),
-    _admin(
-        ("admin", "request", "status"),
-        "admin.request.status",
-        "Show a request projection.",
-        OBS,
-        arguments=(ID("request_id", "REQUEST_ID"),),
-    ),
-    _admin(
-        ("admin", "audit", "list"),
-        "admin.audit.list",
-        "List bounded audit projections.",
-        OBS,
-        output_bound=OutputBound.LIST,
     ),
     _admin(
         ("admin", "login"),
@@ -811,39 +786,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
         timeout_default_ms=30_000,
     ),
     _admin(
-        ("admin", "cookies", "import"),
-        "admin.cookies.import",
-        "Import selected cookies from a Firefox-compatible profile.",
-        ACT,
-        arguments=(TEXT("source", "SOURCE"),),
-        gates=ADMIN_CONFIRM_GATES,
-    ),
-    _admin(
-        ("admin", "identity", "reset"),
-        "admin.identity.reset",
-        "Reset the profile and browser identity.",
-        ACT,
-        gates=ADMIN_CONFIRM_GATES,
-    ),
-    _admin(
-        ("admin", "recovery", "status"),
-        "admin.recovery.status",
-        "Show recovery status.",
-        OBS,
-    ),
-    _admin(
-        ("admin", "recovery", "retry"),
-        "admin.recovery.retry",
-        "Retry profile-changing recovery.",
-        ACT,
-        gates=ADMIN_CONFIRM_GATES,
-    ),
-    _admin(
         ("admin", "broker", "shutdown"),
         "admin.broker.shutdown",
         "Shut down the resident broker.",
         ACT,
-        gates=ADMIN_CONFIRM_GATES,
     ),
 )
 

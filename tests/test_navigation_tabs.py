@@ -14,6 +14,7 @@ from tests.broker_test_support import (
     RunningBroker,
     receive_message,
     run_cli,
+    seed_credential_file,
 )
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
@@ -25,9 +26,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
     admin_credential = "navigation-admin-credential"
 
     def seed_credential(self, root: Path) -> None:
-        path = root / "workspace.credential"
-        path.write_text(self.credential + "\n", encoding="utf-8")
-        path.chmod(0o600)
+        seed_credential_file(root / "workspace.credential", self.credential)
 
     def broker(
         self,
@@ -69,9 +68,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def run_admin_cli(
         self, root: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        credential_path = root / "admin.credential"
-        credential_path.write_text(self.admin_credential + "\n", encoding="utf-8")
-        credential_path.chmod(0o600)
+        credential_path = seed_credential_file(
+            root / "admin.credential", self.admin_credential
+        )
         return run_cli(
             root,
             ("admin", *arguments),
@@ -205,8 +204,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 (first_path, first_secret),
                 (second_path, second_secret),
             ):
-                path.write_text(secret + "\n", encoding="utf-8")
-                path.chmod(0o600)
+                seed_credential_file(path, secret)
             credentials = (
                 WorkspaceCredential.create(
                     principal="first",
@@ -386,8 +384,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 (first_path, first_secret),
                 (second_path, second_secret),
             ):
-                path.write_text(secret + "\n", encoding="utf-8")
-                path.chmod(0o600)
+                seed_credential_file(path, secret)
             credentials = (
                 WorkspaceCredential.create(
                     principal="first",
@@ -616,8 +613,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 (first_path, first_secret),
                 (second_path, second_secret),
             ):
-                path.write_text(secret + "\n", encoding="utf-8")
-                path.chmod(0o600)
+                seed_credential_file(path, secret)
             credentials = (
                 WorkspaceCredential.create(
                     principal="first",

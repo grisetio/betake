@@ -18,6 +18,7 @@ from tests.broker_test_support import (
     RunningBroker,
     receive_message,
     run_cli,
+    seed_credential_file,
 )
 from live_web.broker import Broker, WorkspaceCredential
 from live_web.protocol import encode_frame
@@ -62,9 +63,7 @@ class GetUrlContractTests(unittest.TestCase):
     credential = "11" * 32
 
     def seed_credential(self, root: Path) -> None:
-        path = root / "workspace.credential"
-        path.write_text(self.credential + "\n", encoding="utf-8")
-        path.chmod(0o600)
+        seed_credential_file(root / "workspace.credential", self.credential)
 
     def broker(
         self,

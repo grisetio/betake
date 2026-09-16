@@ -152,6 +152,12 @@ class RunningBroker:
         self.loop.close()
 
 
+def seed_credential_file(path: Path, credential: str) -> Path:
+    path.write_text(credential + "\n", encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
 def receive_message(connection: socket.socket) -> dict[str, object]:
     prefix = connection.recv(_LENGTH_PREFIX.size)
     if len(prefix) != _LENGTH_PREFIX.size:

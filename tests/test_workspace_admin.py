@@ -14,6 +14,7 @@ from tests.broker_test_support import (
     RunningBroker,
     receive_message,
     run_cli,
+    seed_credential_file,
 )
 from live_web.broker import AdministratorCredential, Broker
 from live_web.protocol import encode_frame
@@ -31,15 +32,10 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
     admin_credential = "admin-test-credential"
 
     def seed_admin_credential(self, root: Path) -> Path:
-        path = root / "admin.credential"
-        path.write_text(self.admin_credential + "\n", encoding="utf-8")
-        path.chmod(0o600)
-        return path
+        return seed_credential_file(root / "admin.credential", self.admin_credential)
 
     def seed_workspace_credential(self, path: Path, credential: str) -> Path:
-        path.write_text(credential + "\n", encoding="utf-8")
-        path.chmod(0o600)
-        return path
+        return seed_credential_file(path, credential)
 
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(

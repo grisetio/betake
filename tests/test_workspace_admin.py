@@ -36,6 +36,11 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
         path.chmod(0o600)
         return path
 
+    def seed_workspace_credential(self, path: Path, credential: str) -> Path:
+        path.write_text(credential + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        return path
+
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -219,9 +224,9 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
             created_result = json.loads(created.stdout)["result"]
             workspace_id = created_result["workspace_id"]
             old_secret = created_result["credential"]
-            workspace_path = root / "workspace.credential"
-            workspace_path.write_text(old_secret + "\n", encoding="utf-8")
-            workspace_path.chmod(0o600)
+            workspace_path = self.seed_workspace_credential(
+                root / "workspace.credential", old_secret
+            )
 
             with RunningBroker(self.broker(root, driver)):
                 before_rotation = self.run_cli(root, workspace_path, "get", "url")
@@ -249,7 +254,7 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
             authority_text = (root / "data" / "workspace-authority.json").read_text(
                 encoding="utf-8"
             )
-            workspace_path.write_text(new_secret + "\n", encoding="utf-8")
+            self.seed_workspace_credential(workspace_path, new_secret)
 
             with RunningBroker(self.broker(root, driver)):
                 after_restart = self.run_cli(root, workspace_path, "get", "url")
@@ -285,12 +290,10 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                     created = self.run_admin_cli(
                         root, admin_path, "workspace", "create", "--json"
                     )
-                    path = root / f"workspace-{index}.credential"
-                    path.write_text(
-                        json.loads(created.stdout)["result"]["credential"] + "\n",
-                        encoding="utf-8",
+                    path = self.seed_workspace_credential(
+                        root / f"workspace-{index}.credential",
+                        json.loads(created.stdout)["result"]["credential"],
                     )
-                    path.chmod(0o600)
                     workspace_paths.append(path)
 
                 first_request = self.run_cli(
@@ -366,12 +369,10 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 created = self.run_admin_cli(
                     root, admin_path, "workspace", "create", "--json"
                 )
-                workspace_path = root / "workspace.credential"
-                workspace_path.write_text(
-                    json.loads(created.stdout)["result"]["credential"] + "\n",
-                    encoding="utf-8",
+                workspace_path = self.seed_workspace_credential(
+                    root / "workspace.credential",
+                    json.loads(created.stdout)["result"]["credential"],
                 )
-                workspace_path.chmod(0o600)
 
                 cross_authority = self.run_admin_cli(
                     root, workspace_path, "workspace", "list", "--json"
@@ -406,12 +407,10 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 created = self.run_admin_cli(
                     root, admin_path, "workspace", "create", "--json"
                 )
-                workspace_path = root / "workspace.credential"
-                workspace_path.write_text(
-                    json.loads(created.stdout)["result"]["credential"] + "\n",
-                    encoding="utf-8",
+                workspace_path = self.seed_workspace_credential(
+                    root / "workspace.credential",
+                    json.loads(created.stdout)["result"]["credential"],
                 )
-                workspace_path.chmod(0o600)
 
                 admin_page_read = self.run_cli(root, admin_path, "get", "url", "--json")
                 workspace_admin = self.run_admin_cli(
@@ -442,9 +441,9 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                     root, admin_path, "workspace", "create", "--json"
                 )
                 result = json.loads(created.stdout)["result"]
-                workspace_path = root / "workspace.credential"
-                workspace_path.write_text(result["credential"] + "\n", encoding="utf-8")
-                workspace_path.chmod(0o600)
+                workspace_path = self.seed_workspace_credential(
+                    root / "workspace.credential", result["credential"]
+                )
 
                 failed_close = self.run_admin_cli(
                     root,
@@ -496,11 +495,9 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 )
                 created_result = json.loads(created.stdout)["result"]
                 workspace_id = created_result["workspace_id"]
-                workspace_path = root / "workspace.credential"
-                workspace_path.write_text(
-                    created_result["credential"] + "\n", encoding="utf-8"
+                workspace_path = self.seed_workspace_credential(
+                    root / "workspace.credential", created_result["credential"]
                 )
-                workspace_path.chmod(0o600)
 
                 closed = self.run_admin_cli(
                     root,

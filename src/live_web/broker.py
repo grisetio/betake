@@ -265,7 +265,9 @@ class Broker:
                         writer, Acceptance(request.request_id).to_message()
                     )
                     terminal = TerminalResult(request.request_id, error=error)
-                    await self._send_terminal(writer, credential, request, terminal)
+                    await self._record_and_send_terminal(
+                        writer, credential, request, terminal
+                    )
                     return
                 try:
                     if not await self._reauthenticate_workspace(
@@ -278,7 +280,9 @@ class Broker:
                     terminal = await self._run_request(
                         credential, request, version.minor, queue_deadline
                     )
-                    await self._send_terminal(writer, credential, request, terminal)
+                    await self._record_and_send_terminal(
+                        writer, credential, request, terminal
+                    )
                 finally:
                     workspace_lock.release()
             else:
@@ -286,7 +290,9 @@ class Broker:
                 terminal = await self._run_request(
                     credential, request, version.minor, queue_deadline
                 )
-                await self._send_terminal(writer, credential, request, terminal)
+                await self._record_and_send_terminal(
+                    writer, credential, request, terminal
+                )
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
@@ -318,7 +324,7 @@ class Broker:
         except TimeoutError as error:
             raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
 
-    async def _send_terminal(
+    async def _record_and_send_terminal(
         self,
         writer: asyncio.StreamWriter,
         credential: _AuthenticatedCredential,

@@ -265,8 +265,7 @@ class Broker:
                         writer, Acceptance(request.request_id).to_message()
                     )
                     terminal = TerminalResult(request.request_id, error=error)
-                    self._record_workspace_terminal(credential, request, terminal)
-                    await _send_message(writer, terminal.to_message())
+                    await self._send_terminal(writer, credential, request, terminal)
                     return
                 try:
                     if not await self._reauthenticate_workspace(
@@ -279,8 +278,7 @@ class Broker:
                     terminal = await self._run_request(
                         credential, request, version.minor, queue_deadline
                     )
-                    self._record_workspace_terminal(credential, request, terminal)
-                    await _send_message(writer, terminal.to_message())
+                    await self._send_terminal(writer, credential, request, terminal)
                 finally:
                     workspace_lock.release()
             else:
@@ -288,7 +286,7 @@ class Broker:
                 terminal = await self._run_request(
                     credential, request, version.minor, queue_deadline
                 )
-                await _send_message(writer, terminal.to_message())
+                await self._send_terminal(writer, credential, request, terminal)
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
@@ -320,15 +318,18 @@ class Broker:
         except TimeoutError as error:
             raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
 
-    def _record_workspace_terminal(
+    async def _send_terminal(
         self,
-        credential: WorkspaceCredential,
+        writer: asyncio.StreamWriter,
+        credential: _AuthenticatedCredential,
         request: Request,
         terminal: TerminalResult,
     ) -> None:
-        self._request_statuses[(credential.workspace_id, request.request_id)] = (
-            "succeeded" if terminal.succeeded else "failed"
-        )
+        if isinstance(credential, WorkspaceCredential):
+            self._request_statuses[(credential.workspace_id, request.request_id)] = (
+                "succeeded" if terminal.succeeded else "failed"
+            )
+        await _send_message(writer, terminal.to_message())
 
     @asynccontextmanager
     async def _lock_before_deadline(

@@ -356,6 +356,47 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                     "not_found", json.loads(hidden.stdout)["error"]["code"]
                 )
 
+    def test_workspace_cross_authority_failure_is_visible_through_request_status(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            admin_path = self.seed_admin_credential(root)
+            with RunningBroker(self.broker(root, FakeDriver())):
+                created = self.run_admin_cli(
+                    root, admin_path, "workspace", "create", "--json"
+                )
+                workspace_path = root / "workspace.credential"
+                workspace_path.write_text(
+                    json.loads(created.stdout)["result"]["credential"] + "\n",
+                    encoding="utf-8",
+                )
+                workspace_path.chmod(0o600)
+
+                cross_authority = self.run_admin_cli(
+                    root, workspace_path, "workspace", "list", "--json"
+                )
+                request_id = json.loads(cross_authority.stdout)["request_id"]
+                status = self.run_cli(
+                    root,
+                    workspace_path,
+                    "request",
+                    "status",
+                    request_id,
+                    "--json",
+                )
+
+            self.assertEqual(1, cross_authority.returncode)
+            self.assertEqual(
+                "unsupported_operation",
+                json.loads(cross_authority.stdout)["error"]["code"],
+            )
+            self.assertEqual(0, status.returncode)
+            self.assertEqual(
+                {"request_id": request_id, "status": "failed"},
+                json.loads(status.stdout)["result"],
+            )
+
     def test_administrator_and_workspace_authorities_cannot_cross(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

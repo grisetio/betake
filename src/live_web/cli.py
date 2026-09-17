@@ -283,6 +283,29 @@ def _warning_message(warning: Mapping[str, object]) -> str:
     return f"{code}: {detail}\n"
 
 
+def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
+    if result.get("truncated") is not True:
+        return
+    returned_bytes = result.get("returned_bytes")
+    total_bytes = result.get("total_bytes")
+    recovery = result.get("recovery")
+    if (
+        not isinstance(returned_bytes, int)
+        or isinstance(returned_bytes, bool)
+        or not isinstance(total_bytes, int)
+        or isinstance(total_bytes, bool)
+        or not isinstance(recovery, list)
+        or not all(isinstance(item, str) and item for item in recovery)
+    ):
+        raise RuntimeError("broker returned invalid truncation metadata")
+    err.write(
+        f"output_truncated: returned {returned_bytes} of {total_bytes} UTF-8 bytes\n"
+    )
+    if recovery:
+        err.write("Try:\n")
+        err.writelines(f"  {invocation}\n" for invocation in recovery)
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -298,6 +321,15 @@ def _render_success(
         return
     for warning in response.warnings:
         err.write(_warning_message(warning))
+    _render_truncation(response.result, err)
+    if parsed.command.plain_result is PlainResult.CONTENT:
+        field = parsed.command.plain_result_field
+        content = response.result.get(field) if field is not None else None
+        truncated = response.result.get("truncated", False)
+        if not isinstance(content, str) or not isinstance(truncated, bool):
+            raise RuntimeError("broker returned an invalid bounded content result")
+        out.write(content)
+        return
     if parsed.command.plain_result is PlainResult.NAVIGATION:
         fields = ("tab_id", "final_url", "title")
         values = [response.result.get(field) for field in fields]

@@ -25,6 +25,27 @@ class DriverPageOpened:
     opener_tab_id: str | None
 
 
+@dataclass(frozen=True)
+class DriverTextChunk:
+    """Rendered text at one position in a document."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class DriverRenderedText:
+    """Rendered text and attached child frames in document order."""
+
+    parts: tuple[DriverTextChunk | DriverChildFrame, ...]
+
+
+@dataclass(frozen=True)
+class DriverChildFrame:
+    """An attached child frame, or an unavailable frame at that position."""
+
+    document: DriverRenderedText | None
+
+
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 
 
@@ -74,6 +95,10 @@ class SemanticDriver(Protocol):
 
     async def get_url(self, tab_id: str) -> str:
         """Return the current URL for a browser tab."""
+        ...
+
+    async def read_rendered_text(self, tab_id: str) -> DriverRenderedText:
+        """Return all currently rendered text without fabricating lazy content."""
         ...
 
     async def close_tab(self, tab_id: str) -> None:

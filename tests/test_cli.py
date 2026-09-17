@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import io
+import tempfile
 import unittest
+from pathlib import Path
 
 from live_web.cli import OperationError, ParsedCommand, main, parse_command
+from live_web.client import ClientResult
 
 
 class ParserContractTests(unittest.TestCase):
@@ -266,6 +269,93 @@ class CliContractTests(unittest.TestCase):
             "  live-web request status REQUEST_ID\n",
             stderr.getvalue(),
         )
+
+    def test_list_truncation_keeps_content_on_stdout_and_notice_on_stderr(
+        self,
+    ) -> None:
+        workspaces = [
+            {"workspace_id": f"workspace-{index}", "principal": f"principal-{index}"}
+            for index in range(100)
+        ]
+        result = ClientResult(
+            "request-1",
+            {
+                "workspaces": workspaces,
+                "truncated": True,
+                "returned_items": 100,
+                "total_items": 101,
+                "returned_bytes": 6_181,
+                "total_bytes": 6_245,
+                "recovery": ["live-web admin workspace list --full"],
+            },
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["admin", "workspace", "list"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: True,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "".join(f"workspace-{index}\tprincipal-{index}\n" for index in range(100)),
+            stdout.getvalue(),
+        )
+        self.assertEqual(
+            "output_truncated: returned 6181 of 6245 UTF-8 bytes\n"
+            "Try:\n"
+            "  live-web admin workspace list --full\n",
+            stderr.getvalue(),
+        )
+
+    def test_redirected_read_keeps_the_same_arguments_and_stream_placement(
+        self,
+    ) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "content": "first line\n",
+                "truncated": True,
+                "returned_bytes": 11,
+                "total_bytes": 20_000,
+                "recovery": ["live-web read --full", "live-web read @REF"],
+            },
+        )
+        sent: list[ParsedCommand] = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stdout_path = root / "read.txt"
+            stderr_path = root / "read.err"
+            with (
+                stdout_path.open("w", encoding="utf-8") as stdout,
+                stderr_path.open("w", encoding="utf-8") as stderr,
+            ):
+                status = main(
+                    ["read"],
+                    dispatch=lambda command: sent.append(command) or result,
+                    stdout=stdout,
+                    stderr=stderr,
+                    is_tty=lambda: False,
+                )
+            redirected_stdout = stdout_path.read_text(encoding="utf-8")
+            redirected_stderr = stderr_path.read_text(encoding="utf-8")
+
+        self.assertEqual(0, status)
+        self.assertEqual("first line\n", redirected_stdout)
+        self.assertEqual(
+            "output_truncated: returned 11 of 20000 UTF-8 bytes\n"
+            "Try:\n"
+            "  live-web read --full\n"
+            "  live-web read @REF\n",
+            redirected_stderr,
+        )
+        self.assertEqual(1, len(sent))
+        self.assertEqual("page.read", sent[0].operation)
+        self.assertEqual(False, sent[0].arguments["full"])
 
     def test_transport_os_error_has_a_clean_diagnostic(self) -> None:
         stdout = io.StringIO()

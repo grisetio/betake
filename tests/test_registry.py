@@ -223,6 +223,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "page.open": (PlainResult.NAVIGATION, None),
+                "page.read": (PlainResult.CONTENT, "content"),
                 "page.get_url": (PlainResult.FIELD, "url"),
                 "tab.list": (PlainResult.TAB_LIST, None),
                 "tab.new": (PlainResult.FIELD, "tab_id"),

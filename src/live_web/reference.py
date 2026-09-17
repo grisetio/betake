@@ -43,6 +43,26 @@ def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...
     return tuple(invocations)
 
 
+def bounded_output_recovery(operation: str) -> tuple[str, ...]:
+    """Return registry-valid commands for recovering omitted bounded output."""
+
+    command = next(
+        (candidate for candidate in REGISTRY if candidate.operation == operation),
+        None,
+    )
+    if command is None:
+        return ()
+    invocations = [f"{_invocation(command)} --full"]
+    for tag in sorted(command.recovery_tags):
+        arguments = RECOVERY_ARGUMENTS.get(tag)
+        if arguments is None:
+            continue
+        invocation = _invocation(command, arguments)
+        if invocation not in invocations:
+            invocations.append(invocation)
+    return tuple(invocations)
+
+
 def format_recovery(error_code: str, failure: str, operation: str | None = None) -> str:
     """Format a typed failure with only registry-valid continuation forms."""
 
@@ -84,7 +104,7 @@ def render_command_reference() -> str:
         [
             "## Output and recovery",
             "",
-            "`--json` selects a structured result. `--full` is available only where shown. Redirect large reads to a file without changing command behavior.",
+            "`--json` selects a structured result. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
             "",
             "A typed error prints continuation commands that are valid for that error. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.",
             "",

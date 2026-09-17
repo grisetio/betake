@@ -140,6 +140,24 @@ The broker closes this command connection after the terminal result.
 
 The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. Request status does not survive broker restart.
 
+## Bounded output
+
+`page.read` returns all currently rendered text in the main document and attached child frames. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.
+
+The broker converts CRLF and CR line endings to LF and removes NUL characters. It preserves all other text. The result uses this shape:
+
+```json
+{"content":"rendered text"}
+```
+
+Content defaults to 16,384 UTF-8 bytes. When truncation is needed, the broker stops after the last complete line within the allowance. If no line fits, it stops at a valid Unicode boundary. A truncated result adds `truncated`, `returned_bytes`, `total_bytes`, and a `recovery` array of registry-valid commands. Byte counts cover the normalized complete content. Metadata and recovery commands do not consume the content allowance.
+
+Commands declared with a list output bound return at most 100 complete items by default. A truncated list adds `truncated`, `returned_items`, `total_items`, `returned_bytes`, `total_bytes`, and `recovery` beside its existing list field. List byte counts measure the compact JSON encoding of the list field.
+
+`--full` removes the 16,384-byte or 100-item presentation bound. Complete output remains capped at 16 MiB. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
+
+In plain mode, content and list data go to standard output. A truncation notice, byte counts, and recovery commands go to standard error. JSON mode puts the result and truncation metadata in one standard-output document and writes no truncation notice to standard error. File and pipe redirection do not change these rules.
+
 ## Compatibility within major 1
 
 - Minor releases are additive. A broker accepts clients that negotiate any retained minor of its major.

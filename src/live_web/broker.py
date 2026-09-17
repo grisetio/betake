@@ -25,6 +25,14 @@ from .driver import (
     LoadState,
     SemanticDriver,
 )
+from .output_bounds import (
+    DEFAULT_CONTENT_BYTES,
+    HARD_OUTPUT_BYTES,
+    bound_items,
+    bound_text,
+    normalize_rendered_text,
+    render_page_text,
+)
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
     Acceptance,
@@ -43,11 +51,20 @@ from .protocol.errors import (
     AUTHENTICATION_FAILED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
+    OUTPUT_TOO_LARGE,
     QUEUE_TIMEOUT,
     UNSUPPORTED_OPERATION,
 )
 from .protocol.requests import INVALID_REQUEST
-from .registry import COMMON_ARGUMENTS, REGISTRY, Authority, Command, CommonOption
+from .reference import bounded_output_recovery
+from .registry import (
+    COMMON_ARGUMENTS,
+    REGISTRY,
+    Authority,
+    Command,
+    CommonOption,
+    OutputBound,
+)
 from .tab_state import TabState
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -409,6 +426,10 @@ class Broker:
             result = await self._execute(
                 credential, request.operation, request.arguments, queue_deadline
             )
+            command = self._command(request.operation)
+            if command is None:
+                raise RuntimeError("executed command is absent from the registry")
+            result = self._apply_output_bound(command, request.arguments, result)
         except ProtocolError as error:
             operation_error = error
         warnings = (
@@ -468,6 +489,74 @@ class Broker:
         await self._tabs.record_navigation(workspace_id, tab)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
 
+    @staticmethod
+    def _output_too_large() -> ProtocolError:
+        return ProtocolError(
+            OUTPUT_TOO_LARGE,
+            "full output exceeds the 16 MiB ceiling; narrow the request",
+        )
+
+    def _apply_output_bound(
+        self,
+        command: Command,
+        arguments: Mapping[str, object],
+        result: Mapping[str, object],
+    ) -> Mapping[str, object]:
+        if command.output_bound is OutputBound.NONE:
+            return result
+        full = arguments.get("full") is True
+        bounded_result = dict(result)
+        if command.output_bound is OutputBound.CONTENT:
+            content = result.get("content")
+            if not isinstance(content, str):
+                raise RuntimeError("bounded content result has no content string")
+            bounded = bound_text(
+                content, HARD_OUTPUT_BYTES if full else DEFAULT_CONTENT_BYTES
+            )
+            if full and bounded.truncated:
+                raise self._output_too_large()
+            bounded_result["content"] = bounded.content
+            truncated = bounded.truncated
+            if truncated:
+                bounded_result.update(
+                    {
+                        "truncated": True,
+                        "returned_bytes": bounded.returned_bytes,
+                        "total_bytes": bounded.total_bytes,
+                    }
+                )
+        else:
+            list_fields = [
+                (name, value)
+                for name, value in result.items()
+                if isinstance(value, list)
+            ]
+            if len(list_fields) != 1:
+                raise RuntimeError("bounded list result must contain one list")
+            field, items = list_fields[0]
+            bounded_items = bound_items(items, len(items) if full else 100)
+            if (full and bounded_items.total_bytes > HARD_OUTPUT_BYTES) or (
+                not full and bounded_items.returned_bytes > HARD_OUTPUT_BYTES
+            ):
+                raise self._output_too_large()
+            bounded_result[field] = list(bounded_items.items)
+            truncated = bounded_items.truncated
+            if truncated:
+                bounded_result.update(
+                    {
+                        "truncated": True,
+                        "returned_items": bounded_items.returned_items,
+                        "total_items": bounded_items.total_items,
+                        "returned_bytes": bounded_items.returned_bytes,
+                        "total_bytes": bounded_items.total_bytes,
+                    }
+                )
+        if truncated:
+            bounded_result["recovery"] = list(
+                bounded_output_recovery(command.operation)
+            )
+        return bounded_result
+
     async def _execute(
         self,
         credential: _AuthenticatedCredential,
@@ -512,6 +601,10 @@ class Broker:
                     wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
             return await self._record_navigation(workspace_id, navigated)
+        if operation == "page.read":
+            _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
+            rendered = await self._driver.read_rendered_text(tab.tab_id)
+            return {"content": normalize_rendered_text(render_page_text(rendered))}
         if operation == "page.get_url":
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
             return {"url": await self._driver.get_url(tab.tab_id)}

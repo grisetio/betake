@@ -63,6 +63,7 @@ class OutputBound(Enum):
 
 class PlainResult(Enum):
     NONE = "none"
+    CONTENT = "content"
     FIELD = "field"
     NAVIGATION = "navigation"
     TAB_LIST = "tab_list"
@@ -357,7 +358,9 @@ def _workspace(
         declared_common_options=declared_common_options,
         output_bound=output_bound,
         plain_result=(
-            PlainResult.FIELD if plain_result_field is not None else plain_result
+            PlainResult.FIELD
+            if plain_result_field is not None and plain_result is PlainResult.NONE
+            else plain_result
         ),
         plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
@@ -442,6 +445,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
+        plain_result=PlainResult.CONTENT,
+        plain_result_field="content",
         recovery_tags=frozenset({"scoped_read"}),
     ),
     _workspace(

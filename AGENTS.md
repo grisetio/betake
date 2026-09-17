@@ -39,6 +39,10 @@ A change is complete when its focused tests pass, affected contracts and documen
 
 Issues live in GitHub Issues for `iluvshiwoon/live-web`. See `docs/agents/issue-tracker.md`.
 
+### Triage labels
+
+This repo uses the default triage label vocabulary. See `docs/agents/triage-labels.md`.
+
 ### Domain docs
 
 This is a single-context repo. See `docs/agents/domain.md`.

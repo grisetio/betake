@@ -144,6 +144,8 @@ class ProtocolFixtureTests(unittest.TestCase):
                 self.assertEqual(fixture["message"], message)
                 self.assertEqual(frame, encode_frame(message))
                 message_type = message["type"]
+                if not isinstance(message_type, str):
+                    raise AssertionError("decoded message type must be a string")
                 seen.add(message_type)
                 if message_type == "request":
                     Request.parse(message)

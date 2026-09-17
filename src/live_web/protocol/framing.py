@@ -142,7 +142,8 @@ class FrameDecoder:
         self._buffer.extend(data)
         messages: list[dict[str, object]] = []
         while True:
-            if self._payload_length is None:
+            payload_length = self._payload_length
+            if payload_length is None:
                 if len(self._buffer) < _LENGTH_PREFIX.size:
                     return messages
                 (declared,) = _LENGTH_PREFIX.unpack_from(self._buffer)
@@ -153,12 +154,13 @@ class FrameDecoder:
                         f"declared frame of {declared} bytes exceeds the {self._max_frame_bytes}-byte limit",
                     )
                     raise self._violation
-                self._payload_length = declared
+                payload_length = declared
+                self._payload_length = payload_length
                 del self._buffer[: _LENGTH_PREFIX.size]
-            if len(self._buffer) < self._payload_length:
+            if len(self._buffer) < payload_length:
                 return messages
-            payload = bytes(self._buffer[: self._payload_length])
-            del self._buffer[: self._payload_length]
+            payload = bytes(self._buffer[:payload_length])
+            del self._buffer[:payload_length]
             self._payload_length = None
             try:
                 messages.append(decode_payload(payload))

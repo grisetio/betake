@@ -20,7 +20,7 @@ WORKSPACE_SYNTAXES = {
     "live-web back",
     "live-web forward",
     "live-web reload",
-    "live-web read [@REF] [--full]",
+    "live-web read [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
     "live-web find role ROLE [--name NAME] [--full]",
     "live-web find label LABEL [--full]",
@@ -239,6 +239,26 @@ class RegistryContractTests(unittest.TestCase):
                 ),
             },
             rendered,
+        )
+
+    def test_bounded_result_fields_are_declared_in_the_registry(self) -> None:
+        self.assertEqual(
+            {
+                "page.read": "content",
+                "page.snapshot": "content",
+                "page.find_role": "matches",
+                "page.find_label": "matches",
+                "page.find_text": "matches",
+                "page.get_text": "content",
+                "tab.list": "tabs",
+                "admin.workspace.list": "workspaces",
+                "admin.tab.list": "tabs",
+            },
+            {
+                command.operation: command.output_bound_field
+                for command in REGISTRY
+                if command.output_bound is not OutputBound.NONE
+            },
         )
 
     def test_bounded_results_derive_full_from_declared_common_options(self) -> None:

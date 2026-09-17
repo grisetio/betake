@@ -17,7 +17,7 @@ class ParserContractTests(unittest.TestCase):
             ("forward",): "page.forward",
             ("reload",): "page.reload",
             ("read",): "page.read",
-            ("read", "@e1", "--full"): "page.read",
+            ("read", "--full"): "page.read",
             ("snapshot", "-i", "@e2", "--full"): "page.snapshot",
             ("find", "role", "button", "--name", "Save"): "page.find_role",
             ("find", "label", "Email", "--full"): "page.find_label",
@@ -158,6 +158,7 @@ class ParserContractTests(unittest.TestCase):
             ["open", "https://exa mple.com"],
             ["open", "https://example.com:not-a-port"],
             ["back", "extra"],
+            ["read", "@e1"],
             ["read", "@e1", "@e2"],
             ["snapshot", "-i", "-i"],
             ["find", "role"],
@@ -322,7 +323,7 @@ class CliContractTests(unittest.TestCase):
                 "truncated": True,
                 "returned_bytes": 11,
                 "total_bytes": 20_000,
-                "recovery": ["live-web read --full", "live-web read @REF"],
+                "recovery": ["live-web read --full"],
             },
         )
         sent: list[ParsedCommand] = []
@@ -349,8 +350,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(
             "output_truncated: returned 11 of 20000 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web read --full\n"
-            "  live-web read @REF\n",
+            "  live-web read --full\n",
             redirected_stderr,
         )
         self.assertEqual(1, len(sent))

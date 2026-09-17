@@ -24,7 +24,7 @@ Go forward in the current tab.
 
 Reload the current tab.
 
-`live-web read [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
+`live-web read [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Read rendered page text.
 
@@ -134,6 +134,6 @@ Get one request's terminal state.
 
 ## Output and recovery
 
-`--json` selects a structured result. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.
+`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.
 
 A typed error prints continuation commands that are valid for that error. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.

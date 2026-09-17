@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from .output_bounds import (
+    DEFAULT_CONTENT_BYTES,
+    DEFAULT_LIST_ITEMS,
+    HARD_OUTPUT_BYTES,
+)
 from .registry import (
     RECOVERY_ARGUMENTS,
     RECOVERY_RULES,
@@ -11,6 +16,7 @@ from .registry import (
     ArgumentType,
     Audience,
     Command,
+    command_for_operation,
 )
 
 
@@ -46,10 +52,7 @@ def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...
 def bounded_output_recovery(operation: str) -> tuple[str, ...]:
     """Return registry-valid commands for recovering omitted bounded output."""
 
-    command = next(
-        (candidate for candidate in REGISTRY if candidate.operation == operation),
-        None,
-    )
+    command = command_for_operation(operation)
     if command is None:
         return ()
     invocations = [f"{_invocation(command)} --full"]
@@ -79,6 +82,7 @@ def render_command_reference() -> str:
     """Render the committed model-facing command reference."""
 
     commands = [command for command in REGISTRY if command.audience is Audience.MODEL]
+    hard_output_mib = HARD_OUTPUT_BYTES // (1024 * 1024)
     lines = [
         "# live-web command reference",
         "",
@@ -104,7 +108,7 @@ def render_command_reference() -> str:
         [
             "## Output and recovery",
             "",
-            "`--json` selects a structured result. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
+            f"`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes and lists to {DEFAULT_LIST_ITEMS} items. `--full` removes that presentation bound up to the {hard_output_mib} MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
             "",
             "A typed error prints continuation commands that are valid for that error. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.",
             "",

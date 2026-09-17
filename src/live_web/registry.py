@@ -243,10 +243,15 @@ class Command:
     arguments: tuple[Argument, ...] = ()
     declared_common_options: frozenset[CommonOption] = frozenset()
     output_bound: OutputBound = OutputBound.NONE
+    output_bound_field: str | None = None
     plain_result: PlainResult = PlainResult.NONE
     plain_result_field: str | None = None
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
+            raise ValueError("output bounds require exactly one declared result field")
 
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
@@ -340,6 +345,7 @@ def _workspace(
     declared_common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
+    output_bound_field: str | None = None,
     plain_result: PlainResult = PlainResult.NONE,
     plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
@@ -357,6 +363,7 @@ def _workspace(
         arguments=arguments,
         declared_common_options=declared_common_options,
         output_bound=output_bound,
+        output_bound_field=output_bound_field,
         plain_result=(
             PlainResult.FIELD
             if plain_result_field is not None and plain_result is PlainResult.NONE
@@ -377,6 +384,7 @@ def _admin(
     arguments: tuple[Argument, ...] = (),
     gates: frozenset[Gate] = ADMIN_GATES,
     output_bound: OutputBound = OutputBound.NONE,
+    output_bound_field: str | None = None,
     plain_result: PlainResult = PlainResult.NONE,
     timeout_default_ms: int | None = None,
 ) -> Command:
@@ -392,6 +400,7 @@ def _admin(
         arguments=arguments,
         declared_common_options=ADMIN_OPTIONS,
         output_bound=output_bound,
+        output_bound_field=output_bound_field,
         plain_result=plain_result,
         timeout_default_ms=(
             timeout_default_ms
@@ -443,11 +452,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.read",
         "Read rendered page text.",
         OBS,
-        arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
+        output_bound_field="content",
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
-        recovery_tags=frozenset({"scoped_read"}),
     ),
     _workspace(
         ("snapshot",),
@@ -456,6 +464,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(FLAG("interactive", "-i"), REF(False)),
         output_bound=OutputBound.CONTENT,
+        output_bound_field="content",
         recovery_tags=frozenset(
             {"fresh_snapshot", "interactive_snapshot", "scoped_snapshot"}
         ),
@@ -470,6 +479,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
             OPTION("name", "--name", ArgumentType.TEXT, "NAME", required=False),
         ),
         output_bound=OutputBound.LIST,
+        output_bound_field="matches",
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(
@@ -479,6 +489,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(TEXT("label", "LABEL"),),
         output_bound=OutputBound.LIST,
+        output_bound_field="matches",
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(
@@ -488,6 +499,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(TEXT("text", "TEXT"),),
         output_bound=OutputBound.LIST,
+        output_bound_field="matches",
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(
@@ -628,6 +640,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(REF(),),
         output_bound=OutputBound.CONTENT,
+        output_bound_field="content",
     ),
     _workspace(
         ("get", "value"),
@@ -650,6 +663,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
+        output_bound_field="tabs",
         plain_result=PlainResult.TAB_LIST,
     ),
     _workspace(
@@ -731,6 +745,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "List workspaces.",
         OBS,
         output_bound=OutputBound.LIST,
+        output_bound_field="workspaces",
         plain_result=PlainResult.WORKSPACE_LIST,
     ),
     _admin(
@@ -764,6 +779,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "List all tabs.",
         OBS,
         output_bound=OutputBound.LIST,
+        output_bound_field="tabs",
     ),
     _admin(
         ("admin", "tab", "claim"),
@@ -803,12 +819,22 @@ REGISTRY: Final[tuple[Command, ...]] = (
     ),
 )
 
+_COMMANDS_BY_OPERATION: Final[dict[str, Command]] = {
+    command.operation: command for command in REGISTRY
+}
+
+
+def command_for_operation(operation: str) -> Command | None:
+    """Return the command declaration for a semantic operation."""
+
+    return _COMMANDS_BY_OPERATION.get(operation)
+
+
 RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "confirm_url": frozenset(),
     "fresh_snapshot": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
     "request_status": frozenset(),
-    "scoped_read": frozenset({"ref"}),
     "scoped_snapshot": frozenset({"ref"}),
     "semantic_lookup": frozenset(),
 }
@@ -819,7 +845,6 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
         "scoped_snapshot",
         "semantic_lookup",
     ),
-    ("output_too_large", "page.read"): ("scoped_read",),
     ("unknown_outcome", None): ("request_status",),
     ("queue_timeout", None): ("request_status",),
     ("browser_state_changed", None): ("confirm_url", "fresh_snapshot"),

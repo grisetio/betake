@@ -27,6 +27,7 @@ from .driver import (
 )
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
+    DEFAULT_LIST_ITEMS,
     HARD_OUTPUT_BYTES,
     bound_items,
     bound_text,
@@ -59,11 +60,11 @@ from .protocol.requests import INVALID_REQUEST
 from .reference import bounded_output_recovery
 from .registry import (
     COMMON_ARGUMENTS,
-    REGISTRY,
     Authority,
     Command,
     CommonOption,
     OutputBound,
+    command_for_operation,
 )
 from .tab_state import TabState
 
@@ -250,7 +251,7 @@ class Broker:
                 credential, handshake.credential, writer
             ):
                 return
-            command = self._command(request.operation)
+            command = command_for_operation(request.operation)
             queue_deadline: float | None = None
             if command is not None and command.authority is authority:
                 try:
@@ -405,13 +406,6 @@ class Broker:
             return Authority.ADMINISTRATOR
         return Authority.WORKSPACE
 
-    @staticmethod
-    def _command(operation: str) -> Command | None:
-        return next(
-            (candidate for candidate in REGISTRY if candidate.operation == operation),
-            None,
-        )
-
     async def _run_request(
         self,
         credential: _AuthenticatedCredential,
@@ -426,7 +420,7 @@ class Broker:
             result = await self._execute(
                 credential, request.operation, request.arguments, queue_deadline
             )
-            command = self._command(request.operation)
+            command = command_for_operation(request.operation)
             if command is None:
                 raise RuntimeError("executed command is absent from the registry")
             result = self._apply_output_bound(command, request.arguments, result)
@@ -506,16 +500,19 @@ class Broker:
             return result
         full = arguments.get("full") is True
         bounded_result = dict(result)
+        field = command.output_bound_field
+        if field is None:
+            raise RuntimeError("bounded command has no declared result field")
         if command.output_bound is OutputBound.CONTENT:
-            content = result.get("content")
+            content = result.get(field)
             if not isinstance(content, str):
-                raise RuntimeError("bounded content result has no content string")
+                raise RuntimeError(f"bounded content result has no {field!r} string")
             bounded = bound_text(
                 content, HARD_OUTPUT_BYTES if full else DEFAULT_CONTENT_BYTES
             )
             if full and bounded.truncated:
                 raise self._output_too_large()
-            bounded_result["content"] = bounded.content
+            bounded_result[field] = bounded.content
             truncated = bounded.truncated
             if truncated:
                 bounded_result.update(
@@ -526,18 +523,13 @@ class Broker:
                     }
                 )
         else:
-            list_fields = [
-                (name, value)
-                for name, value in result.items()
-                if isinstance(value, list)
-            ]
-            if len(list_fields) != 1:
-                raise RuntimeError("bounded list result must contain one list")
-            field, items = list_fields[0]
-            bounded_items = bound_items(items, len(items) if full else 100)
-            if (full and bounded_items.total_bytes > HARD_OUTPUT_BYTES) or (
-                not full and bounded_items.returned_bytes > HARD_OUTPUT_BYTES
-            ):
+            items = result.get(field)
+            if not isinstance(items, list):
+                raise RuntimeError(f"bounded list result has no {field!r} list")
+            bounded_items = bound_items(
+                items, len(items) if full else DEFAULT_LIST_ITEMS
+            )
+            if full and bounded_items.total_bytes > HARD_OUTPUT_BYTES:
                 raise self._output_too_large()
             bounded_result[field] = list(bounded_items.items)
             truncated = bounded_items.truncated
@@ -564,7 +556,7 @@ class Broker:
         arguments: Mapping[str, object],
         queue_deadline: float | None,
     ) -> Mapping[str, object]:
-        command = self._command(operation)
+        command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(credential):
             raise ProtocolError(
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"

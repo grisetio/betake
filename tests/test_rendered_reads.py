@@ -19,12 +19,46 @@ from tests.broker_test_support import (
 class RenderedReadContractTests(unittest.TestCase):
     credential = "66" * 32
 
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        *,
+        credentials: tuple[WorkspaceCredential, ...] | None = None,
+        administrator_credential: str | None = None,
+    ) -> Broker:
+        if credentials is None:
+            credentials = (
+                WorkspaceCredential.create(
+                    principal="researcher",
+                    workspace_id="workspace-1",
+                    credential=self.credential,
+                ),
+            )
+        administrator_credentials = (
+            ()
+            if administrator_credential is None
+            else (
+                AdministratorCredential.create(
+                    principal="local-administrator",
+                    credential=administrator_credential,
+                ),
+            )
+        )
+        return Broker(
+            root / "broker.sock",
+            credentials=credentials,
+            administrator_credentials=administrator_credentials,
+            driver=driver,
+        )
+
+    def seed_workspace_credential(self, root: Path) -> Path:
+        return seed_credential_file(root / "workspace.credential", self.credential)
+
     def test_read_returns_normalized_document_and_child_frames_in_order(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
+            credential_path = self.seed_workspace_credential(root)
             driver = FakeDriver()
             driver.rendered_text = DriverRenderedText(
                 (
@@ -36,18 +70,7 @@ class RenderedReadContractTests(unittest.TestCase):
                     DriverTextChunk("Bottom\0\r\nBelow the fold"),
                 )
             )
-            broker = Broker(
-                root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                ),
-                driver=driver,
-            )
-            with RunningBroker(broker):
+            with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("read", "--json"),
@@ -76,23 +99,10 @@ class RenderedReadContractTests(unittest.TestCase):
         text = "a" * 10_000 + "\n" + "b" * 10_000
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
+            credential_path = self.seed_workspace_credential(root)
             driver = FakeDriver()
             driver.rendered_text = DriverRenderedText((DriverTextChunk(text),))
-            broker = Broker(
-                root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                ),
-                driver=driver,
-            )
-            with RunningBroker(broker):
+            with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("read",),
@@ -104,8 +114,7 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(
             "output_truncated: returned 10001 of 20001 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web read --full\n"
-            "  live-web read @REF\n",
+            "  live-web read --full\n",
             completed.stderr,
         )
 
@@ -113,23 +122,10 @@ class RenderedReadContractTests(unittest.TestCase):
         text = "a" + "é" * 9_000
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
+            credential_path = self.seed_workspace_credential(root)
             driver = FakeDriver()
             driver.rendered_text = DriverRenderedText((DriverTextChunk(text),))
-            broker = Broker(
-                root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                ),
-                driver=driver,
-            )
-            with RunningBroker(broker):
+            with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("read", "--json"),
@@ -140,9 +136,7 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode)
         self.assertEqual("", completed.stderr)
         self.assertEqual(True, result["truncated"])
-        self.assertEqual(
-            ["live-web read --full", "live-web read @REF"], result["recovery"]
-        )
+        self.assertEqual(["live-web read --full"], result["recovery"])
         self.assertEqual(16_383, result["returned_bytes"])
         self.assertEqual(len(text.encode("utf-8")), result["total_bytes"])
         self.assertEqual("a" + "é" * 8_191, result["content"])
@@ -151,23 +145,10 @@ class RenderedReadContractTests(unittest.TestCase):
         text = "é" * 9_000
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
+            credential_path = self.seed_workspace_credential(root)
             driver = FakeDriver()
             driver.rendered_text = DriverRenderedText((DriverTextChunk(text),))
-            broker = Broker(
-                root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                ),
-                driver=driver,
-            )
-            with RunningBroker(broker):
+            with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("read", "--full"),
@@ -182,23 +163,10 @@ class RenderedReadContractTests(unittest.TestCase):
         text = "x" * (16 * 1024 * 1024 + 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
+            credential_path = self.seed_workspace_credential(root)
             driver = FakeDriver()
             driver.rendered_text = DriverRenderedText((DriverTextChunk(text),))
-            broker = Broker(
-                root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                ),
-                driver=driver,
-            )
-            with RunningBroker(broker):
+            with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("read", "--full"),
@@ -208,11 +176,57 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(1, completed.returncode)
         self.assertEqual("", completed.stdout)
         self.assertEqual(
-            "output_too_large: full output exceeds the 16 MiB ceiling; narrow the request\n"
-            "Try:\n"
-            "  live-web read @REF\n",
+            "output_too_large: full output exceeds the 16 MiB ceiling; narrow the request\n",
             completed.stderr,
         )
+
+    def test_default_list_over_full_ceiling_still_truncates_successfully(self) -> None:
+        admin_credential = "large-default-list-admin"
+        credentials = tuple(
+            WorkspaceCredential.create(
+                principal=f"principal-{index}-" + "x" * 170_000,
+                workspace_id=f"workspace-{index}",
+                credential=f"credential-{index}",
+            )
+            for index in range(101)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "admin.credential", admin_credential
+            )
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                credentials=credentials,
+                administrator_credential=admin_credential,
+            )
+            with RunningBroker(broker):
+                completed = run_cli(
+                    root,
+                    ("admin", "workspace", "list", "--json"),
+                    credential_path=credential_path,
+                    administrator_tty=True,
+                )
+                full = run_cli(
+                    root,
+                    ("admin", "workspace", "list", "--full"),
+                    credential_path=credential_path,
+                    administrator_tty=True,
+                )
+
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual("", completed.stderr)
+        result = json.loads(completed.stdout)["result"]
+        self.assertEqual(100, len(result["workspaces"]))
+        self.assertEqual(True, result["truncated"])
+        self.assertGreater(result["returned_bytes"], 16 * 1024 * 1024)
+        self.assertEqual(1, full.returncode)
+        self.assertEqual(
+            "output_too_large: full output exceeds the 16 MiB ceiling; narrow the request\n",
+            full.stdout,
+        )
+        self.assertEqual("", full.stderr)
 
     def test_default_list_returns_one_hundred_items_with_truncation_metadata(
         self,
@@ -231,16 +245,11 @@ class RenderedReadContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "admin.credential", admin_credential
             )
-            broker = Broker(
-                root / "broker.sock",
+            broker = self.broker(
+                root,
+                FakeDriver(),
                 credentials=credentials,
-                administrator_credentials=(
-                    AdministratorCredential.create(
-                        principal="local-administrator",
-                        credential=admin_credential,
-                    ),
-                ),
-                driver=FakeDriver(),
+                administrator_credential=admin_credential,
             )
             with RunningBroker(broker):
                 completed = run_cli(

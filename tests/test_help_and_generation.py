@@ -9,6 +9,11 @@ from typing import ClassVar
 from live_web.cli import parse_command, render_help
 from live_web.generate_reference import DEFAULT_REFERENCE
 from live_web.generate_reference import main as generate_main
+from live_web.output_bounds import (
+    DEFAULT_CONTENT_BYTES,
+    DEFAULT_LIST_ITEMS,
+    HARD_OUTPUT_BYTES,
+)
 from live_web.reference import format_recovery, render_command_reference
 from live_web.registry import REGISTRY, Audience
 
@@ -118,12 +123,29 @@ class GeneratedReferenceContractTests(unittest.TestCase):
     def test_committed_reference_is_fresh(self) -> None:
         self.assertEqual(render_command_reference(), DEFAULT_REFERENCE.read_text())
 
+    def test_reference_scopes_output_bounds_to_commands_with_full(self) -> None:
+        reference = render_command_reference()
+        self.assertIn("Commands that show `[--full]`", reference)
+        self.assertIn("16,384 UTF-8 bytes", reference)
+        self.assertIn("100 items", reference)
+        self.assertIn("16 MiB hard ceiling", reference)
+
     def test_reference_has_model_commands_and_no_administrator_operations(self) -> None:
         reference = render_command_reference()
         self.assertIn("live-web open URL", reference)
         self.assertIn("live-web request status REQUEST_ID", reference)
         self.assertNotIn("live-web admin", reference)
         self.assertNotIn("broker shutdown", reference)
+
+    def test_protocol_output_bounds_match_runtime_constants(self) -> None:
+        protocol = (DEFAULT_REFERENCE.parents[1] / "protocol.md").read_text()
+        self.assertIn(
+            f"Content defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes.", protocol
+        )
+        self.assertIn(
+            f"return at most {DEFAULT_LIST_ITEMS} complete items by default", protocol
+        )
+        self.assertIn(f"capped at {HARD_OUTPUT_BYTES // (1024 * 1024)} MiB", protocol)
 
     def test_browser_free_check_fails_for_stale_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

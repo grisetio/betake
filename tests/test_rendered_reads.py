@@ -7,7 +7,13 @@ from pathlib import Path
 
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
-from live_web.driver import DriverChildFrame, DriverRenderedText, DriverTextChunk
+from live_web.driver import (
+    DriverChildFrame,
+    DriverRenderedText,
+    DriverTab,
+    DriverTextChunk,
+)
+from live_web.protocol import MAX_FRAME_BYTES
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -227,6 +233,51 @@ class RenderedReadContractTests(unittest.TestCase):
             full.stdout,
         )
         self.assertEqual("", full.stderr)
+
+    def test_default_list_above_the_frame_limit_fails_and_records_failed_status(
+        self,
+    ) -> None:
+        class OversizedTabDriver(FakeDriver):
+            async def create_tab(self, url: str | None = None) -> DriverTab:
+                return self._new_tab("x" * MAX_FRAME_BYTES, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = self.seed_workspace_credential(root)
+            with RunningBroker(self.broker(root, OversizedTabDriver())):
+                completed = run_cli(
+                    root,
+                    ("tab", "list", "--json"),
+                    credential_path=credential_path,
+                )
+                response = json.loads(completed.stdout)
+                status = run_cli(
+                    root,
+                    (
+                        "request",
+                        "status",
+                        response["request_id"],
+                        "--json",
+                    ),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual("", completed.stderr)
+        self.assertEqual("failed", response["status"])
+        self.assertEqual("output_too_large", response["error"]["code"])
+        self.assertEqual(
+            "result exceeds the 64 MiB protocol frame limit; narrow the request",
+            response["error"]["detail"],
+        )
+        self.assertEqual(0, status.returncode)
+        self.assertEqual(
+            {
+                "request_id": response["request_id"],
+                "status": "failed",
+            },
+            json.loads(status.stdout)["result"],
+        )
 
     def test_default_list_returns_one_hundred_items_with_truncation_metadata(
         self,

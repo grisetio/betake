@@ -32,12 +32,16 @@ MAX_FRAME_BYTES: Final[int] = 64 * 1024 * 1024
 _LENGTH_PREFIX = struct.Struct(">I")
 
 
+class FrameTooLargeError(ValueError):
+    """Signal that an encoded message cannot fit in one protocol frame."""
+
+
 def encode_frame(message: Mapping[str, object]) -> bytes:
     payload = json.dumps(message, allow_nan=False, separators=(",", ":")).encode(
         "utf-8"
     )
     if len(payload) > MAX_FRAME_BYTES:
-        raise ValueError(
+        raise FrameTooLargeError(
             f"frame payload of {len(payload)} bytes exceeds the {MAX_FRAME_BYTES}-byte limit"
         )
     return _LENGTH_PREFIX.pack(len(payload)) + payload

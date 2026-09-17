@@ -154,7 +154,9 @@ Content defaults to 16,384 UTF-8 bytes. When truncation is needed, the broker st
 
 Commands declared with a list output bound return at most 100 complete items by default. A truncated list adds `truncated`, `returned_items`, `total_items`, `returned_bytes`, `total_bytes`, and `recovery` beside its existing list field. List byte counts measure the compact JSON encoding of the list field.
 
-`--full` removes the 16,384-byte or 100-item presentation bound. Complete output remains capped at 16 MiB. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
+`--full` removes the 16,384-byte or 100-item presentation bound. Complete full output remains capped at 16 MiB. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
+
+A default bounded list may exceed 16 MiB. If any complete encoded terminal result exceeds 64 MiB, the broker returns `output_too_large` with no partial output and records the request as failed.
 
 In plain mode, content and list data go to standard output. A truncation notice, byte counts, and recovery commands go to standard error. JSON mode puts the result and truncation metadata in one standard-output document and writes no truncation notice to standard error. File and pipe redirection do not change these rules.
 
@@ -180,7 +182,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `stale_ref` | The referenced element no longer exists. |
 | `not_found` | Unknown or foreign identifier. |
 | `tab_limit_reached` | A workspace already owns eight tabs. |
-| `output_too_large` | Full output exceeds the ceiling; narrow the request. |
+| `output_too_large` | Full output exceeds 16 MiB, or an encoded terminal result exceeds the 64 MiB frame limit; narrow the request. |
 | `unsupported_operation` | The operation does not exist in the negotiated minor. |
 | `incompatible_protocol` | Major mismatch or empty minor intersection. |
 | `identity_incompatible` | The identity record is missing, corrupt, or incompatible. |

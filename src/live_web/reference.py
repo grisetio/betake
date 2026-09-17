@@ -9,6 +9,7 @@ from .output_bounds import (
     DEFAULT_LIST_ITEMS,
     HARD_OUTPUT_BYTES,
 )
+from .protocol import MAX_FRAME_BYTES
 from .registry import (
     RECOVERY_ARGUMENTS,
     RECOVERY_RULES,
@@ -83,6 +84,7 @@ def render_command_reference() -> str:
 
     commands = [command for command in REGISTRY if command.audience is Audience.MODEL]
     hard_output_mib = HARD_OUTPUT_BYTES // (1024 * 1024)
+    max_frame_mib = MAX_FRAME_BYTES // (1024 * 1024)
     lines = [
         "# live-web command reference",
         "",
@@ -108,7 +110,7 @@ def render_command_reference() -> str:
         [
             "## Output and recovery",
             "",
-            f"`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes and lists to {DEFAULT_LIST_ITEMS} items. `--full` removes that presentation bound up to the {hard_output_mib} MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
+            f"`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes and lists to {DEFAULT_LIST_ITEMS} items. `--full` removes that presentation bound up to the {hard_output_mib} MiB hard ceiling. Any complete encoded terminal result above the {max_frame_mib} MiB protocol frame limit fails with `output_too_large` and no partial output. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
             "",
             "A typed error prints continuation commands that are valid for that error. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.",
             "",

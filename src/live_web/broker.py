@@ -36,6 +36,7 @@ from .output_bounds import (
 )
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
+    MAX_FRAME_BYTES,
     Acceptance,
     ConnectionRole,
     FrameDecoder,
@@ -56,6 +57,7 @@ from .protocol.errors import (
     QUEUE_TIMEOUT,
     UNSUPPORTED_OPERATION,
 )
+from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .reference import bounded_output_recovery
 from .registry import (
@@ -71,6 +73,10 @@ from .tab_state import TabState
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
+_FRAME_OUTPUT_TOO_LARGE_DETAIL = (
+    f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
+    "limit; narrow the request"
+)
 _QUEUE_TIMEOUT_DEFAULT_MS = cast(
     "int", COMMON_ARGUMENTS[CommonOption.QUEUE_TIMEOUT].default
 )
@@ -342,11 +348,20 @@ class Broker:
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
     ) -> None:
+        try:
+            frame = encode_frame(terminal.to_message())
+        except FrameTooLargeError:
+            terminal = TerminalResult(
+                terminal.request_id,
+                error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+            )
+            frame = encode_frame(terminal.to_message())
         if isinstance(credential, WorkspaceCredential):
             self._request_statuses[(credential.workspace_id, terminal.request_id)] = (
                 "succeeded" if terminal.succeeded else "failed"
             )
-        await _send_message(writer, terminal.to_message())
+        writer.write(frame)
+        await writer.drain()
 
     @asynccontextmanager
     async def _lock_before_deadline(

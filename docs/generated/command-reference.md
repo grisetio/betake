@@ -134,6 +134,6 @@ Get one request's terminal state.
 
 ## Output and recovery
 
-`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.
+`--json` selects a structured result. Commands that show `[--full]` have presentation bounds. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Any complete encoded terminal result above the 64 MiB protocol frame limit fails with `output_too_large` and no partial output. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.
 
 A typed error prints continuation commands that are valid for that error. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.

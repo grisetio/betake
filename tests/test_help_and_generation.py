@@ -14,6 +14,7 @@ from live_web.output_bounds import (
     DEFAULT_LIST_ITEMS,
     HARD_OUTPUT_BYTES,
 )
+from live_web.protocol import MAX_FRAME_BYTES
 from live_web.reference import format_recovery, render_command_reference
 from live_web.registry import REGISTRY, Audience
 
@@ -129,6 +130,7 @@ class GeneratedReferenceContractTests(unittest.TestCase):
         self.assertIn("16,384 UTF-8 bytes", reference)
         self.assertIn("100 items", reference)
         self.assertIn("16 MiB hard ceiling", reference)
+        self.assertIn("64 MiB protocol frame limit", reference)
 
     def test_reference_has_model_commands_and_no_administrator_operations(self) -> None:
         reference = render_command_reference()
@@ -146,6 +148,11 @@ class GeneratedReferenceContractTests(unittest.TestCase):
             f"return at most {DEFAULT_LIST_ITEMS} complete items by default", protocol
         )
         self.assertIn(f"capped at {HARD_OUTPUT_BYTES // (1024 * 1024)} MiB", protocol)
+        self.assertIn(
+            f"complete encoded terminal result exceeds "
+            f"{MAX_FRAME_BYTES // (1024 * 1024)} MiB",
+            protocol,
+        )
 
     def test_browser_free_check_fails_for_stale_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

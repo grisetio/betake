@@ -1,6 +1,8 @@
 { pkgs, ... }:
 
 {
+  packages = [ pkgs.ruff ];
+
   languages.python = {
     enable = true;
     package = pkgs.python312;
@@ -18,6 +20,7 @@
 
   enterTest = ''
     uv lock --check
+    ruff format --check src tests
     uv run python -c "import live_web"
     uv run python -m unittest discover -s tests -v
     python --version

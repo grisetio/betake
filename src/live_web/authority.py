@@ -58,9 +58,7 @@ class AdministratorCredential:
     verifier: bytes = field(repr=False)
 
     @classmethod
-    def create(
-        cls, *, principal: str, credential: str
-    ) -> AdministratorCredential:
+    def create(cls, *, principal: str, credential: str) -> AdministratorCredential:
         if not principal or not credential:
             raise ValueError("administrator principal and credential must be non-empty")
         return cls(principal, _administrator_digest(principal, credential))
@@ -133,9 +131,7 @@ class WorkspaceAuthorityStore:
         return IssuedWorkspaceCredential(principal, workspace_id, credential)
 
     def list(self) -> tuple[WorkspaceCredential, ...]:
-        return tuple(
-            self._credentials[key] for key in sorted(self._credentials.keys())
-        )
+        return tuple(self._credentials[key] for key in sorted(self._credentials.keys()))
 
     def rotate(self, workspace_id: str) -> IssuedWorkspaceCredential | None:
         current = self._credentials.get(workspace_id)
@@ -210,9 +206,7 @@ class WorkspaceAuthorityStore:
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
             raise RuntimeError("workspace authority file is invalid") from error
 
-    def _save(
-        self, credentials: Mapping[str, WorkspaceCredential]
-    ) -> None:
+    def _save(self, credentials: Mapping[str, WorkspaceCredential]) -> None:
         if self._path is None:
             return
         parent_existed = self._path.parent.exists()

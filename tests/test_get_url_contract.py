@@ -236,6 +236,52 @@ class GetUrlContractTests(unittest.TestCase):
             self.assertIn("invalid_request", error["detail"])
             self.assertEqual([], driver.tab_ids)
 
+    def test_oversized_request_id_is_rejected_before_acceptance(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver("https://example.test/fake-tab")
+            with (
+                RunningBroker(self.broker(root, driver)),
+                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
+            ):
+                connection.settimeout(2)
+                connection.connect(str(root / "broker.sock"))
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "hello",
+                            "protocol": {"major": 1, "minors": [0]},
+                            "role": "command",
+                            "credential": self.credential,
+                        }
+                    )
+                )
+                self.assertEqual("welcome", receive_message(connection)["type"])
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "request",
+                            "request_id": "x" * 4_097,
+                            "operation": "page.get_url",
+                            "arguments": {},
+                        }
+                    )
+                )
+
+                rejected = receive_message(connection)
+                self.assertEqual(b"", connection.recv(1))
+
+            self.assertEqual("error", rejected["type"])
+            error = rejected["error"]
+            self.assertIsInstance(error, dict)
+            assert isinstance(error, dict)
+            self.assertEqual("protocol_violation", error["code"])
+            self.assertEqual(
+                "invalid_request: request_id exceeds the 4096-byte UTF-8 limit",
+                error["detail"],
+            )
+            self.assertEqual([], driver.tab_ids)
+
     def test_wrong_uid_and_wrong_credential_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

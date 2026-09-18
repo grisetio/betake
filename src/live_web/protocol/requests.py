@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Final
 
 from .errors import ProtocolError, ProtocolViolation
 
 INVALID_REQUEST = "invalid_request"
+MAX_REQUEST_ID_BYTES: Final[int] = 4_096
 
 
 def _non_empty_text(message: Mapping[str, object], key: str, detail: str) -> str:
@@ -16,6 +18,18 @@ def _non_empty_text(message: Mapping[str, object], key: str, detail: str) -> str
     if not isinstance(value, str) or not value:
         raise ProtocolViolation(INVALID_REQUEST, detail)
     return value
+
+
+def _request_id(message: Mapping[str, object]) -> str:
+    request_id = _non_empty_text(
+        message, "request_id", "request_id must be a non-empty string"
+    )
+    if len(request_id.encode("utf-8")) > MAX_REQUEST_ID_BYTES:
+        raise ProtocolViolation(
+            INVALID_REQUEST,
+            f"request_id exceeds the {MAX_REQUEST_ID_BYTES}-byte UTF-8 limit",
+        )
+    return request_id
 
 
 @dataclass(frozen=True)
@@ -34,9 +48,7 @@ class Request:
         if not isinstance(arguments, Mapping):
             raise ProtocolViolation(INVALID_REQUEST, "arguments must be an object")
         return cls(
-            request_id=_non_empty_text(
-                message, "request_id", "request_id must be a non-empty string"
-            ),
+            request_id=_request_id(message),
             operation=_non_empty_text(
                 message, "operation", "operation must be a non-empty string"
             ),
@@ -62,11 +74,7 @@ class Acceptance:
     def parse(cls, message: object) -> Acceptance:
         if not isinstance(message, Mapping) or message.get("type") != "accepted":
             raise ProtocolViolation(INVALID_REQUEST, "expected message type 'accepted'")
-        return cls(
-            _non_empty_text(
-                message, "request_id", "request_id must be a non-empty string"
-            )
-        )
+        return cls(_request_id(message))
 
     def to_message(self) -> dict[str, object]:
         return {"type": "accepted", "request_id": self.request_id}
@@ -89,9 +97,7 @@ class TerminalResult:
     def parse(cls, message: object) -> TerminalResult:
         if not isinstance(message, Mapping) or message.get("type") != "result":
             raise ProtocolViolation(INVALID_REQUEST, "expected message type 'result'")
-        request_id = _non_empty_text(
-            message, "request_id", "request_id must be a non-empty string"
-        )
+        request_id = _request_id(message)
         raw_warnings = message.get("warnings", [])
         if not isinstance(raw_warnings, list):
             raise ProtocolViolation(INVALID_REQUEST, "warnings must be an array")

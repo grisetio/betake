@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from live_web.protocol import Acceptance, Request, TerminalResult
+from live_web.protocol import Acceptance, ProtocolViolation, Request, TerminalResult
 
 
 class RequestMessageTests(unittest.TestCase):
@@ -27,6 +27,24 @@ class RequestMessageTests(unittest.TestCase):
         self.assertEqual(message, request.to_message())
         self.assertNotIn("argv", request.to_message())
         self.assertNotIn("command", request.to_message())
+
+    def test_request_id_is_bounded_by_utf8_bytes(self) -> None:
+        boundary = {
+            "type": "request",
+            "request_id": "é" * 2_048,
+            "operation": "page.get_url",
+            "arguments": {},
+        }
+
+        self.assertEqual(boundary["request_id"], Request.parse(boundary).request_id)
+        boundary["request_id"] += "é"
+        with self.assertRaises(ProtocolViolation) as caught:
+            Request.parse(boundary)
+
+        self.assertEqual("invalid_request", caught.exception.reason)
+        self.assertEqual(
+            "request_id exceeds the 4096-byte UTF-8 limit", caught.exception.detail
+        )
 
     def test_acceptance_and_success_result_keep_the_request_id(self) -> None:
         accepted_message = {

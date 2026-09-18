@@ -351,6 +351,8 @@ class Broker:
         try:
             frame = encode_frame(terminal.to_message())
         except FrameTooLargeError:
+            if isinstance(credential, WorkspaceCredential) and terminal.warnings:
+                self._requeue_warnings(credential.workspace_id, terminal.warnings)
             terminal = TerminalResult(
                 terminal.request_id,
                 error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
@@ -463,6 +465,12 @@ class Broker:
         drained = tuple(warnings)
         warnings.clear()
         return drained
+
+    def _requeue_warnings(
+        self, workspace_id: str, warnings: tuple[Mapping[str, object], ...]
+    ) -> None:
+        queue = self._workspace_warnings.setdefault(workspace_id, deque())
+        queue.extendleft(dict(warning) for warning in reversed(warnings))
 
     async def _page_opened(self, event: DriverPageOpened) -> None:
         overflow = await self._tabs.page_opened(event)

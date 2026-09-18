@@ -17,7 +17,7 @@ from .framing import (
     encode_frame,
 )
 from .handshake import ConnectionRole, Handshake, HandshakeResult
-from .requests import Acceptance, Request, TerminalResult
+from .requests import MAX_REQUEST_ID_BYTES, Acceptance, Request, TerminalResult
 from .version import (
     BROKER_PROTOCOL_RANGE,
     PROTOCOL_MAJOR,
@@ -31,6 +31,7 @@ from .version import (
 __all__ = [
     "BROKER_PROTOCOL_RANGE",
     "MAX_FRAME_BYTES",
+    "MAX_REQUEST_ID_BYTES",
     "OPERATION_INTRODUCED_MINOR",
     "PROTOCOL_MAJOR",
     "PROTOCOL_VIOLATION",

@@ -112,7 +112,7 @@ After `welcome`, a command connection submits exactly one request. The shipped C
 }
 ```
 
-`request_id` is a non-empty opaque string to the broker. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
+`request_id` is a non-empty opaque string whose UTF-8 encoding is at most 4,096 bytes. The limit guarantees that the broker can return a correlated terminal result within the frame limit. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
 
 The broker validates the request envelope before accepting it. For a recognized operation allowed by the authenticated authority, it also validates the arguments against the registry. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
 
@@ -156,7 +156,7 @@ Commands declared with a list output bound return at most 100 complete items by 
 
 `--full` removes the 16,384-byte or 100-item presentation bound. Complete full output remains capped at 16 MiB. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
 
-A default bounded list may exceed 16 MiB. If any complete encoded terminal result exceeds 64 MiB, the broker returns `output_too_large` with no partial output and records the request as failed.
+A default bounded list may exceed 16 MiB. If any complete encoded terminal result exceeds 64 MiB, the broker returns `output_too_large` with no partial output and records the request as failed. The broker returns warnings from an unframeable result on the workspace's next command.
 
 In plain mode, content and list data go to standard output. A truncation notice, byte counts, and recovery commands go to standard error. JSON mode puts the result and truncation metadata in one standard-output document and writes no truncation notice to standard error. File and pipe redirection do not change these rules.
 
@@ -200,11 +200,11 @@ Operation errors are delivered in a failed terminal result. The error fixtures a
 - `negotiation`: a client range and a broker range with the selected version or the expected `incompatible_protocol` failure. Broker ranges in these vectors describe the ranges being negotiated, not today's shipped minor set.
 - `error-code`: one stable code with an example typed error frame.
 - `operation`: an operation name and negotiated minor with `available` or `unsupported_operation`.
-- `request-lifecycle`: one valid request, acceptance, succeeded result, or failed result with exact frame bytes.
+- `request-lifecycle`: one valid request, acceptance, succeeded result, or failed result with exact frame bytes. The manifest also pins the request-ID byte limit.
 - `request-rejection`: one malformed request and its pre-acceptance `protocol_violation` response with exact frame bytes.
 
 Replay means: decode `bytes_hex` and compare against the recorded message, or assert the rejection. The retained set must keep replaying against every future v1.x implementation.
 
 ## The Python seam
 
-`live_web.protocol` implements this contract with `encode_frame`, `decode_frame`, `FrameDecoder`, `Handshake`, `HandshakeResult`, `Request`, `Acceptance`, `TerminalResult`, `negotiate`, `ensure_operation_available`, `ProtocolError`, and `ProtocolViolation`. The seam exists for the broker, the CLI, and protocol tests; it is not a public SDK.
+`live_web.protocol` implements this contract with `encode_frame`, `decode_frame`, `FrameDecoder`, `Handshake`, `HandshakeResult`, `Request`, `Acceptance`, `TerminalResult`, `negotiate`, `ensure_operation_available`, `ProtocolError`, and `ProtocolViolation`. `MAX_REQUEST_ID_BYTES` exposes the request-ID limit to protocol tests and adapters. The seam exists for the broker, the CLI, and protocol tests; it is not a public SDK.

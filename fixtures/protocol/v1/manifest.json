@@ -4,6 +4,7 @@
     0
   ],
   "frame_limit_bytes": 67108864,
+  "request_id_limit_bytes": 4096,
   "stable_error_codes": [
     "browser_crashed",
     "browser_state_changed",

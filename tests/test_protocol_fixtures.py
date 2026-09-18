@@ -8,6 +8,7 @@ from typing import Any
 from live_web import registry
 from live_web.protocol import (
     MAX_FRAME_BYTES,
+    MAX_REQUEST_ID_BYTES,
     PROTOCOL_MAJOR,
     STABLE_ERROR_CODES,
     SUPPORTED_MINORS,
@@ -48,6 +49,7 @@ class ProtocolFixtureTests(unittest.TestCase):
         self.assertEqual(manifest["major"], PROTOCOL_MAJOR)
         self.assertEqual(manifest["minors"], sorted(SUPPORTED_MINORS))
         self.assertEqual(manifest["frame_limit_bytes"], MAX_FRAME_BYTES)
+        self.assertEqual(manifest["request_id_limit_bytes"], MAX_REQUEST_ID_BYTES)
         self.assertEqual(set(manifest["stable_error_codes"]), STABLE_ERROR_CODES)
 
     def test_manifest_indexes_every_fixture_file(self) -> None:

@@ -279,6 +279,52 @@ class RenderedReadContractTests(unittest.TestCase):
             json.loads(status.stdout)["result"],
         )
 
+    def test_warning_from_oversized_result_is_delivered_on_next_command(self) -> None:
+        class WarningOversizedDriver(FakeDriver):
+            return_oversized_url = True
+
+            async def get_url(self, tab_id: str) -> str:
+                if self.return_oversized_url:
+                    self.return_oversized_url = False
+                    await self.emit_page(tab_id)
+                    return "x" * MAX_FRAME_BYTES
+                return await super().get_url(tab_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = self.seed_workspace_credential(root)
+            driver = WarningOversizedDriver()
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("tab", "list"), credential_path=credential_path)
+                for _ in range(7):
+                    run_cli(root, ("tab", "new"), credential_path=credential_path)
+                oversized = run_cli(
+                    root,
+                    ("get", "url", "--json"),
+                    credential_path=credential_path,
+                )
+                next_command = run_cli(
+                    root,
+                    ("get", "url", "--json"),
+                    credential_path=credential_path,
+                )
+                following_command = run_cli(
+                    root,
+                    ("get", "url", "--json"),
+                    credential_path=credential_path,
+                )
+
+        oversized_response = json.loads(oversized.stdout)
+        next_response = json.loads(next_command.stdout)
+        following_response = json.loads(following_command.stdout)
+        self.assertEqual("output_too_large", oversized_response["error"]["code"])
+        self.assertNotIn("warnings", oversized_response)
+        self.assertEqual(
+            ["popup_closed_tab_limit"],
+            [warning["code"] for warning in next_response["warnings"]],
+        )
+        self.assertNotIn("warnings", following_response)
+
     def test_default_list_returns_one_hundred_items_with_truncation_metadata(
         self,
     ) -> None:

@@ -46,6 +46,40 @@ class DriverChildFrame:
     document: DriverRenderedText | None
 
 
+@dataclass(frozen=True)
+class DriverAccessibilityNode:
+    """One accessibility node and its broker-private element target."""
+
+    role: str
+    name: str | None = None
+    states: tuple[str, ...] = ()
+    target: object | None = None
+    interactive: bool = False
+    children: tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...] = ()
+
+
+@dataclass(frozen=True)
+class DriverSnapshotDocument:
+    """Accessibility nodes and attached child frames in document order."""
+
+    parts: tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]
+
+
+@dataclass(frozen=True)
+class DriverChildFrameSnapshot:
+    """An attached child-frame snapshot, or an unavailable frame."""
+
+    document: DriverSnapshotDocument | None
+
+
+@dataclass(frozen=True)
+class DriverPageSnapshot:
+    """An accessibility document paired with its observed current URL."""
+
+    url: str
+    document: DriverSnapshotDocument
+
+
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 
 
@@ -99,6 +133,12 @@ class SemanticDriver(Protocol):
 
     async def read_rendered_text(self, tab_id: str) -> DriverRenderedText:
         """Return all currently rendered text without fabricating lazy content."""
+        ...
+
+    async def snapshot(
+        self, tab_id: str, *, interactive_only: bool
+    ) -> DriverPageSnapshot:
+        """Return the page accessibility tree and private element targets."""
         ...
 
     async def close_tab(self, tab_id: str) -> None:

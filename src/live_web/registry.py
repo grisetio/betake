@@ -465,6 +465,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(FLAG("interactive", "-i"), REF(False)),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
+        plain_result=PlainResult.CONTENT,
+        plain_result_field="content",
         recovery_tags=frozenset(
             {"fresh_snapshot", "interactive_snapshot", "scoped_snapshot"}
         ),

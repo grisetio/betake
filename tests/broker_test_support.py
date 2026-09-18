@@ -14,7 +14,9 @@ from typing import Self
 from live_web.broker import Broker
 from live_web.driver import (
     DriverPageOpened,
+    DriverPageSnapshot,
     DriverRenderedText,
+    DriverSnapshotDocument,
     DriverTab,
     HistoryDirection,
     LoadState,
@@ -44,6 +46,10 @@ class FakeDriver:
         self.get_url_calls: list[str] = []
         self.rendered_text = DriverRenderedText(())
         self.read_text_calls: list[str] = []
+        self.page_snapshot = DriverPageSnapshot(
+            url=url or "about:blank", document=DriverSnapshotDocument(())
+        )
+        self.snapshot_calls: list[tuple[str, bool]] = []
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
@@ -116,6 +122,12 @@ class FakeDriver:
     async def read_rendered_text(self, tab_id: str) -> DriverRenderedText:
         self.read_text_calls.append(tab_id)
         return self.rendered_text
+
+    async def snapshot(
+        self, tab_id: str, *, interactive_only: bool
+    ) -> DriverPageSnapshot:
+        self.snapshot_calls.append((tab_id, interactive_only))
+        return self.page_snapshot
 
     async def close_tab(self, tab_id: str) -> None:
         self.close_called.set()

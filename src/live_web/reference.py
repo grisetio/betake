@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
@@ -50,18 +50,31 @@ def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...
     return tuple(invocations)
 
 
-def bounded_output_recovery(operation: str) -> tuple[str, ...]:
-    """Return registry-valid commands for recovering omitted bounded output."""
+def bounded_output_recovery(
+    operation: str, request_arguments: Mapping[str, object] | None = None
+) -> tuple[str, ...]:
+    """Return registry-valid commands that preserve active output filters."""
 
     command = command_for_operation(operation)
     if command is None:
         return ()
-    invocations = [f"{_invocation(command)} --full"]
+    supplied = request_arguments or {}
+    selected = frozenset(
+        argument.name
+        for argument in command.arguments
+        if not argument.required
+        and (
+            supplied.get(argument.name) is True
+            if argument.kind is ArgumentType.BOOLEAN
+            else supplied.get(argument.name) is not None
+        )
+    )
+    invocations = [f"{_invocation(command, selected)} --full"]
     for tag in sorted(command.recovery_tags):
         arguments = RECOVERY_ARGUMENTS.get(tag)
-        if arguments is None:
+        if not arguments or arguments <= selected:
             continue
-        invocation = _invocation(command, arguments)
+        invocation = _invocation(command, selected | arguments)
         if invocation not in invocations:
             invocations.append(invocation)
     return tuple(invocations)

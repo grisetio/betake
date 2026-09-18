@@ -68,6 +68,7 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
+from .snapshot import PreparedSnapshot, SnapshotState
 from .tab_state import TabState
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -156,6 +157,7 @@ class Broker:
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._tabs = TabState(driver, workspace_limit=_MAX_WORKSPACE_TABS)
+        self._snapshots = SnapshotState()
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
@@ -434,13 +436,21 @@ class Broker:
         operation_error: ProtocolError | None = None
         try:
             ensure_operation_available(request.operation, protocol_minor)
-            result = await self._execute(
+            execution = await self._execute(
                 credential, request.operation, request.arguments, queue_deadline
             )
             command = command_for_operation(request.operation)
             if command is None:
                 raise RuntimeError("executed command is absent from the registry")
+            if isinstance(execution, PreparedSnapshot):
+                prepared_snapshot: PreparedSnapshot | None = execution
+                result = {"content": execution.content}
+            else:
+                prepared_snapshot = None
+                result = execution
             result = self._apply_output_bound(command, request.arguments, result)
+            if prepared_snapshot is not None:
+                self._snapshots.commit(prepared_snapshot)
         except ProtocolError as error:
             operation_error = error
         warnings = (
@@ -568,7 +578,7 @@ class Broker:
                 )
         if truncated:
             bounded_result["recovery"] = list(
-                bounded_output_recovery(command.operation)
+                bounded_output_recovery(command.operation, arguments)
             )
         return bounded_result
 
@@ -578,7 +588,7 @@ class Broker:
         operation: str,
         arguments: Mapping[str, object],
         queue_deadline: float | None,
-    ) -> Mapping[str, object]:
+    ) -> Mapping[str, object] | PreparedSnapshot:
         command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(credential):
             raise ProtocolError(
@@ -620,6 +630,24 @@ class Broker:
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
             rendered = await self._driver.read_rendered_text(tab.tab_id)
             return {"content": normalize_rendered_text(render_page_text(rendered))}
+        if operation == "page.snapshot":
+            if arguments.get("ref") is not None:
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION, "scoped snapshots are not implemented"
+                )
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            interactive_only = arguments.get("interactive") is True
+            snapshot = await self._driver.snapshot(
+                tab.tab_id, interactive_only=interactive_only
+            )
+            return self._snapshots.prepare(
+                workspace_id,
+                tab.tab_id,
+                snapshot,
+                interactive_only=interactive_only,
+            )
         if operation == "page.get_url":
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
             return {"url": await self._driver.get_url(tab.tab_id)}

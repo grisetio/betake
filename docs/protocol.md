@@ -140,17 +140,33 @@ The broker closes this command connection after the terminal result.
 
 The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. Request status does not survive broker restart.
 
+## Snapshot output
+
+`page.snapshot` starts with `[tab=TAB_ID url="URL"]`. It then renders accessibility nodes in document order. Each node uses two spaces per depth and this grammar:
+
+```text
+- ROLE "NAME" [ref=eN] [STATE]
+```
+
+Names and URLs use JSON string escaping. Unnamed nodes omit `"NAME"`. Ref and state markers are optional. State markers retain driver order. A marker such as `[ref=e3]` identifies the public `@e3` ref accepted by later commands.
+
+A full snapshot assigns refs to interactive nodes and named headings, articles, regions, navigation landmarks, cells, and list items. `snapshot -i` omits noninteractive nodes and keeps interactive descendants in document order. The broker stores exact driver targets under refs and does not add markers to the page DOM.
+
+Child frames appear at their tree position between `[frame N]` and `[/frame N]` lines. Frame content has one more indentation level. An inaccessible or detached frame appears as `[frame N unavailable]`. Frame numbers follow document order across the snapshot.
+
+A successful snapshot replaces the target tab's active ref set. Other tabs keep their sets. A driver or output-bound failure keeps the previous set. Ref numbers increase across the workspace lifetime and are not reused.
+
 ## Bounded output
 
 `page.read` returns all currently rendered text in the main document and attached child frames. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.
 
-The broker converts CRLF and CR line endings to LF and removes NUL characters. It preserves all other text. The result uses this shape:
+The broker converts CRLF and CR line endings in rendered reads to LF and removes NUL characters. It preserves all other text. Reads and snapshots use this result shape:
 
 ```json
-{"content":"rendered text"}
+{"content":"model-facing text"}
 ```
 
-Content defaults to 16,384 UTF-8 bytes. When truncation is needed, the broker stops after the last complete line within the allowance. If no line fits, it stops at a valid Unicode boundary. A truncated result adds `truncated`, `returned_bytes`, `total_bytes`, and a `recovery` array of registry-valid commands. Byte counts cover the normalized complete content. Metadata and recovery commands do not consume the content allowance.
+Content defaults to 16,384 UTF-8 bytes. When truncation is needed, the broker stops after the last complete line within the allowance. If no line fits, it stops at a valid Unicode boundary. A truncated result adds `truncated`, `returned_bytes`, `total_bytes`, and a `recovery` array of registry-valid commands. Byte counts cover the complete content. Metadata and recovery commands do not consume the content allowance.
 
 Commands declared with a list output bound return at most 100 complete items by default. A truncated list adds `truncated`, `returned_items`, `total_items`, `returned_bytes`, `total_bytes`, and `recovery` beside its existing list field. List byte counts measure the compact JSON encoding of the list field.
 

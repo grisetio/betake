@@ -467,9 +467,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         output_bound_field="content",
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
-        recovery_tags=frozenset(
-            {"fresh_snapshot", "interactive_snapshot", "scoped_snapshot"}
-        ),
+        recovery_tags=frozenset({"fresh_snapshot", "interactive_snapshot"}),
     ),
     _workspace(
         ("find", "role"),
@@ -837,14 +835,12 @@ RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "fresh_snapshot": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
     "request_status": frozenset(),
-    "scoped_snapshot": frozenset({"ref"}),
     "semantic_lookup": frozenset(),
 }
 
 RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("output_too_large", "page.snapshot"): (
         "interactive_snapshot",
-        "scoped_snapshot",
         "semantic_lookup",
     ),
     ("unknown_outcome", None): ("request_status",),

@@ -80,7 +80,7 @@ class RecoveryContractTests(unittest.TestCase):
         self.assertTrue(text.startswith("output_too_large: snapshot exceeded"))
         self.assertNotIn("live-web snapshot\n", text)
         self.assertIn("live-web snapshot -i", text)
-        self.assertIn("live-web snapshot @REF", text)
+        self.assertNotIn("live-web snapshot @REF", text)
         for line in text.splitlines():
             if line.startswith("  live-web "):
                 parse_command(self.concrete(line.strip()))

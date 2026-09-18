@@ -148,13 +148,13 @@ The broker records terminal request status under the authenticated workspace for
 - ROLE "NAME" [ref=eN] [STATE]
 ```
 
-Names and URLs use JSON string escaping. Unnamed nodes omit `"NAME"`. Ref and state markers are optional. State markers retain driver order. A marker such as `[ref=e3]` identifies the public `@e3` ref accepted by later commands.
+Names and URLs use JSON string escaping. Lone surrogate code units in names and URLs are replaced with U+FFFD before escaping, so snapshot output is always encodable as strict UTF-8. Unnamed nodes omit `"NAME"`. Ref and state markers are optional. State markers retain driver order. A marker such as `[ref=e3]` identifies the public `@e3` ref accepted by later commands.
 
 A full snapshot assigns refs to interactive nodes and named headings, articles, regions, navigation landmarks, cells, and list items. `snapshot -i` omits noninteractive nodes and keeps interactive descendants in document order. The broker stores exact driver targets under refs and does not add markers to the page DOM.
 
 Child frames appear at their tree position between `[frame N]` and `[/frame N]` lines. Frame content has one more indentation level. An inaccessible or detached frame appears as `[frame N unavailable]`. Frame numbers follow document order across the snapshot.
 
-A successful snapshot replaces the target tab's active ref set. Other tabs keep their sets. A driver or output-bound failure keeps the previous set. Ref numbers increase across the workspace lifetime and are not reused.
+A successful snapshot replaces the target tab's active ref set. Other tabs keep their sets. A driver or output-bound failure keeps the previous set. Ref numbers increase for the workspace while the broker runs and are not reused. Ref sets and ref numbering do not survive broker restart.
 
 ## Bounded output
 

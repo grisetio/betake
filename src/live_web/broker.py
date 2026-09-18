@@ -139,6 +139,7 @@ class Broker:
         *,
         credentials: Iterable[WorkspaceCredential],
         driver: SemanticDriver,
+        snapshots: SnapshotState | None = None,
         administrator_credentials: Iterable[AdministratorCredential] = (),
         workspace_authority_path: Path | None = None,
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
@@ -157,7 +158,9 @@ class Broker:
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._tabs = TabState(driver, workspace_limit=_MAX_WORKSPACE_TABS)
-        self._snapshots = SnapshotState()
+        # Injectable so tests can observe active ref sets through SnapshotState
+        # instead of this private attribute.
+        self._snapshots = SnapshotState() if snapshots is None else snapshots
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()

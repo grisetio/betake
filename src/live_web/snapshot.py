@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .driver import (
@@ -10,6 +11,8 @@ from .driver import (
     DriverChildFrameSnapshot,
     DriverPageSnapshot,
 )
+from .frames import FrameMarkers
+from .protocol import ProtocolError
 
 
 def _json_string(value: str) -> str:
@@ -35,7 +38,7 @@ _NAMED_REF_ROLES = frozenset(
 
 @dataclass(frozen=True)
 class _FrameEnd:
-    number: int
+    marker: str
 
 
 @dataclass(frozen=True)
@@ -49,7 +52,11 @@ class PreparedSnapshot:
 
 
 class SnapshotState:
-    """Mint, format, and atomically activate observation-bound refs."""
+    """Mint, format, and atomically activate observation-bound refs.
+
+    Ref counters and active sets last for the owning broker's lifetime and
+    are not preserved across broker restart.
+    """
 
     def __init__(self) -> None:
         self._next_ref: dict[str, int] = {}
@@ -65,7 +72,7 @@ class SnapshotState:
     ) -> PreparedSnapshot:
         refs: dict[str, object] = {}
         lines = [f"[tab={tab_id} url={_json_string(snapshot.url)}]"]
-        next_frame = 1
+        frames = FrameMarkers()
 
         def mint(target: object) -> str:
             number = self._next_ref.get(workspace_id, 1)
@@ -84,20 +91,23 @@ class SnapshotState:
             part, depth = stack.pop()
             indent = "  " * depth
             if isinstance(part, _FrameEnd):
-                lines.append(f"{indent}[/frame {part.number}]")
+                lines.append(f"{indent}{part.marker}")
                 continue
             if isinstance(part, DriverAccessibilityNode):
                 child_depth = depth
                 if not interactive_only or part.interactive:
                     metadata: list[str] = []
-                    if part.target is not None and (
-                        part.interactive
-                        or (
-                            not interactive_only
-                            and bool(part.name)
-                            and part.role in _NAMED_REF_ROLES
-                        )
+                    if part.interactive or (
+                        not interactive_only
+                        and bool(part.name)
+                        and part.role in _NAMED_REF_ROLES
                     ):
+                        if part.target is None:
+                            raise ProtocolError(
+                                "browser_crashed",
+                                "driver returned a ref-eligible "
+                                f"{part.role!r} node without an element target",
+                            )
                         metadata.append(f"ref={mint(part.target)}")
                     metadata.extend(part.states)
                     name = "" if not part.name else f" {_json_string(part.name)}"
@@ -108,13 +118,12 @@ class SnapshotState:
                 continue
             if not isinstance(part, DriverChildFrameSnapshot):
                 raise TypeError("driver returned an unknown snapshot part")
-            frame_number = next_frame
-            next_frame += 1
             if part.document is None:
-                lines.append(f"{indent}[frame {frame_number} unavailable]")
+                lines.append(f"{indent}{frames.unavailable()}")
                 continue
-            lines.append(f"{indent}[frame {frame_number}]")
-            stack.append((_FrameEnd(frame_number), depth))
+            boundary = frames.attached()
+            lines.append(f"{indent}{boundary.opening}")
+            stack.append((_FrameEnd(boundary.closing), depth))
             stack.extend((child, depth + 1) for child in reversed(part.document.parts))
         return PreparedSnapshot(
             workspace_id=workspace_id,
@@ -126,7 +135,11 @@ class SnapshotState:
     def commit(self, prepared: PreparedSnapshot) -> None:
         self._active[(prepared.workspace_id, prepared.tab_id)] = dict(prepared.refs)
 
-    def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object | None:
-        """Return the exact target in a tab's active observation, if present."""
+    def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
+        """Return a copy of the tab's active refs, empty before any commit.
 
-        return self._active.get((workspace_id, tab_id), {}).get(public_ref)
+        Internal observation seam for tests until ref actions (issue #26)
+        add the production consumer for resolution.
+        """
+
+        return dict(self._active.get((workspace_id, tab_id), {}))

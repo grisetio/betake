@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from .driver import DriverChildFrame, DriverRenderedText, DriverTextChunk
+from .frames import FrameMarkers
 
 DEFAULT_CONTENT_BYTES: Final[int] = 16_384
 DEFAULT_LIST_ITEMS: Final[int] = 100
@@ -44,7 +45,7 @@ def render_page_text(document: DriverRenderedText) -> str:
     """Render ordered frame content with explicit child-frame boundaries."""
 
     pieces: list[str] = []
-    next_frame = 1
+    frames = FrameMarkers()
     at_line_start = True
 
     def append_text(text: str) -> None:
@@ -61,21 +62,19 @@ def render_page_text(document: DriverRenderedText) -> str:
         append_text("\n")
 
     def visit(rendered: DriverRenderedText) -> None:
-        nonlocal next_frame
         for part in rendered.parts:
             if isinstance(part, DriverTextChunk):
                 append_text(part.text)
                 continue
             if not isinstance(part, DriverChildFrame):
                 raise TypeError("driver returned an unknown rendered-text part")
-            frame_number = next_frame
-            next_frame += 1
             if part.document is None:
-                append_marker(f"[frame {frame_number} unavailable]")
+                append_marker(frames.unavailable())
                 continue
-            append_marker(f"[frame {frame_number}]")
+            boundary = frames.attached()
+            append_marker(boundary.opening)
             visit(part.document)
-            append_marker(f"[/frame {frame_number}]")
+            append_marker(boundary.closing)
 
     visit(document)
     return "".join(pieces)

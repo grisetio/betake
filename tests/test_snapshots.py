@@ -15,6 +15,7 @@ from live_web.driver import (
 )
 from live_web.output_bounds import HARD_OUTPUT_BYTES
 from live_web.protocol import ProtocolError
+from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -26,7 +27,9 @@ from tests.broker_test_support import (
 class SnapshotContractTests(unittest.TestCase):
     credential = "88" * 32
 
-    def broker(self, root: Path, driver: FakeDriver) -> Broker:
+    def broker(
+        self, root: Path, driver: FakeDriver, snapshots: SnapshotState | None = None
+    ) -> Broker:
         return Broker(
             root / "broker.sock",
             credentials=(
@@ -37,6 +40,7 @@ class SnapshotContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
+            snapshots=snapshots,
         )
 
     def test_full_and_interactive_snapshots_have_stable_model_facing_output(
@@ -176,13 +180,14 @@ class SnapshotContractTests(unittest.TestCase):
         second_target = object()
         replacement_target = object()
         driver = FailingSnapshotDriver()
+        state = SnapshotState()
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            broker = self.broker(root, driver)
+            broker = self.broker(root, driver, snapshots=state)
             with RunningBroker(broker):
                 driver.page_snapshot = observed(first_target)
                 first = run_cli(
@@ -213,15 +218,135 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
         self.assertEqual(1, failed.returncode)
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertIsNone(broker._snapshots.resolve("workspace-1", "tab-1", "@e1"))
-        self.assertIs(
-            replacement_target,
-            broker._snapshots.resolve("workspace-1", "tab-1", "@e3"),
+        self.assertEqual(
+            {"@e3": replacement_target},
+            state.active_refs("workspace-1", "tab-1"),
         )
-        self.assertIs(
-            second_target,
-            broker._snapshots.resolve("workspace-1", "tab-2", "@e2"),
+        self.assertEqual(
+            {"@e2": second_target},
+            state.active_refs("workspace-1", "tab-2"),
         )
+
+    def test_ref_eligible_nodes_without_targets_fail_with_browser_crashed(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                driver.page_snapshot = DriverPageSnapshot(
+                    "https://example.test/",
+                    DriverSnapshotDocument(
+                        (
+                            DriverAccessibilityNode(
+                                "button",
+                                "Broken",
+                                interactive=True,
+                            ),
+                        )
+                    ),
+                )
+                interactive = run_cli(
+                    root,
+                    ("snapshot", "-i", "--json"),
+                    credential_path=credential_path,
+                )
+                driver.page_snapshot = DriverPageSnapshot(
+                    "https://example.test/",
+                    DriverSnapshotDocument(
+                        (DriverAccessibilityNode("heading", "Welcome"),)
+                    ),
+                )
+                named = run_cli(
+                    root,
+                    ("snapshot", "--json"),
+                    credential_path=credential_path,
+                )
+                outside = run_cli(
+                    root,
+                    ("snapshot", "-i", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, interactive.returncode)
+        self.assertEqual(
+            "browser_crashed",
+            json.loads(interactive.stdout)["error"]["code"],
+        )
+        self.assertEqual(1, named.returncode)
+        self.assertEqual(
+            "browser_crashed",
+            json.loads(named.stdout)["error"]["code"],
+        )
+        self.assertEqual(0, outside.returncode)
+        self.assertNotIn("[ref=", json.loads(outside.stdout)["result"]["content"])
+
+    def test_scoped_snapshot_syntax_is_accepted_but_unsupported(self) -> None:
+        driver = FakeDriver()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual(
+            "unsupported_operation",
+            json.loads(completed.stdout)["error"]["code"],
+        )
+        self.assertEqual([], driver.snapshot_calls)
+
+    def test_ref_numbering_increases_for_the_broker_lifetime_only(self) -> None:
+        def observed(target: object) -> DriverPageSnapshot:
+            return DriverPageSnapshot(
+                url="https://example.test/",
+                document=DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button",
+                            "Continue",
+                            target=target,
+                            interactive=True,
+                        ),
+                    )
+                ),
+            )
+
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                driver.page_snapshot = observed(object())
+                first = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                driver.page_snapshot = observed(object())
+                second = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+            with RunningBroker(self.broker(root, driver)):
+                driver.page_snapshot = observed(object())
+                restarted = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+
+        self.assertIn("[ref=e1]", json.loads(first.stdout)["result"]["content"])
+        self.assertIn("[ref=e2]", json.loads(second.stdout)["result"]["content"])
+        self.assertIn("[ref=e1]", json.loads(restarted.stdout)["result"]["content"])
 
     def test_snapshot_replaces_invalid_unicode_code_units(self) -> None:
         driver = FakeDriver()
@@ -278,13 +403,14 @@ class SnapshotContractTests(unittest.TestCase):
 
     def test_snapshot_bounds_apply_before_the_new_ref_set_becomes_active(self) -> None:
         driver = FakeDriver()
+        state = SnapshotState()
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            broker = self.broker(root, driver)
+            broker = self.broker(root, driver, snapshots=state)
             with RunningBroker(broker):
                 long_name = "x" * 20_000
                 driver.page_snapshot = DriverPageSnapshot(
@@ -308,6 +434,7 @@ class SnapshotContractTests(unittest.TestCase):
                             DriverAccessibilityNode(
                                 "button",
                                 long_name,
+                                target=object(),
                                 interactive=True,
                             ),
                         )
@@ -367,26 +494,22 @@ class SnapshotContractTests(unittest.TestCase):
             [
                 "live-web snapshot --full",
                 "live-web snapshot -i",
-                "live-web snapshot @REF",
             ],
             bounded_result["recovery"],
         )
         self.assertEqual(0, full.returncode)
         self.assertIn(long_name, json.loads(full.stdout)["result"]["content"])
         self.assertEqual(
-            [
-                "live-web snapshot -i --full",
-                "live-web snapshot -i @REF",
-            ],
+            ["live-web snapshot -i --full"],
             json.loads(bounded_interactive.stdout)["result"]["recovery"],
         )
-        self.assertIn("[ref=e1]", json.loads(active.stdout)["result"]["content"])
+        self.assertIn("[ref=e2]", json.loads(active.stdout)["result"]["content"])
         self.assertEqual(1, oversized.returncode)
         self.assertEqual("", oversized.stdout)
         self.assertTrue(oversized.stderr.startswith("output_too_large:"))
         self.assertIs(
             active_target,
-            broker._snapshots.resolve("workspace-1", "tab-1", "@e1"),
+            state.active_refs("workspace-1", "tab-1")["@e2"],
         )
 
 

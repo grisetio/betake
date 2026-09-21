@@ -450,8 +450,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _workspace(
         ("read",),
         "page.read",
-        "Read rendered page text.",
+        "Read rendered text from the page or an observed element.",
         OBS,
+        arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
         plain_result=PlainResult.CONTENT,
@@ -460,7 +461,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _workspace(
         ("snapshot",),
         "page.snapshot",
-        "Take an accessibility snapshot.",
+        "Take an accessibility snapshot of the page or an observed element.",
         OBS,
         arguments=(FLAG("interactive", "-i"), REF(False)),
         output_bound=OutputBound.CONTENT,

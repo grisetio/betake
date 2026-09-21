@@ -24,13 +24,13 @@ Go forward in the current tab.
 
 Reload the current tab.
 
-`live-web read [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
+`live-web read [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
-Read rendered page text.
+Read rendered text from the page or an observed element.
 
 `live-web snapshot [-i] [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
-Take an accessibility snapshot.
+Take an accessibility snapshot of the page or an observed element.
 
 `live-web find role ROLE [--name NAME] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 

@@ -20,7 +20,7 @@ WORKSPACE_SYNTAXES = {
     "live-web back",
     "live-web forward",
     "live-web reload",
-    "live-web read [--full]",
+    "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
     "live-web find role ROLE [--name NAME] [--full]",
     "live-web find label LABEL [--full]",

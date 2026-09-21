@@ -46,10 +46,12 @@ class FakeDriver:
         self.get_url_calls: list[str] = []
         self.rendered_text = DriverRenderedText(())
         self.read_text_calls: list[str] = []
+        self.read_targets: list[object | None] = []
         self.page_snapshot = DriverPageSnapshot(
             url=url or "about:blank", document=DriverSnapshotDocument(())
         )
         self.snapshot_calls: list[tuple[str, bool]] = []
+        self.snapshot_targets: list[object | None] = []
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
@@ -119,14 +121,22 @@ class FakeDriver:
             return self.url
         return self.tabs[tab_id].url
 
-    async def read_rendered_text(self, tab_id: str) -> DriverRenderedText:
+    async def read_rendered_text(
+        self, tab_id: str, *, target: object | None = None
+    ) -> DriverRenderedText:
         self.read_text_calls.append(tab_id)
+        self.read_targets.append(target)
         return self.rendered_text
 
     async def snapshot(
-        self, tab_id: str, *, interactive_only: bool
+        self,
+        tab_id: str,
+        *,
+        interactive_only: bool,
+        target: object | None = None,
     ) -> DriverPageSnapshot:
         self.snapshot_calls.append((tab_id, interactive_only))
+        self.snapshot_targets.append(target)
         return self.page_snapshot
 
     async def close_tab(self, tab_id: str) -> None:

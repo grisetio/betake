@@ -155,11 +155,17 @@ class SnapshotContractTests(unittest.TestCase):
             failure: ProtocolError | None = None
 
             async def snapshot(
-                self, tab_id: str, *, interactive_only: bool
+                self,
+                tab_id: str,
+                *,
+                interactive_only: bool,
+                target: object | None = None,
             ) -> DriverPageSnapshot:
                 if self.failure is not None:
                     raise self.failure
-                return await super().snapshot(tab_id, interactive_only=interactive_only)
+                return await super().snapshot(
+                    tab_id, interactive_only=interactive_only, target=target
+                )
 
         def observed(target: object) -> DriverPageSnapshot:
             return DriverPageSnapshot(
@@ -285,7 +291,7 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(0, outside.returncode)
         self.assertNotIn("[ref=", json.loads(outside.stdout)["result"]["content"])
 
-    def test_scoped_snapshot_syntax_is_accepted_but_unsupported(self) -> None:
+    def test_unknown_scoped_snapshot_ref_returns_not_found(self) -> None:
         driver = FakeDriver()
 
         with tempfile.TemporaryDirectory() as directory:
@@ -302,7 +308,7 @@ class SnapshotContractTests(unittest.TestCase):
 
         self.assertEqual(1, completed.returncode)
         self.assertEqual(
-            "unsupported_operation",
+            "not_found",
             json.loads(completed.stdout)["error"]["code"],
         )
         self.assertEqual([], driver.snapshot_calls)

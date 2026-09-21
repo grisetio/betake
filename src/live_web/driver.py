@@ -131,14 +131,26 @@ class SemanticDriver(Protocol):
         """Return the current URL for a browser tab."""
         ...
 
-    async def read_rendered_text(self, tab_id: str) -> DriverRenderedText:
-        """Return all currently rendered text without fabricating lazy content."""
+    async def read_rendered_text(
+        self, tab_id: str, *, target: object | None = None
+    ) -> DriverRenderedText:
+        """Return rendered text for the page or exact connected target.
+
+        A detached scoped target raises ``stale_ref``.
+        """
         ...
 
     async def snapshot(
-        self, tab_id: str, *, interactive_only: bool
+        self,
+        tab_id: str,
+        *,
+        interactive_only: bool,
+        target: object | None = None,
     ) -> DriverPageSnapshot:
-        """Return the page accessibility tree and private element targets."""
+        """Return accessibility data for the page or exact connected target.
+
+        A detached scoped target raises ``stale_ref``.
+        """
         ...
 
     async def close_tab(self, tab_id: str) -> None:

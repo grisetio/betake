@@ -150,15 +150,17 @@ The broker records terminal request status under the authenticated workspace for
 
 Names and URLs use JSON string escaping. Lone surrogate code units in names and URLs are replaced with U+FFFD before escaping, so snapshot output is always encodable as strict UTF-8. Unnamed nodes omit `"NAME"`. Ref and state markers are optional. State markers retain driver order. A marker such as `[ref=e3]` identifies the public `@e3` ref accepted by later commands.
 
-A full snapshot assigns refs to interactive nodes and named headings, articles, regions, navigation landmarks, cells, and list items. `snapshot -i` omits noninteractive nodes and keeps interactive descendants in document order. The broker stores exact driver targets under refs and does not add markers to the page DOM.
+A full snapshot assigns refs to interactive nodes and named headings, articles, regions, navigation landmarks, cells, and list items. `snapshot -i` omits noninteractive nodes and keeps interactive descendants in document order. `snapshot @REF` scopes the observation to the exact connected element stored under that ref. The broker stores exact driver targets under refs and does not add markers to the page DOM.
 
 Child frames appear at their tree position between `[frame N]` and `[/frame N]` lines. Frame content has one more indentation level. An inaccessible or detached frame appears as `[frame N unavailable]`. Frame numbers follow document order across the snapshot.
 
-A successful snapshot replaces the target tab's active ref set. Other tabs keep their sets. A driver or output-bound failure keeps the previous set. Ref numbers increase for the workspace while the broker runs and are not reused. Ref sets and ref numbering do not survive broker restart.
+A successful snapshot, including `snapshot @REF`, replaces the target tab's active ref set. Other tabs keep their sets. A driver or output-bound failure keeps the previous set, except that a ref the driver reports as detached becomes stale. Ref numbers come from one workspace-wide monotonic counter while the broker runs. Failed observations can consume numbers, and the broker never reuses them during that workspace lifetime. Ref sets and ref numbering do not survive broker restart.
+
+Navigation, history movement, reload, and tab closure make that tab's active refs stale. A later snapshot also makes the tab's previous set stale. Using a stale or detached ref on the tab where the broker minted it returns `stale_ref`. An unknown ref returns `not_found`. A ref minted by another workspace or for another tab is also indistinguishable from an unknown ref and returns `not_found`; error details do not reveal foreign workspace, tab, or ref identifiers.
 
 ## Bounded output
 
-`page.read` returns all currently rendered text in the main document and attached child frames. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.
+`page.read` returns all currently rendered text in the main document and attached child frames. `read @REF` instead returns rendered text from the exact connected element stored under that ref. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.
 
 The broker converts CRLF and CR line endings in rendered reads to LF and removes NUL characters. It preserves all other text. Reads and snapshots use this result shape:
 

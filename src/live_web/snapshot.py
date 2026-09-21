@@ -13,6 +13,7 @@ from .driver import (
 )
 from .frames import FrameMarkers
 from .protocol import ProtocolError
+from .protocol.errors import NOT_FOUND, STALE_REF
 
 
 def _json_string(value: str) -> str:
@@ -61,6 +62,7 @@ class SnapshotState:
     def __init__(self) -> None:
         self._next_ref: dict[str, int] = {}
         self._active: dict[tuple[str, str], dict[str, object]] = {}
+        self._stale: dict[tuple[str, str], set[str]] = {}
 
     def prepare(
         self,
@@ -133,13 +135,47 @@ class SnapshotState:
         )
 
     def commit(self, prepared: PreparedSnapshot) -> None:
-        self._active[(prepared.workspace_id, prepared.tab_id)] = dict(prepared.refs)
+        key = (prepared.workspace_id, prepared.tab_id)
+        previous = self._active.get(key, {})
+        if previous:
+            self._stale.setdefault(key, set()).update(previous)
+        self._active[key] = dict(prepared.refs)
+
+    def invalidate_tab(self, workspace_id: str, tab_id: str) -> None:
+        """Expire every active ref for one owned tab."""
+
+        key = (workspace_id, tab_id)
+        active = self._active.pop(key, {})
+        if active:
+            self._stale.setdefault(key, set()).update(active)
+
+    def invalidate_workspace(self, workspace_id: str) -> None:
+        """Expire active refs for every tab owned by a workspace."""
+
+        for candidate_workspace, tab_id in tuple(self._active):
+            if candidate_workspace == workspace_id:
+                self.invalidate_tab(workspace_id, tab_id)
+
+    def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
+        """Expire one ref after the driver reports its target detached."""
+
+        key = (workspace_id, tab_id)
+        target = self._active.get(key, {}).pop(public_ref, None)
+        if target is not None:
+            self._stale.setdefault(key, set()).add(public_ref)
+
+    def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object:
+        """Resolve one active ref without searching another tab or workspace."""
+
+        key = (workspace_id, tab_id)
+        target = self._active.get(key, {}).get(public_ref)
+        if target is not None:
+            return target
+        if public_ref in self._stale.get(key, set()):
+            raise ProtocolError(STALE_REF, "ref is stale")
+        raise ProtocolError(NOT_FOUND, "ref was not found")
 
     def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
-        """Return a copy of the tab's active refs, empty before any commit.
-
-        Internal observation seam for tests until ref actions (issue #26)
-        add the production consumer for resolution.
-        """
+        """Return a copy of the tab's active refs for contract diagnostics."""
 
         return dict(self._active.get((workspace_id, tab_id), {}))

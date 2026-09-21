@@ -1,0 +1,520 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from live_web.authority import WorkspaceCredential
+from live_web.broker import Broker
+from live_web.driver import (
+    DriverAccessibilityNode,
+    DriverPageSnapshot,
+    DriverRenderedText,
+    DriverSnapshotDocument,
+    DriverTextChunk,
+)
+from live_web.protocol import ProtocolError
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    run_cli,
+    seed_credential_file,
+)
+
+
+class RefLifecycleContractTests(unittest.TestCase):
+    credential = "24" * 32
+
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        *,
+        credentials: tuple[WorkspaceCredential, ...] | None = None,
+    ) -> Broker:
+        return Broker(
+            root / "broker.sock",
+            credentials=(
+                WorkspaceCredential.create(
+                    principal="researcher",
+                    workspace_id="workspace-1",
+                    credential=self.credential,
+                ),
+            )
+            if credentials is None
+            else credentials,
+            driver=driver,
+        )
+
+    def test_read_ref_uses_the_exact_observed_element(self) -> None:
+        target = object()
+
+        class ScopedReadDriver(FakeDriver):
+            observed_target: object | None = None
+
+            async def read_rendered_text(
+                self, tab_id: str, *, target: object | None = None
+            ) -> DriverRenderedText:
+                self.observed_target = target
+                content = "scoped element" if target is not None else "whole page"
+                return DriverRenderedText((DriverTextChunk(content),))
+
+        driver = ScopedReadDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Exact", target=target, interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                observed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                completed = run_cli(
+                    root,
+                    ("read", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, observed.returncode)
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual(
+            {"content": "scoped element"},
+            json.loads(completed.stdout)["result"],
+        )
+        self.assertIs(target, driver.observed_target)
+
+    def test_snapshot_ref_scopes_to_the_exact_observed_element(self) -> None:
+        scope_target = object()
+        descendant = object()
+
+        class ScopedSnapshotDriver(FakeDriver):
+            async def snapshot(
+                self,
+                tab_id: str,
+                *,
+                interactive_only: bool,
+                target: object | None = None,
+            ) -> DriverPageSnapshot:
+                self.snapshot_targets.append(target)
+                observed_target = descendant if target is not None else scope_target
+                name = "Descendant" if target is not None else "Scope"
+                return DriverPageSnapshot(
+                    "https://example.test/",
+                    DriverSnapshotDocument(
+                        (
+                            DriverAccessibilityNode(
+                                "button",
+                                name,
+                                target=observed_target,
+                                interactive=True,
+                            ),
+                        )
+                    ),
+                )
+
+        driver = ScopedSnapshotDriver()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                completed = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, completed.returncode)
+        self.assertIn(
+            '- button "Descendant" [ref=e2]',
+            json.loads(completed.stdout)["result"]["content"],
+        )
+        self.assertIs(scope_target, driver.snapshot_targets[-1])
+
+    def test_replaced_ref_returns_stale_ref(self) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "First", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                driver.page_snapshot = DriverPageSnapshot(
+                    "https://example.test/",
+                    DriverSnapshotDocument(
+                        (
+                            DriverAccessibilityNode(
+                                "button", "Second", target=object(), interactive=True
+                            ),
+                        )
+                    ),
+                )
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                completed = run_cli(
+                    root,
+                    ("read", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual("stale_ref", json.loads(completed.stdout)["error"]["code"])
+
+    def test_navigation_history_and_reload_invalidate_tab_refs(self) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            stale_codes: list[str] = []
+            with RunningBroker(self.broker(root, driver)):
+                commands = (
+                    ("open", "https://example.test/next"),
+                    ("back",),
+                    ("forward",),
+                    ("reload",),
+                )
+                for number, command in enumerate(commands, start=1):
+                    run_cli(root, ("snapshot",), credential_path=credential_path)
+                    navigated = run_cli(root, command, credential_path=credential_path)
+                    self.assertEqual(0, navigated.returncode)
+                    stale = run_cli(
+                        root,
+                        ("read", f"@e{number}", "--json"),
+                        credential_path=credential_path,
+                    )
+                    stale_codes.append(json.loads(stale.stdout)["error"]["code"])
+
+        self.assertEqual(["stale_ref"] * 4, stale_codes)
+
+    def test_detached_element_expires_only_the_affected_ref(self) -> None:
+        first_target = object()
+        second_target = object()
+
+        class DetachingDriver(FakeDriver):
+            detached = True
+            scoped_calls = 0
+
+            async def read_rendered_text(
+                self, tab_id: str, *, target: object | None = None
+            ) -> DriverRenderedText:
+                if target is first_target:
+                    self.scoped_calls += 1
+                    if self.detached:
+                        raise ProtocolError("stale_ref", "element is detached")
+                return DriverRenderedText((DriverTextChunk("connected"),))
+
+        driver = DetachingDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "First", target=first_target, interactive=True
+                    ),
+                    DriverAccessibilityNode(
+                        "button", "Second", target=second_target, interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                detached = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+                driver.detached = False
+                expired = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+                connected = run_cli(
+                    root, ("read", "@e2", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
+        self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
+        self.assertEqual(1, driver.scoped_calls)
+        self.assertEqual(0, connected.returncode)
+
+    def test_tab_closure_invalidates_refs_even_if_a_tab_id_is_reused(self) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                driver.next_tab = 1
+                closed = run_cli(
+                    root,
+                    ("tab", "close", "tab-1"),
+                    credential_path=credential_path,
+                )
+                reused = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual(0, closed.returncode)
+        self.assertEqual("stale_ref", json.loads(reused.stdout)["error"]["code"])
+
+    def test_ref_numbers_are_workspace_monotonic_and_lookup_is_private(self) -> None:
+        other_credential = "25" * 32
+        credentials = (
+            WorkspaceCredential.create(
+                principal="first",
+                workspace_id="workspace-1",
+                credential=self.credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second",
+                workspace_id="workspace-2",
+                credential=other_credential,
+            ),
+        )
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first_path = seed_credential_file(
+                root / "first.credential", self.credential
+            )
+            second_path = seed_credential_file(
+                root / "second.credential", other_credential
+            )
+            with RunningBroker(self.broker(root, driver, credentials=credentials)):
+                first = run_cli(root, ("snapshot",), credential_path=first_path)
+                run_cli(root, ("tab", "new"), credential_path=first_path)
+                second_tab = run_cli(root, ("snapshot",), credential_path=first_path)
+                other_workspace = run_cli(
+                    root, ("snapshot",), credential_path=second_path
+                )
+                attempts = (
+                    run_cli(
+                        root,
+                        ("read", "@e1", "--tab", "tab-2", "--json"),
+                        credential_path=first_path,
+                    ),
+                    run_cli(
+                        root, ("read", "@e2", "--json"), credential_path=second_path
+                    ),
+                    run_cli(
+                        root,
+                        ("read", "@e2", "--tab", "tab-1", "--json"),
+                        credential_path=second_path,
+                    ),
+                    run_cli(
+                        root,
+                        ("read", "@e999", "--json"),
+                        credential_path=second_path,
+                    ),
+                )
+
+        self.assertIn("[ref=e1]", first.stdout)
+        self.assertIn("[ref=e2]", second_tab.stdout)
+        self.assertIn("[ref=e1]", other_workspace.stdout)
+        for attempt in attempts:
+            response = json.loads(attempt.stdout)
+            self.assertEqual("not_found", response["error"]["code"])
+            detail = response["error"]["detail"]
+            self.assertNotIn("workspace-1", detail)
+            self.assertNotIn("tab-1", detail)
+            self.assertNotIn("@e2", detail)
+
+    def test_scoped_snapshot_replaces_only_its_tab_and_failure_preserves_refs(
+        self,
+    ) -> None:
+        class FailingScopedSnapshotDriver(FakeDriver):
+            fail_scoped = False
+
+            async def snapshot(
+                self,
+                tab_id: str,
+                *,
+                interactive_only: bool,
+                target: object | None = None,
+            ) -> DriverPageSnapshot:
+                if target is not None and self.fail_scoped:
+                    raise ProtocolError("browser_crashed", "observation failed")
+                return await super().snapshot(
+                    tab_id, interactive_only=interactive_only, target=target
+                )
+
+        def observed(name: str) -> DriverPageSnapshot:
+            return DriverPageSnapshot(
+                "https://example.test/",
+                DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", name, target=object(), interactive=True
+                        ),
+                    )
+                ),
+            )
+
+        driver = FailingScopedSnapshotDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                driver.page_snapshot = observed("First tab")
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("tab", "new"), credential_path=credential_path)
+                driver.page_snapshot = observed("Second tab")
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                driver.page_snapshot = observed("Scoped replacement")
+                replacement = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--tab", "tab-1", "--json"),
+                    credential_path=credential_path,
+                )
+                driver.fail_scoped = True
+                failed = run_cli(
+                    root,
+                    ("snapshot", "@e3", "--tab", "tab-1", "--json"),
+                    credential_path=credential_path,
+                )
+                replaced = run_cli(
+                    root,
+                    ("read", "@e1", "--tab", "tab-1", "--json"),
+                    credential_path=credential_path,
+                )
+                preserved = run_cli(
+                    root,
+                    ("read", "@e3", "--tab", "tab-1", "--json"),
+                    credential_path=credential_path,
+                )
+                other_tab = run_cli(
+                    root,
+                    ("read", "@e2", "--tab", "tab-2", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, replacement.returncode)
+        self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
+        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])
+        self.assertEqual(0, preserved.returncode)
+        self.assertEqual(0, other_tab.returncode)
+
+    def test_failed_observation_does_not_reuse_minted_numbers(self) -> None:
+        driver = FakeDriver()
+
+        def observed(name: str) -> DriverPageSnapshot:
+            return DriverPageSnapshot(
+                "https://example.test/",
+                DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", name, target=object(), interactive=True
+                        ),
+                    )
+                ),
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                driver.page_snapshot = observed("Active")
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                driver.page_snapshot = DriverPageSnapshot(
+                    "https://example.test/",
+                    DriverSnapshotDocument(
+                        (
+                            DriverAccessibilityNode(
+                                "button", "Minted", target=object(), interactive=True
+                            ),
+                            DriverAccessibilityNode(
+                                "button", "Broken", interactive=True
+                            ),
+                        )
+                    ),
+                )
+                failed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                preserved = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+                driver.page_snapshot = observed("After failure")
+                after_failure = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual(0, preserved.returncode)
+        self.assertIn("[ref=e3]", json.loads(after_failure.stdout)["result"]["content"])
+
+
+if __name__ == "__main__":
+    unittest.main()

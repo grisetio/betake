@@ -40,6 +40,15 @@ class DriverRenderedText:
 
 
 @dataclass(frozen=True)
+class DriverElementInspection:
+    """One atomic element inspection with its input type at read time."""
+
+    input_type: str | None
+    rendered_text: DriverRenderedText | None = None
+    value: str | None = None
+
+
+@dataclass(frozen=True)
 class DriverChildFrame:
     """An attached child frame, or an unavailable frame at that position."""
 
@@ -114,6 +123,21 @@ class ScrollDirection(StrEnum):
     RIGHT = "right"
 
 
+class ElementInspectionKind(StrEnum):
+    """Element values available through the semantic inspection interface."""
+
+    TEXT = "text"
+    VALUE = "value"
+    ATTRIBUTE = "attribute"
+
+
+class ElementWaitState(StrEnum):
+    """Element states accepted by semantic waits."""
+
+    VISIBLE = "visible"
+    HIDDEN = "hidden"
+
+
 class SemanticDriver(Protocol):
     """Browser operations used by broker policy.
 
@@ -154,6 +178,31 @@ class SemanticDriver(Protocol):
         """Return the current URL for a browser tab."""
         ...
 
+    async def get_title(self, tab_id: str) -> str:
+        """Return the current title for a browser tab."""
+        ...
+
+    async def wait_for_element(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        state: ElementWaitState,
+        timeout_ms: int,
+    ) -> None:
+        """Wait until an exact connected target reaches the requested state."""
+        ...
+
+    async def wait_for_url(
+        self, tab_id: str, url_glob: str, *, timeout_ms: int
+    ) -> None:
+        """Wait until the complete current URL matches a case-sensitive glob."""
+        ...
+
+    async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
+        """Wait until rendered page text contains the literal substring."""
+        ...
+
     async def read_rendered_text(
         self, tab_id: str, *, target: object | None = None
     ) -> DriverRenderedText:
@@ -161,6 +210,17 @@ class SemanticDriver(Protocol):
 
         A detached scoped target raises ``stale_ref``.
         """
+        ...
+
+    async def inspect_element(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        kind: ElementInspectionKind,
+        attribute_name: str | None = None,
+    ) -> DriverElementInspection:
+        """Read one element property and its input type as one operation."""
         ...
 
     async def snapshot(

@@ -26,6 +26,8 @@ PROTOCOL_VIOLATION: Final[str] = "protocol_violation"
 STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
     {
         "queue_timeout",
+        "wait_timeout",
+        "sensitive_input",
         "browser_state_changed",
         "not_running",
         "browser_crashed",
@@ -47,7 +49,9 @@ INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 NOT_FOUND: Final[str] = "not_found"
 OUTPUT_TOO_LARGE: Final[str] = "output_too_large"
 QUEUE_TIMEOUT: Final[str] = "queue_timeout"
+SENSITIVE_INPUT: Final[str] = "sensitive_input"
 STALE_REF: Final[str] = "stale_ref"
+WAIT_TIMEOUT: Final[str] = "wait_timeout"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"
 UNKNOWN_OUTCOME: Final[str] = "unknown_outcome"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"

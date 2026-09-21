@@ -178,6 +178,24 @@ The driver waits for the action's required actionability state before sending in
 
 Successful actions return `{}`. Plain CLI mode writes no success output. JSON mode wraps that empty result in the normal request acknowledgment. Actions do not take a snapshot, mint refs, or change the active ref set. A detached target returns `stale_ref` and expires only that ref.
 
+## Waits and inspection
+
+`page.wait_ref` waits for an active ref to become `visible` or `hidden`; omitted state defaults to `visible`. `page.wait_url` matches the complete current URL against a case-sensitive shell-style glob. `*` and `?` may match URL separators, and bracket expressions use their usual shell meaning. `page.wait_text` looks for a literal substring in rendered page text, so glob and regular-expression characters have no special meaning. Each wait defaults to 30 seconds and accepts `timeout_ms`. A condition that remains unmet returns `wait_timeout`.
+
+Fixed sleep, JavaScript predicates, and network-idle waits are not operations in protocol v1. Waits use no browser-input lane. They do not change the current tab, activate a headed browser window, or replace refs.
+
+Inspection results have these shapes:
+
+```json
+{"title":"Example"}
+{"content":"Rendered element text"}
+{"value":"current control or attribute value"}
+```
+
+`page.get_title` returns the current title. `page.get_text` reads rendered text from the exact element under the supplied ref and applies the content bounds below. `page.get_value` reads the current control value. `page.get_attribute` reads the named attribute and returns `not_found` when that attribute does not exist. The plain CLI writes the selected string. JSON mode uses `title`, `content`, or `value` as shown above. `page.get_url` continues to return `{"url":"..."}`.
+
+The broker rejects every inspection of an `input[type=hidden]` with `sensitive_input`. It also rejects `page.get_value` for an `input[type=password]`. The driver reports the input type and requested property in one private operation, and the broker checks the type before returning any property value. Inspection failures do not change tabs, headed-browser focus, or active refs. A detached target returns `stale_ref` and expires only that ref.
+
 ## Bounded output
 
 `page.read` returns all currently rendered text in the main document and attached child frames. `read @REF` instead returns rendered text from the exact connected element stored under that ref. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.
@@ -213,6 +231,8 @@ These codes are stable across v1.x and every one has a retained fixture:
 | Code | Meaning |
 | --- | --- |
 | `queue_timeout` | The request waited past the queue deadline without starting. |
+| `wait_timeout` | A page condition was not met before its execution timeout. |
+| `sensitive_input` | Inspection would expose a hidden input or password value. |
 | `browser_state_changed` | Browser state changed under the request; re-observe before acting. |
 | `not_running` | The browser is stopped. |
 | `browser_crashed` | The browser process crashed during the request. |

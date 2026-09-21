@@ -16,10 +16,12 @@
     "output_too_large",
     "profile_in_use",
     "queue_timeout",
+    "sensitive_input",
     "stale_ref",
     "tab_limit_reached",
     "unknown_outcome",
-    "unsupported_operation"
+    "unsupported_operation",
+    "wait_timeout"
   ],
   "fixtures": [
     "v1.0/errors/browser_crashed.json",
@@ -32,10 +34,12 @@
     "v1.0/errors/output_too_large.json",
     "v1.0/errors/profile_in_use.json",
     "v1.0/errors/queue_timeout.json",
+    "v1.0/errors/sensitive_input.json",
     "v1.0/errors/stale_ref.json",
     "v1.0/errors/tab_limit_reached.json",
     "v1.0/errors/unknown_outcome.json",
     "v1.0/errors/unsupported_operation.json",
+    "v1.0/errors/wait_timeout.json",
     "v1.0/frames/duplicate-key.json",
     "v1.0/frames/incomplete-prefix.json",
     "v1.0/frames/invalid-utf8.json",

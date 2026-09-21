@@ -637,7 +637,13 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result_field="url",
         recovery_tags=frozenset({"confirm_url"}),
     ),
-    _workspace(("get", "title"), "page.get_title", "Get the current title.", OBS),
+    _workspace(
+        ("get", "title"),
+        "page.get_title",
+        "Get the current title.",
+        OBS,
+        plain_result_field="title",
+    ),
     _workspace(
         ("get", "text"),
         "page.get_text",
@@ -646,6 +652,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(REF(),),
         output_bound=OutputBound.CONTENT,
         output_bound_field="content",
+        plain_result=PlainResult.CONTENT,
+        plain_result_field="content",
     ),
     _workspace(
         ("get", "value"),
@@ -653,6 +661,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Get the current value of an observed element.",
         OBS,
         arguments=(REF(),),
+        plain_result_field="value",
     ),
     _workspace(
         ("get", "attribute"),
@@ -660,6 +669,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Get a named attribute from an observed element.",
         OBS,
         arguments=(REF(), TEXT("name", "NAME")),
+        plain_result_field="value",
     ),
     _workspace(
         ("tab", "list"),

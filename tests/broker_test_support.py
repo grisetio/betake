@@ -8,23 +8,29 @@ import struct
 import subprocess
 import threading
 from collections.abc import Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
 
 from live_web.broker import Broker
 from live_web.driver import (
+    DriverElementInspection,
     DriverElementMatch,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTab,
+    ElementInspectionKind,
+    ElementWaitState,
     HistoryDirection,
     LoadState,
     PageOpenedHandler,
     ScrollDirection,
 )
+from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.protocol import ProtocolError, decode_payload
+from live_web.protocol.errors import WAIT_TIMEOUT
 
 _LENGTH_PREFIX = struct.Struct(">I")
 
@@ -39,6 +45,7 @@ class FakeDriver:
         disposition_failures: int = 0,
     ) -> None:
         self.url = url
+        self.title = ""
         self.disposition_failures = disposition_failures
         self.tabs: dict[str, DriverTab] = {}
         self.next_tab = 1
@@ -46,7 +53,19 @@ class FakeDriver:
         self.history_calls: list[tuple[str, HistoryDirection, LoadState]] = []
         self.reload_calls: list[tuple[str, LoadState]] = []
         self.get_url_calls: list[str] = []
+        self.get_title_calls: list[str] = []
+        self.wait_element_calls: list[tuple[str, object, ElementWaitState, int]] = []
+        self.element_visibility: dict[object, bool] = {}
+        self.wait_url_calls: list[tuple[str, str, int]] = []
+        self.wait_text_calls: list[tuple[str, str, int]] = []
         self.rendered_text = DriverRenderedText(())
+        self.element_text: dict[object, DriverRenderedText] = {}
+        self.element_values: dict[object, str] = {}
+        self.element_attributes: dict[tuple[object, str], str] = {}
+        self.element_input_types: dict[object, str] = {}
+        self.inspection_calls: list[
+            tuple[str, object, ElementInspectionKind, str | None]
+        ] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
         self.page_snapshot = DriverPageSnapshot(
@@ -128,12 +147,69 @@ class FakeDriver:
             return self.url
         return self.tabs[tab_id].url
 
+    async def get_title(self, tab_id: str) -> str:
+        self.get_title_calls.append(tab_id)
+        return self.title
+
+    async def wait_for_element(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        state: ElementWaitState,
+        timeout_ms: int,
+    ) -> None:
+        self.wait_element_calls.append((tab_id, target, state, timeout_ms))
+        visible = self.element_visibility.get(target, False)
+        if visible != (state is ElementWaitState.VISIBLE):
+            raise ProtocolError(WAIT_TIMEOUT, "element wait timed out")
+
+    async def wait_for_url(
+        self, tab_id: str, url_glob: str, *, timeout_ms: int
+    ) -> None:
+        self.wait_url_calls.append((tab_id, url_glob, timeout_ms))
+        if not fnmatchcase(await self.get_url(tab_id), url_glob):
+            raise ProtocolError(WAIT_TIMEOUT, "URL wait timed out")
+
+    async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
+        self.wait_text_calls.append((tab_id, text, timeout_ms))
+        rendered = normalize_rendered_text(render_page_text(self.rendered_text))
+        if text not in rendered:
+            raise ProtocolError(WAIT_TIMEOUT, "text wait timed out")
+
     async def read_rendered_text(
         self, tab_id: str, *, target: object | None = None
     ) -> DriverRenderedText:
         self.read_text_calls.append(tab_id)
         self.read_targets.append(target)
         return self.rendered_text
+
+    async def inspect_element(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        kind: ElementInspectionKind,
+        attribute_name: str | None = None,
+    ) -> DriverElementInspection:
+        self.inspection_calls.append((tab_id, target, kind, attribute_name))
+        input_type = self.element_input_types.get(target)
+        if kind is ElementInspectionKind.TEXT:
+            return DriverElementInspection(
+                input_type=input_type,
+                rendered_text=self.element_text[target],
+            )
+        if kind is ElementInspectionKind.VALUE:
+            return DriverElementInspection(
+                input_type=input_type,
+                value=self.element_values[target],
+            )
+        if attribute_name is None:
+            raise RuntimeError("attribute inspection requires a name")
+        value = self.element_attributes.get((target, attribute_name))
+        if value is None:
+            raise ProtocolError("not_found", "attribute was not found")
+        return DriverElementInspection(input_type=input_type, value=value)
 
     async def snapshot(
         self,

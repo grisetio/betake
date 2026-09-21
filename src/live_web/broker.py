@@ -19,8 +19,11 @@ from .authority import (
     WorkspaceCredential,
 )
 from .driver import (
+    DriverElementInspection,
     DriverPageOpened,
     DriverTab,
+    ElementInspectionKind,
+    ElementWaitState,
     HistoryDirection,
     LoadState,
     ScrollDirection,
@@ -56,6 +59,7 @@ from .protocol.errors import (
     NOT_FOUND,
     OUTPUT_TOO_LARGE,
     QUEUE_TIMEOUT,
+    SENSITIVE_INPUT,
     STALE_REF,
     UNKNOWN_OUTCOME,
     UNSUPPORTED_OPERATION,
@@ -551,6 +555,35 @@ class Broker:
                 self._snapshots.expire_ref(workspace_id, tab_id, public_ref)
             raise
 
+    async def _inspect_element(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        public_ref: str,
+        kind: ElementInspectionKind,
+        *,
+        attribute_name: str | None = None,
+    ) -> DriverElementInspection:
+        inspection = await self._run_scoped_ref(
+            workspace_id,
+            tab_id,
+            public_ref,
+            lambda target: self._driver.inspect_element(
+                tab_id,
+                target=target,
+                kind=kind,
+                attribute_name=attribute_name,
+            ),
+        )
+        input_type = inspection.input_type.lower() if inspection.input_type else None
+        if input_type == "hidden" or (
+            input_type == "password" and kind is ElementInspectionKind.VALUE
+        ):
+            raise ProtocolError(
+                SENSITIVE_INPUT, "inspection of sensitive input is not allowed"
+            )
+        return inspection
+
     async def _run_action(
         self,
         workspace_id: str,
@@ -811,9 +844,79 @@ class Broker:
                     tab.tab_id, cast("str", arguments["text"])
                 )
             return self._snapshots.prepare_find(workspace_id, tab.tab_id, matches)
-        if operation == "page.get_url":
+        if operation == "page.wait_ref":
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            await self._run_scoped_ref(
+                workspace_id,
+                tab.tab_id,
+                cast("str", arguments["ref"]),
+                lambda target: self._driver.wait_for_element(
+                    tab.tab_id,
+                    target=target,
+                    state=ElementWaitState(cast("str", arguments["state"])),
+                    timeout_ms=cast("int", arguments["timeout_ms"]),
+                ),
+            )
+            return {}
+        if operation in {"page.wait_url", "page.wait_text"}:
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
-            return {"url": await self._driver.get_url(tab.tab_id)}
+            timeout_ms = cast("int", arguments["timeout_ms"])
+            if operation == "page.wait_url":
+                await self._driver.wait_for_url(
+                    tab.tab_id,
+                    cast("str", arguments["url_glob"]),
+                    timeout_ms=timeout_ms,
+                )
+            else:
+                await self._driver.wait_for_text(
+                    tab.tab_id,
+                    cast("str", arguments["text"]),
+                    timeout_ms=timeout_ms,
+                )
+            return {}
+        if operation == "page.get_text":
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            inspection = await self._inspect_element(
+                workspace_id,
+                tab.tab_id,
+                cast("str", arguments["ref"]),
+                ElementInspectionKind.TEXT,
+            )
+            if inspection.rendered_text is None:
+                raise RuntimeError("driver returned no rendered element text")
+            return {
+                "content": normalize_rendered_text(
+                    render_page_text(inspection.rendered_text)
+                )
+            }
+        if operation in {"page.get_value", "page.get_attribute"}:
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            kind = (
+                ElementInspectionKind.VALUE
+                if operation == "page.get_value"
+                else ElementInspectionKind.ATTRIBUTE
+            )
+            inspection = await self._inspect_element(
+                workspace_id,
+                tab.tab_id,
+                cast("str", arguments["ref"]),
+                kind,
+                attribute_name=cast("str | None", arguments.get("name")),
+            )
+            if inspection.value is None:
+                raise RuntimeError("driver returned no element value")
+            return {"value": inspection.value}
+        if operation in {"page.get_url", "page.get_title"}:
+            _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
+            if operation == "page.get_url":
+                return {"url": await self._driver.get_url(tab.tab_id)}
+            return {"title": await self._driver.get_title(tab.tab_id)}
         if operation == "tab.list":
             workspace = cast("WorkspaceCredential", credential)
             tabs = await self._tabs.list_workspace(workspace.workspace_id)

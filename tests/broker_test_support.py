@@ -22,6 +22,7 @@ from live_web.driver import (
     HistoryDirection,
     LoadState,
     PageOpenedHandler,
+    ScrollDirection,
 )
 from live_web.protocol import ProtocolError, decode_payload
 
@@ -57,6 +58,7 @@ class FakeDriver:
         self.label_matches: tuple[DriverElementMatch, ...] = ()
         self.text_matches: tuple[DriverElementMatch, ...] = ()
         self.find_calls: list[tuple[object, ...]] = []
+        self.action_calls: list[tuple[object, ...]] = []
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
@@ -143,6 +145,40 @@ class FakeDriver:
         self.snapshot_calls.append((tab_id, interactive_only))
         self.snapshot_targets.append(target)
         return self.page_snapshot
+
+    async def click(self, tab_id: str, *, target: object) -> None:
+        self.action_calls.append(("click", tab_id, target))
+
+    async def hover(self, tab_id: str, *, target: object) -> None:
+        self.action_calls.append(("hover", tab_id, target))
+
+    async def check(self, tab_id: str, *, target: object) -> None:
+        self.action_calls.append(("check", tab_id, target))
+
+    async def uncheck(self, tab_id: str, *, target: object) -> None:
+        self.action_calls.append(("uncheck", tab_id, target))
+
+    async def fill(self, tab_id: str, text: str, *, target: object) -> None:
+        self.action_calls.append(("fill", tab_id, target, text))
+
+    async def type_text(self, tab_id: str, text: str, *, target: object) -> None:
+        self.action_calls.append(("type", tab_id, target, text))
+
+    async def press(self, tab_id: str, key: str, *, target: object) -> None:
+        self.action_calls.append(("press", tab_id, target, key))
+
+    async def select(self, tab_id: str, value: str, *, target: object) -> None:
+        self.action_calls.append(("select", tab_id, target, value))
+
+    async def scroll(
+        self,
+        tab_id: str,
+        direction: ScrollDirection,
+        pixels: int,
+        *,
+        target: object | None = None,
+    ) -> None:
+        self.action_calls.append(("scroll", tab_id, target, direction, pixels))
 
     async def find_by_role(
         self, tab_id: str, role: str, *, name: str | None = None

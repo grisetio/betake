@@ -170,6 +170,14 @@ Each match has a public `ref`, its accessibility `role`, and a string or null `n
 
 A successful lookup replaces the target tab's active ref set with the returned matches. This includes an empty result, which makes the previous set stale. The default 100-item list bound limits both the returned matches and the active set. Matches omitted by that bound are not addressable. `--full` returns and activates all matches unless the 16 MiB ceiling rejects the operation. A driver or output-bound failure preserves the previous set. Lookup refs use the same workspace-wide counter, tab scoping, stale-ref behavior, and non-enumeration rules as snapshot refs.
 
+## Element actions
+
+`page.click`, `page.hover`, `page.check`, `page.uncheck`, `page.fill`, `page.type`, `page.press`, and `page.select` require an active broker ref. The broker resolves the ref to its exact private driver target. It never accepts a selector or inline locator. `page.scroll` may target an active ref or the page and accepts `up`, `down`, `left`, or `right` with a positive CSS-pixel count.
+
+The driver waits for the action's required actionability state before sending input. Fill replaces the control value, type appends text, press sends one named key, and select chooses the requested value. The broker invokes the driver once and does not replay an action after a failure. An untyped driver failure returns `unknown_outcome` with a generic detail instead of exposing driver diagnostics.
+
+Successful actions return `{}`. Plain CLI mode writes no success output. JSON mode wraps that empty result in the normal request acknowledgment. Actions do not take a snapshot, mint refs, or change the active ref set. A detached target returns `stale_ref` and expires only that ref.
+
 ## Bounded output
 
 `page.read` returns all currently rendered text in the main document and attached child frames. `read @REF` instead returns rendered text from the exact connected element stored under that ref. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.

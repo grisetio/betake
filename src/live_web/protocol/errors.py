@@ -49,6 +49,7 @@ OUTPUT_TOO_LARGE: Final[str] = "output_too_large"
 QUEUE_TIMEOUT: Final[str] = "queue_timeout"
 STALE_REF: Final[str] = "stale_ref"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"
+UNKNOWN_OUTCOME: Final[str] = "unknown_outcome"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"
 
 

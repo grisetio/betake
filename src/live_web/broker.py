@@ -23,6 +23,7 @@ from .driver import (
     DriverTab,
     HistoryDirection,
     LoadState,
+    ScrollDirection,
     SemanticDriver,
 )
 from .output_bounds import (
@@ -56,6 +57,7 @@ from .protocol.errors import (
     OUTPUT_TOO_LARGE,
     QUEUE_TIMEOUT,
     STALE_REF,
+    UNKNOWN_OUTCOME,
     UNSUPPORTED_OPERATION,
 )
 from .protocol.framing import FrameTooLargeError
@@ -548,6 +550,32 @@ class Broker:
                 self._snapshots.expire_ref(workspace_id, tab_id, public_ref)
             raise
 
+    async def _run_action(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        public_ref: str | None,
+        drive: Callable[[object | None], Awaitable[None]],
+    ) -> Mapping[str, object]:
+        try:
+            if public_ref is None:
+                await drive(None)
+            else:
+                await self._run_scoped_ref(
+                    workspace_id,
+                    tab_id,
+                    public_ref,
+                    drive,
+                )
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(
+                UNKNOWN_OUTCOME,
+                "action outcome is unknown; inspect page state before continuing",
+            ) from error
+        return {}
+
     @staticmethod
     def _output_too_large() -> ProtocolError:
         return ProtocolError(
@@ -701,6 +729,73 @@ class Broker:
                 tab.tab_id,
                 snapshot,
                 interactive_only=interactive_only,
+            )
+        if operation in {
+            "page.click",
+            "page.hover",
+            "page.check",
+            "page.uncheck",
+            "page.fill",
+            "page.type",
+            "page.press",
+            "page.select",
+            "page.scroll",
+        }:
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            if operation == "page.click":
+                drive = lambda target: self._driver.click(
+                    tab.tab_id, target=cast("object", target)
+                )
+            elif operation == "page.hover":
+                drive = lambda target: self._driver.hover(
+                    tab.tab_id, target=cast("object", target)
+                )
+            elif operation == "page.check":
+                drive = lambda target: self._driver.check(
+                    tab.tab_id, target=cast("object", target)
+                )
+            elif operation == "page.uncheck":
+                drive = lambda target: self._driver.uncheck(
+                    tab.tab_id, target=cast("object", target)
+                )
+            elif operation == "page.fill":
+                drive = lambda target: self._driver.fill(
+                    tab.tab_id,
+                    cast("str", arguments["text"]),
+                    target=cast("object", target),
+                )
+            elif operation == "page.type":
+                drive = lambda target: self._driver.type_text(
+                    tab.tab_id,
+                    cast("str", arguments["text"]),
+                    target=cast("object", target),
+                )
+            elif operation == "page.press":
+                drive = lambda target: self._driver.press(
+                    tab.tab_id,
+                    cast("str", arguments["key"]),
+                    target=cast("object", target),
+                )
+            elif operation == "page.select":
+                drive = lambda target: self._driver.select(
+                    tab.tab_id,
+                    cast("str", arguments["value"]),
+                    target=cast("object", target),
+                )
+            else:
+                drive = lambda target: self._driver.scroll(
+                    tab.tab_id,
+                    ScrollDirection(cast("str", arguments["direction"])),
+                    cast("int", arguments["pixels"]),
+                    target=target,
+                )
+            return await self._run_action(
+                workspace_id,
+                tab.tab_id,
+                cast("str | None", arguments.get("ref")),
+                drive,
             )
         if operation in {"page.find_role", "page.find_label", "page.find_text"}:
             workspace_id, tab = await self._workspace_tab(

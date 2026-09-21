@@ -14,6 +14,7 @@ from live_web.driver import (
     ScrollDirection,
 )
 from live_web.protocol import ProtocolError
+from live_web.registry import REGISTRY, InputLane
 from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     FakeDriver,
@@ -95,6 +96,14 @@ class ElementActionContractTests(unittest.TestCase):
                         ("scroll", "left", "250"),
                         ("scroll", "tab-1", None, ScrollDirection.LEFT, 250),
                     ),
+                )
+                self.assertEqual(
+                    {
+                        command.operation
+                        for command in REGISTRY
+                        if command.input_lane is InputLane.REQUIRED
+                    },
+                    {f"page.{arguments[0]}" for arguments, _ in cases},
                 )
                 expected_calls: list[tuple[object, ...]] = []
                 for structured in (False, True):

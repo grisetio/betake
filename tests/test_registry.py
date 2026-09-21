@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from live_web import registry
+from live_web.driver import ScrollDirection
 from live_web.registry import (
     REGISTRY,
     Audience,
@@ -175,6 +176,16 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.close",
             },
             actions,
+        )
+
+    def test_scroll_directions_match_the_driver_contract(self) -> None:
+        command = registry.command_for_operation("page.scroll")
+        assert command is not None
+        direction = next(
+            argument for argument in command.arguments if argument.name == "direction"
+        )
+        self.assertEqual(
+            tuple(member.value for member in ScrollDirection), direction.choices
         )
 
     def test_registry_declares_fixed_execution_timeout_defaults(self) -> None:

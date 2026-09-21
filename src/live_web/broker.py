@@ -68,6 +68,7 @@ from .registry import (
     Authority,
     Command,
     CommonOption,
+    InputLane,
     OutputBound,
     command_for_operation,
 )
@@ -730,17 +731,7 @@ class Broker:
                 snapshot,
                 interactive_only=interactive_only,
             )
-        if operation in {
-            "page.click",
-            "page.hover",
-            "page.check",
-            "page.uncheck",
-            "page.fill",
-            "page.type",
-            "page.press",
-            "page.select",
-            "page.scroll",
-        }:
+        if command.input_lane is InputLane.REQUIRED:
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
             )
@@ -784,12 +775,16 @@ class Broker:
                     cast("str", arguments["value"]),
                     target=cast("object", target),
                 )
-            else:
+            elif operation == "page.scroll":
                 drive = lambda target: self._driver.scroll(
                     tab.tab_id,
                     ScrollDirection(cast("str", arguments["direction"])),
                     cast("int", arguments["pixels"]),
                     target=target,
+                )
+            else:
+                raise RuntimeError(
+                    f"input command {operation!r} has no driver dispatch"
                 )
             return await self._run_action(
                 workspace_id,

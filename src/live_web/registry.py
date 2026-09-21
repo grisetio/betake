@@ -66,6 +66,7 @@ class PlainResult(Enum):
     CONTENT = "content"
     FIELD = "field"
     NAVIGATION = "navigation"
+    MATCH_LIST = "match_list"
     TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
     WORKSPACE_LIST = "workspace_list"
@@ -481,6 +482,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
+        plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(
@@ -491,6 +493,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(TEXT("label", "LABEL"),),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
+        plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(
@@ -501,6 +504,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(TEXT("text", "TEXT"),),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
+        plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
     ),
     _workspace(

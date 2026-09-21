@@ -13,6 +13,7 @@ from typing import Self
 
 from live_web.broker import Broker
 from live_web.driver import (
+    DriverElementMatch,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -52,6 +53,10 @@ class FakeDriver:
         )
         self.snapshot_calls: list[tuple[str, bool]] = []
         self.snapshot_targets: list[object | None] = []
+        self.role_matches: tuple[DriverElementMatch, ...] = ()
+        self.label_matches: tuple[DriverElementMatch, ...] = ()
+        self.text_matches: tuple[DriverElementMatch, ...] = ()
+        self.find_calls: list[tuple[object, ...]] = []
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
@@ -138,6 +143,24 @@ class FakeDriver:
         self.snapshot_calls.append((tab_id, interactive_only))
         self.snapshot_targets.append(target)
         return self.page_snapshot
+
+    async def find_by_role(
+        self, tab_id: str, role: str, *, name: str | None = None
+    ) -> tuple[DriverElementMatch, ...]:
+        self.find_calls.append(("role", tab_id, role, name))
+        return self.role_matches
+
+    async def find_by_label(
+        self, tab_id: str, label: str
+    ) -> tuple[DriverElementMatch, ...]:
+        self.find_calls.append(("label", tab_id, label))
+        return self.label_matches
+
+    async def find_by_text(
+        self, tab_id: str, text: str
+    ) -> tuple[DriverElementMatch, ...]:
+        self.find_calls.append(("text", tab_id, text))
+        return self.text_matches
 
     async def close_tab(self, tab_id: str) -> None:
         self.close_called.set()

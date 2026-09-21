@@ -338,6 +338,27 @@ def _render_success(
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
         return
+    if parsed.command.plain_result is PlainResult.MATCH_LIST:
+        matches = response.result.get("matches")
+        if not isinstance(matches, list):
+            raise RuntimeError("broker returned an invalid match list result")
+        for match in matches:
+            if not isinstance(match, Mapping):
+                raise RuntimeError(  # noqa: TRY004
+                    "broker returned an invalid match list result"
+                )
+            public_ref = match.get("ref")
+            role = match.get("role")
+            name = match.get("name")
+            if (
+                not isinstance(public_ref, str)
+                or not isinstance(role, str)
+                or (name is not None and not isinstance(name, str))
+            ):
+                raise RuntimeError("broker returned an invalid match list result")
+            suffix = "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"
+            out.write(f"{public_ref}\t{role}{suffix}\n")
+        return
     if parsed.command.plain_result is PlainResult.TAB_LIST:
         tabs = response.result.get("tabs")
         count = response.result.get("count")

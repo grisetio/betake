@@ -158,6 +158,18 @@ A successful snapshot, including `snapshot @REF`, replaces the target tab's acti
 
 Navigation, history movement, reload, and tab closure make that tab's active refs stale. A later snapshot also makes the tab's previous set stale. Using a stale or detached ref on the tab where the broker minted it returns `stale_ref`. An unknown ref returns `not_found`. A ref minted by another workspace or for another tab is also indistinguishable from an unknown ref and returns `not_found`; error details do not reveal foreign workspace, tab, or ref identifiers.
 
+## Semantic lookup output
+
+`page.find_role` finds elements by accessibility role and an optional accessible name. `page.find_label` finds controls by associated label, and `page.find_text` finds elements by literal text. Each operation returns every driver match in document order:
+
+```json
+{"matches":[{"ref":"@e4","role":"button","name":"Save"},{"ref":"@e5","role":"separator","name":null}]}
+```
+
+Each match has a public `ref`, its accessibility `role`, and a string or null `name`. In plain mode, each line contains the ref and role separated by a tab. A named match adds its JSON-quoted name after another tab.
+
+A successful lookup replaces the target tab's active ref set with the returned matches. This includes an empty result, which makes the previous set stale. The default 100-item list bound limits both the returned matches and the active set. Matches omitted by that bound are not addressable. `--full` returns and activates all matches unless the 16 MiB ceiling rejects the operation. A driver or output-bound failure preserves the previous set. Lookup refs use the same workspace-wide counter, tab scoping, stale-ref behavior, and non-enumeration rules as snapshot refs.
+
 ## Bounded output
 
 `page.read` returns all currently rendered text in the main document and attached child frames. `read @REF` instead returns rendered text from the exact connected element stored under that ref. The driver does not scroll or fabricate lazy and virtualized content. Child frames appear at their document positions between `[frame N]` and `[/frame N]` lines. An attached frame that cannot be read appears as `[frame N unavailable]`; the rest of the read still succeeds.

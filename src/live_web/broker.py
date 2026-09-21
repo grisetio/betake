@@ -69,7 +69,7 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
-from .snapshot import PreparedSnapshot, SnapshotState
+from .snapshot import PreparedFind, PreparedSnapshot, SnapshotState
 from .tab_state import TabState
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -452,14 +452,26 @@ class Broker:
             if command is None:
                 raise RuntimeError("executed command is absent from the registry")
             if isinstance(execution, PreparedSnapshot):
-                prepared_snapshot: PreparedSnapshot | None = execution
+                prepared_observation: PreparedSnapshot | PreparedFind | None = execution
                 result = {"content": execution.content}
+            elif isinstance(execution, PreparedFind):
+                prepared_observation = execution
+                result = {"matches": list(execution.matches)}
             else:
-                prepared_snapshot = None
+                prepared_observation = None
                 result = execution
             result = self._apply_output_bound(command, request.arguments, result)
-            if prepared_snapshot is not None:
-                self._snapshots.commit(prepared_snapshot)
+            if isinstance(prepared_observation, PreparedFind):
+                bounded_matches = result.get("matches")
+                if not isinstance(bounded_matches, list):
+                    raise RuntimeError(  # noqa: TRY004
+                        "bounded find result has no 'matches' list"
+                    )
+                prepared_observation = prepared_observation.with_matches(
+                    bounded_matches
+                )
+            if prepared_observation is not None:
+                self._snapshots.commit(prepared_observation)
         except ProtocolError as error:
             operation_error = error
         warnings = (
@@ -612,7 +624,7 @@ class Broker:
         operation: str,
         arguments: Mapping[str, object],
         queue_deadline: float | None,
-    ) -> Mapping[str, object] | PreparedSnapshot:
+    ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(credential):
             raise ProtocolError(
@@ -694,6 +706,25 @@ class Broker:
                 snapshot,
                 interactive_only=interactive_only,
             )
+        if operation in {"page.find_role", "page.find_label", "page.find_text"}:
+            workspace_id, tab = await self._workspace_tab(
+                credential, arguments.get("tab_id")
+            )
+            if operation == "page.find_role":
+                matches = await self._driver.find_by_role(
+                    tab.tab_id,
+                    cast("str", arguments["role"]),
+                    name=cast("str | None", arguments.get("name")),
+                )
+            elif operation == "page.find_label":
+                matches = await self._driver.find_by_label(
+                    tab.tab_id, cast("str", arguments["label"])
+                )
+            else:
+                matches = await self._driver.find_by_text(
+                    tab.tab_id, cast("str", arguments["text"])
+                )
+            return self._snapshots.prepare_find(workspace_id, tab.tab_id, matches)
         if operation == "page.get_url":
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
             return {"url": await self._driver.get_url(tab.tab_id)}

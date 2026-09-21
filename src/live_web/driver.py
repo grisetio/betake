@@ -80,6 +80,15 @@ class DriverPageSnapshot:
     document: DriverSnapshotDocument
 
 
+@dataclass(frozen=True)
+class DriverElementMatch:
+    """One semantic lookup match and its broker-private element target."""
+
+    role: str
+    name: str | None
+    target: object
+
+
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 
 
@@ -151,6 +160,24 @@ class SemanticDriver(Protocol):
 
         A detached scoped target raises ``stale_ref``.
         """
+        ...
+
+    async def find_by_role(
+        self, tab_id: str, role: str, *, name: str | None = None
+    ) -> tuple[DriverElementMatch, ...]:
+        """Return role matches in document order."""
+        ...
+
+    async def find_by_label(
+        self, tab_id: str, label: str
+    ) -> tuple[DriverElementMatch, ...]:
+        """Return label matches in document order."""
+        ...
+
+    async def find_by_text(
+        self, tab_id: str, text: str
+    ) -> tuple[DriverElementMatch, ...]:
+        """Return literal-text matches in document order."""
         ...
 
     async def close_tab(self, tab_id: str) -> None:

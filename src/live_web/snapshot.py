@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from .driver import (
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
+    DriverElementMatch,
     DriverPageSnapshot,
 )
 from .frames import FrameMarkers
@@ -50,6 +51,38 @@ class PreparedSnapshot:
     tab_id: str
     content: str
     refs: dict[str, object]
+
+
+@dataclass(frozen=True)
+class PreparedFind:
+    """Semantic matches whose refs become active only after success."""
+
+    workspace_id: str
+    tab_id: str
+    matches: tuple[Mapping[str, object], ...]
+    refs: dict[str, object]
+
+    def with_matches(self, matches: list[object]) -> PreparedFind:
+        """Keep only refs exposed by a bounded successful result."""
+
+        bounded_matches: list[Mapping[str, object]] = []
+        bounded_refs: dict[str, object] = {}
+        for match in matches:
+            if not isinstance(match, Mapping):
+                raise RuntimeError(  # noqa: TRY004
+                    "bounded find result contains an invalid match"
+                )
+            public_ref = match.get("ref")
+            if not isinstance(public_ref, str) or public_ref not in self.refs:
+                raise RuntimeError("bounded find result contains an invalid ref")
+            bounded_matches.append(match)
+            bounded_refs[public_ref] = self.refs[public_ref]
+        return PreparedFind(
+            workspace_id=self.workspace_id,
+            tab_id=self.tab_id,
+            matches=tuple(bounded_matches),
+            refs=bounded_refs,
+        )
 
 
 class SnapshotState:
@@ -134,7 +167,35 @@ class SnapshotState:
             refs=refs,
         )
 
-    def commit(self, prepared: PreparedSnapshot) -> None:
+    def prepare_find(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        matches: tuple[DriverElementMatch, ...],
+    ) -> PreparedFind:
+        refs: dict[str, object] = {}
+        public_matches: list[Mapping[str, object]] = []
+        for match in matches:
+            if match.target is None:
+                raise ProtocolError(
+                    "browser_crashed",
+                    "driver returned a semantic match without an element target",
+                )
+            number = self._next_ref.get(workspace_id, 1)
+            self._next_ref[workspace_id] = number + 1
+            public_ref = f"@e{number}"
+            refs[public_ref] = match.target
+            public_matches.append(
+                {"ref": public_ref, "role": match.role, "name": match.name}
+            )
+        return PreparedFind(
+            workspace_id=workspace_id,
+            tab_id=tab_id,
+            matches=tuple(public_matches),
+            refs=refs,
+        )
+
+    def commit(self, prepared: PreparedSnapshot | PreparedFind) -> None:
         key = (prepared.workspace_id, prepared.tab_id)
         previous = self._active.get(key, {})
         if previous:

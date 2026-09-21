@@ -176,6 +176,7 @@ class Broker:
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
+        self._visible_input_lock = asyncio.Lock()
         self._driver.set_page_opened_handler(self._page_opened)
 
     async def start(self) -> None:
@@ -835,12 +836,15 @@ class Broker:
                 raise RuntimeError(
                     f"input command {operation!r} has no driver dispatch"
                 )
-            return await self._run_action(
-                workspace_id,
-                tab.tab_id,
-                cast("str | None", arguments.get("ref")),
-                drive,
-            )
+            async with self._lock_before_deadline(
+                self._visible_input_lock, queue_deadline
+            ):
+                return await self._run_action(
+                    workspace_id,
+                    tab.tab_id,
+                    cast("str | None", arguments.get("ref")),
+                    drive,
+                )
         if operation in {"page.find_role", "page.find_label", "page.find_text"}:
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
@@ -994,7 +998,7 @@ class Broker:
                 raise ProtocolError(NOT_FOUND, "request was not found")
             return {"request_id": request_id, "status": status}
         if operation == "admin.tab.list":
-            tabs = await self._tabs.snapshots()
+            tab_snapshots = await self._tabs.snapshots()
             return {
                 "tabs": [
                     {
@@ -1013,7 +1017,7 @@ class Broker:
                             else {}
                         ),
                     }
-                    for snapshot in tabs
+                    for snapshot in tab_snapshots
                 ]
             }
         if operation == "admin.tab.claim":

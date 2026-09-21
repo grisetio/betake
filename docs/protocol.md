@@ -83,6 +83,8 @@ Workspace commands target the workspace's current owned tab unless they carry a 
 
 A workspace owns at most eight tabs. `tab new` returns `tab_limit_reached` when it already owns eight. Closing its last owned tab creates a blank replacement and makes that tab current. Popups inherit the workspace that owns their opener. The broker closes a popup that would exceed the limit and queues a `popup_closed_tab_limit` warning for that workspace. Unmatched openerless pages are tracked as unowned and appear only to administrator tab commands until claimed.
 
+Workspace requests execute in broker acceptance order. The broker serializes page creation through ownership assignment. It also holds one browser-wide lock for each visible-input command, so input from different workspaces cannot interleave. Passive observations do not acquire that lock and may overlap across workspaces.
+
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
 ```json

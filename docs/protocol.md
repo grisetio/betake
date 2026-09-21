@@ -142,6 +142,8 @@ Failure carries a typed operation error:
 {"type":"result","request_id":"9de9ddf5-e377-4469-be29-47e9b3b01cd1","status":"failed","error":{"code":"not_found","detail":"tab was not found"}}
 ```
 
+An unexpected broker or driver failure still produces a terminal result with a generic detail. An action returns `unknown_outcome` if browser mutation may have started. Other requests return `browser_crashed`.
+
 A terminal result may include a `warnings` array. Each warning has non-empty `code` and `detail` strings and may contain warning-specific fields. Warnings do not change the succeeded or failed status. `popup_closed_tab_limit` also includes `tab_id`, `opener_tab_id`, and `limit`. The broker attaches it to the command during which the popup closed, or queues it for the workspace's next command if the command already finished. The plain CLI writes warnings to standard error while keeping command data on standard output. JSON mode includes warnings in the JSON document and writes nothing to standard error.
 
 The broker closes this command connection after the terminal result. Closing a client connection does not cancel an accepted request. The broker finishes the request and retains its terminal result for the rest of the broker lifetime.
@@ -247,7 +249,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `sensitive_input` | Inspection would expose a hidden input or password value. |
 | `browser_state_changed` | Browser state changed under the request; re-observe before acting. |
 | `not_running` | The browser is stopped. |
-| `browser_crashed` | The browser process crashed during the request. |
+| `browser_crashed` | The browser, driver, or broker failed before an action was known to start. |
 | `unknown_outcome` | The action may have started; inspect state instead of replaying it. |
 | `stale_ref` | The referenced element no longer exists. |
 | `not_found` | Unknown or foreign identifier. |

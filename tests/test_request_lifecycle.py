@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import asyncio
 import socket
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
@@ -15,11 +13,13 @@ from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    VisibleInputMarker,
 )
 from live_web.protocol import encode_frame
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    _DriverGate,
     open_command_request,
     receive_message,
     run_cli,
@@ -59,11 +59,12 @@ class _AcceptedThenCloseBroker:
                 if not isinstance(request_id, str):
                     raise TypeError("client request had no request ID")
                 self.request_id = request_id
-                connection.sendall(
-                    encode_frame({"type": "accepted", "request_id": request_id})
-                )
+                connection.sendall(encode_frame(self.accepted_message(request_id)))
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             self.error = error
+
+    def accepted_message(self, request_id: str) -> dict[str, object]:
+        return {"type": "accepted", "request_id": request_id}
 
     def __enter__(self) -> Self:
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -83,18 +84,26 @@ class _AcceptedThenCloseBroker:
             raise self.error
 
 
+class _MalformedAcceptedBroker(_AcceptedThenCloseBroker):
+    def accepted_message(self, request_id: str) -> dict[str, object]:
+        return {"type": "accepted", "request_id": 123}
+
+
 class _BlockingTitleDriver(FakeDriver):
     def __init__(self) -> None:
         super().__init__()
-        self.title_started = threading.Event()
-        self.title_release = threading.Event()
+        self.title_gate = _DriverGate()
 
     async def get_title(self, tab_id: str) -> str:
         self.get_title_calls.append(tab_id)
-        self.title_started.set()
-        while not self.title_release.is_set():
-            await asyncio.sleep(0.01)
+        await self.title_gate.wait()
         return "Finished title"
+
+
+class _CrashingTitleDriver(FakeDriver):
+    async def get_title(self, tab_id: str) -> str:
+        self.get_title_calls.append(tab_id)
+        raise RuntimeError("engine socket disconnected")
 
 
 class _BeforeBoundaryFailingClickDriver(FakeDriver):
@@ -110,8 +119,7 @@ class _BeforeBoundaryFailingClickDriver(FakeDriver):
                 )
             ),
         )
-        self.actionability_wait_started = threading.Event()
-        self.click_release = threading.Event()
+        self.actionability_gate = _DriverGate()
         self.click_calls = 0
 
     async def click(
@@ -119,12 +127,10 @@ class _BeforeBoundaryFailingClickDriver(FakeDriver):
         tab_id: str,
         *,
         target: object,
-        mark_visible_input: Callable[[], None],
+        mark_visible_input: VisibleInputMarker,
     ) -> None:
         self.click_calls += 1
-        self.actionability_wait_started.set()
-        while not self.click_release.is_set():
-            await asyncio.sleep(0.01)
+        await self.actionability_gate.wait()
         raise RuntimeError("driver failed before sending input")
 
 
@@ -141,21 +147,18 @@ class _BoundaryFailingClickDriver(FakeDriver):
                 )
             ),
         )
-        self.visible_input_started = threading.Event()
-        self.click_release = threading.Event()
+        self.visible_input_gate = _DriverGate()
 
     async def click(
         self,
         tab_id: str,
         *,
         target: object,
-        mark_visible_input: Callable[[], None],
+        mark_visible_input: VisibleInputMarker,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
-        self.visible_input_started.set()
-        while not self.click_release.is_set():
-            await asyncio.sleep(0.01)
+        await self.visible_input_gate.wait()
         raise RuntimeError("driver lost the action result")
 
 
@@ -194,6 +197,77 @@ class RequestLifecycleContractTests(unittest.TestCase):
         self.assertIsNotNone(broker.request_id)
         self.assertIn(str(broker.request_id), completed.stderr)
 
+    def test_client_diagnostic_includes_request_id_for_malformed_response(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with _MalformedAcceptedBroker(root / "broker.sock") as broker:
+                completed = run_cli(
+                    root,
+                    ("get", "title"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertIsNotNone(broker.request_id)
+        self.assertIn(f"request_id={broker.request_id}", completed.stderr)
+
+    def test_unexpected_observation_failure_is_retained_and_replayed(self) -> None:
+        driver = _CrashingTitleDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="crashing-observation",
+                    operation="page.get_title",
+                    arguments={},
+                ) as first:
+                    self.assertEqual("accepted", receive_message(first)["type"])
+                    terminal = receive_message(first)
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="status-check",
+                    operation="request.status",
+                    arguments={"request_id": "crashing-observation"},
+                ) as status:
+                    self.assertEqual("accepted", receive_message(status)["type"])
+                    status_terminal = receive_message(status)
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="crashing-observation",
+                    operation="page.get_title",
+                    arguments={},
+                ) as retried:
+                    self.assertEqual("accepted", receive_message(retried)["type"])
+                    replayed = receive_message(retried)
+
+        self.assertEqual("failed", terminal["status"])
+        error = terminal["error"]
+        if not isinstance(error, dict):
+            self.fail("terminal error is not an object")
+        self.assertEqual("browser_crashed", error["code"])
+        self.assertEqual("request failed unexpectedly", error["detail"])
+        self.assertNotIn("engine socket disconnected", str(error))
+        self.assertEqual(
+            {
+                "request_id": "crashing-observation",
+                "status": "failed",
+            },
+            status_terminal["result"],
+        )
+        self.assertEqual(terminal, replayed)
+        self.assertEqual(["tab-1"], driver.get_title_calls)
+
     def test_disconnected_observation_finishes_and_duplicate_replays_its_result(
         self,
     ) -> None:
@@ -209,10 +283,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.title_started.wait(2))
+                self.assertTrue(driver.title_gate.entered.wait(2))
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
-                driver.title_release.set()
+                driver.title_gate.release()
 
                 with open_command_request(
                     root / "broker.sock",
@@ -253,10 +327,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.actionability_wait_started.wait(2))
+                self.assertTrue(driver.actionability_gate.entered.wait(2))
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
-                driver.click_release.set()
+                driver.actionability_gate.release()
 
                 with open_command_request(
                     root / "broker.sock",
@@ -299,10 +373,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     arguments={"ref": "@e1"},
                 )
                 self.assertEqual("accepted", receive_message(interrupted)["type"])
-                self.assertTrue(driver.visible_input_started.wait(2))
+                self.assertTrue(driver.visible_input_gate.entered.wait(2))
                 interrupted.shutdown(socket.SHUT_RDWR)
                 interrupted.close()
-                driver.click_release.set()
+                driver.visible_input_gate.release()
 
                 with open_command_request(
                     root / "broker.sock",

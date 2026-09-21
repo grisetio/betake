@@ -170,9 +170,10 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                 terminal.warnings,
             )
         except ProtocolViolation as error:
-            raise MalformedBrokerResponse(
-                f"broker sent an invalid protocol message: {error}"
-            ) from error
+            detail = f"broker sent an invalid protocol message: {error}"
+            if request_sent:
+                detail = f"{detail}; request_id={request_id}"
+            raise MalformedBrokerResponse(detail) from error
         except (OSError, RuntimeError) as error:
             if request_sent:
                 raise RuntimeError(f"{error}; request_id={request_id}") from error

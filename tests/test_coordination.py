@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import socket
 import tempfile
 import threading
@@ -22,29 +21,12 @@ from live_web.driver import (
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    _DriverGate,
     open_command_request,
     receive_message,
     run_cli,
     seed_credential_file,
 )
-
-
-class _DriverGate:
-    def __init__(self) -> None:
-        self.entered = threading.Event()
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._release: asyncio.Event | None = None
-
-    async def wait(self) -> None:
-        self._loop = asyncio.get_running_loop()
-        self._release = asyncio.Event()
-        self.entered.set()
-        await self._release.wait()
-
-    def release(self) -> None:
-        if self._loop is None or self._release is None:
-            raise RuntimeError("driver gate was not entered")
-        self._loop.call_soon_threadsafe(self._release.set)
 
 
 class _InputRecordingDriver(FakeDriver):

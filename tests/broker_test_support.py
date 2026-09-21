@@ -40,6 +40,26 @@ from live_web.protocol.errors import WAIT_TIMEOUT
 _LENGTH_PREFIX = struct.Struct(">I")
 
 
+class _DriverGate:
+    """Release an async fake-driver wait from the test thread."""
+
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._release: asyncio.Event | None = None
+
+    async def wait(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._release = asyncio.Event()
+        self.entered.set()
+        await self._release.wait()
+
+    def release(self) -> None:
+        if self._loop is None or self._release is None:
+            raise RuntimeError("driver gate was not entered")
+        self._loop.call_soon_threadsafe(self._release.set)
+
+
 class FakeDriver:
     """Shared semantic-driver fake with per-test failure and timing controls."""
 

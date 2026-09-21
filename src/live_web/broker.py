@@ -10,6 +10,7 @@ import uuid
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -33,6 +34,7 @@ from .driver import (
     LoadState,
     ScrollDirection,
     SemanticDriver,
+    VisibleInputMarker,
 )
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
@@ -98,6 +100,7 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
     "limit; narrow the request"
 )
+_UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
 
@@ -131,6 +134,34 @@ class _VisibleInputState:
 
     def mark_started(self) -> None:
         self.started = True
+
+
+@dataclass(frozen=True)
+class _RequestExecution:
+    """Scheduling resources owned and released by a new request task."""
+
+    protocol_minor: int
+    queue_deadline: Deadline | None
+    accepted_takeover_epoch: int | None
+    workspace_lock: asyncio.Lock | None
+
+
+@dataclass(frozen=True)
+class _TerminalRequest:
+    """A request whose terminal result is known before task creation."""
+
+    terminal: TerminalResult
+
+
+_RequestStart = _RequestExecution | _TerminalRequest
+
+
+@dataclass(frozen=True)
+class _RecordedTerminal:
+    """A terminal result and its retained protocol frame."""
+
+    terminal: TerminalResult
+    frame: bytes
 
 
 class _AsyncMessageReader:
@@ -189,7 +220,7 @@ class Broker:
         self._socket_identity: tuple[int, int] | None = None
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
-        self._requests: dict[tuple[str, str], asyncio.Task[TerminalResult]] = {}
+        self._requests: dict[tuple[str, str], asyncio.Task[_RecordedTerminal]] = {}
         # Injectable so tests can inspect ref state through SnapshotState's
         # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
@@ -267,6 +298,7 @@ class Broker:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         queue_deadline: Deadline | None = None
+        discard_queue_deadline_on_exit = False
         try:
             raw_socket = writer.get_extra_info("socket")
             if (
@@ -332,6 +364,7 @@ class Broker:
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
                 if authority is Authority.WORKSPACE:
                     self._track_queue_deadline(queue_deadline)
+                    discard_queue_deadline_on_exit = True
                 accepted_takeover_epoch = self._takeover_epoch
             if (
                 isinstance(credential, WorkspaceCredential)
@@ -348,7 +381,9 @@ class Broker:
                     task = self._request_task(
                         credential,
                         request,
-                        terminal=TerminalResult(request.request_id, error=error),
+                        _TerminalRequest(
+                            TerminalResult(request.request_id, error=error)
+                        ),
                     )
                     await _send_message(
                         writer, Acceptance(request.request_id).to_message()
@@ -365,12 +400,14 @@ class Broker:
                     task = self._request_task(
                         credential,
                         request,
-                        protocol_minor=version.minor,
-                        queue_deadline=queue_deadline,
-                        accepted_takeover_epoch=accepted_takeover_epoch,
-                        workspace_lock=workspace_lock,
+                        _RequestExecution(
+                            protocol_minor=version.minor,
+                            queue_deadline=queue_deadline,
+                            accepted_takeover_epoch=accepted_takeover_epoch,
+                            workspace_lock=workspace_lock,
+                        ),
                     )
-                    queue_deadline = None
+                    discard_queue_deadline_on_exit = False
                 else:
                     workspace_lock.release()
                 await _send_message(writer, Acceptance(request.request_id).to_message())
@@ -379,11 +416,14 @@ class Broker:
                 task = self._request_task(
                     credential,
                     request,
-                    protocol_minor=version.minor,
-                    queue_deadline=queue_deadline,
-                    accepted_takeover_epoch=accepted_takeover_epoch,
+                    _RequestExecution(
+                        protocol_minor=version.minor,
+                        queue_deadline=queue_deadline,
+                        accepted_takeover_epoch=accepted_takeover_epoch,
+                        workspace_lock=None,
+                    ),
                 )
-                queue_deadline = None
+                discard_queue_deadline_on_exit = False
                 await _send_message(writer, Acceptance(request.request_id).to_message())
                 await self._send_terminal(writer, await asyncio.shield(task))
         except ProtocolViolation as error:
@@ -393,7 +433,7 @@ class Broker:
         except (_PeerClosedConnection, ConnectionError):
             pass
         finally:
-            if queue_deadline is not None:
+            if discard_queue_deadline_on_exit and queue_deadline is not None:
                 self._queue_deadlines.discard(queue_deadline)
             writer.close()
             try:
@@ -494,32 +534,20 @@ class Broker:
         self,
         credential: _AuthenticatedCredential,
         request: Request,
-        *,
-        protocol_minor: int | None = None,
-        queue_deadline: Deadline | None = None,
-        accepted_takeover_epoch: int | None = None,
-        workspace_lock: asyncio.Lock | None = None,
-        terminal: TerminalResult | None = None,
-    ) -> asyncio.Task[TerminalResult]:
+        start: _RequestStart,
+    ) -> asyncio.Task[_RecordedTerminal]:
         key = self._request_key(credential, request)
         existing = self._requests.get(key)
         if existing is not None:
             return existing
-        if terminal is None:
-            if protocol_minor is None:
-                raise RuntimeError("new request has no negotiated protocol version")
+        if isinstance(start, _RequestExecution):
             task = asyncio.create_task(
-                self._complete_request(
-                    credential,
-                    request,
-                    protocol_minor,
-                    queue_deadline,
-                    accepted_takeover_epoch,
-                    workspace_lock,
-                )
+                self._complete_request(credential, request, start)
             )
         else:
-            task = asyncio.create_task(self._complete_terminal(credential, terminal))
+            task = asyncio.create_task(
+                self._complete_terminal(credential, start.terminal)
+            )
         self._requests[key] = task
         return task
 
@@ -527,40 +555,37 @@ class Broker:
         self,
         credential: _AuthenticatedCredential,
         request: Request,
-        protocol_minor: int,
-        queue_deadline: Deadline | None,
-        accepted_takeover_epoch: int | None,
-        workspace_lock: asyncio.Lock | None,
-    ) -> TerminalResult:
+        execution: _RequestExecution,
+    ) -> _RecordedTerminal:
         try:
             terminal = await self._run_request(
                 credential,
                 request,
-                protocol_minor,
-                queue_deadline,
-                accepted_takeover_epoch,
+                execution.protocol_minor,
+                execution.queue_deadline,
+                execution.accepted_takeover_epoch,
             )
             return self._record_terminal(credential, terminal)
         finally:
-            if queue_deadline is not None:
-                self._queue_deadlines.discard(queue_deadline)
-            if workspace_lock is not None:
-                workspace_lock.release()
+            if execution.queue_deadline is not None:
+                self._queue_deadlines.discard(execution.queue_deadline)
+            if execution.workspace_lock is not None:
+                execution.workspace_lock.release()
 
     async def _complete_terminal(
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
-    ) -> TerminalResult:
+    ) -> _RecordedTerminal:
         return self._record_terminal(credential, terminal)
 
     def _record_terminal(
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
-    ) -> TerminalResult:
+    ) -> _RecordedTerminal:
         try:
-            encode_frame(terminal.to_message())
+            frame = encode_frame(terminal.to_message())
         except FrameTooLargeError:
             if isinstance(credential, WorkspaceCredential) and terminal.warnings:
                 self._requeue_warnings(credential.workspace_id, terminal.warnings)
@@ -568,16 +593,17 @@ class Broker:
                 terminal.request_id,
                 error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
             )
+            frame = encode_frame(terminal.to_message())
         if isinstance(credential, WorkspaceCredential):
             self._request_statuses[(credential.workspace_id, terminal.request_id)] = (
                 "succeeded" if terminal.succeeded else "failed"
             )
-        return terminal
+        return _RecordedTerminal(terminal, frame)
 
     async def _send_terminal(
-        self, writer: asyncio.StreamWriter, terminal: TerminalResult
+        self, writer: asyncio.StreamWriter, recorded: _RecordedTerminal
     ) -> None:
-        writer.write(encode_frame(terminal.to_message()))
+        writer.write(recorded.frame)
         await writer.drain()
 
     @asynccontextmanager
@@ -648,6 +674,7 @@ class Broker:
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
+        command: Command | None = None
         visible_input = _VisibleInputState()
         try:
             ensure_operation_available(request.operation, protocol_minor)
@@ -720,6 +747,18 @@ class Broker:
                 self._snapshots.commit(prepared_observation)
         except ProtocolError as error:
             operation_error = error
+        except Exception:  # noqa: BLE001 - every accepted request needs a terminal
+            code = (
+                UNKNOWN_OUTCOME
+                if command is not None
+                and command.kind is CommandKind.ACTION
+                and (
+                    command.input_lane is not InputLane.REQUIRED
+                    or visible_input.started
+                )
+                else BROWSER_CRASHED
+            )
+            operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
         warnings = (
             self._drain_warnings(credential.workspace_id)
             if isinstance(credential, WorkspaceCredential)
@@ -868,6 +907,49 @@ class Broker:
                 SENSITIVE_INPUT, "inspection of sensitive input is not allowed"
             )
         return inspection
+
+    async def _drive_input(
+        self,
+        operation: str,
+        tab_id: str,
+        arguments: Mapping[str, object],
+        target: object | None,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        method: Callable[..., Awaitable[None]]
+        input_arguments: tuple[object, ...]
+        if operation == "page.click":
+            method, input_arguments = self._driver.click, ()
+        elif operation == "page.hover":
+            method, input_arguments = self._driver.hover, ()
+        elif operation == "page.check":
+            method, input_arguments = self._driver.check, ()
+        elif operation == "page.uncheck":
+            method, input_arguments = self._driver.uncheck, ()
+        elif operation == "page.fill":
+            method, input_arguments = self._driver.fill, (arguments["text"],)
+        elif operation == "page.type":
+            method, input_arguments = self._driver.type_text, (arguments["text"],)
+        elif operation == "page.press":
+            method, input_arguments = self._driver.press, (arguments["key"],)
+        elif operation == "page.select":
+            method, input_arguments = self._driver.select, (arguments["value"],)
+        elif operation == "page.scroll":
+            method, input_arguments = (
+                self._driver.scroll,
+                (
+                    ScrollDirection(cast("str", arguments["direction"])),
+                    arguments["pixels"],
+                ),
+            )
+        else:
+            raise RuntimeError(f"input command {operation!r} has no driver dispatch")
+        await cast("Callable[..., Awaitable[None]]", method)(
+            tab_id,
+            *input_arguments,
+            target=target,
+            mark_visible_input=mark_visible_input,
+        )
 
     async def _run_action(
         self,
@@ -1060,70 +1142,16 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
             )
-            if operation == "page.click":
-                drive = lambda target: self._driver.click(
+
+            async def drive(target: object | None) -> None:
+                await self._drive_input(
+                    operation,
                     tab.tab_id,
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
+                    arguments,
+                    target,
+                    visible_input.mark_started,
                 )
-            elif operation == "page.hover":
-                drive = lambda target: self._driver.hover(
-                    tab.tab_id,
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.check":
-                drive = lambda target: self._driver.check(
-                    tab.tab_id,
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.uncheck":
-                drive = lambda target: self._driver.uncheck(
-                    tab.tab_id,
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.fill":
-                drive = lambda target: self._driver.fill(
-                    tab.tab_id,
-                    cast("str", arguments["text"]),
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.type":
-                drive = lambda target: self._driver.type_text(
-                    tab.tab_id,
-                    cast("str", arguments["text"]),
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.press":
-                drive = lambda target: self._driver.press(
-                    tab.tab_id,
-                    cast("str", arguments["key"]),
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.select":
-                drive = lambda target: self._driver.select(
-                    tab.tab_id,
-                    cast("str", arguments["value"]),
-                    target=cast("object", target),
-                    mark_visible_input=visible_input.mark_started,
-                )
-            elif operation == "page.scroll":
-                drive = lambda target: self._driver.scroll(
-                    tab.tab_id,
-                    ScrollDirection(cast("str", arguments["direction"])),
-                    cast("int", arguments["pixels"]),
-                    target=target,
-                    mark_visible_input=visible_input.mark_started,
-                )
-            else:
-                raise RuntimeError(
-                    f"input command {operation!r} has no driver dispatch"
-                )
+
             return await self._run_action(
                 workspace_id,
                 tab.tab_id,

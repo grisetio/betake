@@ -8,10 +8,10 @@ import os
 import socket
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import cast
+from typing import TypeVar, cast
 
 from .authority import (
     AdministratorCredential,
@@ -84,6 +84,7 @@ _QUEUE_TIMEOUT_DEFAULT_MS = cast(
 )
 
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
+_ScopedResult = TypeVar("_ScopedResult")
 
 
 def _peer_effective_uid(connection: socket.socket) -> int:
@@ -158,10 +159,14 @@ class Broker:
         self._socket_identity: tuple[int, int] | None = None
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
-        self._tabs = TabState(driver, workspace_limit=_MAX_WORKSPACE_TABS)
-        # Injectable so tests can observe active ref sets through SnapshotState
-        # instead of this private attribute.
+        # Injectable so tests can inspect ref state through SnapshotState's
+        # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
+        self._tabs = TabState(
+            driver,
+            workspace_limit=_MAX_WORKSPACE_TABS,
+            on_tab_invalidated=self._snapshots.invalidate_tab,
+        )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
@@ -518,8 +523,22 @@ class Broker:
         self, workspace_id: str, tab: DriverTab
     ) -> Mapping[str, object]:
         await self._tabs.record_navigation(workspace_id, tab)
-        self._snapshots.invalidate_tab(workspace_id, tab.tab_id)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
+
+    async def _run_scoped_ref(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        public_ref: str,
+        drive: Callable[[object], Awaitable[_ScopedResult]],
+    ) -> _ScopedResult:
+        target = self._snapshots.resolve(workspace_id, tab_id, public_ref)
+        try:
+            return await drive(target)
+        except ProtocolError as error:
+            if error.code == STALE_REF:
+                self._snapshots.expire_ref(workspace_id, tab_id, public_ref)
+            raise
 
     @staticmethod
     def _output_too_large() -> ProtocolError:
@@ -639,19 +658,14 @@ class Broker:
             if public_ref is None:
                 rendered = await self._driver.read_rendered_text(tab.tab_id)
             else:
-                target = self._snapshots.resolve(
-                    workspace_id, tab.tab_id, cast("str", public_ref)
-                )
-                try:
-                    rendered = await self._driver.read_rendered_text(
+                rendered = await self._run_scoped_ref(
+                    workspace_id,
+                    tab.tab_id,
+                    cast("str", public_ref),
+                    lambda target: self._driver.read_rendered_text(
                         tab.tab_id, target=target
-                    )
-                except ProtocolError as error:
-                    if error.code == STALE_REF:
-                        self._snapshots.expire_ref(
-                            workspace_id, tab.tab_id, cast("str", public_ref)
-                        )
-                    raise
+                    ),
+                )
             return {"content": normalize_rendered_text(render_page_text(rendered))}
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
@@ -664,21 +678,16 @@ class Broker:
                     tab.tab_id, interactive_only=interactive_only
                 )
             else:
-                target = self._snapshots.resolve(
-                    workspace_id, tab.tab_id, cast("str", public_ref)
-                )
-                try:
-                    snapshot = await self._driver.snapshot(
+                snapshot = await self._run_scoped_ref(
+                    workspace_id,
+                    tab.tab_id,
+                    cast("str", public_ref),
+                    lambda target: self._driver.snapshot(
                         tab.tab_id,
                         interactive_only=interactive_only,
                         target=target,
-                    )
-                except ProtocolError as error:
-                    if error.code == STALE_REF:
-                        self._snapshots.expire_ref(
-                            workspace_id, tab.tab_id, cast("str", public_ref)
-                        )
-                    raise
+                    ),
+                )
             return self._snapshots.prepare(
                 workspace_id,
                 tab.tab_id,
@@ -725,7 +734,6 @@ class Broker:
             closed_id, current_id = await self._tabs.close_workspace_tab(
                 workspace.workspace_id, arguments["tab_id"]
             )
-            self._snapshots.invalidate_tab(workspace.workspace_id, closed_id)
             return {"closed_tab_id": closed_id, "current_tab_id": current_id}
         if operation == "request.status":
             workspace = cast("WorkspaceCredential", credential)
@@ -770,17 +778,13 @@ class Broker:
             return {"tab_id": tab_id, "workspace_id": workspace_id}
         if operation == "admin.tab.release":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._administrator_tab_turn(tab_id, queue_deadline) as owner:
+            async with self._administrator_tab_turn(tab_id, queue_deadline):
                 await self._tabs.release(tab_id)
-                if owner is not None:
-                    self._snapshots.invalidate_tab(owner, tab_id)
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            async with self._administrator_tab_turn(tab_id, queue_deadline) as owner:
+            async with self._administrator_tab_turn(tab_id, queue_deadline):
                 await self._tabs.close_admin_tab(tab_id)
-                if owner is not None:
-                    self._snapshots.invalidate_tab(owner, tab_id)
             return {"tab_id": tab_id}
         if operation == "admin.workspace.create":
             return self._workspace_authority.create().to_result()
@@ -810,7 +814,6 @@ class Broker:
                 ):
                     raise ProtocolError(NOT_FOUND, "workspace was not found")
                 await self._tabs.dispose_workspace(workspace_id, disposition)
-                self._snapshots.invalidate_workspace(workspace_id)
                 self._workspace_warnings.pop(workspace_id, None)
                 if self._workspace_authority.close(workspace_id) is None:
                     raise ProtocolError(NOT_FOUND, "workspace was not found")

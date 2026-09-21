@@ -9,7 +9,11 @@ from live_web.tab_state import TabState
 
 class TabStateTests(unittest.IsolatedAsyncioTestCase):
     async def test_tab_limit_error_reports_the_enforced_limit(self) -> None:
-        tabs = TabState(FakeDriver(), workspace_limit=2)
+        tabs = TabState(
+            FakeDriver(),
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
         await tabs.create("workspace-1")
         await tabs.create("workspace-1")
 

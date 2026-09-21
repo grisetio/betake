@@ -149,13 +149,6 @@ class SnapshotState:
         if active:
             self._stale.setdefault(key, set()).update(active)
 
-    def invalidate_workspace(self, workspace_id: str) -> None:
-        """Expire active refs for every tab owned by a workspace."""
-
-        for candidate_workspace, tab_id in tuple(self._active):
-            if candidate_workspace == workspace_id:
-                self.invalidate_tab(workspace_id, tab_id)
-
     def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
         """Expire one ref after the driver reports its target detached."""
 
@@ -176,6 +169,6 @@ class SnapshotState:
         raise ProtocolError(NOT_FOUND, "ref was not found")
 
     def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
-        """Return a copy of the tab's active refs for contract diagnostics."""
+        """Test-only seam returning a copy of one tab's active refs."""
 
         return dict(self._active.get((workspace_id, tab_id), {}))

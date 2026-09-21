@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import WorkspaceCredential
+from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -15,6 +16,7 @@ from live_web.driver import (
     DriverTextChunk,
 )
 from live_web.protocol import ProtocolError
+from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -25,6 +27,7 @@ from tests.broker_test_support import (
 
 class RefLifecycleContractTests(unittest.TestCase):
     credential = "24" * 32
+    admin_credential = "ref-lifecycle-admin-credential"
 
     def broker(
         self,
@@ -32,6 +35,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         driver: FakeDriver,
         *,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
+        snapshots: SnapshotState | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -45,6 +49,26 @@ class RefLifecycleContractTests(unittest.TestCase):
             if credentials is None
             else credentials,
             driver=driver,
+            snapshots=snapshots,
+            administrator_credentials=(
+                AdministratorCredential.create(
+                    principal="local-administrator",
+                    credential=self.admin_credential,
+                ),
+            ),
+        )
+
+    def run_admin_cli(
+        self, root: Path, *arguments: str
+    ) -> subprocess.CompletedProcess[str]:
+        credential_path = seed_credential_file(
+            root / "admin.credential", self.admin_credential
+        )
+        return run_cli(
+            root,
+            ("admin", *arguments),
+            credential_path=credential_path,
+            administrator_tty=True,
         )
 
     def test_read_ref_uses_the_exact_observed_element(self) -> None:
@@ -280,6 +304,73 @@ class RefLifecycleContractTests(unittest.TestCase):
         self.assertEqual(1, driver.scoped_calls)
         self.assertEqual(0, connected.returncode)
 
+    def test_detached_scoped_snapshot_expires_only_the_affected_ref(self) -> None:
+        first_target = object()
+        second_target = object()
+
+        class DetachingSnapshotDriver(FakeDriver):
+            detached = True
+            detached_target_calls = 0
+
+            async def snapshot(
+                self,
+                tab_id: str,
+                *,
+                interactive_only: bool,
+                target: object | None = None,
+            ) -> DriverPageSnapshot:
+                if target is first_target:
+                    self.detached_target_calls += 1
+                    if self.detached:
+                        raise ProtocolError("stale_ref", "element is detached")
+                return await super().snapshot(
+                    tab_id, interactive_only=interactive_only, target=target
+                )
+
+        driver = DetachingSnapshotDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "First", target=first_target, interactive=True
+                    ),
+                    DriverAccessibilityNode(
+                        "button", "Second", target=second_target, interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                detached = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+                driver.detached = False
+                expired = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+                connected = run_cli(
+                    root,
+                    ("snapshot", "@e2", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
+        self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
+        self.assertEqual(1, driver.detached_target_calls)
+        self.assertEqual(0, connected.returncode)
+
     def test_tab_closure_invalidates_refs_even_if_a_tab_id_is_reused(self) -> None:
         driver = FakeDriver()
         driver.page_snapshot = DriverPageSnapshot(
@@ -312,6 +403,109 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual(0, closed.returncode)
         self.assertEqual("stale_ref", json.loads(reused.stdout)["error"]["code"])
+
+    def test_administrator_release_invalidates_refs_before_reclaim(self) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                released = self.run_admin_cli(root, "tab", "release", "tab-1")
+                claimed = self.run_admin_cli(
+                    root, "tab", "claim", "tab-1", "workspace-1"
+                )
+                stale = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual(0, released.returncode)
+        self.assertEqual(0, claimed.returncode)
+        self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
+
+    def test_administrator_tab_close_invalidates_refs_if_tab_id_is_reused(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                driver.next_tab = 1
+                closed = self.run_admin_cli(root, "tab", "close", "tab-1")
+                stale = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual(0, closed.returncode)
+        self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
+
+    def test_administrator_workspace_close_invalidates_all_workspace_refs(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Action", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+        snapshots = SnapshotState()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("tab", "new"), credential_path=credential_path)
+                run_cli(root, ("snapshot",), credential_path=credential_path)
+                closed = self.run_admin_cli(
+                    root,
+                    "workspace",
+                    "close",
+                    "workspace-1",
+                    "--tabs",
+                    "release",
+                )
+
+        self.assertEqual(0, closed.returncode)
+        for tab_id, public_ref in (("tab-1", "@e1"), ("tab-2", "@e2")):
+            with self.assertRaises(ProtocolError) as raised:
+                snapshots.resolve("workspace-1", tab_id, public_ref)
+            self.assertEqual("stale_ref", raised.exception.code)
 
     def test_ref_numbers_are_workspace_monotonic_and_lookup_is_private(self) -> None:
         other_credential = "25" * 32

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import socket
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -20,12 +19,12 @@ from live_web.driver import (
     ElementInspectionKind,
     ElementWaitState,
 )
-from live_web.protocol import encode_frame
 from live_web.protocol.errors import STABLE_ERROR_CODES
 from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
     receive_message,
     run_cli,
     seed_credential_file,
@@ -76,30 +75,13 @@ class WaitAndInspectContractTests(unittest.TestCase):
         *,
         request_id: str,
     ) -> dict[str, object]:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(2)
-            connection.connect(str(root / "broker.sock"))
-            connection.sendall(
-                encode_frame(
-                    {
-                        "type": "hello",
-                        "protocol": {"major": 1, "minors": [0]},
-                        "role": "command",
-                        "credential": self.credential,
-                    }
-                )
-            )
-            self.assertEqual("welcome", receive_message(connection)["type"])
-            connection.sendall(
-                encode_frame(
-                    {
-                        "type": "request",
-                        "request_id": request_id,
-                        "operation": operation,
-                        "arguments": arguments,
-                    }
-                )
-            )
+        with open_command_request(
+            root / "broker.sock",
+            self.credential,
+            request_id=request_id,
+            operation=operation,
+            arguments=arguments,
+        ) as connection:
             self.assertEqual("accepted", receive_message(connection)["type"])
             return receive_message(connection)
 

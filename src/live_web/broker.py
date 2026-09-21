@@ -152,6 +152,9 @@ class Broker:
         workspace_authority_path: Path | None = None,
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
         effective_uid: int | None = None,
+        before_tab_ownership_assignment: (
+            Callable[[str, str], Awaitable[None]] | None
+        ) = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -172,6 +175,9 @@ class Broker:
             driver,
             workspace_limit=_MAX_WORKSPACE_TABS,
             on_tab_invalidated=self._snapshots.invalidate_tab,
+            # This internal test seam can pause the otherwise tiny assignment
+            # window without exposing broker internals through the protocol.
+            before_ownership_assignment=before_tab_ownership_assignment,
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}

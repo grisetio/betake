@@ -12,12 +12,14 @@ from pathlib import Path
 from tests.broker_test_support import (
     FakeDriver as SharedFakeDriver,
     RunningBroker,
+    connect_command,
     receive_message,
+    send_command_request,
     run_cli,
     seed_credential_file,
 )
-from live_web.broker import AdministratorCredential, Broker
-from live_web.protocol import encode_frame
+from live_web.authority import AdministratorCredential
+from live_web.broker import Broker
 
 
 class FakeDriver(SharedFakeDriver):
@@ -163,21 +165,9 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                     root, admin_path, "workspace", "create", "--json"
                 )
                 result = json.loads(created.stdout)["result"]
-                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                    connection.settimeout(2)
-                    connection.connect(str(root / "broker.sock"))
-                    connection.sendall(
-                        encode_frame(
-                            {
-                                "type": "hello",
-                                "protocol": {"major": 1, "minors": [0]},
-                                "role": "command",
-                                "credential": result["credential"],
-                            }
-                        )
-                    )
-                    self.assertEqual("welcome", receive_message(connection)["type"])
-
+                with connect_command(
+                    root / "broker.sock", result["credential"]
+                ) as connection:
                     rotated = self.run_admin_cli(
                         root,
                         admin_path,
@@ -187,15 +177,11 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                         "--json",
                     )
                     self.assertEqual(0, rotated.returncode)
-                    connection.sendall(
-                        encode_frame(
-                            {
-                                "type": "request",
-                                "request_id": "request-after-rotation",
-                                "operation": "page.get_url",
-                                "arguments": {"queue_timeout_ms": 120_000},
-                            }
-                        )
+                    send_command_request(
+                        connection,
+                        request_id="request-after-rotation",
+                        operation="page.get_url",
+                        arguments={"queue_timeout_ms": 120_000},
                     )
                     rejected = receive_message(connection)
                     self.assertEqual(b"", connection.recv(1))

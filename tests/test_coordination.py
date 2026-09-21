@@ -5,7 +5,7 @@ import socket
 import tempfile
 import threading
 import unittest
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
@@ -18,10 +18,10 @@ from live_web.driver import (
     DriverSnapshotDocument,
     DriverTab,
 )
-from live_web.protocol import encode_frame
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
     receive_message,
     run_cli,
     seed_credential_file,
@@ -121,7 +121,15 @@ class CoordinationContractTests(unittest.TestCase):
     first_credential = "a1" * 32
     second_credential = "b2" * 32
 
-    def broker(self, root: Path, driver: FakeDriver) -> Broker:
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        *,
+        before_tab_ownership_assignment: (
+            Callable[[str, str], Awaitable[None]] | None
+        ) = None,
+    ) -> Broker:
         return Broker(
             root / "broker.sock",
             credentials=(
@@ -137,41 +145,8 @@ class CoordinationContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
+            before_tab_ownership_assignment=before_tab_ownership_assignment,
         )
-
-    def send_request(
-        self,
-        root: Path,
-        credential: str,
-        request_id: str,
-        operation: str,
-        arguments: dict[str, object],
-    ) -> socket.socket:
-        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        connection.settimeout(2)
-        connection.connect(str(root / "broker.sock"))
-        connection.sendall(
-            encode_frame(
-                {
-                    "type": "hello",
-                    "protocol": {"major": 1, "minors": [0]},
-                    "role": "command",
-                    "credential": credential,
-                }
-            )
-        )
-        self.assertEqual("welcome", receive_message(connection)["type"])
-        connection.sendall(
-            encode_frame(
-                {
-                    "type": "request",
-                    "request_id": request_id,
-                    "operation": operation,
-                    "arguments": arguments,
-                }
-            )
-        )
-        return connection
 
     def open_request(
         self,
@@ -181,8 +156,12 @@ class CoordinationContractTests(unittest.TestCase):
         operation: str,
         arguments: dict[str, object],
     ) -> socket.socket:
-        connection = self.send_request(
-            root, credential, request_id, operation, arguments
+        connection = open_command_request(
+            root / "broker.sock",
+            credential,
+            request_id=request_id,
+            operation=operation,
+            arguments=arguments,
         )
         self.assertEqual(
             {"type": "accepted", "request_id": request_id},
@@ -219,12 +198,12 @@ class CoordinationContractTests(unittest.TestCase):
                     {},
                 ) as first:
                     self.assertTrue(request_gate.entered.wait(2))
-                    with self.send_request(
-                        root,
+                    with open_command_request(
+                        root / "broker.sock",
                         self.first_credential,
-                        "second-request",
-                        "page.get_url",
-                        {},
+                        request_id="second-request",
+                        operation="page.get_url",
+                        arguments={},
                     ) as second:
                         self.wait_for_broker_turn(running)
                         request_gate.release()
@@ -344,14 +323,26 @@ class CoordinationContractTests(unittest.TestCase):
         self,
     ) -> None:
         creation_gate = _DriverGate()
+        ownership_assignment_gate = _DriverGate()
         driver = _PageCreationRecordingDriver(creation_gate)
+
+        async def pause_ownership_assignment(_workspace_id: str, tab_id: str) -> None:
+            if tab_id == "tab-1":
+                await ownership_assignment_gate.wait()
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first_path = seed_credential_file(
                 root / "first.credential", self.first_credential
             )
             with (
-                RunningBroker(self.broker(root, driver)) as running,
+                RunningBroker(
+                    self.broker(
+                        root,
+                        driver,
+                        before_tab_ownership_assignment=pause_ownership_assignment,
+                    )
+                ) as running,
                 ThreadPoolExecutor(max_workers=1) as executor,
             ):
                 first = executor.submit(
@@ -371,6 +362,9 @@ class CoordinationContractTests(unittest.TestCase):
                     self.wait_for_broker_turn(running)
                     order_while_first_is_blocked = list(driver.creation_order)
                     creation_gate.release()
+                    self.assertTrue(ownership_assignment_gate.entered.wait(2))
+                    order_while_ownership_is_pending = list(driver.creation_order)
+                    ownership_assignment_gate.release()
                     first_result = first.result(5)
                     second_result = receive_message(second)
 
@@ -394,6 +388,10 @@ class CoordinationContractTests(unittest.TestCase):
                     second_list = receive_message(second_tabs)
 
         self.assertEqual(["create-1:start"], order_while_first_is_blocked)
+        self.assertEqual(
+            ["create-1:start", "create-1:end"],
+            order_while_ownership_is_pending,
+        )
         self.assertEqual(
             [
                 "create-1:start",

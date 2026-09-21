@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from .driver import DriverPageOpened, DriverTab, SemanticDriver
@@ -45,10 +45,14 @@ class TabState:
         *,
         workspace_limit: int,
         on_tab_invalidated: Callable[[str, str], None],
+        before_ownership_assignment: (
+            Callable[[str, str], Awaitable[None]] | None
+        ) = None,
     ) -> None:
         self._driver = driver
         self._workspace_limit = workspace_limit
         self._on_tab_invalidated = on_tab_invalidated
+        self._before_ownership_assignment = before_ownership_assignment
         self._records: dict[str, _TabRecord] = {}
         self._workspace_tab_ids: dict[str, list[str]] = {}
         self._current_tabs: dict[str, str] = {}
@@ -155,6 +159,8 @@ class TabState:
                 async with self._lock:
                     self._release_reservation(workspace_id)
                 raise
+            if self._before_ownership_assignment is not None:
+                await self._before_ownership_assignment(workspace_id, tab.tab_id)
             async with self._lock:
                 self._release_reservation(workspace_id)
                 self._records[tab.tab_id] = _TabRecord(workspace_id, tab)

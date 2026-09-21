@@ -7,7 +7,7 @@ import socket
 import struct
 import subprocess
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
@@ -33,7 +33,7 @@ from live_web.driver import (
     ScrollDirection,
 )
 from live_web.output_bounds import normalize_rendered_text, render_page_text
-from live_web.protocol import ProtocolError, decode_payload
+from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
 
 _LENGTH_PREFIX = struct.Struct(">I")
@@ -338,6 +338,74 @@ def receive_message(connection: socket.socket) -> dict[str, object]:
             raise RuntimeError("connection closed before the frame payload")
         payload.extend(chunk)
     return decode_payload(bytes(payload))
+
+
+def connect_command(
+    socket_path: Path, credential: str, *, timeout: float = 2
+) -> socket.socket:
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        connection.settimeout(timeout)
+        connection.connect(str(socket_path))
+        connection.sendall(
+            encode_frame(
+                {
+                    "type": "hello",
+                    "protocol": {"major": 1, "minors": [0]},
+                    "role": "command",
+                    "credential": credential,
+                }
+            )
+        )
+        welcome = receive_message(connection)
+        if welcome.get("type") != "welcome":
+            raise RuntimeError(f"broker rejected command connection: {welcome!r}")
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
+def send_command_request(
+    connection: socket.socket,
+    *,
+    request_id: str,
+    operation: str,
+    arguments: Mapping[str, object],
+) -> None:
+    connection.sendall(
+        encode_frame(
+            {
+                "type": "request",
+                "request_id": request_id,
+                "operation": operation,
+                "arguments": arguments,
+            }
+        )
+    )
+
+
+def open_command_request(
+    socket_path: Path,
+    credential: str,
+    *,
+    request_id: str,
+    operation: str,
+    arguments: Mapping[str, object],
+    timeout: float = 2,
+) -> socket.socket:
+    connection = connect_command(socket_path, credential, timeout=timeout)
+    try:
+        send_command_request(
+            connection,
+            request_id=request_id,
+            operation=operation,
+            arguments=arguments,
+        )
+        return connection
+    except BaseException:
+        connection.close()
+        raise
 
 
 def run_cli(

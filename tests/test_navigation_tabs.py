@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
 import subprocess
 import tempfile
 import unittest
@@ -12,13 +11,13 @@ from pathlib import Path
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    open_command_request,
     receive_message,
     run_cli,
     seed_credential_file,
 )
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
-from live_web.protocol import encode_frame
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
@@ -222,7 +221,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
             with (
                 RunningBroker(self.broker(root, driver, credentials)),
                 ThreadPoolExecutor(max_workers=1) as executor,
-                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
                 opened_future = executor.submit(
                     self.run_cli,
@@ -233,50 +231,34 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     credential_path=first_path,
                 )
                 self.assertTrue(driver.navigation_started.wait(2))
-                connection.settimeout(2)
-                connection.connect(str(root / "broker.sock"))
-                connection.sendall(
-                    encode_frame(
-                        {
-                            "type": "hello",
-                            "protocol": {"major": 1, "minors": [0]},
-                            "role": "command",
-                            "credential": self.admin_credential,
-                        }
-                    )
-                )
-                self.assertEqual("welcome", receive_message(connection)["type"])
-                connection.sendall(
-                    encode_frame(
-                        {
-                            "type": "request",
-                            "request_id": "blocked-admin-close",
-                            "operation": "admin.workspace.close",
-                            "arguments": {
-                                "workspace_id": "workspace-1",
-                                "tabs": "close",
-                                "queue_timeout_ms": 500,
-                            },
-                        }
-                    )
-                )
-                self.assertEqual("accepted", receive_message(connection)["type"])
-                try:
-                    healthy = self.run_admin_cli(
-                        root,
-                        "workspace",
-                        "close",
-                        "workspace-2",
-                        "--tabs",
-                        "close",
-                        "--queue-timeout",
-                        "100ms",
-                        "--json",
-                    )
-                    blocked = receive_message(connection)
-                finally:
-                    driver.navigation_release.set()
-                    opened = opened_future.result(5)
+                with open_command_request(
+                    root / "broker.sock",
+                    self.admin_credential,
+                    request_id="blocked-admin-close",
+                    operation="admin.workspace.close",
+                    arguments={
+                        "workspace_id": "workspace-1",
+                        "tabs": "close",
+                        "queue_timeout_ms": 500,
+                    },
+                ) as connection:
+                    self.assertEqual("accepted", receive_message(connection)["type"])
+                    try:
+                        healthy = self.run_admin_cli(
+                            root,
+                            "workspace",
+                            "close",
+                            "workspace-2",
+                            "--tabs",
+                            "close",
+                            "--queue-timeout",
+                            "100ms",
+                            "--json",
+                        )
+                        blocked = receive_message(connection)
+                    finally:
+                        driver.navigation_release.set()
+                        opened = opened_future.result(5)
 
         self.assertEqual(0, opened.returncode)
         self.assertEqual(0, healthy.returncode)

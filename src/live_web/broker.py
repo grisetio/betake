@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar, cast
+from typing import TypedDict, TypeVar, cast
 
 from .authority import (
     AdministratorCredential,
@@ -134,6 +134,19 @@ class _VisibleInputState:
 
     def mark_started(self) -> None:
         self.started = True
+
+
+class _VisibleInputCall(TypedDict):
+    target: object
+    mark_visible_input: VisibleInputMarker
+
+
+def _action_may_have_started(
+    command: Command, visible_input: _VisibleInputState
+) -> bool:
+    return command.kind is CommandKind.ACTION and (
+        command.input_lane is not InputLane.REQUIRED or visible_input.started
+    )
 
 
 @dataclass(frozen=True)
@@ -718,11 +731,7 @@ class Broker:
                         except DeadlineExpired as error:
                             code = (
                                 UNKNOWN_OUTCOME
-                                if command.kind is CommandKind.ACTION
-                                and (
-                                    command.input_lane is not InputLane.REQUIRED
-                                    or visible_input.started
-                                )
+                                if _action_may_have_started(command, visible_input)
                                 else WAIT_TIMEOUT
                             )
                             raise ProtocolError(
@@ -751,11 +760,7 @@ class Broker:
             code = (
                 UNKNOWN_OUTCOME
                 if command is not None
-                and command.kind is CommandKind.ACTION
-                and (
-                    command.input_lane is not InputLane.REQUIRED
-                    or visible_input.started
-                )
+                and _action_may_have_started(command, visible_input)
                 else BROWSER_CRASHED
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
@@ -916,40 +921,43 @@ class Broker:
         target: object | None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        method: Callable[..., Awaitable[None]]
-        input_arguments: tuple[object, ...]
-        if operation == "page.click":
-            method, input_arguments = self._driver.click, ()
-        elif operation == "page.hover":
-            method, input_arguments = self._driver.hover, ()
-        elif operation == "page.check":
-            method, input_arguments = self._driver.check, ()
-        elif operation == "page.uncheck":
-            method, input_arguments = self._driver.uncheck, ()
-        elif operation == "page.fill":
-            method, input_arguments = self._driver.fill, (arguments["text"],)
-        elif operation == "page.type":
-            method, input_arguments = self._driver.type_text, (arguments["text"],)
-        elif operation == "page.press":
-            method, input_arguments = self._driver.press, (arguments["key"],)
-        elif operation == "page.select":
-            method, input_arguments = self._driver.select, (arguments["value"],)
-        elif operation == "page.scroll":
-            method, input_arguments = (
-                self._driver.scroll,
-                (
-                    ScrollDirection(cast("str", arguments["direction"])),
-                    arguments["pixels"],
-                ),
-            )
-        else:
-            raise RuntimeError(f"input command {operation!r} has no driver dispatch")
-        await cast("Callable[..., Awaitable[None]]", method)(
-            tab_id,
-            *input_arguments,
+        input_call = _VisibleInputCall(
             target=target,
             mark_visible_input=mark_visible_input,
         )
+        if operation == "page.click":
+            await self._driver.click(tab_id, **input_call)
+        elif operation == "page.hover":
+            await self._driver.hover(tab_id, **input_call)
+        elif operation == "page.check":
+            await self._driver.check(tab_id, **input_call)
+        elif operation == "page.uncheck":
+            await self._driver.uncheck(tab_id, **input_call)
+        elif operation == "page.fill":
+            await self._driver.fill(
+                tab_id, cast("str", arguments["text"]), **input_call
+            )
+        elif operation == "page.type":
+            await self._driver.type_text(
+                tab_id, cast("str", arguments["text"]), **input_call
+            )
+        elif operation == "page.press":
+            await self._driver.press(
+                tab_id, cast("str", arguments["key"]), **input_call
+            )
+        elif operation == "page.select":
+            await self._driver.select(
+                tab_id, cast("str", arguments["value"]), **input_call
+            )
+        elif operation == "page.scroll":
+            await self._driver.scroll(
+                tab_id,
+                ScrollDirection(cast("str", arguments["direction"])),
+                cast("int", arguments["pixels"]),
+                **input_call,
+            )
+        else:
+            raise RuntimeError(f"input command {operation!r} has no driver dispatch")
 
     async def _run_action(
         self,

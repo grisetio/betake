@@ -61,6 +61,7 @@ from .protocol import (
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
     BROWSER_CRASHED,
+    BROWSER_STATE_CHANGED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
     OUTPUT_TOO_LARGE,
@@ -78,6 +79,7 @@ from .registry import (
     Authority,
     Command,
     CommandKind,
+    CoordinationTurn,
     InputLane,
     OutputBound,
     command_for_operation,
@@ -89,6 +91,9 @@ _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
+_BROWSER_STATE_CHANGED_DETAIL = (
+    "browser state changed during takeover; re-observe before acting"
+)
 _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
     "limit; narrow the request"
@@ -189,6 +194,11 @@ class Broker:
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
         self._visible_input_lock = asyncio.Lock()
+        self._takeover_active = False
+        self._takeover_epoch = 0
+        self._takeover_released = asyncio.Event()
+        self._takeover_released.set()
+        self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
 
     async def start(self) -> None:
@@ -238,6 +248,7 @@ class Broker:
     async def _handle_connection(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        queue_deadline: Deadline | None = None
         try:
             raw_socket = writer.get_extra_info("socket")
             if (
@@ -288,7 +299,7 @@ class Broker:
             ):
                 return
             command = command_for_operation(request.operation)
-            queue_deadline: Deadline | None = None
+            accepted_takeover_epoch: int | None = None
             if command is not None and command.authority is authority:
                 try:
                     command.validate_wire_arguments(request.arguments)
@@ -301,6 +312,9 @@ class Broker:
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
+                if authority is Authority.WORKSPACE:
+                    self._track_queue_deadline(queue_deadline)
+                accepted_takeover_epoch = self._takeover_epoch
             if (
                 isinstance(credential, WorkspaceCredential)
                 and queue_deadline is not None
@@ -328,7 +342,11 @@ class Broker:
                         writer, Acceptance(request.request_id).to_message()
                     )
                     terminal = await self._run_request(
-                        credential, request, version.minor, queue_deadline
+                        credential,
+                        request,
+                        version.minor,
+                        queue_deadline,
+                        accepted_takeover_epoch,
                     )
                     await self._record_and_send_terminal(writer, credential, terminal)
                 finally:
@@ -336,7 +354,11 @@ class Broker:
             else:
                 await _send_message(writer, Acceptance(request.request_id).to_message())
                 terminal = await self._run_request(
-                    credential, request, version.minor, queue_deadline
+                    credential,
+                    request,
+                    version.minor,
+                    queue_deadline,
+                    accepted_takeover_epoch,
                 )
                 await self._record_and_send_terminal(writer, credential, terminal)
         except ProtocolViolation as error:
@@ -346,6 +368,8 @@ class Broker:
         except _PeerClosedConnection:
             pass
         finally:
+            if queue_deadline is not None:
+                self._queue_deadlines.discard(queue_deadline)
             writer.close()
             await writer.wait_closed()
 
@@ -360,6 +384,62 @@ class Broker:
             return True
         await self._reject(writer)
         return False
+
+    def _track_queue_deadline(self, deadline: Deadline) -> None:
+        self._queue_deadlines.add(deadline)
+        if self._takeover_active:
+            deadline.pause()
+
+    def _begin_takeover(self) -> None:
+        if self._takeover_active:
+            return
+        self._takeover_active = True
+        self._takeover_released.clear()
+        for deadline in self._queue_deadlines:
+            deadline.pause()
+
+    def _release_takeover(self) -> None:
+        if not self._takeover_active:
+            return
+        self._takeover_active = False
+        self._takeover_epoch += 1
+        self._snapshots.invalidate_all()
+        for deadline in self._queue_deadlines:
+            deadline.resume()
+        self._takeover_released.set()
+
+    async def _await_takeover_release(
+        self,
+        command: Command,
+        accepted_epoch: int,
+        execution_deadline: Deadline | None,
+    ) -> None:
+        if command.authority is not Authority.WORKSPACE:
+            return
+        while self._takeover_active:
+            if execution_deadline is not None:
+                execution_deadline.pause()
+            try:
+                await self._takeover_released.wait()
+            finally:
+                if execution_deadline is not None:
+                    execution_deadline.resume()
+        if (
+            command.kind is CommandKind.ACTION
+            and accepted_epoch != self._takeover_epoch
+        ):
+            raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
+
+    async def _execute_after_takeover(
+        self,
+        credential: _AuthenticatedCredential,
+        command: Command,
+        accepted_epoch: int,
+        arguments: Mapping[str, object],
+        execution_deadline: Deadline | None,
+    ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
+        await self._await_takeover_release(command, accepted_epoch, execution_deadline)
+        return await self._execute(credential, command.operation, arguments)
 
     async def _acquire_before_deadline(
         self, lock: asyncio.Lock, deadline: Deadline
@@ -406,13 +486,13 @@ class Broker:
     async def _administrator_workspace_turn(
         self, workspace_id: str, deadline: Deadline
     ) -> AsyncIterator[None]:
-        async with self._lock_before_deadline(
-            self._workspace_command_lock(workspace_id), deadline
+        async with (
+            self._lock_before_deadline(
+                self._workspace_command_lock(workspace_id), deadline
+            ),
+            self._lock_before_deadline(self._administrator_tab_lock, deadline),
         ):
-            async with self._lock_before_deadline(
-                self._administrator_tab_lock, deadline
-            ):
-                yield
+            yield
 
     @asynccontextmanager
     async def _administrator_tab_turn(
@@ -456,6 +536,7 @@ class Broker:
         request: Request,
         protocol_minor: int,
         queue_deadline: Deadline | None,
+        accepted_takeover_epoch: int | None,
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
@@ -469,8 +550,8 @@ class Broker:
                     credential, request.operation, request.arguments
                 )
             else:
-                if queue_deadline is None:
-                    raise RuntimeError("validated command has no queue deadline")
+                if queue_deadline is None or accepted_takeover_epoch is None:
+                    raise RuntimeError("validated command has no scheduling state")
                 async with self._queue_turn(command, request.arguments, queue_deadline):
                     try:
                         queue_deadline.check()
@@ -478,17 +559,25 @@ class Broker:
                         raise ProtocolError(
                             QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL
                         ) from error
-                    execution_call = self._execute(
-                        credential, request.operation, request.arguments
-                    )
+                    self._queue_deadlines.discard(queue_deadline)
                     timeout_ms = request.arguments.get("timeout_ms")
-                    if timeout_ms is None:
+                    execution_deadline = (
+                        Deadline(self._clock, cast("int", timeout_ms))
+                        if timeout_ms is not None
+                        else None
+                    )
+                    execution_call = self._execute_after_takeover(
+                        credential,
+                        command,
+                        accepted_takeover_epoch,
+                        request.arguments,
+                        execution_deadline,
+                    )
+                    if execution_deadline is None:
                         execution = await execution_call
                     else:
                         try:
-                            execution = await Deadline(
-                                self._clock, cast("int", timeout_ms)
-                            ).run(execution_call)
+                            execution = await execution_deadline.run(execution_call)
                         except DeadlineExpired as error:
                             code = (
                                 UNKNOWN_OUTCOME
@@ -542,12 +631,12 @@ class Broker:
             ):
                 yield
             return
-        if command.operation in {"admin.tab.claim", "admin.workspace.close"}:
+        if command.coordination_turn is CoordinationTurn.WORKSPACE:
             workspace_id = cast("str", arguments["workspace_id"])
             async with self._administrator_workspace_turn(workspace_id, queue_deadline):
                 yield
             return
-        if command.operation in {"admin.tab.release", "admin.tab.close"}:
+        if command.coordination_turn is CoordinationTurn.TAB:
             tab_id = cast("str", arguments["tab_id"])
             async with self._administrator_tab_turn(tab_id, queue_deadline):
                 yield
@@ -1056,6 +1145,12 @@ class Broker:
             if status is None:
                 raise ProtocolError(NOT_FOUND, "request was not found")
             return {"request_id": request_id, "status": status}
+        if operation == "admin.takeover.begin":
+            self._begin_takeover()
+            return {}
+        if operation == "admin.takeover.release":
+            self._release_takeover()
+            return {}
         if operation == "admin.tab.list":
             tab_snapshots = await self._tabs.snapshots()
             return {

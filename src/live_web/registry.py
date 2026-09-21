@@ -38,6 +38,12 @@ class InputLane(Enum):
     REQUIRED = "required"
 
 
+class CoordinationTurn(Enum):
+    NONE = "none"
+    WORKSPACE = "workspace"
+    TAB = "tab"
+
+
 class Gate(Enum):
     CONTROLLING_TERMINAL = "controlling_terminal"
     HTTPS_URL = "https_url"
@@ -240,6 +246,7 @@ class Command:
     authority: Authority
     kind: CommandKind
     input_lane: InputLane
+    coordination_turn: CoordinationTurn
     gates: frozenset[Gate]
     arguments: tuple[Argument, ...] = ()
     declared_common_options: frozenset[CommonOption] = frozenset()
@@ -253,6 +260,23 @@ class Command:
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
             raise ValueError("output bounds require exactly one declared result field")
+        coordination_argument = {
+            CoordinationTurn.NONE: None,
+            CoordinationTurn.WORKSPACE: "workspace_id",
+            CoordinationTurn.TAB: "tab_id",
+        }[self.coordination_turn]
+        if coordination_argument is not None and not any(
+            argument.name == coordination_argument for argument in self.arguments
+        ):
+            raise ValueError(
+                f"{self.coordination_turn.value} coordination requires "
+                f"a {coordination_argument} argument"
+            )
+        if (
+            self.authority is not Authority.ADMINISTRATOR
+            and self.coordination_turn is not CoordinationTurn.NONE
+        ):
+            raise ValueError("only administrator commands use coordination turns")
 
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
@@ -375,6 +399,7 @@ def _workspace(
         authority=Authority.WORKSPACE,
         kind=kind,
         input_lane=input_lane,
+        coordination_turn=CoordinationTurn.NONE,
         gates=frozenset(),
         arguments=arguments,
         declared_common_options=declared_common_options,
@@ -397,6 +422,7 @@ def _admin(
     summary: str,
     kind: CommandKind,
     *,
+    coordination_turn: CoordinationTurn,
     arguments: tuple[Argument, ...] = (),
     gates: frozenset[Gate] = ADMIN_GATES,
     output_bound: OutputBound = OutputBound.NONE,
@@ -412,6 +438,7 @@ def _admin(
         authority=Authority.ADMINISTRATOR,
         kind=kind,
         input_lane=InputLane.NOT_REQUIRED,
+        coordination_turn=coordination_turn,
         gates=gates,
         arguments=arguments,
         declared_common_options=ADMIN_OPTIONS,
@@ -735,38 +762,53 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"request_status"}),
     ),
     _admin(
-        ("admin", "setup"), "admin.setup", "Set up or resume this installation.", ACT
+        ("admin", "setup"),
+        "admin.setup",
+        "Set up or resume this installation.",
+        ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
-    _admin(("admin", "status"), "admin.status", "Show broker and browser status.", OBS),
+    _admin(
+        ("admin", "status"),
+        "admin.status",
+        "Show broker and browser status.",
+        OBS,
+        coordination_turn=CoordinationTurn.NONE,
+    ),
     _admin(
         ("admin", "browser", "start"),
         "admin.browser.start",
         "Start the managed browser.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
     _admin(
         ("admin", "browser", "stop"),
         "admin.browser.stop",
         "Stop the managed browser.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
     _admin(
         ("admin", "takeover", "begin"),
         "admin.takeover.begin",
         "Begin explicit browser takeover.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
     _admin(
         ("admin", "takeover", "release"),
         "admin.takeover.release",
         "Release explicit browser takeover.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
     _admin(
         ("admin", "workspace", "create"),
         "admin.workspace.create",
         "Create a workspace credential.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
         plain_result=PlainResult.WORKSPACE_CREDENTIAL,
     ),
     _admin(
@@ -774,6 +816,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.workspace.list",
         "List workspaces.",
         OBS,
+        coordination_turn=CoordinationTurn.NONE,
         output_bound=OutputBound.LIST,
         output_bound_field="workspaces",
         plain_result=PlainResult.WORKSPACE_LIST,
@@ -783,6 +826,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.workspace.rotate",
         "Rotate a workspace credential.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
         arguments=(ID("workspace_id", "WORKSPACE_ID"),),
         plain_result=PlainResult.WORKSPACE_CREDENTIAL,
     ),
@@ -791,6 +835,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.workspace.close",
         "Close a workspace.",
         ACT,
+        coordination_turn=CoordinationTurn.WORKSPACE,
         arguments=(
             ID("workspace_id", "WORKSPACE_ID"),
             OPTION(
@@ -808,6 +853,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.tab.list",
         "List all tabs.",
         OBS,
+        coordination_turn=CoordinationTurn.NONE,
         output_bound=OutputBound.LIST,
         output_bound_field="tabs",
     ),
@@ -816,6 +862,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.tab.claim",
         "Assign an unowned tab to a workspace.",
         ACT,
+        coordination_turn=CoordinationTurn.WORKSPACE,
         arguments=(ID("tab_id", "TAB_ID"), ID("workspace_id", "WORKSPACE_ID")),
     ),
     _admin(
@@ -823,6 +870,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.tab.release",
         "Release a tab as unowned.",
         ACT,
+        coordination_turn=CoordinationTurn.TAB,
         arguments=(ID("tab_id", "TAB_ID"),),
     ),
     _admin(
@@ -830,6 +878,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.tab.close",
         "Close a tab.",
         ACT,
+        coordination_turn=CoordinationTurn.TAB,
         arguments=(ID("tab_id", "TAB_ID"),),
     ),
     _admin(
@@ -837,6 +886,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.login",
         "Open an HTTPS page for manual login.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
         arguments=(Argument("url", ArgumentType.HTTPS_URL, "URL"),),
         gates=frozenset({Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL}),
         timeout_default_ms=30_000,
@@ -846,6 +896,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "admin.broker.shutdown",
         "Shut down the resident broker.",
         ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
 )
 

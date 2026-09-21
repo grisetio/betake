@@ -10,6 +10,7 @@ from live_web.registry import (
     Authority,
     CommandKind,
     CommonOption,
+    CoordinationTurn,
     Gate,
     InputLane,
     OutputBound,
@@ -118,10 +119,39 @@ class RegistryContractTests(unittest.TestCase):
             self.assertIsInstance(command.authority, Authority)
             self.assertIsInstance(command.kind, CommandKind)
             self.assertIsInstance(command.input_lane, InputLane)
+            self.assertIsInstance(command.coordination_turn, CoordinationTurn)
             self.assertIsInstance(command.gates, frozenset)
             self.assertTrue(all(isinstance(gate, Gate) for gate in command.gates))
             self.assertNotIn(command.operation, operations)
             operations.add(command.operation)
+
+    def test_administrator_coordination_turns_are_explicit(self) -> None:
+        expected = {
+            "admin.setup": CoordinationTurn.NONE,
+            "admin.status": CoordinationTurn.NONE,
+            "admin.browser.start": CoordinationTurn.NONE,
+            "admin.browser.stop": CoordinationTurn.NONE,
+            "admin.takeover.begin": CoordinationTurn.NONE,
+            "admin.takeover.release": CoordinationTurn.NONE,
+            "admin.workspace.create": CoordinationTurn.NONE,
+            "admin.workspace.list": CoordinationTurn.NONE,
+            "admin.workspace.rotate": CoordinationTurn.NONE,
+            "admin.workspace.close": CoordinationTurn.WORKSPACE,
+            "admin.tab.list": CoordinationTurn.NONE,
+            "admin.tab.claim": CoordinationTurn.WORKSPACE,
+            "admin.tab.release": CoordinationTurn.TAB,
+            "admin.tab.close": CoordinationTurn.TAB,
+            "admin.login": CoordinationTurn.NONE,
+            "admin.broker.shutdown": CoordinationTurn.NONE,
+        }
+        self.assertEqual(
+            expected,
+            {
+                command.operation: command.coordination_turn
+                for command in REGISTRY
+                if command.authority is Authority.ADMINISTRATOR
+            },
+        )
 
     def test_workspace_observation_and_action_classification_is_complete(self) -> None:
         observations = {

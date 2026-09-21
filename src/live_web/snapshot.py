@@ -223,6 +223,14 @@ class SnapshotState:
         if active:
             self._stale.setdefault(key, set()).update(active)
 
+    def invalidate_all(self) -> None:
+        """Expire every active ref after explicit browser takeover."""
+
+        for key, active in self._active.items():
+            if active:
+                self._stale.setdefault(key, set()).update(active)
+        self._active.clear()
+
     def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
         """Expire one ref after the driver reports its target detached."""
 

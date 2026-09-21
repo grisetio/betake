@@ -85,6 +85,10 @@ A workspace owns at most eight tabs. `tab new` returns `tab_limit_reached` when 
 
 Workspace requests execute in broker acceptance order. The broker serializes page creation through ownership assignment. It also holds one browser-wide lock for each visible-input command, so input from different workspaces cannot interleave. Passive observations do not acquire that lock and may overlap across workspaces.
 
+Commands that declare `queue_timeout_ms` default to two minutes in the registry. The queue clock starts after validation when a valid command enters scheduling. It covers waits for workspace ordering, the visible-input lane, and administrator coordination locks. Expiry returns `queue_timeout` without invoking the queued command's driver operation.
+
+Commands that declare `timeout_ms` use the supplied value or their registry default. Navigation and explicit waits default to 30 seconds. Other actions default to 10 seconds. Other observations have no execution deadline unless the caller supplies one. The execution clock starts only after the command acquires its scheduling locks. A pending observation that reaches this deadline returns `wait_timeout`. A pending action returns `unknown_outcome` because browser work may have started. Work that completes at the deadline succeeds; work still pending at the deadline expires. Time parked for explicit takeover counts against neither clock.
+
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
 ```json
@@ -233,7 +237,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | Code | Meaning |
 | --- | --- |
 | `queue_timeout` | The request waited past the queue deadline without starting. |
-| `wait_timeout` | A page condition was not met before its execution timeout. |
+| `wait_timeout` | An observation or page condition did not complete before its execution timeout. |
 | `sensitive_input` | Inspection would expose a hidden input or password value. |
 | `browser_state_changed` | Browser state changed under the request; re-observe before acting. |
 | `not_running` | The browser is stopped. |

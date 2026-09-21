@@ -278,15 +278,30 @@ class Command:
         )
         return f"{self.syntax} {common}" if common else self.syntax
 
-    def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
-        """Validate decoded protocol arguments from this registry declaration."""
-
-        declared = list(self.arguments)
-        declared.extend(
+    def _semantic_arguments(self) -> tuple[Argument, ...]:
+        return self.arguments + tuple(
             COMMON_ARGUMENTS[option]
             for option in self.accepted_common_options
             if option is not CommonOption.JSON
         )
+
+    def arguments_with_defaults(
+        self, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        """Copy semantic arguments and apply this command's declared defaults."""
+
+        defaulted = dict(values)
+        for argument in self._semantic_arguments():
+            if argument.default is not None:
+                defaulted.setdefault(argument.name, argument.default)
+        if self.timeout_default_ms is not None:
+            defaulted.setdefault("timeout_ms", self.timeout_default_ms)
+        return defaulted
+
+    def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
+        """Validate decoded protocol arguments from this registry declaration."""
+
+        declared = self._semantic_arguments()
         by_name = {argument.name: argument for argument in declared}
         unknown = set(values) - set(by_name)
         if unknown:

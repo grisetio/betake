@@ -45,6 +45,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
 )
 
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
+BROWSER_CRASHED: Final[str] = "browser_crashed"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 NOT_FOUND: Final[str] = "not_found"
 OUTPUT_TOO_LARGE: Final[str] = "output_too_large"

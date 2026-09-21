@@ -147,14 +147,13 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
             )
         elif argument.required:
             raise ValueError(f"required option missing: {argument.flags[0]}")
-        elif argument.default is not None:
-            values[argument.name] = argument.default
-
-    if command.timeout_default_ms is not None and "timeout_ms" not in values:
-        values["timeout_ms"] = command.timeout_default_ms
 
     json_mode = bool(values.pop("json", False))
-    return ParsedCommand(command, MappingProxyType(values), json_mode)
+    return ParsedCommand(
+        command,
+        MappingProxyType(command.arguments_with_defaults(values)),
+        json_mode,
+    )
 
 
 def parse_command(argv: Sequence[str]) -> ParsedCommand:

@@ -194,7 +194,7 @@ Inspection results have these shapes:
 
 `page.get_title` returns the current title. `page.get_text` reads rendered text from the exact element under the supplied ref and applies the content bounds below. `page.get_value` reads the current control value. `page.get_attribute` reads the named attribute and returns `not_found` when that attribute does not exist. The plain CLI writes the selected string. JSON mode uses `title`, `content`, or `value` as shown above. `page.get_url` continues to return `{"url":"..."}`.
 
-The broker rejects every inspection of an `input[type=hidden]` with `sensitive_input`. It also rejects `page.get_value` for an `input[type=password]`. The driver reports the input type and requested property in one private operation, and the broker checks the type before returning any property value. Inspection failures do not change tabs, headed-browser focus, or active refs. A detached target returns `stale_ref` and expires only that ref.
+The broker rejects every inspection of an `input[type=hidden]` with `sensitive_input`. It also rejects `page.get_value` for an `input[type=password]`. The driver reports the input type and requested property in one private operation, and the broker checks the type before returning any property value or reporting a missing attribute. An invalid driver inspection result returns `browser_crashed`. Inspection failures do not change tabs, headed-browser focus, or active refs. A detached target returns `stale_ref` and expires only that ref.
 
 ## Bounded output
 

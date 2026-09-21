@@ -40,12 +40,42 @@ class DriverRenderedText:
 
 
 @dataclass(frozen=True)
-class DriverElementInspection:
-    """One atomic element inspection with its input type at read time."""
+class DriverElementTextInspection:
+    """Rendered text and input type read in one element inspection."""
 
     input_type: str | None
-    rendered_text: DriverRenderedText | None = None
-    value: str | None = None
+    rendered_text: DriverRenderedText
+
+
+@dataclass(frozen=True)
+class DriverElementValueInspection:
+    """Current value and input type read in one element inspection."""
+
+    input_type: str | None
+    value: str
+
+
+@dataclass(frozen=True)
+class DriverElementAttributeInspection:
+    """Named attribute and input type read in one element inspection."""
+
+    input_type: str | None
+    value: str
+
+
+@dataclass(frozen=True)
+class DriverElementAttributeMissing:
+    """An absent named attribute and the input type read with it."""
+
+    input_type: str | None
+
+
+type DriverElementInspection = (
+    DriverElementTextInspection
+    | DriverElementValueInspection
+    | DriverElementAttributeInspection
+    | DriverElementAttributeMissing
+)
 
 
 @dataclass(frozen=True)
@@ -220,7 +250,11 @@ class SemanticDriver(Protocol):
         kind: ElementInspectionKind,
         attribute_name: str | None = None,
     ) -> DriverElementInspection:
-        """Read one element property and its input type as one operation."""
+        """Read one element property and its input type as one operation.
+
+        The result type must match ``kind``. A missing named attribute returns
+        ``DriverElementAttributeMissing`` after reading the input type.
+        """
         ...
 
     async def snapshot(

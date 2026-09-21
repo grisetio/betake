@@ -14,8 +14,12 @@ from typing import Self
 
 from live_web.broker import Broker
 from live_web.driver import (
+    DriverElementAttributeInspection,
+    DriverElementAttributeMissing,
     DriverElementInspection,
     DriverElementMatch,
+    DriverElementTextInspection,
+    DriverElementValueInspection,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -195,12 +199,12 @@ class FakeDriver:
         self.inspection_calls.append((tab_id, target, kind, attribute_name))
         input_type = self.element_input_types.get(target)
         if kind is ElementInspectionKind.TEXT:
-            return DriverElementInspection(
+            return DriverElementTextInspection(
                 input_type=input_type,
                 rendered_text=self.element_text[target],
             )
         if kind is ElementInspectionKind.VALUE:
-            return DriverElementInspection(
+            return DriverElementValueInspection(
                 input_type=input_type,
                 value=self.element_values[target],
             )
@@ -208,8 +212,8 @@ class FakeDriver:
             raise RuntimeError("attribute inspection requires a name")
         value = self.element_attributes.get((target, attribute_name))
         if value is None:
-            raise ProtocolError("not_found", "attribute was not found")
-        return DriverElementInspection(input_type=input_type, value=value)
+            return DriverElementAttributeMissing(input_type=input_type)
+        return DriverElementAttributeInspection(input_type=input_type, value=value)
 
     async def snapshot(
         self,

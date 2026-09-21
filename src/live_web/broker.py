@@ -19,7 +19,11 @@ from .authority import (
     WorkspaceCredential,
 )
 from .driver import (
+    DriverElementAttributeInspection,
+    DriverElementAttributeMissing,
     DriverElementInspection,
+    DriverElementTextInspection,
+    DriverElementValueInspection,
     DriverPageOpened,
     DriverTab,
     ElementInspectionKind,
@@ -55,6 +59,7 @@ from .protocol import (
 )
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
+    BROWSER_CRASHED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
     OUTPUT_TOO_LARGE,
@@ -68,10 +73,8 @@ from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .reference import bounded_output_recovery
 from .registry import (
-    COMMON_ARGUMENTS,
     Authority,
     Command,
-    CommonOption,
     InputLane,
     OutputBound,
     command_for_operation,
@@ -86,10 +89,6 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
     "limit; narrow the request"
 )
-_QUEUE_TIMEOUT_DEFAULT_MS = cast(
-    "int", COMMON_ARGUMENTS[CommonOption.QUEUE_TIMEOUT].default
-)
-
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
 
@@ -282,12 +281,12 @@ class Broker:
                     command.validate_wire_arguments(request.arguments)
                 except ValueError as error:
                     raise ProtocolViolation(INVALID_REQUEST, str(error)) from error
-                queue_timeout_ms = cast(
-                    "int",
-                    request.arguments.get(
-                        "queue_timeout_ms", _QUEUE_TIMEOUT_DEFAULT_MS
-                    ),
+                request = Request(
+                    request.request_id,
+                    request.operation,
+                    command.arguments_with_defaults(request.arguments),
                 )
+                queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = (
                     asyncio.get_running_loop().time() + queue_timeout_ms / 1000
                 )
@@ -564,17 +563,34 @@ class Broker:
         *,
         attribute_name: str | None = None,
     ) -> DriverElementInspection:
-        inspection = await self._run_scoped_ref(
-            workspace_id,
-            tab_id,
-            public_ref,
-            lambda target: self._driver.inspect_element(
+        try:
+            inspection = await self._run_scoped_ref(
+                workspace_id,
                 tab_id,
-                target=target,
-                kind=kind,
-                attribute_name=attribute_name,
+                public_ref,
+                lambda target: self._driver.inspect_element(
+                    tab_id,
+                    target=target,
+                    kind=kind,
+                    attribute_name=attribute_name,
+                ),
+            )
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(BROWSER_CRASHED, "element inspection failed") from error
+        if not isinstance(
+            inspection,
+            (
+                DriverElementTextInspection,
+                DriverElementValueInspection,
+                DriverElementAttributeInspection,
+                DriverElementAttributeMissing,
             ),
-        )
+        ) or not isinstance(inspection.input_type, (str, type(None))):
+            raise ProtocolError(
+                BROWSER_CRASHED, "browser driver returned an invalid element inspection"
+            )
         input_type = inspection.input_type.lower() if inspection.input_type else None
         if input_type == "hidden" or (
             input_type == "password" and kind is ElementInspectionKind.VALUE
@@ -886,8 +902,11 @@ class Broker:
                 cast("str", arguments["ref"]),
                 ElementInspectionKind.TEXT,
             )
-            if inspection.rendered_text is None:
-                raise RuntimeError("driver returned no rendered element text")
+            if not isinstance(inspection, DriverElementTextInspection):
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "browser driver returned an invalid element inspection",
+                )
             return {
                 "content": normalize_rendered_text(
                     render_page_text(inspection.rendered_text)
@@ -909,8 +928,20 @@ class Broker:
                 kind,
                 attribute_name=cast("str | None", arguments.get("name")),
             )
-            if inspection.value is None:
-                raise RuntimeError("driver returned no element value")
+            if kind is ElementInspectionKind.ATTRIBUTE and isinstance(
+                inspection, DriverElementAttributeMissing
+            ):
+                raise ProtocolError(NOT_FOUND, "attribute was not found")
+            expected_type = (
+                DriverElementValueInspection
+                if kind is ElementInspectionKind.VALUE
+                else DriverElementAttributeInspection
+            )
+            if not isinstance(inspection, expected_type):
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "browser driver returned an invalid element inspection",
+                )
             return {"value": inspection.value}
         if operation in {"page.get_url", "page.get_title"}:
             _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))

@@ -401,7 +401,7 @@ class Broker:
     @asynccontextmanager
     async def _administrator_tab_turn(
         self, tab_id: str, deadline: float
-    ) -> AsyncIterator[str | None]:
+    ) -> AsyncIterator[None]:
         while True:
             observed_owner = await self._tabs.owner(tab_id)
             workspace_lock = (
@@ -420,7 +420,7 @@ class Broker:
                     self._administrator_tab_lock.release()
                     continue
                 try:
-                    yield actual_owner
+                    yield
                 finally:
                     self._administrator_tab_lock.release()
                 return

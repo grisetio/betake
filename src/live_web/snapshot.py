@@ -62,25 +62,21 @@ class PreparedFind:
     matches: tuple[Mapping[str, object], ...]
     refs: dict[str, object]
 
-    def with_matches(self, matches: list[object]) -> PreparedFind:
-        """Keep only refs exposed by a bounded successful result."""
+    def narrow_matches_and_refs_to(
+        self, matches: list[Mapping[str, object]]
+    ) -> PreparedFind:
+        """Narrow the matches and refs activated by a bounded result."""
 
-        bounded_matches: list[Mapping[str, object]] = []
-        bounded_refs: dict[str, object] = {}
-        for match in matches:
-            if not isinstance(match, Mapping):
-                raise RuntimeError(  # noqa: TRY004
-                    "bounded find result contains an invalid match"
-                )
-            public_ref = match.get("ref")
-            if not isinstance(public_ref, str) or public_ref not in self.refs:
-                raise RuntimeError("bounded find result contains an invalid ref")
-            bounded_matches.append(match)
-            bounded_refs[public_ref] = self.refs[public_ref]
+        bounded_public_refs = {match["ref"] for match in matches}
+        bounded_refs = {
+            public_ref: target
+            for public_ref, target in self.refs.items()
+            if public_ref in bounded_public_refs
+        }
         return PreparedFind(
             workspace_id=self.workspace_id,
             tab_id=self.tab_id,
-            matches=tuple(bounded_matches),
+            matches=tuple(matches),
             refs=bounded_refs,
         )
 
@@ -97,6 +93,22 @@ class SnapshotState:
         self._active: dict[tuple[str, str], dict[str, object]] = {}
         self._stale: dict[tuple[str, str], set[str]] = {}
 
+    def _mint_ref(
+        self,
+        workspace_id: str,
+        target: object | None,
+        refs: dict[str, object],
+        *,
+        missing_target_detail: str,
+    ) -> str:
+        if target is None:
+            raise ProtocolError("browser_crashed", missing_target_detail)
+        number = self._next_ref.get(workspace_id, 1)
+        self._next_ref[workspace_id] = number + 1
+        public_ref = f"@e{number}"
+        refs[public_ref] = target
+        return public_ref
+
     def prepare(
         self,
         workspace_id: str,
@@ -109,12 +121,13 @@ class SnapshotState:
         lines = [f"[tab={tab_id} url={_json_string(snapshot.url)}]"]
         frames = FrameMarkers()
 
-        def mint(target: object) -> str:
-            number = self._next_ref.get(workspace_id, 1)
-            self._next_ref[workspace_id] = number + 1
-            public_ref = f"@e{number}"
-            refs[public_ref] = target
-            return public_ref.removeprefix("@")
+        def mint(target: object | None, *, missing_target_detail: str) -> str:
+            return self._mint_ref(
+                workspace_id,
+                target,
+                refs,
+                missing_target_detail=missing_target_detail,
+            ).removeprefix("@")
 
         stack: list[
             tuple[
@@ -137,13 +150,14 @@ class SnapshotState:
                         and bool(part.name)
                         and part.role in _NAMED_REF_ROLES
                     ):
-                        if part.target is None:
-                            raise ProtocolError(
-                                "browser_crashed",
+                        public_ref = mint(
+                            part.target,
+                            missing_target_detail=(
                                 "driver returned a ref-eligible "
-                                f"{part.role!r} node without an element target",
-                            )
-                        metadata.append(f"ref={mint(part.target)}")
+                                f"{part.role!r} node without an element target"
+                            ),
+                        )
+                        metadata.append(f"ref={public_ref}")
                     metadata.extend(part.states)
                     name = "" if not part.name else f" {_json_string(part.name)}"
                     suffix = "".join(f" [{item}]" for item in metadata)
@@ -176,15 +190,14 @@ class SnapshotState:
         refs: dict[str, object] = {}
         public_matches: list[Mapping[str, object]] = []
         for match in matches:
-            if match.target is None:
-                raise ProtocolError(
-                    "browser_crashed",
-                    "driver returned a semantic match without an element target",
-                )
-            number = self._next_ref.get(workspace_id, 1)
-            self._next_ref[workspace_id] = number + 1
-            public_ref = f"@e{number}"
-            refs[public_ref] = match.target
+            public_ref = self._mint_ref(
+                workspace_id,
+                match.target,
+                refs,
+                missing_target_detail=(
+                    "driver returned a semantic match without an element target"
+                ),
+            )
             public_matches.append(
                 {"ref": public_ref, "role": match.role, "name": match.name}
             )

@@ -462,12 +462,8 @@ class Broker:
                 result = execution
             result = self._apply_output_bound(command, request.arguments, result)
             if isinstance(prepared_observation, PreparedFind):
-                bounded_matches = result.get("matches")
-                if not isinstance(bounded_matches, list):
-                    raise RuntimeError(  # noqa: TRY004
-                        "bounded find result has no 'matches' list"
-                    )
-                prepared_observation = prepared_observation.with_matches(
+                bounded_matches = cast("list[Mapping[str, object]]", result["matches"])
+                prepared_observation = prepared_observation.narrow_matches_and_refs_to(
                     bounded_matches
                 )
             if prepared_observation is not None:

@@ -292,34 +292,13 @@ class SemanticFindContractTests(unittest.TestCase):
 
     def test_all_lookup_forms_return_every_match_in_document_order(self) -> None:
         targets = [object() for _ in range(4)]
-
-        class FindDriver(FakeDriver):
-            def __init__(self) -> None:
-                super().__init__()
-                self.calls: list[tuple[object, ...]] = []
-
-            async def find_by_role(
-                self, tab_id: str, role: str, *, name: str | None = None
-            ) -> tuple[DriverElementMatch, ...]:
-                self.calls.append(("role", tab_id, role, name))
-                return (DriverElementMatch("button", "Save", targets[0]),)
-
-            async def find_by_label(
-                self, tab_id: str, label: str
-            ) -> tuple[DriverElementMatch, ...]:
-                self.calls.append(("label", tab_id, label))
-                return (
-                    DriverElementMatch("textbox", "Primary email", targets[1]),
-                    DriverElementMatch("textbox", "Backup email", targets[2]),
-                )
-
-            async def find_by_text(
-                self, tab_id: str, text: str
-            ) -> tuple[DriverElementMatch, ...]:
-                self.calls.append(("text", tab_id, text))
-                return (DriverElementMatch("link", "Sign in", targets[3]),)
-
-        driver = FindDriver()
+        driver = FakeDriver()
+        driver.role_matches = (DriverElementMatch("button", "Save", targets[0]),)
+        driver.label_matches = (
+            DriverElementMatch("textbox", "Primary email", targets[1]),
+            DriverElementMatch("textbox", "Backup email", targets[2]),
+        )
+        driver.text_matches = (DriverElementMatch("link", "Sign in", targets[3]),)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
@@ -363,22 +342,11 @@ class SemanticFindContractTests(unittest.TestCase):
                 ("label", "tab-1", "Email"),
                 ("text", "tab-1", "Sign in"),
             ],
-            driver.calls,
+            driver.find_calls,
         )
 
     def test_role_lookup_returns_an_empty_match_list(self) -> None:
-        class FindDriver(FakeDriver):
-            def __init__(self) -> None:
-                super().__init__()
-                self.role_calls: list[tuple[str, str, str | None]] = []
-
-            async def find_by_role(
-                self, tab_id: str, role: str, *, name: str | None = None
-            ) -> tuple[DriverElementMatch, ...]:
-                self.role_calls.append((tab_id, role, name))
-                return ()
-
-        driver = FindDriver()
+        driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
@@ -393,7 +361,7 @@ class SemanticFindContractTests(unittest.TestCase):
 
         self.assertEqual(0, completed.returncode)
         self.assertEqual([], json.loads(completed.stdout)["result"]["matches"])
-        self.assertEqual([("tab-1", "button", "Save")], driver.role_calls)
+        self.assertEqual([("role", "tab-1", "button", "Save")], driver.find_calls)
 
 
 if __name__ == "__main__":

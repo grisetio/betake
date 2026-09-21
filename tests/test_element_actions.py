@@ -12,6 +12,7 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
     ScrollDirection,
+    VisibleInputMarker,
 )
 from live_web.protocol import ProtocolError
 from live_web.registry import REGISTRY, InputLane
@@ -204,8 +205,14 @@ class ElementActionContractTests(unittest.TestCase):
 
     def test_detached_target_failure_expires_the_ref_without_replaying(self) -> None:
         class DetachedActionDriver(FakeDriver):
-            async def click(self, tab_id: str, *, target: object) -> None:
-                await super().click(tab_id, target=target)
+            async def click(
+                self,
+                tab_id: str,
+                *,
+                target: object,
+                mark_visible_input: VisibleInputMarker,
+            ) -> None:
+                self.action_calls.append(("click", tab_id, target))
                 raise ProtocolError("stale_ref", "target detached before input")
 
         target = object()
@@ -251,8 +258,18 @@ class ElementActionContractTests(unittest.TestCase):
 
     def test_raw_driver_failure_is_typed_sanitized_and_not_replayed(self) -> None:
         class FailingActionDriver(FakeDriver):
-            async def click(self, tab_id: str, *, target: object) -> None:
-                await super().click(tab_id, target=target)
+            async def click(
+                self,
+                tab_id: str,
+                *,
+                target: object,
+                mark_visible_input: VisibleInputMarker,
+            ) -> None:
+                await super().click(
+                    tab_id,
+                    target=target,
+                    mark_visible_input=mark_visible_input,
+                )
                 raise RuntimeError(
                     "locator('#private-selector') engine-handle-42 exploded"
                 )

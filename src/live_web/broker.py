@@ -123,6 +123,16 @@ class _PeerClosedConnection(Exception):
     """Signal that the peer closed its connection between protocol messages."""
 
 
+class _VisibleInputState:
+    """Track whether an action crossed the driver's visible-input boundary."""
+
+    def __init__(self) -> None:
+        self.started = False
+
+    def mark_started(self) -> None:
+        self.started = True
+
+
 class _AsyncMessageReader:
     """Adapt an asyncio byte stream to the protocol's streaming decoder."""
 
@@ -179,6 +189,7 @@ class Broker:
         self._socket_identity: tuple[int, int] | None = None
         self._instance_id = str(uuid.uuid4())
         self._request_statuses: dict[tuple[str, str], str] = {}
+        self._requests: dict[tuple[str, str], asyncio.Task[TerminalResult]] = {}
         # Injectable so tests can inspect ref state through SnapshotState's
         # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
@@ -220,6 +231,13 @@ class Broker:
         self._server.close()
         await self._server.wait_closed()
         self._server = None
+        active_requests = tuple(
+            task for task in self._requests.values() if not task.done()
+        )
+        for task in active_requests:
+            task.cancel()
+        if active_requests:
+            await asyncio.gather(*active_requests, return_exceptions=True)
         try:
             metadata = self.socket_path.stat()
         except FileNotFoundError:
@@ -327,51 +345,61 @@ class Broker:
                         credential, handshake.credential, writer
                     ):
                         return
-                    await _send_message(
-                        writer, Acceptance(request.request_id).to_message()
-                    )
-                    terminal = TerminalResult(request.request_id, error=error)
-                    await self._record_and_send_terminal(writer, credential, terminal)
-                    return
-                try:
-                    if not await self._reauthenticate_workspace(
-                        credential, handshake.credential, writer
-                    ):
-                        return
-                    await _send_message(
-                        writer, Acceptance(request.request_id).to_message()
-                    )
-                    terminal = await self._run_request(
+                    task = self._request_task(
                         credential,
                         request,
-                        version.minor,
-                        queue_deadline,
-                        accepted_takeover_epoch,
+                        terminal=TerminalResult(request.request_id, error=error),
                     )
-                    await self._record_and_send_terminal(writer, credential, terminal)
-                finally:
+                    await _send_message(
+                        writer, Acceptance(request.request_id).to_message()
+                    )
+                    await self._send_terminal(writer, await asyncio.shield(task))
+                    return
+                if not await self._reauthenticate_workspace(
+                    credential, handshake.credential, writer
+                ):
                     workspace_lock.release()
-            else:
+                    return
+                task = self._requests.get(self._request_key(credential, request))
+                if task is None:
+                    task = self._request_task(
+                        credential,
+                        request,
+                        protocol_minor=version.minor,
+                        queue_deadline=queue_deadline,
+                        accepted_takeover_epoch=accepted_takeover_epoch,
+                        workspace_lock=workspace_lock,
+                    )
+                    queue_deadline = None
+                else:
+                    workspace_lock.release()
                 await _send_message(writer, Acceptance(request.request_id).to_message())
-                terminal = await self._run_request(
+                await self._send_terminal(writer, await asyncio.shield(task))
+            else:
+                task = self._request_task(
                     credential,
                     request,
-                    version.minor,
-                    queue_deadline,
-                    accepted_takeover_epoch,
+                    protocol_minor=version.minor,
+                    queue_deadline=queue_deadline,
+                    accepted_takeover_epoch=accepted_takeover_epoch,
                 )
-                await self._record_and_send_terminal(writer, credential, terminal)
+                queue_deadline = None
+                await _send_message(writer, Acceptance(request.request_id).to_message())
+                await self._send_terminal(writer, await asyncio.shield(task))
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
             await _send_message(writer, error.to_message())
-        except _PeerClosedConnection:
+        except (_PeerClosedConnection, ConnectionError):
             pass
         finally:
             if queue_deadline is not None:
                 self._queue_deadlines.discard(queue_deadline)
             writer.close()
-            await writer.wait_closed()
+            try:
+                await writer.wait_closed()
+            except ConnectionError:
+                pass
 
     async def _reauthenticate_workspace(
         self,
@@ -437,9 +465,12 @@ class Broker:
         accepted_epoch: int,
         arguments: Mapping[str, object],
         execution_deadline: Deadline | None,
+        visible_input: _VisibleInputState,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
-        return await self._execute(credential, command.operation, arguments)
+        return await self._execute(
+            credential, command.operation, arguments, visible_input=visible_input
+        )
 
     async def _acquire_before_deadline(
         self, lock: asyncio.Lock, deadline: Deadline
@@ -449,14 +480,87 @@ class Broker:
         except DeadlineExpired as error:
             raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
 
-    async def _record_and_send_terminal(
+    def _request_key(
+        self, credential: _AuthenticatedCredential, request: Request
+    ) -> tuple[str, str]:
+        scope = (
+            f"workspace:{credential.workspace_id}"
+            if isinstance(credential, WorkspaceCredential)
+            else f"administrator:{credential.principal}"
+        )
+        return scope, request.request_id
+
+    def _request_task(
         self,
-        writer: asyncio.StreamWriter,
+        credential: _AuthenticatedCredential,
+        request: Request,
+        *,
+        protocol_minor: int | None = None,
+        queue_deadline: Deadline | None = None,
+        accepted_takeover_epoch: int | None = None,
+        workspace_lock: asyncio.Lock | None = None,
+        terminal: TerminalResult | None = None,
+    ) -> asyncio.Task[TerminalResult]:
+        key = self._request_key(credential, request)
+        existing = self._requests.get(key)
+        if existing is not None:
+            return existing
+        if terminal is None:
+            if protocol_minor is None:
+                raise RuntimeError("new request has no negotiated protocol version")
+            task = asyncio.create_task(
+                self._complete_request(
+                    credential,
+                    request,
+                    protocol_minor,
+                    queue_deadline,
+                    accepted_takeover_epoch,
+                    workspace_lock,
+                )
+            )
+        else:
+            task = asyncio.create_task(self._complete_terminal(credential, terminal))
+        self._requests[key] = task
+        return task
+
+    async def _complete_request(
+        self,
+        credential: _AuthenticatedCredential,
+        request: Request,
+        protocol_minor: int,
+        queue_deadline: Deadline | None,
+        accepted_takeover_epoch: int | None,
+        workspace_lock: asyncio.Lock | None,
+    ) -> TerminalResult:
+        try:
+            terminal = await self._run_request(
+                credential,
+                request,
+                protocol_minor,
+                queue_deadline,
+                accepted_takeover_epoch,
+            )
+            return self._record_terminal(credential, terminal)
+        finally:
+            if queue_deadline is not None:
+                self._queue_deadlines.discard(queue_deadline)
+            if workspace_lock is not None:
+                workspace_lock.release()
+
+    async def _complete_terminal(
+        self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
-    ) -> None:
+    ) -> TerminalResult:
+        return self._record_terminal(credential, terminal)
+
+    def _record_terminal(
+        self,
+        credential: _AuthenticatedCredential,
+        terminal: TerminalResult,
+    ) -> TerminalResult:
         try:
-            frame = encode_frame(terminal.to_message())
+            encode_frame(terminal.to_message())
         except FrameTooLargeError:
             if isinstance(credential, WorkspaceCredential) and terminal.warnings:
                 self._requeue_warnings(credential.workspace_id, terminal.warnings)
@@ -464,12 +568,16 @@ class Broker:
                 terminal.request_id,
                 error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
             )
-            frame = encode_frame(terminal.to_message())
         if isinstance(credential, WorkspaceCredential):
             self._request_statuses[(credential.workspace_id, terminal.request_id)] = (
                 "succeeded" if terminal.succeeded else "failed"
             )
-        writer.write(frame)
+        return terminal
+
+    async def _send_terminal(
+        self, writer: asyncio.StreamWriter, terminal: TerminalResult
+    ) -> None:
+        writer.write(encode_frame(terminal.to_message()))
         await writer.drain()
 
     @asynccontextmanager
@@ -540,6 +648,7 @@ class Broker:
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
+        visible_input = _VisibleInputState()
         try:
             ensure_operation_available(request.operation, protocol_minor)
             command = command_for_operation(request.operation)
@@ -572,6 +681,7 @@ class Broker:
                         accepted_takeover_epoch,
                         request.arguments,
                         execution_deadline,
+                        visible_input,
                     )
                     if execution_deadline is None:
                         execution = await execution_call
@@ -582,6 +692,10 @@ class Broker:
                             code = (
                                 UNKNOWN_OUTCOME
                                 if command.kind is CommandKind.ACTION
+                                and (
+                                    command.input_lane is not InputLane.REQUIRED
+                                    or visible_input.started
+                                )
                                 else WAIT_TIMEOUT
                             )
                             raise ProtocolError(
@@ -761,6 +875,7 @@ class Broker:
         tab_id: str,
         public_ref: str | None,
         drive: Callable[[object | None], Awaitable[None]],
+        visible_input: _VisibleInputState,
     ) -> Mapping[str, object]:
         try:
             if public_ref is None:
@@ -775,6 +890,11 @@ class Broker:
         except ProtocolError:
             raise
         except Exception as error:
+            if not visible_input.started:
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "action failed before visible input started",
+                ) from error
             raise ProtocolError(
                 UNKNOWN_OUTCOME,
                 "action outcome is unknown; inspect page state before continuing",
@@ -852,6 +972,8 @@ class Broker:
         credential: _AuthenticatedCredential,
         operation: str,
         arguments: Mapping[str, object],
+        *,
+        visible_input: _VisibleInputState | None = None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(credential):
@@ -933,48 +1055,62 @@ class Broker:
                 interactive_only=interactive_only,
             )
         if command.input_lane is InputLane.REQUIRED:
+            if visible_input is None:
+                raise RuntimeError("input command has no visible-input state")
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
             )
             if operation == "page.click":
                 drive = lambda target: self._driver.click(
-                    tab.tab_id, target=cast("object", target)
+                    tab.tab_id,
+                    target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.hover":
                 drive = lambda target: self._driver.hover(
-                    tab.tab_id, target=cast("object", target)
+                    tab.tab_id,
+                    target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.check":
                 drive = lambda target: self._driver.check(
-                    tab.tab_id, target=cast("object", target)
+                    tab.tab_id,
+                    target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.uncheck":
                 drive = lambda target: self._driver.uncheck(
-                    tab.tab_id, target=cast("object", target)
+                    tab.tab_id,
+                    target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.fill":
                 drive = lambda target: self._driver.fill(
                     tab.tab_id,
                     cast("str", arguments["text"]),
                     target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.type":
                 drive = lambda target: self._driver.type_text(
                     tab.tab_id,
                     cast("str", arguments["text"]),
                     target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.press":
                 drive = lambda target: self._driver.press(
                     tab.tab_id,
                     cast("str", arguments["key"]),
                     target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.select":
                 drive = lambda target: self._driver.select(
                     tab.tab_id,
                     cast("str", arguments["value"]),
                     target=cast("object", target),
+                    mark_visible_input=visible_input.mark_started,
                 )
             elif operation == "page.scroll":
                 drive = lambda target: self._driver.scroll(
@@ -982,6 +1118,7 @@ class Broker:
                     ScrollDirection(cast("str", arguments["direction"])),
                     cast("int", arguments["pixels"]),
                     target=target,
+                    mark_visible_input=visible_input.mark_started,
                 )
             else:
                 raise RuntimeError(
@@ -992,6 +1129,7 @@ class Broker:
                 tab.tab_id,
                 cast("str | None", arguments.get("ref")),
                 drive,
+                visible_input,
             )
         if operation in {"page.find_role", "page.find_label", "page.find_text"}:
             workspace_id, tab = await self._workspace_tab(

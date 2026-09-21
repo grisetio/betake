@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+import asyncio
+import socket
+import tempfile
+import threading
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+from typing import Self
+
+from live_web.authority import WorkspaceCredential
+from live_web.broker import Broker
+from live_web.driver import (
+    DriverAccessibilityNode,
+    DriverPageSnapshot,
+    DriverSnapshotDocument,
+)
+from live_web.protocol import encode_frame
+from tests.broker_test_support import (
+    FakeDriver,
+    RunningBroker,
+    open_command_request,
+    receive_message,
+    run_cli,
+    seed_credential_file,
+)
+
+
+class _AcceptedThenCloseBroker:
+    def __init__(self, socket_path: Path) -> None:
+        self.socket_path = socket_path
+        self.listener: socket.socket | None = None
+        self.request_id: str | None = None
+        self.error: BaseException | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        if self.listener is None:
+            raise RuntimeError("listener was not initialized")
+        try:
+            connection, _ = self.listener.accept()
+            with connection:
+                receive_message(connection)
+                connection.sendall(
+                    encode_frame(
+                        {
+                            "type": "welcome",
+                            "protocol": {"major": 1, "minor": 0},
+                            "broker_instance_id": "test-broker",
+                            "principal": "researcher",
+                            "authority": "workspace",
+                            "workspace": {"id": "workspace-1"},
+                        }
+                    )
+                )
+                request = receive_message(connection)
+                request_id = request.get("request_id")
+                if not isinstance(request_id, str):
+                    raise TypeError("client request had no request ID")
+                self.request_id = request_id
+                connection.sendall(
+                    encode_frame({"type": "accepted", "request_id": request_id})
+                )
+        except (OSError, RuntimeError, TypeError, ValueError) as error:
+            self.error = error
+
+    def __enter__(self) -> Self:
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.listener.bind(str(self.socket_path))
+        self.listener.listen()
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        if self.listener is None:
+            raise RuntimeError("listener was not initialized")
+        self.listener.close()
+        self.thread.join(5)
+        if self.thread.is_alive():
+            raise RuntimeError("test broker did not stop")
+        if self.error is not None:
+            raise self.error
+
+
+class _BlockingTitleDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title_started = threading.Event()
+        self.title_release = threading.Event()
+
+    async def get_title(self, tab_id: str) -> str:
+        self.get_title_calls.append(tab_id)
+        self.title_started.set()
+        while not self.title_release.is_set():
+            await asyncio.sleep(0.01)
+        return "Finished title"
+
+
+class _BeforeBoundaryFailingClickDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.page_snapshot = DriverPageSnapshot(
+            url="https://example.test/form",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Save", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+        self.actionability_wait_started = threading.Event()
+        self.click_release = threading.Event()
+        self.click_calls = 0
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: Callable[[], None],
+    ) -> None:
+        self.click_calls += 1
+        self.actionability_wait_started.set()
+        while not self.click_release.is_set():
+            await asyncio.sleep(0.01)
+        raise RuntimeError("driver failed before sending input")
+
+
+class _BoundaryFailingClickDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.page_snapshot = DriverPageSnapshot(
+            url="https://example.test/form",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Save", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+        self.visible_input_started = threading.Event()
+        self.click_release = threading.Event()
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: Callable[[], None],
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("click", tab_id, target))
+        self.visible_input_started.set()
+        while not self.click_release.is_set():
+            await asyncio.sleep(0.01)
+        raise RuntimeError("driver lost the action result")
+
+
+class RequestLifecycleContractTests(unittest.TestCase):
+    credential = "d4" * 32
+
+    def broker(self, root: Path, driver: FakeDriver) -> Broker:
+        return Broker(
+            root / "broker.sock",
+            credentials=(
+                WorkspaceCredential.create(
+                    principal="researcher",
+                    workspace_id="workspace-1",
+                    credential=self.credential,
+                ),
+            ),
+            driver=driver,
+        )
+
+    def test_client_diagnostic_correlates_a_call_interrupted_after_acceptance(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with _AcceptedThenCloseBroker(root / "broker.sock") as broker:
+                completed = run_cli(
+                    root,
+                    ("get", "title"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertIsNotNone(broker.request_id)
+        self.assertIn(str(broker.request_id), completed.stderr)
+
+    def test_disconnected_observation_finishes_and_duplicate_replays_its_result(
+        self,
+    ) -> None:
+        driver = _BlockingTitleDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                interrupted = open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="retry-observation",
+                    operation="page.get_title",
+                    arguments={},
+                )
+                self.assertEqual("accepted", receive_message(interrupted)["type"])
+                self.assertTrue(driver.title_started.wait(2))
+                interrupted.shutdown(socket.SHUT_RDWR)
+                interrupted.close()
+                driver.title_release.set()
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="retry-observation",
+                    operation="page.get_title",
+                    arguments={},
+                ) as retried:
+                    self.assertEqual("accepted", receive_message(retried)["type"])
+                    terminal = receive_message(retried)
+
+        self.assertEqual("succeeded", terminal["status"])
+        self.assertEqual({"title": "Finished title"}, terminal["result"])
+        self.assertEqual(["tab-1"], driver.get_title_calls)
+
+    def test_disconnected_action_before_visible_input_has_a_known_failure(
+        self,
+    ) -> None:
+        driver = _BeforeBoundaryFailingClickDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="snapshot-before-action",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot:
+                    self.assertEqual("accepted", receive_message(snapshot)["type"])
+                    self.assertEqual("succeeded", receive_message(snapshot)["status"])
+
+                interrupted = open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="pre-boundary-click",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                )
+                self.assertEqual("accepted", receive_message(interrupted)["type"])
+                self.assertTrue(driver.actionability_wait_started.wait(2))
+                interrupted.shutdown(socket.SHUT_RDWR)
+                interrupted.close()
+                driver.click_release.set()
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="pre-boundary-click",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                ) as retried:
+                    self.assertEqual("accepted", receive_message(retried)["type"])
+                    terminal = receive_message(retried)
+
+        self.assertEqual("failed", terminal["status"])
+        error = terminal["error"]
+        if not isinstance(error, dict):
+            self.fail("terminal error is not an object")
+        self.assertEqual("browser_crashed", error["code"])
+        self.assertEqual(1, driver.click_calls)
+        self.assertEqual([], driver.action_calls)
+
+    def test_disconnected_action_after_visible_input_is_not_replayed(self) -> None:
+        driver = _BoundaryFailingClickDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="snapshot",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot:
+                    self.assertEqual("accepted", receive_message(snapshot)["type"])
+                    self.assertEqual("succeeded", receive_message(snapshot)["status"])
+
+                interrupted = open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="uncertain-click",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                )
+                self.assertEqual("accepted", receive_message(interrupted)["type"])
+                self.assertTrue(driver.visible_input_started.wait(2))
+                interrupted.shutdown(socket.SHUT_RDWR)
+                interrupted.close()
+                driver.click_release.set()
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="uncertain-click",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                ) as retried:
+                    self.assertEqual("accepted", receive_message(retried)["type"])
+                    terminal = receive_message(retried)
+
+        self.assertEqual("failed", terminal["status"])
+        error = terminal["error"]
+        if not isinstance(error, dict):
+            self.fail("terminal error is not an object")
+        self.assertEqual("unknown_outcome", error["code"])
+        self.assertEqual(1, len(driver.action_calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

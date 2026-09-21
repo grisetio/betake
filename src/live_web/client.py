@@ -116,6 +116,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
         )
 
     request_id = str(uuid.uuid4())
+    request_sent = False
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.connect(socket_value)
         receiver = _MessageReceiver(connection)
@@ -140,6 +141,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                 connection,
                 Request(request_id, command.operation, command.arguments).to_message(),
             )
+            request_sent = True
             accepted_message = receiver.receive()
             error = _error_fields(accepted_message)
             if error is not None:
@@ -171,3 +173,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
             raise MalformedBrokerResponse(
                 f"broker sent an invalid protocol message: {error}"
             ) from error
+        except (OSError, RuntimeError) as error:
+            if request_sent:
+                raise RuntimeError(f"{error}; request_id={request_id}") from error
+            raise

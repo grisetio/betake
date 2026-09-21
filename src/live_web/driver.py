@@ -129,6 +129,7 @@ class DriverElementMatch:
 
 
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
+VisibleInputMarker = Callable[[], None]
 
 
 class LoadState(StrEnum):
@@ -171,7 +172,8 @@ class ElementWaitState(StrEnum):
 class SemanticDriver(Protocol):
     """Browser operations used by broker policy.
 
-    Input methods wait for actionability before sending input. They raise
+    Input methods wait for actionability, call ``mark_visible_input`` exactly
+    once immediately before input may begin, and then send input. They raise
     ``stale_ref`` for a detached target and never expose engine diagnostics in
     a ``ProtocolError`` detail.
     """
@@ -270,36 +272,88 @@ class SemanticDriver(Protocol):
         """
         ...
 
-    async def click(self, tab_id: str, *, target: object) -> None:
-        """Wait for actionability, then click the exact connected target once."""
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then click the target once."""
         ...
 
-    async def hover(self, tab_id: str, *, target: object) -> None:
-        """Wait for actionability, then hover over the exact connected target."""
+    async def hover(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then hover over the target."""
         ...
 
-    async def check(self, tab_id: str, *, target: object) -> None:
-        """Wait for actionability, then check the exact connected target."""
+    async def check(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then check the target."""
         ...
 
-    async def uncheck(self, tab_id: str, *, target: object) -> None:
-        """Wait for actionability, then uncheck the exact connected target."""
+    async def uncheck(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then uncheck the target."""
         ...
 
-    async def fill(self, tab_id: str, text: str, *, target: object) -> None:
-        """Wait for actionability, then replace the target's value with text."""
+    async def fill(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then replace the value."""
         ...
 
-    async def type_text(self, tab_id: str, text: str, *, target: object) -> None:
-        """Wait for actionability, then append text to the target's value."""
+    async def type_text(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then append text."""
         ...
 
-    async def press(self, tab_id: str, key: str, *, target: object) -> None:
-        """Wait for actionability, then send one named key to the target."""
+    async def press(
+        self,
+        tab_id: str,
+        key: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then send one key."""
         ...
 
-    async def select(self, tab_id: str, value: str, *, target: object) -> None:
-        """Wait for actionability, then select the requested target value."""
+    async def select(
+        self,
+        tab_id: str,
+        value: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        """Wait, mark the visible-input boundary, then select the value."""
         ...
 
     async def scroll(
@@ -309,8 +363,9 @@ class SemanticDriver(Protocol):
         pixels: int,
         *,
         target: object | None = None,
+        mark_visible_input: VisibleInputMarker,
     ) -> None:
-        """Wait for actionability, then scroll the page or connected target."""
+        """Wait, mark the visible-input boundary, then scroll the target."""
         ...
 
     async def find_by_role(

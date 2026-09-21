@@ -87,7 +87,7 @@ Workspace requests execute in broker acceptance order. The broker serializes pag
 
 Commands that declare `queue_timeout_ms` default to two minutes in the registry. The queue clock starts after validation when a valid command enters scheduling. It covers waits for workspace ordering, the visible-input lane, and administrator coordination locks. Expiry returns `queue_timeout` without invoking the queued command's driver operation.
 
-Commands that declare `timeout_ms` use the supplied value or their registry default. Navigation, explicit waits, and `admin.login` default to 30 seconds. Other actions default to 10 seconds. Other observations have no execution deadline unless the caller supplies one. The execution clock starts only after the command acquires its scheduling locks. A pending observation that reaches this deadline returns `wait_timeout`. A pending action returns `unknown_outcome` because browser work may have started. Work that completes at the deadline succeeds; work still pending at the deadline expires.
+Commands that declare `timeout_ms` use the supplied value or their registry default. Navigation, explicit waits, and `admin.login` default to 30 seconds. Other actions default to 10 seconds. Other observations have no execution deadline unless the caller supplies one. The execution clock starts only after the command acquires its scheduling locks. A pending observation that reaches this deadline returns `wait_timeout`. A visible-input action that expires before the driver reaches its input boundary also returns `wait_timeout`. After that boundary, an expired action returns `unknown_outcome`. Other actions return `unknown_outcome` on execution timeout because they do not expose a comparable boundary. Work that completes at the deadline succeeds; work still pending at the deadline expires.
 
 `admin.takeover.begin` parks workspace observations that have not started. `admin.takeover.release` lets those observations proceed, invalidates all active refs, and fails actions accepted before or during the takeover with `browser_state_changed` before they invoke the driver. Queue and execution deadlines pause while a request is parked for takeover.
 
@@ -144,9 +144,13 @@ Failure carries a typed operation error:
 
 A terminal result may include a `warnings` array. Each warning has non-empty `code` and `detail` strings and may contain warning-specific fields. Warnings do not change the succeeded or failed status. `popup_closed_tab_limit` also includes `tab_id`, `opener_tab_id`, and `limit`. The broker attaches it to the command during which the popup closed, or queues it for the workspace's next command if the command already finished. The plain CLI writes warnings to standard error while keeping command data on standard output. JSON mode includes warnings in the JSON document and writes nothing to standard error.
 
-The broker closes this command connection after the terminal result.
+The broker closes this command connection after the terminal result. Closing a client connection does not cancel an accepted request. The broker finishes the request and retains its terminal result for the rest of the broker lifetime.
 
-The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. Request status does not survive broker restart.
+Request IDs are scoped to the authenticated workspace. Administrator request IDs are scoped to the administrator principal. A later request with an ID already accepted in that scope receives `accepted` followed by the original terminal result, whether the original request is still running or has finished. The later request never invokes another browser operation. Request records and terminal results do not survive broker restart.
+
+The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. The status query does not expose in-flight requests or replace transparent request-ID replay.
+
+After the client has sent a request, transport diagnostics include its request ID. A caller that loses the connection can reconnect with that ID to recover the original terminal result.
 
 ## Snapshot output
 
@@ -182,7 +186,7 @@ A successful lookup replaces the target tab's active ref set with the returned m
 
 `page.click`, `page.hover`, `page.check`, `page.uncheck`, `page.fill`, `page.type`, `page.press`, and `page.select` require an active broker ref. The broker resolves the ref to its exact private driver target. It never accepts a selector or inline locator. `page.scroll` may target an active ref or the page and accepts `up`, `down`, `left`, or `right` with a positive CSS-pixel count.
 
-The driver waits for the action's required actionability state before sending input. Fill replaces the control value, type appends text, press sends one named key, and select chooses the requested value. The broker invokes the driver once and does not replay an action after a failure. An untyped driver failure returns `unknown_outcome` with a generic detail instead of exposing driver diagnostics.
+The driver waits for the action's required actionability state before sending input. It marks the visible-input boundary immediately before it may send input. Fill replaces the control value, type appends text, press sends one named key, and select chooses the requested value. The broker invokes the driver once and does not replay an action after a failure. An untyped driver failure before the boundary returns `browser_crashed`, which tells the caller that visible input did not start. An untyped failure after the boundary returns `unknown_outcome` with a generic detail instead of exposing driver diagnostics.
 
 Successful actions return `{}`. Plain CLI mode writes no success output. JSON mode wraps that empty result in the normal request acknowledgment. Actions do not take a snapshot, mint refs, or change the active ref set. A detached target returns `stale_ref` and expires only that ref.
 

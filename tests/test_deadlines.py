@@ -14,6 +14,7 @@ from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    VisibleInputMarker,
 )
 from tests.broker_test_support import (
     FakeDriver,
@@ -80,6 +81,35 @@ class _BlockingTitleDriver(FakeDriver):
         self._title_release.set()
 
 
+class _BlockingBeforeVisibleInputDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.page_snapshot = DriverPageSnapshot(
+            url="https://example.test/",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Save", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+        self.actionability_wait_started = threading.Event()
+        self._release = asyncio.Event()
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        self.actionability_wait_started.set()
+        await self._release.wait()
+        mark_visible_input()
+        self.action_calls.append(("click", tab_id, target))
+
+
 class _BlockingFirstClickDriver(FakeDriver):
     def __init__(self) -> None:
         super().__init__()
@@ -96,7 +126,14 @@ class _BlockingFirstClickDriver(FakeDriver):
         self.first_click_started = threading.Event()
         self._first_click_release = asyncio.Event()
 
-    async def click(self, tab_id: str, *, target: object) -> None:
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
         if len(self.action_calls) == 1:
             self.first_click_started.set()
@@ -453,6 +490,42 @@ class DeadlineContractTests(unittest.TestCase):
             queued_terminal["error"],
         )
         self.assertEqual([], driver.closed_tabs)
+
+    def test_action_timeout_before_visible_input_has_a_known_outcome(self) -> None:
+        clock = _ManualClock()
+        execution_timer_started = clock.watch(10.0)
+        driver = _BlockingBeforeVisibleInputDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver, clock)) as running:
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="snapshot-before-timeout",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot:
+                    self.assertEqual("accepted", receive_message(snapshot)["type"])
+                    self.assertEqual("succeeded", receive_message(snapshot)["status"])
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="pre-input-click-timeout",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                ) as click:
+                    self.assertEqual("accepted", receive_message(click)["type"])
+                    self.assertTrue(driver.actionability_wait_started.wait(2))
+                    self.assertTrue(execution_timer_started.wait(2))
+                    self.advance(running, clock, 10.0)
+                    terminal = receive_message(click)
+
+        self.assertEqual("failed", terminal["status"])
+        error = terminal["error"]
+        if not isinstance(error, dict):
+            self.fail("terminal error is not an object")
+        self.assertEqual("wait_timeout", error["code"])
+        self.assertEqual([], driver.action_calls)
 
     def test_action_uses_registry_execution_default_and_returns_unknown_outcome(
         self,

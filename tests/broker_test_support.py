@@ -31,6 +31,7 @@ from live_web.driver import (
     LoadState,
     PageOpenedHandler,
     ScrollDirection,
+    VisibleInputMarker,
 )
 from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
@@ -226,28 +227,88 @@ class FakeDriver:
         self.snapshot_targets.append(target)
         return self.page_snapshot
 
-    async def click(self, tab_id: str, *, target: object) -> None:
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
 
-    async def hover(self, tab_id: str, *, target: object) -> None:
+    async def hover(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("hover", tab_id, target))
 
-    async def check(self, tab_id: str, *, target: object) -> None:
+    async def check(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("check", tab_id, target))
 
-    async def uncheck(self, tab_id: str, *, target: object) -> None:
+    async def uncheck(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("uncheck", tab_id, target))
 
-    async def fill(self, tab_id: str, text: str, *, target: object) -> None:
+    async def fill(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("fill", tab_id, target, text))
 
-    async def type_text(self, tab_id: str, text: str, *, target: object) -> None:
+    async def type_text(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("type", tab_id, target, text))
 
-    async def press(self, tab_id: str, key: str, *, target: object) -> None:
+    async def press(
+        self,
+        tab_id: str,
+        key: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("press", tab_id, target, key))
 
-    async def select(self, tab_id: str, value: str, *, target: object) -> None:
+    async def select(
+        self,
+        tab_id: str,
+        value: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.action_calls.append(("select", tab_id, target, value))
 
     async def scroll(
@@ -257,7 +318,9 @@ class FakeDriver:
         pixels: int,
         *,
         target: object | None = None,
+        mark_visible_input: VisibleInputMarker,
     ) -> None:
+        mark_visible_input()
         self.action_calls.append(("scroll", tab_id, target, direction, pixels))
 
     async def find_by_role(

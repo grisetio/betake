@@ -17,6 +17,7 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
     DriverTab,
+    VisibleInputMarker,
 )
 from tests.broker_test_support import (
     FakeDriver,
@@ -63,7 +64,14 @@ class _InputRecordingDriver(FakeDriver):
         self.first_input_gate = first_input_gate
         self.input_order: list[str] = []
 
-    async def click(self, tab_id: str, *, target: object) -> None:
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
         self.input_order.append(f"{tab_id}:start")
         if tab_id == "tab-1":
             await self.first_input_gate.wait()

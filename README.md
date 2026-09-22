@@ -37,7 +37,7 @@ With direnv installed, run `direnv allow` once instead. Run project commands thr
 
 ## Pinned Camoufox driver
 
-The driver core pins one tested set: `camoufox==0.5.6`, `playwright==1.62.0`, and the browser build `152.0.4-beta.30`. The pins live in the `camoufox` project extra and are verified at every launch; a mismatch fails closed.
+The driver core pins one tested set: `camoufox==0.5.6`, `playwright==1.62.0`, and the browser build `152.0.4-beta.30`. The two Python package pins live in the `camoufox` project extra. `PINNED_BROWSER_BUILD` in `src/live_web/camoufox_driver.py` records the browser build. Launch verifies the installed Python distributions and the browser's `version.json`; a mismatch fails closed.
 
 To run the driver for real, install the extra and fetch the pinned browser build:
 
@@ -47,9 +47,9 @@ $ devenv shell -- uv run camoufox fetch official/152.0.4-beta.30
 $ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run camoufox path)"
 ```
 
-The browser downloads to the camoufox-managed cache directory. The driver requires its location through `LIVE_WEB_CAMOUFOX_BROWSER_DIR`. Browser builds and profiles are runtime data and stay outside the repository.
+The browser downloads to the camoufox-managed cache directory. Production wiring passes that directory to `CamoufoxDriverConfig.browser_dir` and supplies a separate `profile_dir`; the driver does not read environment variables. Browser builds and profiles are runtime data and stay outside the repository.
 
-An opt-in smoke test exercises the public broker and CLI contract against the real headed browser:
+The opt-in smoke-test harness reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises the public broker and CLI contract against the real headed browser:
 
 ```console
 $ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke

@@ -9,8 +9,9 @@ recovery. Rendered reads, snapshots, semantic lookup, waits, inspection, and
 input actions are outside this core implementation.
 
 The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
-browser build ``152.0.4-beta.30``. It is installed together through the
-``camoufox`` project extra, and the driver verifies the browser build from
+browser build ``152.0.4-beta.30``. The Python package pins live in the
+``camoufox`` project extra; the browser-build pin lives in this module. The
+transport verifies the distributions, and the driver verifies the build from
 ``browser_dir/version.json`` before every launch. Engine objects, selectors,
 Juggler IDs, and raw engine errors never enter protocol or broker types:
 failures surface as stable ``ProtocolError`` codes with plain details.
@@ -25,8 +26,10 @@ import asyncio
 import dataclasses
 import importlib.metadata
 import json
+import os
 import random
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -414,18 +417,58 @@ def _read_identity(path: Path) -> Mapping[str, object]:
     return identity
 
 
+def _persist_new_identity(
+    path: Path, identity: Mapping[str, object]
+) -> Mapping[str, object]:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = -1
+    temporary_path: Path | None = None
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
+        temporary_path = Path(temporary_name)
+        os.fchmod(descriptor, 0o600)
+        temporary_file = os.fdopen(descriptor, "w", encoding="utf-8")
+        descriptor = -1
+        with temporary_file:
+            temporary_file.write(json.dumps(identity, indent=2, sort_keys=True) + "\n")
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        try:
+            os.link(temporary_path, path)
+        except FileExistsError:
+            return _read_identity(path)
+        return identity
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 def _load_or_create_identity(path: Path) -> Mapping[str, object]:
     """Return the profile's identity, generating and persisting it once."""
 
     if path.is_file():
         return _read_identity(path)
-    identity = _generate_identity()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(identity, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    path.chmod(0o600)
-    return identity
+    try:
+        identity = _generate_identity()
+    except ImportError as error:
+        raise ProtocolError(
+            BROWSER_CRASHED,
+            "browser identity support is unavailable; install the pinned tested "
+            "set with the camoufox extra",
+        ) from error
+    try:
+        return _persist_new_identity(path, identity)
+    except ProtocolError:
+        raise
+    except OSError as error:
+        raise ProtocolError(
+            IDENTITY_INCOMPATIBLE,
+            f"browser identity data could not be stored safely at {path}",
+        ) from error
 
 
 # --------------------------------------------------------------------------
@@ -463,7 +506,7 @@ class CamoufoxDriver:
         self._tab_ids: dict[CamoufoxPage, str] = {}
         self._startup_pages: list[CamoufoxPage] = []
         self._explicit_page_creation = False
-        self._pending_created_pages: set[CamoufoxPage] = set()
+        self._pending_created_pages: list[CamoufoxPage] = []
         self._event_pages: set[CamoufoxPage] = set()
         self._event_tasks: set[asyncio.Task[None]] = set()
         self._next_tab_number = 1
@@ -511,29 +554,14 @@ class CamoufoxDriver:
     async def stop(self) -> None:
         """Close the browser context and all of its pages."""
 
-        context, self._context = self._context, None
-        await self._cancel_page_events()
-        self._reset_pages()
-        if context is None:
-            return
-        try:
-            await self._transport.shutdown(context)
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser context failed to close"
-            ) from error
+        await self._teardown_context(
+            shutdown_failure_detail="the browser context failed to close"
+        )
 
     async def recover(self) -> None:
         """Replace a failed context while preserving profile and identity."""
 
-        context, self._context = self._context, None
-        await self._cancel_page_events()
-        if context is not None:
-            try:
-                await self._transport.shutdown(context)
-            except Exception:  # noqa: BLE001,S110
-                pass  # the context is already failed; recovery must proceed
-        self._reset_pages()
+        await self._teardown_context(shutdown_failure_detail=None)
         await self.start()
 
     def _verify_browser_build(self) -> None:
@@ -546,6 +574,9 @@ class CamoufoxDriver:
             )
 
     async def _abandon_context(self) -> None:
+        await self._teardown_context(shutdown_failure_detail=None)
+
+    async def _teardown_context(self, *, shutdown_failure_detail: str | None) -> None:
         context, self._context = self._context, None
         await self._cancel_page_events()
         self._reset_pages()
@@ -553,8 +584,9 @@ class CamoufoxDriver:
             return
         try:
             await self._transport.shutdown(context)
-        except Exception:  # noqa: BLE001,S110
-            pass  # startup already failed; teardown must not mask it
+        except Exception as error:
+            if shutdown_failure_detail is not None:
+                raise ProtocolError(BROWSER_CRASHED, shutdown_failure_detail) from error
 
     # -- pages --------------------------------------------------------
 
@@ -573,10 +605,8 @@ class CamoufoxDriver:
                 ) from error
             finally:
                 self._explicit_page_creation = False
-            self._pending_created_pages.discard(page)
-            for unmatched in tuple(self._pending_created_pages):
-                self._pending_created_pages.discard(unmatched)
-                self._schedule_page_opened(unmatched)
+                self._release_pending_created_pages(page)
+        assert page is not None
         tab_id = self._register(page)
         if url is not None:
             try:
@@ -866,9 +896,18 @@ class CamoufoxDriver:
         if page in self._tab_ids or page in self._startup_pages:
             return None
         if self._explicit_page_creation:
-            self._pending_created_pages.add(page)
+            if page not in self._pending_created_pages:
+                self._pending_created_pages.append(page)
             return None
         return self._schedule_page_opened(page)
+
+    def _release_pending_created_pages(
+        self, requested_page: CamoufoxPage | None
+    ) -> None:
+        pending, self._pending_created_pages = self._pending_created_pages, []
+        for page in pending:
+            if page is not requested_page:
+                self._schedule_page_opened(page)
 
     def _schedule_page_opened(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
         if page in self._event_pages or page in self._tab_ids:
@@ -892,9 +931,16 @@ class CamoufoxDriver:
                 pass  # a dying popup still needs to reach broker tracking
             tab = DriverTab(tab_id, page.url, title)
             if self._handler is not None:
-                await self._handler(
-                    DriverPageOpened(tab=tab, opener_tab_id=opener_tab_id)
-                )
+                try:
+                    await self._handler(
+                        DriverPageOpened(tab=tab, opener_tab_id=opener_tab_id)
+                    )
+                except Exception:  # noqa: BLE001 - page cannot remain untracked
+                    try:
+                        await page.close()
+                    except Exception:  # noqa: BLE001,S110
+                        pass
+                    self._forget(tab_id, page)
         finally:
             self._event_pages.discard(page)
 

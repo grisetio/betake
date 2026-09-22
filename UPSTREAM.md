@@ -17,6 +17,7 @@ with its license, source repository, pinned version, and local changes.
     seeds frozen at identity creation.
   - Fingerprint is a host-OS browserforge `Fingerprint`, regenerated from the
     stored mapping at each launch instead of being passed through directly.
-  - File name, schema (`identity.json`, `version: 1`, `created_at`), and
-    user-controllable-field updates were dropped; the identity is immutable
+  - The local record is named `identity.json` and retains the `version: 1`
+    and `created_at` schema fields. It drops upstream's `locale` field, CLI
+    override updates, and proxy or GeoIP derivation. The identity is immutable
     after first creation and lives inside the broker-owned profile directory.

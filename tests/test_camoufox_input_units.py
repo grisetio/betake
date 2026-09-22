@@ -39,6 +39,10 @@ class FakePage:
     async def aria_snapshot(self, *, mode: str) -> str:
         raise AssertionError("an input action must not take a snapshot")
 
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.mouse.events.append(("page-scroll-point",))
+        return [320, 240]
+
 
 class FakeElement:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
@@ -276,7 +280,12 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 self.assertEqual(
-                    [("mark",), ("wheel", *delta)],
+                    [
+                        ("page-scroll-point",),
+                        ("mark",),
+                        ("move", 320, 240),
+                        ("wheel", *delta),
+                    ],
                     events,
                 )
 

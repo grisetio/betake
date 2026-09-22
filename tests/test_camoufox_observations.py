@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
@@ -26,6 +25,7 @@ from tests.camoufox_live_support import (
     BROWSER_TIMEOUT,
     SMOKE_ENV,
     CamoufoxLiveHarness,
+    snapshot_ref,
 )
 
 
@@ -34,17 +34,6 @@ from tests.camoufox_live_support import (
     f"set {SMOKE_ENV}=1 to run the live Camoufox observation tests",
 )
 class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
-    @staticmethod
-    def _ref_of(snapshot_content: str, needle: str) -> str:
-        """Return the public ref of the first snapshot line containing needle."""
-
-        for line in snapshot_content.splitlines():
-            if needle in line:
-                match = re.search(r"\[ref=(e\d+)\]", line)
-                if match is not None:
-                    return match.group(1)
-        raise AssertionError(f"no ref found for {needle!r} in {snapshot_content!r}")
-
     def test_observation_edge_cases_over_the_pinned_camoufox_core(self) -> None:
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
@@ -78,8 +67,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             detach_snapshot = self.workspace_result(
                 workspace_path, "snapshot", "-i", "--json"
             )
-            remove_ref = self._ref_of(detach_snapshot["content"], 'button "Remove me"')
-            hide_ref = self._ref_of(detach_snapshot["content"], 'button "Hide me"')
+            remove_ref = snapshot_ref(
+                str(detach_snapshot["content"]), 'button "Remove me"'
+            )
+            hide_ref = snapshot_ref(str(detach_snapshot["content"]), 'button "Hide me"')
             self.workspace_result(workspace_path, "wait", "--text", "changed")
             self.assertEqual(
                 {},
@@ -131,7 +122,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
             snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
-            self._ref_of(snapshot["content"], 'button "Save"')
+            snapshot_ref(str(snapshot["content"]), 'button "Save"')
             # Later observations replace the tab's active ref set and the
             # engine's snapshot ref map: reads, lookups, and snapshots each
             # re-render the engine snapshot.
@@ -143,7 +134,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             resnapshot = self.workspace_result(workspace_path, "snapshot", "--json")
             # The ref from the latest snapshot still resolves through a fresh
             # engine render even though later scoped work re-renders again.
-            save_ref = self._ref_of(resnapshot["content"], 'button "Save"')
+            save_ref = snapshot_ref(str(resnapshot["content"]), 'button "Save"')
             scoped = self.workspace_result(
                 workspace_path, "snapshot", f"@{save_ref}", "--json"
             )
@@ -156,7 +147,9 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             interactive = self.workspace_result(
                 workspace_path, "snapshot", "-i", "--json"
             )
-            password_ref = self._ref_of(interactive["content"], 'textbox "Password"')
+            password_ref = snapshot_ref(
+                str(interactive["content"]), 'textbox "Password"'
+            )
             sensitive = self.workspace_error(
                 workspace_path, "get", "value", f"@{password_ref}", "--json"
             )

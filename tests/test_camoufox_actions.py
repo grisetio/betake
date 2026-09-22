@@ -8,7 +8,6 @@ is set to ``1``.
 from __future__ import annotations
 
 import os
-import re
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
@@ -16,6 +15,7 @@ from tests.camoufox_live_support import (
     BROWSER_TIMEOUT,
     SMOKE_ENV,
     CamoufoxLiveHarness,
+    snapshot_ref,
 )
 
 
@@ -24,15 +24,6 @@ from tests.camoufox_live_support import (
     f"set {SMOKE_ENV}=1 to run the live Camoufox action tests",
 )
 class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
-    @staticmethod
-    def _ref_of(snapshot_content: str, needle: str) -> str:
-        for line in snapshot_content.splitlines():
-            if needle in line:
-                match = re.search(r"\[ref=(e\d+)\]", line)
-                if match is not None:
-                    return match.group(1)
-        raise AssertionError(f"no ref found for {needle!r} in {snapshot_content!r}")
-
     def test_public_input_commands_over_the_pinned_camoufox_core(self) -> None:
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
@@ -49,14 +40,14 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
             content = str(snapshot["content"])
             refs = {
-                "click": self._ref_of(content, 'button "Click target"'),
-                "hover": self._ref_of(content, 'button "Hover target"'),
-                "toggle": self._ref_of(content, 'checkbox "Toggle"'),
-                "fill": self._ref_of(content, 'textbox "Fill input"'),
-                "type": self._ref_of(content, 'textbox "Type input"'),
-                "press": self._ref_of(content, 'textbox "Press input"'),
-                "choice": self._ref_of(content, 'combobox "Choice"'),
-                "pane": self._ref_of(content, 'region "Scroll pane"'),
+                "click": snapshot_ref(content, 'button "Click target"'),
+                "hover": snapshot_ref(content, 'button "Hover target"'),
+                "toggle": snapshot_ref(content, 'checkbox "Toggle"'),
+                "fill": snapshot_ref(content, 'textbox "Fill input"'),
+                "type": snapshot_ref(content, 'textbox "Type input"'),
+                "press": snapshot_ref(content, 'textbox "Press input"'),
+                "choice": snapshot_ref(content, 'combobox "Choice"'),
+                "pane": snapshot_ref(content, 'region "Scroll pane"'),
             }
 
             self.assertEqual(
@@ -122,6 +113,11 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
 
+            # Leave the pointer over the inner scroller. Page scroll must
+            # reset its target instead of inheriting this pointer position.
+            self.assertEqual(
+                {}, self.workspace_result(workspace_path, "hover", f"@{refs['pane']}")
+            )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
@@ -154,7 +150,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             detached_snapshot = self.workspace_result(
                 workspace_path, "snapshot", "-i", "--json"
             )
-            remove_ref = self._ref_of(
+            remove_ref = snapshot_ref(
                 str(detached_snapshot["content"]), 'button "Remove me"'
             )
             self.workspace_result(workspace_path, "wait", "--text", "changed")

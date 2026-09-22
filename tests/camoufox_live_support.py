@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -28,6 +29,17 @@ BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
 BROWSER_TIMEOUT = "120s"
 PROCESS_TIMEOUT = 180.0
+
+
+def snapshot_ref(snapshot_content: str, needle: str) -> str:
+    """Return the public ref of the first snapshot line containing needle."""
+
+    for line in snapshot_content.splitlines():
+        if needle in line:
+            match = re.search(r"\[ref=(e\d+)\]", line)
+            if match is not None:
+                return match.group(1)
+    raise AssertionError(f"no ref found for {needle!r} in {snapshot_content!r}")
 
 
 class QuietHandler(SimpleHTTPRequestHandler):

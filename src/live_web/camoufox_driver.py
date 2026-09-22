@@ -8,7 +8,8 @@ closure, and disposition, popup and openerless page events, shutdown and
 recovery) plus its observation surface: rendered reads, accessibility
 snapshots with exact private element targets, scoped observations with
 detachment handling, semantic lookup, waits, inspections, and input actions.
-Input actionability checks and physical input stay behind exact element handles.
+Ref-targeted actionability checks and physical input stay behind exact element
+handles. Page scrolling validates a document-scroll route before moving the pointer.
 
 The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
 browser build ``152.0.4-beta.30``. The Python package pins live in the
@@ -214,6 +215,8 @@ class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
 class CamoufoxMouse(Protocol):
     """The Playwright physical pointer surface used for scrolling."""
 
+    async def move(self, x: float, y: float) -> None: ...
+
     async def wheel(self, delta_x: float, delta_y: float) -> None: ...
 
 
@@ -245,6 +248,8 @@ class CamoufoxPage(Protocol):
     async def close(self) -> None: ...
 
     async def aria_snapshot(self, *, mode: str) -> str: ...
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
 
     def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
 
@@ -1087,6 +1092,11 @@ async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> No
     raise error
 
 
+_EDITABLE_INPUT_STATES = ("visible", "enabled", "editable")
+_ENABLED_INPUT_STATES = ("visible", "enabled")
+_ELEMENT_SCROLL_STATES = ("visible", "stable")
+
+
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
     """Wait for each engine actionability state without sending input."""
 
@@ -1122,6 +1132,88 @@ async def _wheel_over_element(
 
     await element.hover()
     await page.mouse.wheel(delta_x, delta_y)
+
+
+_PAGE_SCROLL_POINT_SCRIPT = r"""
+([horizontal, vertical]) => {
+  const documentScroller = document.scrollingElement;
+  const root = document.documentElement;
+  const width = Math.floor(root.clientWidth);
+  const height = Math.floor(root.clientHeight);
+  const inset = 2;
+  if (!documentScroller || width <= inset * 2 || height <= inset * 2) {
+    throw new Error('page has no usable scroll viewport');
+  }
+
+  const scrollableOverflow = new Set(['auto', 'scroll', 'overlay']);
+  const routesToInnerScroller = (target) => {
+    for (let element = target; element; element = element.parentElement) {
+      if (element === documentScroller) return false;
+      if (['iframe', 'frame', 'object', 'embed'].includes(element.localName)) {
+        return true;
+      }
+      const style = getComputedStyle(element);
+      if (horizontal && scrollableOverflow.has(style.overflowX)
+          && element.scrollWidth > element.clientWidth) {
+        return true;
+      }
+      if (vertical && scrollableOverflow.has(style.overflowY)
+          && element.scrollHeight > element.clientHeight) {
+        return true;
+      }
+    }
+    return true;
+  };
+
+  const maxX = width - inset - 1;
+  const maxY = height - inset - 1;
+  const candidates = [];
+  const seen = new Set();
+  const add = (x, y) => {
+    const point = [Math.max(inset, Math.min(maxX, Math.floor(x))),
+                   Math.max(inset, Math.min(maxY, Math.floor(y)))];
+    const key = `${point[0]},${point[1]}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      candidates.push(point);
+    }
+  };
+
+  add(width / 2, height / 2);
+  add(inset, inset);
+  add(maxX, inset);
+  add(inset, maxY);
+  add(maxX, maxY);
+  for (let y = inset; y <= maxY; y += 24) {
+    for (let x = inset; x <= maxX; x += 24) add(x, y);
+  }
+
+  for (const [x, y] of candidates) {
+    const target = document.elementFromPoint(x, y);
+    if (target && !routesToInnerScroller(target)) return [x, y];
+  }
+  throw new Error('page has no visible point routed to the document scroller');
+}
+"""
+
+
+async def _page_scroll_point(
+    page: CamoufoxPage, delta_x: int, delta_y: int
+) -> tuple[float, float]:
+    """Find an interior hit-tested point whose wheel route reaches the document."""
+
+    point = await page.evaluate(
+        _PAGE_SCROLL_POINT_SCRIPT,
+        [delta_x != 0, delta_y != 0],
+    )
+    if (
+        not isinstance(point, Sequence)
+        or isinstance(point, (str, bytes))
+        or len(point) != 2
+        or not all(isinstance(value, int | float) for value in point)
+    ):
+        raise RuntimeError("page scroll point probe returned an invalid point")
+    return float(point[0]), float(point[1])
 
 
 _INPUT_TYPE_SCRIPT = r"""
@@ -1825,9 +1917,7 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(
-                element, "visible", "enabled", "editable"
-            ),
+            lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
             lambda element: element.fill(text),
         )
 
@@ -1843,9 +1933,7 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(
-                element, "visible", "enabled", "editable"
-            ),
+            lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
             lambda element: _append_text(element, text),
         )
 
@@ -1861,7 +1949,7 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(element, "visible", "enabled"),
+            lambda element: _wait_for_element_states(element, *_ENABLED_INPUT_STATES),
             lambda element: element.press(key),
         )
 
@@ -1877,7 +1965,7 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(element, "visible", "enabled"),
+            lambda element: _wait_for_element_states(element, *_ENABLED_INPUT_STATES),
             lambda element: element.select_option(value),
         )
 
@@ -1890,19 +1978,19 @@ class CamoufoxDriver:
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        if pixels <= 0:
-            raise ValueError("scroll pixels must be positive")
         page = self._page(tab_id)
         delta_x, delta_y = _scroll_delta(direction, pixels)
         if target is None:
+            x, y = await _page_scroll_point(page, delta_x, delta_y)
             mark_visible_input()
+            await page.mouse.move(x, y)
             await page.mouse.wheel(delta_x, delta_y)
             return
         await self._run_element_input(
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(element, "visible", "stable"),
+            lambda element: _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES),
             lambda element: _wheel_over_element(page, element, delta_x, delta_y),
         )
 

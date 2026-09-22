@@ -2,11 +2,13 @@
 
 One broker process owns one headed persistent Camoufox context in-process
 through the official ``camoufox`` package and its Playwright transport. This
-module implements the driver's core scope only: the headed persistent-context
-lifecycle, the persisted identity, navigation and history, tab creation,
-closure, and disposition, popup and openerless page events, and shutdown or
-recovery. Rendered reads, snapshots, semantic lookup, waits, inspection, and
-input actions are outside this core implementation.
+module implements the driver's lifecycle core (headed persistent-context
+startup, the persisted identity, navigation and history, tab creation,
+closure, and disposition, popup and openerless page events, shutdown and
+recovery) plus its observation surface: rendered reads, accessibility
+snapshots with exact private element targets, scoped observations with
+detachment handling, semantic lookup, waits, and inspections. Input actions
+remain outside this implementation.
 
 The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
 browser build ``152.0.4-beta.30``. The Python package pins live in the
@@ -15,6 +17,22 @@ transport verifies the distributions, and the driver verifies the build from
 ``browser_dir/version.json`` before every launch. Engine objects, selectors,
 Juggler IDs, and raw engine errors never enter protocol or broker types:
 failures surface as stable ``ProtocolError`` codes with plain details.
+
+Accessibility snapshots come from the pinned engine's own tree:
+``Page.aria_snapshot(mode="ai")`` renders the main document and its
+attached child frames as stable YAML-like lines and privately registers
+each rendered element behind an engine ``aria-ref`` selector. The driver
+parses that text into the public snapshot format and resolves engine refs
+to exact private element handles, so nothing is written into page DOM
+state. Semantic lookup runs the engine's ``get_by_role``,
+``get_by_label``, and ``get_by_text`` locators on the main document and
+every attached child frame, then orders all matches into document order
+against the refs of one page AI accessibility snapshot. Role lookup keeps
+the case-insensitive, whitespace-normalized full-string name match; label
+lookup is a case-insensitive substring over the engine label association;
+text lookup is a literal, case-sensitive substring owned by the innermost
+element. Waits poll the observed condition until the deadline and
+translate expiry to the stable wait timeout.
 
 Focus rules: the driver never calls ``bring_to_front``. The one permitted
 focus change is the headed window activation intrinsic to browser startup.
@@ -28,21 +46,32 @@ import importlib.metadata
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Protocol, cast, get_args, get_type_hints
 
 from .driver import (
+    DriverAccessibilityNode,
+    DriverChildFrame,
+    DriverChildFrameSnapshot,
+    DriverElementAttributeInspection,
+    DriverElementAttributeMissing,
     DriverElementInspection,
     DriverElementMatch,
+    DriverElementTextInspection,
+    DriverElementValueInspection,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
+    DriverSnapshotDocument,
     DriverTab,
+    DriverTextChunk,
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
@@ -51,12 +80,15 @@ from .driver import (
     ScrollDirection,
     VisibleInputMarker,
 )
+from .output_bounds import normalize_rendered_text, render_page_text
 from .protocol import ProtocolError
 from .protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
+    STALE_REF,
     UNSUPPORTED_OPERATION,
+    WAIT_TIMEOUT,
 )
 
 PINNED_CAMOUFOX_VERSION = "0.5.6"
@@ -101,8 +133,52 @@ class CamoufoxLaunch:
     identity: Mapping[str, object]
 
 
+@dataclass(frozen=True)
+class _CamoufoxTarget:
+    """Exact engine element and its engine ref, kept behind one broker ref."""
+
+    element: CamoufoxElement
+    ref: str
+
+
+class CamoufoxElement(Protocol):
+    """The exact Playwright element surface retained behind broker refs."""
+
+    async def content_frame(self) -> CamoufoxFrame | None: ...
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
+
+    async def query_selector_all(self, selector: str) -> list[CamoufoxElement]: ...
+
+
+class CamoufoxLocator(Protocol):
+    """The locator operations used to address engine elements."""
+
+    async def all(self) -> Sequence[CamoufoxLocator]: ...
+
+    async def element_handle(
+        self, *, timeout: float | None = None
+    ) -> CamoufoxElement: ...
+
+
+class CamoufoxSemanticLocators(Protocol):
+    """The engine semantic-locator constructors used for lookup."""
+
+    def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
+
+    def get_by_label(self, label: str) -> CamoufoxLocator: ...
+
+    def get_by_text(self, text: str | re.Pattern[str]) -> CamoufoxLocator: ...
+
+
+class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
+    """An attached Playwright frame used for recursive observations."""
+
+    def locator(self, selector: str) -> CamoufoxLocator: ...
+
+
 class CamoufoxPage(Protocol):
-    """The Playwright page surface this driver's core scope may use."""
+    """The Playwright page surface this driver may use."""
 
     @property
     def url(self) -> str: ...
@@ -124,6 +200,16 @@ class CamoufoxPage(Protocol):
     async def reload(self, *, wait_until: str) -> object: ...
 
     async def close(self) -> None: ...
+
+    async def aria_snapshot(self, *, mode: str) -> str: ...
+
+    def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
+
+    def get_by_label(self, label: str) -> CamoufoxLocator: ...
+
+    def get_by_text(self, text: str | re.Pattern[str]) -> CamoufoxLocator: ...
+
+    def locator(self, selector: str) -> CamoufoxLocator: ...
 
 
 class CamoufoxContext(Protocol):
@@ -476,11 +562,669 @@ def _load_or_create_identity(path: Path) -> Mapping[str, object]:
 # --------------------------------------------------------------------------
 
 
+_RENDERED_PARTS_SCRIPT = r"""
+(root) => {
+  if (!root.isConnected) throw new Error('detached');
+  const frames = Array.from(root.querySelectorAll('iframe, frame'));
+  const output = [];
+  let text = '';
+  let previousBlock = false;
+
+  const isBlock = (element) => {
+    const display = getComputedStyle(element).display;
+    return display !== 'inline' && display !== 'contents';
+  };
+  const visible = (element) => {
+    const style = getComputedStyle(element);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  };
+  const append = (value, block) => {
+    if (!value) return;
+    if (text && (previousBlock || block) && !text.endsWith('\n')) text += '\n';
+    text += value;
+    previousBlock = block;
+  };
+  const flush = () => {
+    const value = text.trim();
+    if (value) output.push({ text: value });
+    text = '';
+    previousBlock = false;
+  };
+  const visit = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      append(node.textContent || '', false);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    const element = node;
+    if (!visible(element)) return;
+    if (element.matches('iframe, frame')) {
+      flush();
+      output.push({ frame: frames.indexOf(element) });
+      return;
+    }
+    if (!element.querySelector('iframe, frame')) {
+      append(element.innerText, isBlock(element));
+      return;
+    }
+    const block = isBlock(element);
+    if (block && text && !text.endsWith('\n')) text += '\n';
+    for (const child of element.childNodes) visit(child);
+    if (block && text && !text.endsWith('\n')) text += '\n';
+    previousBlock = block;
+  };
+
+  for (const child of root.childNodes) visit(child);
+  flush();
+  return output;
+}
+"""
+
+
+_VISIBILITY_SCRIPT = r"""
+(element) => {
+  if (!element.isConnected) throw new Error('detached');
+  const style = getComputedStyle(element);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  return element.getClientRects().length > 0;
+}
+"""
+
+# ARIA role classification used for public ref eligibility and interactive
+# filtering. Both mirror the broker's public ref rules; the roles come from
+# the engine's own accessibility tree, never from DOM inspection.
+_WIDGET_ROLES = frozenset(
+    {
+        "button",
+        "checkbox",
+        "combobox",
+        "link",
+        "listbox",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "option",
+        "radio",
+        "scrollbar",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "switch",
+        "tab",
+        "textbox",
+        "treeitem",
+    }
+)
+_NAMED_REF_ROLES = frozenset(
+    {
+        "article",
+        "cell",
+        "heading",
+        "listitem",
+        "navigation",
+        "region",
+    }
+)
+_LABEL_CONTROL_ROLES = frozenset(
+    {
+        "button",
+        "checkbox",
+        "combobox",
+        "listbox",
+        "meter",
+        "progressbar",
+        "radio",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "status",
+        "switch",
+        "textbox",
+    }
+)
+# Engine roles whose rendered inline text mirrors the control's current
+# value. Values never enter the public snapshot, whether sensitive or not.
+_VALUE_CARRYING_ROLES = frozenset(
+    {
+        "combobox",
+        "listbox",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "textbox",
+    }
+)
+# The engine locator vocabulary; lookups outside it match nothing.
+_ARIA_ROLES = frozenset(
+    {
+        "alert",
+        "alertdialog",
+        "application",
+        "article",
+        "banner",
+        "blockquote",
+        "button",
+        "caption",
+        "cell",
+        "checkbox",
+        "code",
+        "columnheader",
+        "combobox",
+        "complementary",
+        "contentinfo",
+        "definition",
+        "deletion",
+        "dialog",
+        "directory",
+        "document",
+        "emphasis",
+        "feed",
+        "figure",
+        "form",
+        "generic",
+        "grid",
+        "gridcell",
+        "group",
+        "heading",
+        "img",
+        "insertion",
+        "link",
+        "list",
+        "listbox",
+        "listitem",
+        "log",
+        "main",
+        "mark",
+        "marquee",
+        "math",
+        "meter",
+        "menu",
+        "menubar",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "navigation",
+        "none",
+        "note",
+        "option",
+        "paragraph",
+        "presentation",
+        "progressbar",
+        "radio",
+        "radiogroup",
+        "region",
+        "row",
+        "rowgroup",
+        "rowheader",
+        "scrollbar",
+        "search",
+        "searchbox",
+        "separator",
+        "slider",
+        "spinbutton",
+        "status",
+        "strong",
+        "subscript",
+        "superscript",
+        "switch",
+        "tab",
+        "table",
+        "tablist",
+        "tabpanel",
+        "term",
+        "textbox",
+        "time",
+        "timer",
+        "toolbar",
+        "tooltip",
+        "tree",
+        "treegrid",
+        "treeitem",
+    }
+)
+_AI_LINE_RE = re.compile(r"^( *)- (.*)$")
+_AI_NAME_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_AI_MARKER_RE = re.compile(r"\[([^\]]+)\]")
+_AI_REF_RE = re.compile(r"\[ref=([^\]]+)\]")
+_AI_YAML_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+
+
+def _invalid_snapshot() -> ProtocolError:
+    return ProtocolError(
+        BROWSER_CRASHED, "the browser returned an invalid accessibility snapshot"
+    )
+
+
+def _invalid_lookup() -> ProtocolError:
+    return ProtocolError(
+        BROWSER_CRASHED, "the browser returned an invalid semantic lookup"
+    )
+
+
+@dataclasses.dataclass
+class _AriaEntry:
+    """One parsed node of the engine's AI accessibility snapshot."""
+
+    role: str
+    name: str | None = None
+    states: tuple[str, ...] = ()
+    ref: str | None = None
+    value: str | None = None
+    children: list[_AriaEntry] = dataclasses.field(default_factory=list)
+
+
+def _yaml_unescape(value: str) -> str:
+    """Undo the engine's double-quote escaping of snapshot text values."""
+
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        body = value[1:-1]
+        out: list[str] = []
+        index = 0
+        while index < len(body):
+            char = body[index]
+            if char != "\\":
+                out.append(char)
+                index += 1
+                continue
+            escape = body[index + 1 : index + 2]
+            if escape in _AI_YAML_ESCAPES:
+                out.append(_AI_YAML_ESCAPES[escape])
+                index += 2
+            elif escape == "x":
+                out.append(chr(int(body[index + 2 : index + 4], 16)))
+                index += 4
+            elif escape == "u":
+                out.append(chr(int(body[index + 2 : index + 6], 16)))
+                index += 6
+            else:
+                raise _invalid_snapshot()
+        return "".join(out)
+    return value
+
+
+def _split_marker_line(body: str) -> tuple[str, str | None]:
+    """Split one rendered line into its YAML key and inline text value."""
+
+    escaped = False
+    in_quotes = False
+    for index, char in enumerate(body):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == '"':
+            in_quotes = not in_quotes
+        elif char == ":" and not in_quotes:
+            if index + 1 == len(body):
+                return body[:index], None
+            if body[index + 1] == " ":
+                value = body[index + 2 :]
+                return body[:index], value or None
+    return body, None
+
+
+def _states_from_markers(markers: list[str]) -> tuple[str, ...]:
+    """Keep accessibility states in engine order and drop engine metadata."""
+
+    return tuple(
+        marker
+        for marker in markers
+        if marker != "active" and not marker.startswith(("ref=", "cursor=", "box="))
+    )
+
+
+def _entry_from_key(key: str, value: str | None) -> _AriaEntry:
+    if key.startswith("'") and key.endswith("'") and len(key) >= 2:
+        key = key[1:-1].replace("''", "'")
+    role, _, rest = key.partition(" ")
+    name: str | None = None
+    name_match = _AI_NAME_RE.match(rest)
+    if name_match is not None:
+        try:
+            name = json.loads(name_match.group(0))
+        except ValueError as error:
+            raise _invalid_snapshot() from error
+        if not isinstance(name, str):
+            raise _invalid_snapshot()
+        rest = rest[name_match.end() :]
+    markers = _AI_MARKER_RE.findall(rest)
+    ref_match = _AI_REF_RE.search(rest)
+    return _AriaEntry(
+        role=role,
+        name=name,
+        states=_states_from_markers(markers),
+        ref=ref_match.group(1) if ref_match is not None else None,
+        value=None if role in _VALUE_CARRYING_ROLES else value,
+    )
+
+
+def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
+    """Parse the engine's YAML-like AI snapshot into an entry tree.
+
+    Child frames arrive spliced into the text: an ``iframe`` entry owns the
+    deeper-indented lines of its frame document, so one parse covers the
+    whole page in document order.
+    """
+
+    roots: list[_AriaEntry] = []
+    stack: list[tuple[int, _AriaEntry]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = _AI_LINE_RE.match(line)
+        if match is None:
+            raise _invalid_snapshot()
+        depth = len(match.group(1)) // 2
+        key, value = _split_marker_line(match.group(2))
+        if key.startswith("/"):
+            continue  # engine-only property line (/url, /placeholder)
+        if key == "text":
+            entry = _AriaEntry(role="text", value=_yaml_unescape(value or ""))
+        else:
+            entry = _entry_from_key(key, value)
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        if stack:
+            stack[-1][1].children.append(entry)
+        else:
+            if depth != 0:
+                raise _invalid_snapshot()
+            roots.append(entry)
+        stack.append((depth, entry))
+    return roots
+
+
+def _unwrap_anonymous_generic(
+    entries: list[_AriaEntry],
+) -> list[_AriaEntry]:
+    """Consume one anonymous generic root, as the engine renders for body."""
+
+    if len(entries) == 1 and entries[0].role == "generic" and entries[0].name is None:
+        return entries[0].children
+    return entries
+
+
+_AriaRefScope = CamoufoxPage | CamoufoxFrame
+
+
+async def _resolve_aria_ref(scope: _AriaRefScope, ref: str) -> CamoufoxElement | None:
+    """Resolve one engine snapshot ref to the exact private element."""
+
+    try:
+        return await scope.locator(f"aria-ref={ref}").element_handle(
+            timeout=_REF_RESOLVE_TIMEOUT_MS
+        )
+    except Exception:  # noqa: BLE001 - an unresolvable ref is a local miss
+        return None
+
+
+async def _attached_frame(ref: str, scope: _AriaRefScope) -> CamoufoxFrame | None:
+    """Resolve one rendered iframe entry ref to its attached frame."""
+
+    frame_element = await _resolve_aria_ref(scope, ref)
+    if frame_element is None:
+        return None
+    try:
+        return await frame_element.content_frame()
+    except Exception:  # noqa: BLE001 - one detached frame is local
+        return None
+
+
+def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
+    """Check one identity-evaluation result against expected dimensions."""
+
+    if not isinstance(value, list) or len(value) != rows:
+        return False
+    for row in value:
+        if not isinstance(row, list) or len(row) != columns:
+            return False
+        if not all(isinstance(cell, bool) for cell in row):
+            return False
+    return True
+
+
+async def _candidate_handle(located: CamoufoxLocator) -> CamoufoxElement | None:
+    """Pin one locator match to its exact element, tolerating races."""
+
+    try:
+        return await located.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
+    except Exception:  # noqa: BLE001 - one lost candidate is local
+        return None
+
+
+_INPUT_TYPE_SCRIPT = r"""
+(element) => {
+  if (!element.isConnected) throw new Error('detached');
+  if (element.tagName !== 'INPUT') return null;
+  const type = element.getAttribute('type');
+  return (type && type.trim()) ? type.trim().toLowerCase() : 'text';
+}
+"""
+
+_VALUE_SCRIPT = r"""
+(element) => {
+  if (!element.isConnected) throw new Error('detached');
+  const tag = element.tagName.toLowerCase();
+  let type = null;
+  if (tag === 'input') {
+    const raw = element.getAttribute('type');
+    type = (raw && raw.trim()) ? raw.trim().toLowerCase() : 'text';
+  }
+  if (tag === 'select') {
+    const selected = element.selectedOptions && element.selectedOptions[0];
+    return { type, value: selected ? String(selected.value) : '' };
+  }
+  if (tag === 'input' || tag === 'textarea') {
+    return { type, value: element.value == null ? '' : String(element.value) };
+  }
+  return { type, value: null };
+}
+"""
+
+_ATTRIBUTE_SCRIPT = r"""
+(element, name) => {
+  if (!element.isConnected) throw new Error('detached');
+  const tag = element.tagName.toLowerCase();
+  let type = null;
+  if (tag === 'input') {
+    const raw = element.getAttribute('type');
+    type = (raw && raw.trim()) ? raw.trim().toLowerCase() : 'text';
+  }
+  const value = element.getAttribute(name);
+  return { type, value: value === null ? null : String(value) };
+}
+"""
+
+_WAIT_POLL_SECONDS = 0.1
+_FRAME_READY_TIMEOUT_MS = 1_000
+_REF_RESOLVE_TIMEOUT_MS = 1_000
+
+
 def _not_yet_supported() -> ProtocolError:
     return ProtocolError(
         UNSUPPORTED_OPERATION,
         "this operation is not implemented by the Camoufox driver yet",
     )
+
+
+@dataclasses.dataclass
+class _PendingAriaNode:
+    """One parsed snapshot entry whose children are still being converted."""
+
+    entry: _AriaEntry
+    scope: _AriaRefScope
+    children: list[object] = dataclasses.field(default_factory=list)
+    result: DriverAccessibilityNode | None = None
+
+
+class _AiSnapshotConverter:
+    """Convert one parsed engine AI snapshot into driver dataclasses.
+
+    The conversion is iterative so arbitrarily deep page trees cannot
+    exhaust the Python stack. Interactive filtering promotes the surviving
+    descendants of dropped non-interactive nodes into their place. Element
+    targets resolve through engine ``aria-ref`` selectors scoped to the
+    frame whose document rendered the entry.
+    """
+
+    def __init__(self, page: CamoufoxPage, *, interactive_only: bool) -> None:
+        self._page = page
+        self._interactive_only = interactive_only
+
+    async def document_parts(
+        self,
+        roots: list[_AriaEntry],
+        scope: _AriaRefScope,
+    ) -> tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]:
+        top: list[object] = []
+        pending: list[_PendingAriaNode] = []
+        stack: list[tuple[_AriaEntry, list[object], _AriaRefScope]] = [
+            (entry, top, scope) for entry in reversed(roots)
+        ]
+        while stack:
+            entry, sink, entry_scope = stack.pop()
+            if entry.role == "text":
+                sink.append(DriverAccessibilityNode(role="text", name=entry.value))
+                continue
+            if entry.role == "iframe":
+                sink.append(await self._frame_part(entry, entry_scope))
+                continue
+            node = _PendingAriaNode(entry, entry_scope)
+            sink.append(node)
+            pending.append(node)
+            for child in reversed(entry.children):
+                stack.append((child, node.children, entry_scope))
+        for node in reversed(pending):
+            node.result = await self._assemble(node)
+        return tuple(self._filtered(top))
+
+    async def scoped_parts(
+        self, target: _CamoufoxTarget
+    ) -> tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]:
+        """Re-render one stored engine ref's subtree from a fresh snapshot.
+
+        The engine reuses an element's ref while its role and name stay
+        stable, so a ref missing from the fresh snapshot means the element
+        changed identity: the stored target is detached.
+        """
+
+        text = await self._page.aria_snapshot(mode="ai")
+        found = await self._find_scoped_root(
+            _parse_ai_snapshot(text), target.ref, self._page
+        )
+        if found is None:
+            raise ProtocolError(STALE_REF, "element is detached")
+        entry, scope = found
+        return await self.document_parts([entry], scope)
+
+    async def _find_scoped_root(
+        self,
+        roots: list[_AriaEntry],
+        ref: str,
+        scope: _AriaRefScope,
+    ) -> tuple[_AriaEntry, _AriaRefScope] | None:
+        stack: list[tuple[_AriaEntry, _AriaRefScope]] = [
+            (entry, scope) for entry in reversed(roots)
+        ]
+        while stack:
+            entry, entry_scope = stack.pop()
+            if entry.ref == ref:
+                return entry, entry_scope
+            if entry.role == "iframe":
+                if entry.ref is None or not entry.children:
+                    continue
+                frame = await _attached_frame(entry.ref, entry_scope)
+                if frame is None:
+                    continue
+                stack.extend(
+                    (child, frame)
+                    for child in reversed(_unwrap_anonymous_generic(entry.children))
+                )
+                continue
+            stack.extend((child, entry_scope) for child in reversed(entry.children))
+        return None
+
+    async def _frame_part(
+        self, entry: _AriaEntry, scope: _AriaRefScope
+    ) -> DriverChildFrameSnapshot:
+        if entry.ref is None:
+            raise _invalid_snapshot()
+        if entry.children:
+            frame = await _attached_frame(entry.ref, scope)
+            if frame is None:
+                raise _invalid_snapshot()
+            document = DriverSnapshotDocument(
+                await self.document_parts(
+                    _unwrap_anonymous_generic(entry.children), frame
+                )
+            )
+            return DriverChildFrameSnapshot(document)
+        # No spliced content: distinguish an attached empty frame from an
+        # unavailable one by whether the engine still knows the ref.
+        if await _attached_frame(entry.ref, scope) is None:
+            return DriverChildFrameSnapshot(None)
+        return DriverChildFrameSnapshot(DriverSnapshotDocument(()))
+
+    async def _assemble(self, node: _PendingAriaNode) -> DriverAccessibilityNode | None:
+        entry = node.entry
+        target: object | None = None
+        if self._needs_target(entry):
+            if entry.ref is not None:
+                element = await _resolve_aria_ref(node.scope, entry.ref)
+                if element is not None:
+                    target = _CamoufoxTarget(element, entry.ref)
+            if target is None:
+                raise _invalid_snapshot()
+        children = list(self._filtered(node.children))
+        if entry.value is not None and not self._interactive_only:
+            # The engine renders one text run as an inline value; keep it as
+            # the node's rendered text. Control values never reach this point.
+            children.append(DriverAccessibilityNode(role="text", name=entry.value))
+        return DriverAccessibilityNode(
+            role=entry.role,
+            name=entry.name,
+            states=entry.states,
+            target=target,
+            interactive=entry.role in _WIDGET_ROLES,
+            children=tuple(children),
+        )
+
+    @staticmethod
+    def _needs_target(entry: _AriaEntry) -> bool:
+        return entry.role in _WIDGET_ROLES or (
+            entry.name is not None and entry.role in _NAMED_REF_ROLES
+        )
+
+    def _filtered(
+        self, children: list[object]
+    ) -> list[DriverAccessibilityNode | DriverChildFrameSnapshot]:
+        kept: list[DriverAccessibilityNode | DriverChildFrameSnapshot] = []
+        for child in children:
+            if isinstance(child, DriverChildFrameSnapshot):
+                kept.append(child)
+                continue
+            if isinstance(child, DriverAccessibilityNode):
+                # Text entries arrive already final and are never interactive.
+                if not self._interactive_only:
+                    kept.append(child)
+                continue
+            assert isinstance(child, _PendingAriaNode)
+            result = child.result
+            if result is None or (self._interactive_only and not result.interactive):
+                kept.extend(self._filtered(child.children))
+            else:
+                kept.append(result)
+        return kept
 
 
 class CamoufoxDriver:
@@ -710,7 +1454,7 @@ class CamoufoxDriver:
                 BROWSER_CRASHED, "closing the workspace's browser tabs failed"
             ) from failure
 
-    # -- outside the core scope ---------------------------------------
+    # -- observations --------------------------------------------------
 
     async def wait_for_element(
         self,
@@ -720,20 +1464,64 @@ class CamoufoxDriver:
         state: ElementWaitState,
         timeout_ms: int,
     ) -> None:
-        raise _not_yet_supported()
+        element = self._scoped_element(target)
+
+        async def visible() -> bool:
+            try:
+                result = await element.evaluate(_VISIBILITY_SCRIPT)
+            except Exception as error:
+                raise ProtocolError(STALE_REF, "element is detached") from error
+            if result is True:
+                return state is ElementWaitState.VISIBLE
+            if result is False:
+                return state is ElementWaitState.HIDDEN
+            raise ProtocolError(
+                BROWSER_CRASHED,
+                "the browser returned an invalid element state",
+            )
+
+        await self._wait_until(timeout_ms, "element", visible)
 
     async def wait_for_url(
         self, tab_id: str, url_glob: str, *, timeout_ms: int
     ) -> None:
-        raise _not_yet_supported()
+        page = self._page(tab_id)
+
+        def url_matches() -> bool:
+            return fnmatchcase(page.url, url_glob)
+
+        await self._wait_until(timeout_ms, "URL", url_matches)
 
     async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
-        raise _not_yet_supported()
+        async def text_present() -> bool:
+            rendered = await self.read_rendered_text(tab_id)
+            page_text = normalize_rendered_text(render_page_text(rendered))
+            return text in page_text
+
+        await self._wait_until(timeout_ms, "text", text_present)
 
     async def read_rendered_text(
         self, tab_id: str, *, target: object | None = None
     ) -> DriverRenderedText:
-        raise _not_yet_supported()
+        page = self._page(tab_id)
+        if target is not None:
+            if not isinstance(target, _CamoufoxTarget):
+                raise ProtocolError(STALE_REF, "element is detached")
+            try:
+                return await self._read_rendered_root(target.element)
+            except ProtocolError:
+                raise
+            except Exception as error:
+                raise ProtocolError(STALE_REF, "element is detached") from error
+        try:
+            root = await page.locator("body").element_handle()
+            return await self._read_rendered_root(root)
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(
+                BROWSER_CRASHED, "rendered page text could not be read"
+            ) from error
 
     async def inspect_element(
         self,
@@ -743,7 +1531,38 @@ class CamoufoxDriver:
         kind: ElementInspectionKind,
         attribute_name: str | None = None,
     ) -> DriverElementInspection:
-        raise _not_yet_supported()
+        element = self._scoped_element(target)
+        if kind is ElementInspectionKind.ATTRIBUTE and attribute_name is None:
+            raise RuntimeError("attribute inspection requires a name")
+        try:
+            if kind is ElementInspectionKind.TEXT:
+                input_type = self._input_type(
+                    await element.evaluate(_INPUT_TYPE_SCRIPT)
+                )
+                return DriverElementTextInspection(
+                    input_type=input_type,
+                    rendered_text=await self._read_rendered_root(element),
+                )
+            if kind is ElementInspectionKind.VALUE:
+                input_type, value = self._inspection_payload(
+                    await element.evaluate(_VALUE_SCRIPT)
+                )
+                if not isinstance(value, str):
+                    raise ProtocolError(
+                        NOT_FOUND, "the observed element has no current value"
+                    )
+                return DriverElementValueInspection(input_type=input_type, value=value)
+            assert attribute_name is not None
+            input_type, value = self._inspection_payload(
+                await element.evaluate(_ATTRIBUTE_SCRIPT, attribute_name)
+            )
+            if not isinstance(value, str):
+                return DriverElementAttributeMissing(input_type=input_type)
+            return DriverElementAttributeInspection(input_type=input_type, value=value)
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(STALE_REF, "element is detached") from error
 
     async def snapshot(
         self,
@@ -752,7 +1571,34 @@ class CamoufoxDriver:
         interactive_only: bool,
         target: object | None = None,
     ) -> DriverPageSnapshot:
-        raise _not_yet_supported()
+        page = self._page(tab_id)
+        if target is not None:
+            if not isinstance(target, _CamoufoxTarget):
+                raise ProtocolError(STALE_REF, "element is detached")
+            converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
+            try:
+                parts = await converter.scoped_parts(target)
+                document = DriverSnapshotDocument(parts)
+                return DriverPageSnapshot(url=page.url, document=document)
+            except ProtocolError:
+                raise
+            except Exception as error:
+                raise ProtocolError(STALE_REF, "element is detached") from error
+        converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
+        try:
+            text = await page.aria_snapshot(mode="ai")
+            roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
+            parts = await converter.document_parts(roots, page)
+            document = DriverSnapshotDocument(
+                (DriverAccessibilityNode(role="document", children=parts),)
+            )
+            return DriverPageSnapshot(url=page.url, document=document)
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(
+                BROWSER_CRASHED, "accessibility snapshot could not be read"
+            ) from error
 
     async def click(
         self,
@@ -844,17 +1690,255 @@ class CamoufoxDriver:
     async def find_by_role(
         self, tab_id: str, role: str, *, name: str | None = None
     ) -> tuple[DriverElementMatch, ...]:
-        raise _not_yet_supported()
+        wanted_role = " ".join(role.split()).lower()
+        if wanted_role not in _ARIA_ROLES:
+            return ()
+        wanted_name = None if name is None else " ".join(name.split()).lower()
+
+        def matches(entry: _AriaEntry) -> bool:
+            if entry.role != wanted_role:
+                return False
+            if wanted_name is None:
+                return True
+            return entry.name is not None and entry.name.lower() == wanted_name
+
+        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
+            if wanted_name is None:
+                return (scope.get_by_role(wanted_role),)
+            return (scope.get_by_role(wanted_role, name=wanted_name),)
+
+        return await self._find(tab_id, matches, locators)
 
     async def find_by_label(
         self, tab_id: str, label: str
     ) -> tuple[DriverElementMatch, ...]:
-        raise _not_yet_supported()
+        def matches(entry: _AriaEntry) -> bool:
+            return entry.role in _LABEL_CONTROL_ROLES
+
+        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
+            return (scope.get_by_label(label),)
+
+        return await self._find(tab_id, matches, locators)
 
     async def find_by_text(
         self, tab_id: str, text: str
     ) -> tuple[DriverElementMatch, ...]:
-        raise _not_yet_supported()
+        pattern = re.compile(re.escape(text))
+
+        def matches(entry: _AriaEntry) -> bool:
+            return entry.role != "generic"
+
+        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
+            return (scope.get_by_text(pattern),)
+
+        return await self._find(tab_id, matches, locators)
+
+    # -- observation plumbing ----------------------------------------
+
+    async def _find(
+        self,
+        tab_id: str,
+        matches: Callable[[_AriaEntry], bool],
+        locators: Callable[[_AriaRefScope], Sequence[CamoufoxLocator]],
+    ) -> tuple[DriverElementMatch, ...]:
+        """Order engine locator matches into document order.
+
+        One page AI accessibility snapshot supplies the document order and
+        the per-element engine refs. Candidates come from the engine's own
+        semantic locators run on the main document and every attached child
+        frame; one identity evaluation per scope pins each candidate to its
+        snapshot entry, and candidates without entries are invisible to
+        accessibility and dropped.
+        """
+
+        page = self._page(tab_id)
+        try:
+            text = await page.aria_snapshot(mode="ai")
+            roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
+            scoped_entries, scopes, ordered_entries = await self._collect_entries(
+                roots, page, matches
+            )
+            found_by_ref: dict[str, DriverElementMatch] = {}
+            for scope in scopes:
+                entries = scoped_entries.get(scope, [])
+                if not entries:
+                    continue
+                for found in await self._match_scope(scope, entries, locators):
+                    target = found.target
+                    assert isinstance(target, _CamoufoxTarget)
+                    found_by_ref[target.ref] = found
+            return tuple(
+                found_by_ref[entry.ref]
+                for _, entry in ordered_entries
+                if entry.ref in found_by_ref
+            )
+        except ProtocolError:
+            raise
+        except Exception as error:
+            raise ProtocolError(BROWSER_CRASHED, "semantic lookup failed") from error
+
+    async def _collect_entries(
+        self,
+        roots: list[_AriaEntry],
+        page: CamoufoxPage,
+        matches: Callable[[_AriaEntry], bool],
+    ) -> tuple[
+        dict[_AriaRefScope, list[_AriaEntry]],
+        list[_AriaRefScope],
+        list[tuple[_AriaRefScope, _AriaEntry]],
+    ]:
+        """Walk one parsed snapshot and retain cross-frame document order."""
+
+        grouped: dict[_AriaRefScope, list[_AriaEntry]] = {}
+        scopes: list[_AriaRefScope] = []
+        ordered: list[tuple[_AriaRefScope, _AriaEntry]] = []
+        stack: list[tuple[_AriaEntry, _AriaRefScope]] = [
+            (entry, page) for entry in reversed(roots)
+        ]
+        while stack:
+            entry, scope = stack.pop()
+            if entry.role == "iframe":
+                if entry.ref is None or not entry.children:
+                    continue
+                frame = await _attached_frame(entry.ref, scope)
+                if frame is None:
+                    continue
+                if frame not in grouped:
+                    scopes.append(frame)
+                    grouped[frame] = []
+                stack.extend(
+                    (child, frame)
+                    for child in reversed(_unwrap_anonymous_generic(entry.children))
+                )
+                continue
+            if entry.role != "text" and entry.ref is not None and matches(entry):
+                if scope not in grouped:
+                    scopes.append(scope)
+                    grouped[scope] = []
+                grouped[scope].append(entry)
+                ordered.append((scope, entry))
+            stack.extend((child, scope) for child in reversed(entry.children))
+        return grouped, scopes, ordered
+
+    async def _match_scope(
+        self,
+        scope: _AriaRefScope,
+        entries: list[_AriaEntry],
+        locators: Callable[[_AriaRefScope], Sequence[CamoufoxLocator]],
+    ) -> list[DriverElementMatch]:
+        entry_pairs: list[tuple[_AriaEntry, CamoufoxElement]] = []
+        for entry in entries:
+            ref = entry.ref
+            assert ref is not None
+            handle = await _resolve_aria_ref(scope, ref)
+            if handle is not None:
+                entry_pairs.append((entry, handle))
+        candidates: list[CamoufoxElement] = []
+        for locator in locators(scope):
+            for located in await locator.all():
+                candidate = await _candidate_handle(located)
+                if candidate is not None:
+                    candidates.append(candidate)
+        if not entry_pairs or not candidates:
+            return []
+        handles = [handle for _, handle in entry_pairs]
+        matrix = await handles[0].evaluate(
+            "(probe, both) => both.entries.map("
+            "(entry) => both.candidates.map((candidate) => candidate === entry))",
+            {"entries": handles, "candidates": candidates},
+        )
+        if not _is_bool_matrix(matrix, len(handles), len(candidates)):
+            raise _invalid_lookup()
+        rows = cast("list[list[bool]]", matrix)
+        found: list[DriverElementMatch] = []
+        for (entry, _), row in zip(entry_pairs, rows):
+            for equal, candidate in zip(row, candidates):
+                if equal:
+                    found.append(
+                        DriverElementMatch(
+                            role=entry.role,
+                            name=entry.name,
+                            target=_CamoufoxTarget(candidate, cast("str", entry.ref)),
+                        )
+                    )
+                    break
+        return found
+
+    @staticmethod
+    def _input_type(result: object) -> str | None:
+        if result is None:
+            return None
+        if isinstance(result, str):
+            return result
+        raise ProtocolError(
+            BROWSER_CRASHED, "the browser returned an invalid element inspection"
+        )
+
+    @staticmethod
+    def _inspection_payload(result: object) -> tuple[str | None, object | None]:
+        invalid = ProtocolError(
+            BROWSER_CRASHED, "the browser returned an invalid element inspection"
+        )
+        if not isinstance(result, Mapping):
+            raise invalid
+        input_type = result.get("type")
+        if input_type is not None and not isinstance(input_type, str):
+            raise invalid
+        return input_type, result.get("value")
+
+    def _scoped_element(self, target: object) -> CamoufoxElement:
+        """Return the exact engine element behind a broker ref target."""
+
+        if not isinstance(target, _CamoufoxTarget):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return target.element
+
+    async def _wait_until(
+        self, timeout_ms: int, description: str, condition: Callable[[], object]
+    ) -> None:
+        """Poll one observation condition until it holds or the deadline passes."""
+
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_ms / 1000
+        while True:
+            result = condition()
+            if asyncio.iscoroutine(result):
+                result = await result
+            if result is True:
+                return
+            if loop.time() >= deadline:
+                raise ProtocolError(WAIT_TIMEOUT, f"{description} wait timed out")
+            await asyncio.sleep(_WAIT_POLL_SECONDS)
+
+    async def _read_rendered_root(self, root: CamoufoxElement) -> DriverRenderedText:
+        raw_parts = await root.evaluate(_RENDERED_PARTS_SCRIPT)
+        frame_elements = await root.query_selector_all("iframe, frame")
+        if not isinstance(raw_parts, list):
+            raise TypeError("browser returned invalid rendered text")
+        parts: list[DriverTextChunk | DriverChildFrame] = []
+        for raw in raw_parts:
+            if not isinstance(raw, Mapping):
+                raise TypeError("browser returned invalid rendered text part")
+            text = raw.get("text")
+            if isinstance(text, str):
+                parts.append(DriverTextChunk(text))
+                continue
+            frame_index = raw.get("frame")
+            if isinstance(frame_index, bool) or not isinstance(frame_index, int):
+                raise TypeError("browser returned invalid frame position")
+            document: DriverRenderedText | None = None
+            if 0 <= frame_index < len(frame_elements):
+                try:
+                    frame = await frame_elements[frame_index].content_frame()
+                    if frame is not None:
+                        frame_root = await frame.locator("body").element_handle(
+                            timeout=1_000
+                        )
+                        document = await self._read_rendered_root(frame_root)
+                except Exception:  # noqa: BLE001 - one unavailable frame is local
+                    document = None
+            parts.append(DriverChildFrame(document))
+        return DriverRenderedText(tuple(parts))
 
     # -- page plumbing ------------------------------------------------
 

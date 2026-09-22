@@ -30,7 +30,12 @@ from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     CamoufoxLaunch,
 )
-from live_web.driver import DriverPageOpened, HistoryDirection, LoadState
+from live_web.driver import (
+    DriverPageOpened,
+    HistoryDirection,
+    LoadState,
+    ScrollDirection,
+)
 from live_web.protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 
 # --------------------------------------------------------------------------
@@ -1070,14 +1075,32 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = await self.started_driver(root, transport)
             tab = await driver.create_tab()
+            marker = lambda: None
 
             for call in (
-                driver.snapshot(tab.tab_id, interactive_only=False),
-                driver.click(
-                    tab.tab_id, target=object(), mark_visible_input=lambda: None
+                driver.click(tab.tab_id, target=object(), mark_visible_input=marker),
+                driver.hover(tab.tab_id, target=object(), mark_visible_input=marker),
+                driver.check(tab.tab_id, target=object(), mark_visible_input=marker),
+                driver.uncheck(tab.tab_id, target=object(), mark_visible_input=marker),
+                driver.fill(
+                    tab.tab_id, "text", target=object(), mark_visible_input=marker
                 ),
-                driver.read_rendered_text(tab.tab_id),
-                driver.find_by_text(tab.tab_id, "anything"),
+                driver.type_text(
+                    tab.tab_id, "text", target=object(), mark_visible_input=marker
+                ),
+                driver.press(
+                    tab.tab_id, "Enter", target=object(), mark_visible_input=marker
+                ),
+                driver.select(
+                    tab.tab_id, "value", target=object(), mark_visible_input=marker
+                ),
+                driver.scroll(
+                    tab.tab_id,
+                    ScrollDirection.DOWN,
+                    100,
+                    target=None,
+                    mark_visible_input=marker,
+                ),
             ):
                 with self.assertRaises(camoufox_driver.ProtocolError) as caught:
                     await call

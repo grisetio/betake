@@ -49,10 +49,10 @@ $ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run camoufox path)"
 
 The browser downloads to the camoufox-managed cache directory. Production wiring passes that directory to `CamoufoxDriverConfig.browser_dir` and supplies a separate `profile_dir`; the driver does not read environment variables. Browser builds and profiles are runtime data and stay outside the repository.
 
-The opt-in smoke-test harness reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises the public broker and CLI contract against the real headed browser:
+The opt-in browser suite reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises lifecycle and observations through the public broker and CLI contract against the real headed browser:
 
 ```console
-$ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke
+$ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke tests.test_camoufox_observations
 ```
 
 Without `LIVE_WEB_CAMOUFOX_SMOKE=1` the suite stays browser-free.

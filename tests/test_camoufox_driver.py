@@ -34,7 +34,6 @@ from live_web.driver import (
     DriverPageOpened,
     HistoryDirection,
     LoadState,
-    ScrollDirection,
 )
 from live_web.protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 
@@ -1068,43 +1067,6 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("already closed", caught.exception.detail)
             # Every requested tab still got its close attempt.
             self.assertEqual(2, sum(1 for p in pages if ("close",) in p.calls))
-
-    async def test_unimplemented_operations_fail_with_a_stable_code(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            transport = FakeTransport()
-            driver = await self.started_driver(root, transport)
-            tab = await driver.create_tab()
-            marker = lambda: None
-
-            for call in (
-                driver.click(tab.tab_id, target=object(), mark_visible_input=marker),
-                driver.hover(tab.tab_id, target=object(), mark_visible_input=marker),
-                driver.check(tab.tab_id, target=object(), mark_visible_input=marker),
-                driver.uncheck(tab.tab_id, target=object(), mark_visible_input=marker),
-                driver.fill(
-                    tab.tab_id, "text", target=object(), mark_visible_input=marker
-                ),
-                driver.type_text(
-                    tab.tab_id, "text", target=object(), mark_visible_input=marker
-                ),
-                driver.press(
-                    tab.tab_id, "Enter", target=object(), mark_visible_input=marker
-                ),
-                driver.select(
-                    tab.tab_id, "value", target=object(), mark_visible_input=marker
-                ),
-                driver.scroll(
-                    tab.tab_id,
-                    ScrollDirection.DOWN,
-                    100,
-                    target=None,
-                    mark_visible_input=marker,
-                ),
-            ):
-                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
-                    await call
-                self.assertEqual("unsupported_operation", caught.exception.code)
 
 
 class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):

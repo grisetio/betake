@@ -1,0 +1,363 @@
+"""Browser-free tests for Camoufox input actions."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import cast
+
+from live_web import camoufox_driver
+from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.driver import ScrollDirection
+from live_web.protocol import ProtocolError
+
+
+class FakeMouse:
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        self.events = events
+
+    async def move(self, x: float, y: float) -> None:
+        self.events.append(("move", x, y))
+
+    async def wheel(self, delta_x: float, delta_y: float) -> None:
+        self.events.append(("wheel", delta_x, delta_y))
+
+
+class FakePage:
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        self.url = "https://example.test/"
+        self.mouse = FakeMouse(events)
+
+    def is_closed(self) -> bool:
+        return False
+
+    def on(self, event: str, handler: object) -> None:
+        pass
+
+    async def aria_snapshot(self, *, mode: str) -> str:
+        raise AssertionError("an input action must not take a snapshot")
+
+
+class FakeElement:
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        self.events = events
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.events.append(("evaluate",))
+        return True
+
+    async def click(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None:
+        self.events.append(("click", trial))
+
+    async def hover(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None:
+        self.events.append(("hover", trial))
+
+    async def check(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None:
+        self.events.append(("check", trial))
+
+    async def uncheck(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None:
+        self.events.append(("uncheck", trial))
+
+    async def wait_for_element_state(
+        self, state: str, *, timeout: float | None = None
+    ) -> None:
+        self.events.append(("wait", state))
+
+    async def fill(self, value: str, *, timeout: float | None = None) -> None:
+        self.events.append(("fill", value))
+
+    async def type(self, text: str, *, timeout: float | None = None) -> None:
+        self.events.append(("type", text))
+
+    async def press(self, key: str, *, timeout: float | None = None) -> None:
+        self.events.append(("press", key))
+
+    async def select_option(
+        self, value: str, *, timeout: float | None = None
+    ) -> list[str]:
+        self.events.append(("select", value))
+        return [value]
+
+
+class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
+    def driver_with_target(
+        self, element: FakeElement
+    ) -> tuple[CamoufoxDriver, str, object]:
+        root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=root / "browser",
+            )
+        )
+        tab_id = driver._register(
+            cast("camoufox_driver.CamoufoxPage", FakePage(element.events))
+        )
+        target = camoufox_driver._CamoufoxTarget(
+            cast("camoufox_driver.CamoufoxElement", element), "target"
+        )
+        return driver, tab_id, target
+
+    async def test_click_waits_for_actionability_before_marking_input(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.click(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [("click", True), ("mark",), ("click", None)],
+            events,
+        )
+
+    async def test_hover_waits_for_actionability_before_marking_input(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.hover(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [("hover", True), ("mark",), ("hover", None)],
+            events,
+        )
+
+    async def test_checking_waits_for_actionability_before_marking_input(self) -> None:
+        for method_name in ("check", "uncheck"):
+            with self.subTest(method=method_name):
+                events: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                driver, tab_id, target = self.driver_with_target(element)
+
+                method = getattr(driver, method_name)
+                await method(
+                    tab_id,
+                    target=target,
+                    mark_visible_input=lambda events=events: events.append(("mark",)),
+                )
+
+                self.assertEqual(
+                    [(method_name, True), ("mark",), (method_name, None)],
+                    events,
+                )
+
+    async def test_fill_waits_until_editable_before_replacing_the_value(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.fill(
+            tab_id,
+            "replacement",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("wait", "editable"),
+                ("mark",),
+                ("fill", "replacement"),
+            ],
+            events,
+        )
+
+    async def test_type_moves_to_the_end_before_appending_text(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.type_text(
+            tab_id,
+            " appended",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("wait", "editable"),
+                ("mark",),
+                (
+                    "press",
+                    "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End",
+                ),
+                ("type", " appended"),
+            ],
+            events,
+        )
+
+    async def test_press_waits_until_enabled_before_sending_the_key(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.press(
+            tab_id,
+            "Enter",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("mark",),
+                ("press", "Enter"),
+            ],
+            events,
+        )
+
+    async def test_select_waits_until_enabled_before_choosing_the_value(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.select(
+            tab_id,
+            "option-2",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("mark",),
+                ("select", "option-2"),
+            ],
+            events,
+        )
+
+    async def test_page_scroll_maps_positive_pixels_to_signed_wheel_deltas(
+        self,
+    ) -> None:
+        cases = (
+            (ScrollDirection.UP, (0, -125)),
+            (ScrollDirection.DOWN, (0, 125)),
+            (ScrollDirection.LEFT, (-125, 0)),
+            (ScrollDirection.RIGHT, (125, 0)),
+        )
+        for direction, delta in cases:
+            with self.subTest(direction=direction):
+                events: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                driver, tab_id, _ = self.driver_with_target(element)
+
+                await driver.scroll(
+                    tab_id,
+                    direction,
+                    125,
+                    mark_visible_input=lambda events=events: events.append(("mark",)),
+                )
+
+                self.assertEqual(
+                    [("mark",), ("wheel", *delta)],
+                    events,
+                )
+
+    async def test_element_scroll_waits_then_wheels_over_the_target(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.scroll(
+            tab_id,
+            ScrollDirection.DOWN,
+            80,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "stable"),
+                ("mark",),
+                ("hover", None),
+                ("wheel", 0, 80),
+            ],
+            events,
+        )
+
+    async def test_detached_actionability_failure_is_stale_before_input(self) -> None:
+        class DetachedElement(FakeElement):
+            async def click(
+                self, *, timeout: float | None = None, trial: bool | None = None
+            ) -> None:
+                self.events.append(("click", trial))
+                raise RuntimeError("private engine diagnostic")
+
+            async def evaluate(
+                self, expression: str, arg: object | None = None
+            ) -> object:
+                self.events.append(("connected",))
+                return False
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(DetachedElement(events))
+
+        with self.assertRaises(ProtocolError) as caught:
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual("stale_ref", caught.exception.code)
+        self.assertNotIn("private engine diagnostic", caught.exception.detail)
+        self.assertEqual([("click", True), ("connected",)], events)
+
+    async def test_started_engine_failure_remains_untyped_for_broker_translation(
+        self,
+    ) -> None:
+        class FailingElement(FakeElement):
+            async def click(
+                self, *, timeout: float | None = None, trial: bool | None = None
+            ) -> None:
+                self.events.append(("click", trial))
+                if not trial:
+                    raise RuntimeError("private engine diagnostic")
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(FailingElement(events))
+
+        with self.assertRaisesRegex(RuntimeError, "private engine diagnostic"):
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual(
+            [("click", True), ("mark",), ("click", None), ("evaluate",)],
+            events,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,10 +1,10 @@
 """Shared harness for the opt-in live Camoufox suites.
 
 Holds the local fixture-page server, the opt-in environment constants, and
-the broker and CLI setup methods shared by ``tests.test_camoufox_smoke``
-and ``tests.test_camoufox_observations`` so the live suites cannot drift
-apart. The suites stay browser-free unless ``LIVE_WEB_CAMOUFOX_SMOKE`` is
-set to ``1``; each suite keeps its own skip decorator.
+the broker and CLI setup methods shared by the live Camoufox suites so their
+setup cannot drift apart. The suites stay browser-free unless
+``LIVE_WEB_CAMOUFOX_SMOKE`` is set to ``1``; each suite keeps its own skip
+decorator.
 """
 
 from __future__ import annotations
@@ -41,9 +41,10 @@ class FixturePages:
     ``rich.html`` carries the semantic structures exercised by the
     observation suite: landmarks, headings, labeled controls, lists,
     article, table, an attached child frame, and a frameset frame whose
-    nested frame stays empty. ``markers.html`` is a minimal page used to
-    prove observations leave no DOM state behind. ``delayed.html`` flips
-    its text shortly after load for wait tests.
+    nested frame stays empty. ``actions.html`` records input effects and
+    provides page and element scroll ranges. ``markers.html`` is a minimal
+    page used to prove observations leave no DOM state behind. ``delayed.html``
+    flips its text shortly after load for wait tests.
     """
 
     def __init__(self, root: Path) -> None:
@@ -110,6 +111,67 @@ class FixturePages:
             "}, 300);</script></body></html>",
             encoding="utf-8",
         )
+        (pages / "actions.html").write_text(
+            "<html><head><title>Fixture Actions</title>"
+            "<style>"
+            "body{width:1800px;height:1800px;margin:0;padding:20px}"
+            "#pane{width:240px;height:180px;overflow:scroll}"
+            "#pane-content{width:800px;height:700px}"
+            "#page-status{position:fixed;right:10px;top:10px}"
+            "</style></head><body>"
+            '<p id="ready">actions ready</p>'
+            '<button id="click" type="button">Click target</button>'
+            '<button id="hover" type="button">Hover target</button>'
+            '<label><input id="toggle" type="checkbox"> Toggle</label>'
+            '<label for="fill">Fill input</label>'
+            '<input id="fill" value="seed">'
+            '<label for="type">Type input</label>'
+            '<input id="type" value="start">'
+            '<label for="press">Press input</label>'
+            '<input id="press">'
+            '<label for="choice">Choice</label>'
+            '<select id="choice"><option value="one">One</option>'
+            '<option value="two">Two</option></select>'
+            '<div id="pane" role="region" aria-label="Scroll pane" tabindex="0">'
+            '<div id="pane-content">pane content</div></div>'
+            '<p id="action-status">idle</p><p id="pane-status">pane-idle</p>'
+            '<p id="page-status">page-idle</p>'
+            "<script>"
+            "const actionStatus=document.getElementById('action-status');"
+            "document.getElementById('click').addEventListener('click',()=>{"
+            "actionStatus.textContent='clicked';});"
+            "document.getElementById('hover').addEventListener('mouseover',()=>{"
+            "actionStatus.textContent='hovered';});"
+            "document.getElementById('toggle').addEventListener('change',event=>{"
+            "actionStatus.textContent=event.target.checked?'checked':'unchecked';});"
+            "document.getElementById('press').addEventListener('keydown',event=>{"
+            "if(event.key==='Enter')actionStatus.textContent='pressed';});"
+            "document.getElementById('choice').addEventListener('change',event=>{"
+            "actionStatus.textContent='selected-'+event.target.value;});"
+            "const pane=document.getElementById('pane');"
+            "const paneStatus=document.getElementById('pane-status');"
+            "pane.scrollLeft=200;pane.scrollTop=200;"
+            "pane.addEventListener('wheel',event=>{"
+            "const x=pane.scrollLeft,y=pane.scrollTop;"
+            "setTimeout(()=>{"
+            "const dx=pane.scrollLeft-x,dy=pane.scrollTop-y;"
+            "paneStatus.textContent=dx===0&&dy===0?'pane-no-move':"
+            "Math.abs(dx)>Math.abs(dy)?(dx>0?'pane-right':'pane-left')"
+            ":(dy>0?'pane-down':'pane-up');"
+            "},100);});"
+            "const pageStatus=document.getElementById('page-status');"
+            "window.addEventListener('wheel',event=>{"
+            "if(pane.contains(event.target))return;"
+            "const x=window.scrollX,y=window.scrollY;"
+            "setTimeout(()=>{"
+            "const dx=window.scrollX-x,dy=window.scrollY-y;"
+            "pageStatus.textContent=dx===0&&dy===0?'page-no-move':"
+            "Math.abs(dx)>Math.abs(dy)?(dx>0?'page-right':'page-left')"
+            ":(dy>0?'page-down':'page-up');"
+            "},100);});"
+            "</script></body></html>",
+            encoding="utf-8",
+        )
         (pages / "detach.html").write_text(
             '<html><body><p id="status">waiting</p>'
             '<button id="remove">Remove me</button>'
@@ -162,6 +224,11 @@ class FixturePages:
     def delayed_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/delayed.html"
+
+    @property
+    def actions_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/actions.html"
 
     @property
     def detach_url(self) -> str:

@@ -7,8 +7,8 @@ startup, the persisted identity, navigation and history, tab creation,
 closure, and disposition, popup and openerless page events, shutdown and
 recovery) plus its observation surface: rendered reads, accessibility
 snapshots with exact private element targets, scoped observations with
-detachment handling, semantic lookup, waits, and inspections. Input actions
-remain outside this implementation.
+detachment handling, semantic lookup, waits, inspections, and input actions.
+Input actionability checks and physical input stay behind exact element handles.
 
 The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
 browser build ``152.0.4-beta.30``. The Python package pins live in the
@@ -32,7 +32,11 @@ the case-insensitive, whitespace-normalized full-string name match; label
 lookup is a case-insensitive substring over the engine label association;
 text lookup is a literal, case-sensitive substring owned by the innermost
 element. Waits poll the observed condition until the deadline and
-translate expiry to the stable wait timeout.
+translate expiry to the stable wait timeout. Input actions use Playwright's
+engine actionability checks before reporting the visible-input boundary. Page
+and element scrolling send signed physical wheel deltas from positive CSS-pixel
+counts. Action failures probe only the retained element handle for detachment;
+they never take an accessibility snapshot.
 
 Focus rules: the driver never calls ``bring_to_front``. The one permitted
 focus change is the headed window activation intrinsic to browser startup.
@@ -49,7 +53,7 @@ import random
 import re
 import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -88,7 +92,6 @@ from .protocol.errors import (
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
     STALE_REF,
-    UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
 )
 
@@ -151,6 +154,36 @@ class CamoufoxElement(Protocol):
 
     async def query_selector_all(self, selector: str) -> list[CamoufoxElement]: ...
 
+    async def click(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None: ...
+
+    async def hover(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None: ...
+
+    async def check(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None: ...
+
+    async def uncheck(
+        self, *, timeout: float | None = None, trial: bool | None = None
+    ) -> None: ...
+
+    async def wait_for_element_state(
+        self, state: str, *, timeout: float | None = None
+    ) -> None: ...
+
+    async def fill(self, value: str, *, timeout: float | None = None) -> None: ...
+
+    async def type(self, text: str, *, timeout: float | None = None) -> None: ...
+
+    async def press(self, key: str, *, timeout: float | None = None) -> None: ...
+
+    async def select_option(
+        self, value: str, *, timeout: float | None = None
+    ) -> Sequence[str]: ...
+
 
 class CamoufoxLocator(Protocol):
     """The locator operations used to address engine elements."""
@@ -178,11 +211,20 @@ class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
     def locator(self, selector: str) -> CamoufoxLocator: ...
 
 
+class CamoufoxMouse(Protocol):
+    """The Playwright physical pointer surface used for scrolling."""
+
+    async def wheel(self, delta_x: float, delta_y: float) -> None: ...
+
+
 class CamoufoxPage(Protocol):
     """The Playwright page surface this driver may use."""
 
     @property
     def url(self) -> str: ...
+
+    @property
+    def mouse(self) -> CamoufoxMouse: ...
 
     def is_closed(self) -> bool: ...
 
@@ -1031,6 +1073,57 @@ async def _raise_observation_error(
     raise ProtocolError(BROWSER_CRASHED, failure_detail) from error
 
 
+async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> NoReturn:
+    """Report detachment without snapshotting; leave outcome typing to the broker."""
+
+    if isinstance(error, ProtocolError):
+        raise error
+    try:
+        connected = await target.element.evaluate("element => element.isConnected")
+    except Exception:  # noqa: BLE001 - preserve the original engine failure
+        raise error
+    if connected is False:
+        raise ProtocolError(STALE_REF, "element is detached") from error
+    raise error
+
+
+async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
+    """Wait for each engine actionability state without sending input."""
+
+    for state in states:
+        await element.wait_for_element_state(state)
+
+
+async def _append_text(element: CamoufoxElement, text: str) -> None:
+    """Place the caret at the end before Playwright types the appended text."""
+
+    end_key = "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End"
+    await element.press(end_key)
+    await element.type(text)
+
+
+def _scroll_delta(direction: ScrollDirection, pixels: int) -> tuple[int, int]:
+    if direction is ScrollDirection.UP:
+        return 0, -pixels
+    if direction is ScrollDirection.DOWN:
+        return 0, pixels
+    if direction is ScrollDirection.LEFT:
+        return -pixels, 0
+    return pixels, 0
+
+
+async def _wheel_over_element(
+    page: CamoufoxPage,
+    element: CamoufoxElement,
+    delta_x: int,
+    delta_y: int,
+) -> None:
+    """Put the pointer over an exact target before sending its wheel input."""
+
+    await element.hover()
+    await page.mouse.wheel(delta_x, delta_y)
+
+
 _INPUT_TYPE_SCRIPT = r"""
 (element) => {
   if (!element.isConnected) throw new Error('detached');
@@ -1077,13 +1170,6 @@ _ATTRIBUTE_SCRIPT = r"""
 _WAIT_POLL_SECONDS = 0.1
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
-
-
-def _not_yet_supported() -> ProtocolError:
-    return ProtocolError(
-        UNSUPPORTED_OPERATION,
-        "this operation is not implemented by the Camoufox driver yet",
-    )
 
 
 @dataclasses.dataclass
@@ -1647,6 +1733,26 @@ class CamoufoxDriver:
                 failure_detail="accessibility snapshot could not be read",
             )
 
+    async def _run_element_input(
+        self,
+        tab_id: str,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        prepare: Callable[[CamoufoxElement], Awaitable[object]],
+        send: Callable[[CamoufoxElement], Awaitable[object]],
+    ) -> None:
+        self._page(tab_id)
+        scoped_target = self._scoped_target(target)
+        try:
+            await prepare(scoped_target.element)
+        except Exception as error:  # noqa: BLE001 - broker types raw input failures
+            await _raise_input_error(error, target=scoped_target)
+        mark_visible_input()
+        try:
+            await send(scoped_target.element)
+        except Exception as error:  # noqa: BLE001 - broker types raw input failures
+            await _raise_input_error(error, target=scoped_target)
+
     async def click(
         self,
         tab_id: str,
@@ -1654,7 +1760,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: element.click(trial=True),
+            lambda element: element.click(),
+        )
 
     async def hover(
         self,
@@ -1663,7 +1775,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: element.hover(trial=True),
+            lambda element: element.hover(),
+        )
 
     async def check(
         self,
@@ -1672,7 +1790,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: element.check(trial=True),
+            lambda element: element.check(),
+        )
 
     async def uncheck(
         self,
@@ -1681,7 +1805,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: element.uncheck(trial=True),
+            lambda element: element.uncheck(),
+        )
 
     async def fill(
         self,
@@ -1691,7 +1821,15 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: _wait_for_element_states(
+                element, "visible", "enabled", "editable"
+            ),
+            lambda element: element.fill(text),
+        )
 
     async def type_text(
         self,
@@ -1701,7 +1839,15 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: _wait_for_element_states(
+                element, "visible", "enabled", "editable"
+            ),
+            lambda element: _append_text(element, text),
+        )
 
     async def press(
         self,
@@ -1711,7 +1857,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: _wait_for_element_states(element, "visible", "enabled"),
+            lambda element: element.press(key),
+        )
 
     async def select(
         self,
@@ -1721,7 +1873,13 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: _wait_for_element_states(element, "visible", "enabled"),
+            lambda element: element.select_option(value),
+        )
 
     async def scroll(
         self,
@@ -1732,7 +1890,21 @@ class CamoufoxDriver:
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        raise _not_yet_supported()
+        if pixels <= 0:
+            raise ValueError("scroll pixels must be positive")
+        page = self._page(tab_id)
+        delta_x, delta_y = _scroll_delta(direction, pixels)
+        if target is None:
+            mark_visible_input()
+            await page.mouse.wheel(delta_x, delta_y)
+            return
+        await self._run_element_input(
+            tab_id,
+            target,
+            mark_visible_input,
+            lambda element: _wait_for_element_states(element, "visible", "stable"),
+            lambda element: _wheel_over_element(page, element, delta_x, delta_y),
+        )
 
     async def find_by_role(
         self, tab_id: str, role: str, *, name: str | None = None

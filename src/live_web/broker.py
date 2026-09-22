@@ -366,9 +366,20 @@ class Broker:
             await self._browser_requests_idle.wait()
             self._snapshots.invalidate_all()
             await self._tabs.clear()
-            await self._driver.recover()
-            await self._tabs.open()
-            await self._seed_workspace_tabs()
+            context_recovered = False
+            try:
+                await self._driver.recover()
+                context_recovered = True
+                await self._tabs.open()
+                await self._seed_workspace_tabs()
+            except BaseException:
+                if context_recovered:
+                    self._snapshots.invalidate_all()
+                    try:
+                        await self._tabs.clear()
+                    finally:
+                        await self._driver.stop()
+                raise
 
         await self._transition_browser(
             allowed_states=frozenset({BrowserState.RUNNING}),

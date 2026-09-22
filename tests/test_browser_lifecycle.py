@@ -450,6 +450,75 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in first_items])
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in second_items])
 
+    def test_failed_recovery_seeding_closes_context_before_retry(self) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            with RunningBroker(
+                self.broker(root, driver, credentials=credentials),
+                start_browser=False,
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-seeding-failure",
+                )
+                driver.create_tab_failure_on_call = 4
+                failed_recovery = asyncio.run_coroutine_threadsafe(
+                    running.broker._recover_browser(), running.loop
+                )
+                with self.assertRaisesRegex(RuntimeError, "tab creation failed"):
+                    failed_recovery.result(2)
+                failed_status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-recovery-seeding-failure",
+                )
+                self.assertEqual([None], driver.stop_calls)
+                retried = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="retry-after-recovery-seeding-failure",
+                )
+                first_tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="first-tabs-after-recovery-seeding-retry",
+                )
+                second_tabs = self.request(
+                    root,
+                    second_credential,
+                    "tab.list",
+                    request_id="second-tabs-after-recovery-seeding-retry",
+                )
+
+        status_result = cast("Mapping[str, object]", failed_status["result"])
+        self.assertEqual("failed", status_result["browser_state"])
+        self.assertEqual("succeeded", retried["status"])
+        first_result = cast("Mapping[str, object]", first_tabs["result"])
+        first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
+        second_result = cast("Mapping[str, object]", second_tabs["result"])
+        second_items = cast("list[Mapping[str, object]]", second_result["tabs"])
+        self.assertEqual(["tab-4"], [tab["tab_id"] for tab in first_items])
+        self.assertEqual(["tab-5"], [tab["tab_id"] for tab in second_items])
+
     def test_rejected_transitions_and_failed_start_retry_are_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -729,6 +798,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         failed_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", failed_result["browser_state"])
         self.assertEqual([None, None], driver.recover_calls)
+        self.assertEqual([], driver.stop_calls)
 
     def test_non_browser_operations_remain_available_while_stopped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

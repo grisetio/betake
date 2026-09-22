@@ -71,6 +71,15 @@ class FakeDriver:
     ) -> None:
         self.url = url
         self.title = ""
+        self.start_calls: list[None] = []
+        self.stop_calls: list[None] = []
+        self.recover_calls: list[None] = []
+        self.start_failures = 0
+        self.stop_failures = 0
+        self.recover_failures = 0
+        self.start_gate: _DriverGate | None = None
+        self.stop_gate: _DriverGate | None = None
+        self.recover_gate: _DriverGate | None = None
         self.disposition_failures = disposition_failures
         self.tabs: dict[str, DriverTab] = {}
         self.next_tab = 1
@@ -116,6 +125,44 @@ class FakeDriver:
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self.page_opened_handler = handler
+
+    def block_start(self) -> _DriverGate:
+        self.start_gate = _DriverGate()
+        return self.start_gate
+
+    def block_stop(self) -> _DriverGate:
+        self.stop_gate = _DriverGate()
+        return self.stop_gate
+
+    def block_recovery(self) -> _DriverGate:
+        self.recover_gate = _DriverGate()
+        return self.recover_gate
+
+    async def start(self) -> None:
+        self.start_calls.append(None)
+        if self.start_gate is not None:
+            await self.start_gate.wait()
+        if self.start_failures:
+            self.start_failures -= 1
+            raise RuntimeError("fake browser start failed")
+
+    async def stop(self) -> None:
+        self.stop_calls.append(None)
+        if self.stop_gate is not None:
+            await self.stop_gate.wait()
+        if self.stop_failures:
+            self.stop_failures -= 1
+            raise RuntimeError("fake browser stop failed")
+        self.tabs.clear()
+
+    async def recover(self) -> None:
+        self.recover_calls.append(None)
+        if self.recover_gate is not None:
+            await self.recover_gate.wait()
+        if self.recover_failures:
+            self.recover_failures -= 1
+            raise RuntimeError("fake browser recovery failed")
+        self.tabs.clear()
 
     async def emit_page(self, opener_tab_id: str | None) -> DriverTab:
         tab = self._new_tab("https://popup.test/", "Popup")
@@ -382,8 +429,9 @@ class FakeDriver:
 
 
 class RunningBroker:
-    def __init__(self, broker: Broker) -> None:
+    def __init__(self, broker: Broker, *, start_browser: bool = True) -> None:
         self.broker = broker
+        self.start_browser = start_browser
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self._run, daemon=True)
 
@@ -394,6 +442,10 @@ class RunningBroker:
     def __enter__(self) -> Self:
         self.thread.start()
         asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
+        if self.start_browser:
+            asyncio.run_coroutine_threadsafe(
+                self.broker._start_browser(), self.loop
+            ).result(5)
         return self
 
     def __exit__(self, *args: object) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import socket
 import tempfile
 import threading
@@ -322,41 +323,24 @@ class CoordinationContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.first_credential
-            )
-            with (
-                RunningBroker(
-                    self.broker(
-                        root,
-                        driver,
-                        before_tab_ownership_assignment=pause_ownership_assignment,
-                    )
-                ) as running,
-                ThreadPoolExecutor(max_workers=1) as executor,
-            ):
-                first = executor.submit(
-                    run_cli,
+            with RunningBroker(
+                self.broker(
                     root,
-                    ("tab", "list", "--json"),
-                    credential_path=first_path,
+                    driver,
+                    before_tab_ownership_assignment=pause_ownership_assignment,
+                ),
+                start_browser=False,
+            ) as running:
+                starting = asyncio.run_coroutine_threadsafe(
+                    running.broker._start_browser(), running.loop
                 )
                 self.assertTrue(creation_gate.entered.wait(2))
-                with self.open_request(
-                    root,
-                    self.second_credential,
-                    "second-tab",
-                    "tab.new",
-                    {},
-                ) as second:
-                    self.wait_for_broker_turn(running)
-                    order_while_first_is_blocked = list(driver.creation_order)
-                    creation_gate.release()
-                    self.assertTrue(ownership_assignment_gate.entered.wait(2))
-                    order_while_ownership_is_pending = list(driver.creation_order)
-                    ownership_assignment_gate.release()
-                    first_result = first.result(5)
-                    second_result = receive_message(second)
+                order_while_first_is_blocked = list(driver.creation_order)
+                creation_gate.release()
+                self.assertTrue(ownership_assignment_gate.entered.wait(2))
+                order_while_ownership_is_pending = list(driver.creation_order)
+                ownership_assignment_gate.release()
+                starting.result(5)
 
                 first_tabs = self.open_request(
                     root,
@@ -391,8 +375,6 @@ class CoordinationContractTests(unittest.TestCase):
             ],
             driver.creation_order,
         )
-        self.assertEqual(0, first_result.returncode)
-        self.assertEqual("succeeded", second_result["status"])
         first_tab_list = cast(
             "list[Mapping[str, object]]",
             cast("Mapping[str, object]", first_list["result"])["tabs"],

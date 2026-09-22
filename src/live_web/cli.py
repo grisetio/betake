@@ -387,6 +387,14 @@ def _render_success(
             suffix = f"\t{title}" if title else ""
             out.write(f"{marker}{tab_id}\t{url}{suffix}\n")
         return
+    if parsed.command.plain_result is PlainResult.STATUS:
+        fields = ("broker_state", "browser_state")
+        values = [response.result.get(field) for field in fields]
+        if not all(isinstance(value, str) for value in values):
+            raise RuntimeError("broker returned an invalid status result")
+        for field, value in zip(fields, values, strict=True):
+            out.write(f"{field}={value}\n")
+        return
     if parsed.command.plain_result is PlainResult.WORKSPACE_CREDENTIAL:
         fields = ("workspace_id", "principal", "credential")
         values = [response.result.get(field) for field in fields]

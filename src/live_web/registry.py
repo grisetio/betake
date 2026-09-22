@@ -45,6 +45,7 @@ class CoordinationTurn(Enum):
 
 
 class Gate(Enum):
+    BROWSER_RUNNING = "browser_running"
     CONTROLLING_TERMINAL = "controlling_terminal"
     HTTPS_URL = "https_url"
 
@@ -73,6 +74,7 @@ class PlainResult(Enum):
     FIELD = "field"
     NAVIGATION = "navigation"
     MATCH_LIST = "match_list"
+    STATUS = "status"
     TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
     WORKSPACE_LIST = "workspace_list"
@@ -373,6 +375,7 @@ ADMIN_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
 ADMIN_GATES = frozenset({Gate.CONTROLLING_TERMINAL})
+ADMIN_BROWSER_GATES = frozenset({Gate.BROWSER_RUNNING, Gate.CONTROLLING_TERMINAL})
 
 
 def _workspace(
@@ -390,6 +393,7 @@ def _workspace(
     plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
+    gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
 ) -> Command:
     return Command(
         path=path,
@@ -400,7 +404,7 @@ def _workspace(
         kind=kind,
         input_lane=input_lane,
         coordination_turn=CoordinationTurn.NONE,
-        gates=frozenset(),
+        gates=gates,
         arguments=arguments,
         declared_common_options=declared_common_options,
         output_bound=output_bound,
@@ -760,6 +764,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(ID("request_id", "REQUEST_ID"),),
         declared_common_options=STATUS_OPTIONS,
         recovery_tags=frozenset({"request_status"}),
+        gates=frozenset(),
     ),
     _admin(
         ("admin", "setup"),
@@ -774,6 +779,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Show broker and browser status.",
         OBS,
         coordination_turn=CoordinationTurn.NONE,
+        plain_result=PlainResult.STATUS,
     ),
     _admin(
         ("admin", "browser", "start"),
@@ -795,6 +801,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Begin explicit browser takeover.",
         ACT,
         coordination_turn=CoordinationTurn.NONE,
+        gates=ADMIN_BROWSER_GATES,
     ),
     _admin(
         ("admin", "takeover", "release"),
@@ -802,6 +809,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Release explicit browser takeover.",
         ACT,
         coordination_turn=CoordinationTurn.NONE,
+        gates=ADMIN_BROWSER_GATES,
     ),
     _admin(
         ("admin", "workspace", "create"),
@@ -854,6 +862,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "List all tabs.",
         OBS,
         coordination_turn=CoordinationTurn.NONE,
+        gates=ADMIN_BROWSER_GATES,
         output_bound=OutputBound.LIST,
         output_bound_field="tabs",
     ),
@@ -864,6 +873,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         coordination_turn=CoordinationTurn.WORKSPACE,
         arguments=(ID("tab_id", "TAB_ID"), ID("workspace_id", "WORKSPACE_ID")),
+        gates=ADMIN_BROWSER_GATES,
     ),
     _admin(
         ("admin", "tab", "release"),
@@ -872,6 +882,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         coordination_turn=CoordinationTurn.TAB,
         arguments=(ID("tab_id", "TAB_ID"),),
+        gates=ADMIN_BROWSER_GATES,
     ),
     _admin(
         ("admin", "tab", "close"),
@@ -880,6 +891,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         coordination_turn=CoordinationTurn.TAB,
         arguments=(ID("tab_id", "TAB_ID"),),
+        gates=ADMIN_BROWSER_GATES,
     ),
     _admin(
         ("admin", "login"),
@@ -888,7 +900,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         coordination_turn=CoordinationTurn.NONE,
         arguments=(Argument("url", ArgumentType.HTTPS_URL, "URL"),),
-        gates=frozenset({Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL}),
+        gates=frozenset(
+            {Gate.BROWSER_RUNNING, Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL}
+        ),
         timeout_default_ms=30_000,
     ),
     _admin(

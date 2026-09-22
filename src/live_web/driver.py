@@ -182,6 +182,18 @@ class SemanticDriver(Protocol):
         """Register the broker callback for popups and unmatched pages."""
         ...
 
+    async def start(self) -> None:
+        """Launch one browser context without creating pages."""
+        ...
+
+    async def stop(self) -> None:
+        """Close the browser context and all of its pages."""
+        ...
+
+    async def recover(self) -> None:
+        """Replace a failed browser context while preserving its profile."""
+        ...
+
     async def create_tab(self, url: str | None = None) -> DriverTab:
         """Create a browser tab, optionally navigating before returning."""
         ...

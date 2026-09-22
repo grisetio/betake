@@ -11,6 +11,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict, TypeVar, cast
 
@@ -66,6 +67,7 @@ from .protocol.errors import (
     BROWSER_STATE_CHANGED,
     INVALID_HANDSHAKE,
     NOT_FOUND,
+    NOT_RUNNING,
     OUTPUT_TOO_LARGE,
     QUEUE_TIMEOUT,
     SENSITIVE_INPUT,
@@ -82,6 +84,7 @@ from .registry import (
     Command,
     CommandKind,
     CoordinationTurn,
+    Gate,
     InputLane,
     OutputBound,
     command_for_operation,
@@ -96,6 +99,9 @@ _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _BROWSER_STATE_CHANGED_DETAIL = (
     "browser state changed during takeover; re-observe before acting"
 )
+_BROWSER_TRANSITION_CONFLICT_DETAIL = (
+    "browser lifecycle transition conflicts with its current state"
+)
 _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     f"result exceeds the {MAX_FRAME_BYTES // (1024 * 1024)} MiB protocol frame "
     "limit; narrow the request"
@@ -103,6 +109,16 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
 _UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
+
+
+class BrowserState(StrEnum):
+    """Browser context lifecycle states exposed by administrator status."""
+
+    STOPPED = "stopped"
+    STARTING = "starting"
+    RUNNING = "running"
+    RECOVERING = "recovering"
+    FAILED = "failed"
 
 
 def _peer_effective_uid(connection: socket.socket) -> int:
@@ -249,12 +265,82 @@ class Broker:
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
         self._visible_input_lock = asyncio.Lock()
+        self._browser_lifecycle_lock = asyncio.Lock()
+        self._browser_state = BrowserState.STOPPED
         self._takeover_active = False
         self._takeover_epoch = 0
         self._takeover_released = asyncio.Event()
         self._takeover_released.set()
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
+
+    async def _seed_workspace_tabs(self) -> None:
+        for workspace in self._workspace_authority.list():
+            await self._tabs.create(workspace.workspace_id)
+
+    def _require_idle_lifecycle(self) -> None:
+        if self._browser_lifecycle_lock.locked():
+            raise ProtocolError(
+                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
+            )
+
+    async def _start_browser(self) -> None:
+        self._require_idle_lifecycle()
+        if self._browser_state not in {BrowserState.STOPPED, BrowserState.FAILED}:
+            raise ProtocolError(
+                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
+            )
+        async with self._browser_lifecycle_lock:
+            self._browser_state = BrowserState.STARTING
+            try:
+                await self._driver.start()
+                await self._seed_workspace_tabs()
+            except BaseException:
+                self._browser_state = BrowserState.FAILED
+                self._snapshots.invalidate_all()
+                await self._tabs.clear()
+                raise
+            self._browser_state = BrowserState.RUNNING
+
+    async def _stop_browser(self) -> None:
+        self._require_idle_lifecycle()
+        if self._browser_state is BrowserState.STOPPED:
+            raise ProtocolError(
+                NOT_RUNNING,
+                "the browser is stopped; ask the administrator to start it",
+            )
+        if self._browser_state is not BrowserState.RUNNING:
+            raise ProtocolError(
+                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
+            )
+        async with self._browser_lifecycle_lock:
+            self._browser_state = BrowserState.STOPPED
+            self._snapshots.invalidate_all()
+            await self._tabs.clear()
+            try:
+                await self._driver.stop()
+            except BaseException:
+                self._browser_state = BrowserState.FAILED
+                raise
+
+    async def _recover_browser(self) -> None:
+        """Run the serialized recovery transition used by crash handling."""
+        self._require_idle_lifecycle()
+        if self._browser_state is not BrowserState.RUNNING:
+            raise ProtocolError(
+                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
+            )
+        async with self._browser_lifecycle_lock:
+            self._browser_state = BrowserState.RECOVERING
+            self._snapshots.invalidate_all()
+            await self._tabs.clear()
+            try:
+                await self._driver.recover()
+                await self._seed_workspace_tabs()
+            except BaseException:
+                self._browser_state = BrowserState.FAILED
+                raise
+            self._browser_state = BrowserState.RUNNING
 
     async def start(self) -> None:
         if self._server is not None:
@@ -1070,6 +1156,14 @@ class Broker:
             raise ProtocolError(
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
+        if (
+            Gate.BROWSER_RUNNING in command.gates
+            and self._browser_state is not BrowserState.RUNNING
+        ):
+            raise ProtocolError(
+                NOT_RUNNING,
+                "the browser is stopped; ask the administrator to start it",
+            )
         if operation == "page.open":
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
@@ -1319,6 +1413,17 @@ class Broker:
             if status is None:
                 raise ProtocolError(NOT_FOUND, "request was not found")
             return {"request_id": request_id, "status": status}
+        if operation == "admin.status":
+            return {
+                "broker_state": "running",
+                "browser_state": self._browser_state.value,
+            }
+        if operation == "admin.browser.start":
+            await self._start_browser()
+            return {}
+        if operation == "admin.browser.stop":
+            await self._stop_browser()
+            return {}
         if operation == "admin.takeover.begin":
             self._begin_takeover()
             return {}

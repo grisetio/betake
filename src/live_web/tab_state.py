@@ -201,6 +201,15 @@ class TabState:
             record = self._records.get(tab_id)
             return record.owner if record is not None else None
 
+    async def clear(self) -> None:
+        """Forget all pages after their browser context has ended."""
+        async with self._creation_lock, self._lock:
+            self._records.clear()
+            self._workspace_tab_ids.clear()
+            self._current_tabs.clear()
+            self._reserved_creations.clear()
+            self._workspace_dispositions.clear()
+
     async def claim(self, tab_id: str, workspace_id: str) -> None:
         async with self._lock:
             record = self._records.get(tab_id)

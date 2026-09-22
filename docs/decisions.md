@@ -71,6 +71,9 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 ## Administration
 
 - Use the terminal-only `live-web admin` namespace for setup, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown.
+- A broker starts with the browser stopped. Only an administrator request starts it. Start is allowed from stopped or failed; stop is allowed only from running, and lifecycle transitions do not overlap.
+- Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. Recovery remains an internal transition until crash recovery is implemented.
+- Stopping closes the browser context, invalidates refs, and removes tabs without removing workspace principals or credentials. A later start gives every open workspace one fresh blank tab.
 - Pi uses the same public client contract instead of a second control plane.
 - Workspace creation, rotation, and closure remain single requests. Rotation returns the replacement credential once and immediately invalidates the old credential.
 - V1 does not implement prepare-and-confirm nonces. Reevaluate confirmation only when an independent authority, rather than the initiating agent, makes the second decision.
@@ -82,6 +85,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Use a private mode-`0600` Unix socket, verify peer UID, and authenticate every connection with a scoped credential.
 - Keep the framed strict UTF-8 JSON protocol and its existing v1 fixtures. Freeze compatibility machinery until a second independently versioned client needs it.
 - Keep requests, typed terminal results, bounded output, stable errors, and request-ID deduplication.
+- Browser-dependent operations return `not_running` without invoking the page driver unless browser state is running. Request status and workspace credential administration remain available while stopped.
 - Never silently replay an action after visible input may have started. Return `unknown_outcome` when the result cannot be known safely.
 - General cancellation, event delivery, durable replay, and global request history are deferred.
 - The existing event connection role is reserved. V1 MVP has no event subscriptions.

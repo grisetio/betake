@@ -277,6 +277,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.list": (PlainResult.TAB_LIST, None),
                 "tab.new": (PlainResult.FIELD, "tab_id"),
                 "tab.select": (PlainResult.FIELD, "tab_id"),
+                "admin.status": (PlainResult.STATUS, None),
                 "admin.workspace.create": (
                     PlainResult.WORKSPACE_CREDENTIAL,
                     None,
@@ -337,17 +338,42 @@ class RegistryContractTests(unittest.TestCase):
 
     def test_gate_contract_contains_only_v1_gates(self) -> None:
         self.assertEqual(
-            {Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL},
+            {Gate.BROWSER_RUNNING, Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL},
             set(Gate),
         )
 
-    def test_every_administrator_command_uses_only_its_v1_gates(self) -> None:
+    def test_runtime_browser_gate_matches_operations_that_require_a_context(
+        self,
+    ) -> None:
+        browser_independent = {
+            "request.status",
+            "admin.setup",
+            "admin.status",
+            "admin.browser.start",
+            "admin.browser.stop",
+            "admin.workspace.create",
+            "admin.workspace.list",
+            "admin.workspace.rotate",
+            "admin.workspace.close",
+            "admin.broker.shutdown",
+        }
+        self.assertEqual(
+            {command.operation for command in REGISTRY} - browser_independent,
+            {
+                command.operation
+                for command in REGISTRY
+                if Gate.BROWSER_RUNNING in command.gates
+            },
+        )
+
+    def test_every_administrator_command_requires_a_controlling_terminal(self) -> None:
         for command in REGISTRY:
             if command.authority is Authority.ADMINISTRATOR:
-                expected = {Gate.CONTROLLING_TERMINAL}
+                self.assertIn(Gate.CONTROLLING_TERMINAL, command.gates)
                 if command.operation == "admin.login":
-                    expected.add(Gate.HTTPS_URL)
-                self.assertEqual(expected, set(command.gates))
+                    self.assertIn(Gate.HTTPS_URL, command.gates)
+                else:
+                    self.assertNotIn(Gate.HTTPS_URL, command.gates)
 
 
 if __name__ == "__main__":

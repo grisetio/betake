@@ -91,6 +91,18 @@ Commands that declare `timeout_ms` use the supplied value or their registry defa
 
 `admin.takeover.begin` parks workspace observations that have not started. `admin.takeover.release` lets those observations proceed, invalidates all active refs, and fails actions accepted before or during the takeover with `browser_state_changed` before they invoke the driver. Queue and execution deadlines pause while a request is parked for takeover.
 
+A broker starts with its browser stopped. It never launches the browser as a side effect of binding the socket or serving a workspace request. `admin.browser.start` is the only public operation that starts it. Start is allowed from `stopped` or `failed`; `admin.browser.stop` is allowed only from `running`. Start or stop during another lifecycle transition, and start while already running, return `browser_state_changed`. Stop while stopped returns `not_running`.
+
+`admin.status` returns a fixed-size object with two scalar fields:
+
+```json
+{"broker_state":"running","browser_state":"stopped"}
+```
+
+While the request is served, `broker_state` is `running`. `browser_state` is `stopped`, `starting`, `running`, `recovering`, or `failed`. The plain CLI writes `broker_state=running` and `browser_state=<state>` on separate lines in that order. `recovering` is observable for internal crash recovery; no public v1 command enters it.
+
+Browser-dependent workspace and administrator operations require `running`. Otherwise they return `not_running` without invoking a page driver operation. `request.status`, administrator status, and workspace credential administration remain available while stopped. A successful stop closes the driver context, invalidates refs, and removes all tab records. Workspace principals and credentials remain. A later successful start creates one fresh blank owned tab for every open workspace.
+
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
 ```json

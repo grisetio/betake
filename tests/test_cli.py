@@ -378,6 +378,28 @@ class CliContractTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    def test_plain_administrator_status_uses_two_ordered_scalar_lines(self) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        result = ClientResult(
+            "request-1",
+            {"broker_state": "running", "browser_state": "recovering"},
+        )
+
+        status = main(
+            ["admin", "status"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: True,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "broker_state=running\nbrowser_state=recovering\n", stdout.getvalue()
+        )
+        self.assertEqual("", stderr.getvalue())
+
     def test_admin_request_requires_a_controlling_terminal_before_dispatch(
         self,
     ) -> None:

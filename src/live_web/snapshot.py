@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .driver import (
+    NAMED_REF_ROLES,
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
     DriverElementMatch,
@@ -25,18 +26,6 @@ def _json_string(value: str) -> str:
             for character in value
         )
     return json.dumps(value, ensure_ascii=False)
-
-
-_NAMED_REF_ROLES = frozenset(
-    {
-        "article",
-        "cell",
-        "heading",
-        "listitem",
-        "navigation",
-        "region",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -149,7 +138,7 @@ class SnapshotState:
                     if part.interactive or (
                         not interactive_only
                         and bool(part.name)
-                        and part.role in _NAMED_REF_ROLES
+                        and part.role in NAMED_REF_ROLES
                     ):
                         public_ref = mint(
                             part.target,

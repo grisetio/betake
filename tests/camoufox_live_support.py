@@ -1,0 +1,267 @@
+"""Shared harness for the opt-in live Camoufox suites.
+
+Holds the local fixture-page server, the opt-in environment constants, and
+the broker and CLI setup methods shared by ``tests.test_camoufox_smoke``
+and ``tests.test_camoufox_observations`` so the live suites cannot drift
+apart. The suites stay browser-free unless ``LIVE_WEB_CAMOUFOX_SMOKE`` is
+set to ``1``; each suite keeps its own skip decorator.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from live_web.authority import AdministratorCredential
+from live_web.broker import Broker
+from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from tests.broker_test_support import run_cli, seed_credential_file
+
+SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
+BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
+ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
+BROWSER_TIMEOUT = "120s"
+PROCESS_TIMEOUT = 180.0
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+class FixturePages:
+    """One local HTTP server serving static fixture pages for navigation.
+
+    ``rich.html`` carries the semantic structures exercised by the
+    observation suite: landmarks, headings, labeled controls, lists,
+    article, table, an attached child frame, and a frameset frame whose
+    nested frame stays empty. ``markers.html`` is a minimal page used to
+    prove observations leave no DOM state behind. ``delayed.html`` flips
+    its text shortly after load for wait tests.
+    """
+
+    def __init__(self, root: Path) -> None:
+        pages = root / "fixture-pages"
+        pages.mkdir()
+        (pages / "index.html").write_text(
+            "<html><head><title>Fixture Index</title></head>"
+            "<body><h1>index</h1><p>before frame</p>"
+            '<iframe src="child.html"></iframe>'
+            '<p>after frame</p><a href="next.html">next</a></body></html>',
+            encoding="utf-8",
+        )
+        (pages / "child.html").write_text(
+            "<html><body><p>child frame</p></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "next.html").write_text(
+            "<html><head><title>Fixture Next</title></head>"
+            "<body><h1>next</h1></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "rich.html").write_text(
+            "<html><head><title>Fixture Controls</title></head><body>"
+            '<div id="load-status">loading</div>'
+            '<nav><p><a href="next.html">Docs</a></p>'
+            '<p><a href="index.html">Home</a></p></nav>'
+            "<h1>Fixture Controls</h1>"
+            '<div><label for="email">Email</label>'
+            '<input id="email" type="text" value="seeded@example.test"></div>'
+            '<div><label for="pwd">Password</label>'
+            '<input id="pwd" type="password" value="seeded-secret"></div>'
+            '<input type="hidden" name="token" value="secret-token"'
+            ' aria-label="Internal token">'
+            '<button type="button">Save</button>'
+            "<ul><li>first item</li><li>second item</li></ul>"
+            '<article aria-label="Profile"><p>Profile body text</p></article>'
+            "<table><tr><td>R1C1</td></tr></table>"
+            '<iframe src="rich-child.html"></iframe>'
+            '<iframe src="/frameset-frame.html"></iframe>'
+            "<script>"
+            "window.addEventListener('load', function () {"
+            "  document.getElementById('load-status').textContent = 'frames ready';"
+            "});"
+            "</script>"
+            "</body></html>",
+            encoding="utf-8",
+        )
+        (pages / "rich-child.html").write_text(
+            "<html><body>"
+            '<button type="button">Child action</button>'
+            '<p><a href="next.html">Child link</a></p>'
+            "</body></html>",
+            encoding="utf-8",
+        )
+        (pages / "markers.html").write_text(
+            "<html><body><h1>Marker Check</h1><ul><li>stable</li></ul></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "delayed.html").write_text(
+            "<html><head><title>Fixture Delayed</title></head><body>"
+            '<p id="flip">before</p>'
+            "<script>setTimeout(function () {"
+            "  document.getElementById('flip').textContent = 'after';"
+            "}, 300);</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "detach.html").write_text(
+            '<html><body><p id="status">waiting</p>'
+            '<button id="remove">Remove me</button>'
+            '<button id="hide">Hide me</button>'
+            "<script>setTimeout(function () {"
+            "  document.getElementById('remove').remove();"
+            "  document.getElementById('hide').style.display = 'none';"
+            "  document.getElementById('status').textContent = 'changed';"
+            "}, 3000);</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "frame-order.html").write_text(
+            '<html><body><a href="#before">Before</a>'
+            '<iframe src="rich-child.html"></iframe>'
+            '<a href="#after">After</a></body></html>',
+            encoding="utf-8",
+        )
+        # A frameset child document never gains a body. The engine still
+        # renders the attached document, including its nested empty frame.
+        (pages / "frameset-frame.html").write_text(
+            '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
+            encoding="utf-8",
+        )
+        handler = partial(QuietHandler, directory=str(pages))
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def index_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/index.html"
+
+    @property
+    def next_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/next.html"
+
+    @property
+    def rich_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/rich.html"
+
+    @property
+    def markers_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/markers.html"
+
+    @property
+    def delayed_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/delayed.html"
+
+    @property
+    def detach_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/detach.html"
+
+    @property
+    def frame_order_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/frame-order.html"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
+class CamoufoxLiveHarness:
+    """Mixin holding the broker and CLI setup shared by the live suites.
+
+    Subclasses must also inherit ``unittest.TestCase`` and keep their own
+    ``skipUnless`` guard on ``SMOKE_ENV``.
+    """
+
+    admin_credential = ADMIN_CREDENTIAL
+
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self._temporary.name)
+        self.pages = FixturePages(self.root)
+        browser_dir = os.environ.get(BROWSER_DIR_ENV)
+        if browser_dir is None:
+            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
+        self.browser_dir = Path(browser_dir)
+        self.profile_dir = self.root / "profile"
+
+    def tearDown(self) -> None:
+        self.pages.close()
+        self._temporary.cleanup()
+
+    def cli(
+        self, credential_path: Path, *arguments: str, admin: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        return run_cli(
+            self.root,
+            arguments,
+            credential_path=credential_path,
+            administrator_tty=admin,
+            timeout=PROCESS_TIMEOUT,
+        )
+
+    def admin_cli(
+        self, admin_path: Path, *arguments: str
+    ) -> subprocess.CompletedProcess[str]:
+        return self.cli(admin_path, "admin", *arguments, "--json", admin=True)
+
+    def workspace_result(
+        self, workspace_path: Path, *arguments: str
+    ) -> dict[str, object]:
+        if "--json" not in arguments:
+            arguments = (*arguments, "--json")
+        completed = self.cli(workspace_path, *arguments)
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertEqual("succeeded", payload["status"], payload)
+        return payload["result"]
+
+    def workspace_error(
+        self, workspace_path: Path, *arguments: str
+    ) -> dict[str, object]:
+        if "--json" not in arguments:
+            arguments = (*arguments, "--json")
+        completed = self.cli(workspace_path, *arguments)
+        self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertEqual("failed", payload["status"], payload)
+        return payload["error"]
+
+    def broker(self) -> Broker:
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=self.profile_dir,
+                browser_dir=self.browser_dir,
+            )
+        )
+        return Broker(
+            self.root / "broker.sock",
+            credentials=(),
+            administrator_credentials=(
+                AdministratorCredential.create(
+                    principal="smoke-administrator",
+                    credential=self.admin_credential,
+                ),
+            ),
+            workspace_authority_path=self.root / "data" / "workspace-authority.json",
+            driver=driver,
+        )
+
+    def create_workspace(self, admin_path: Path) -> Path:
+        created = json.loads(self.admin_cli(admin_path, "workspace", "create").stdout)
+        return seed_credential_file(
+            self.root / "workspace.credential", created["result"]["credential"]
+        )

@@ -19,111 +19,21 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
 
-from live_web.authority import AdministratorCredential
-from live_web.broker import Broker
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from tests.broker_test_support import RunningBroker, run_cli, seed_credential_file
-from tests.test_camoufox_smoke import (
-    _ADMIN_CREDENTIAL,
-    _BROWSER_DIR_ENV,
-    _BROWSER_TIMEOUT,
-    _PROCESS_TIMEOUT,
-    _FixturePages,
+from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.camoufox_live_support import (
+    BROWSER_TIMEOUT,
+    SMOKE_ENV,
+    CamoufoxLiveHarness,
 )
-
-_SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
 
 
 @unittest.skipUnless(
-    os.environ.get(_SMOKE_ENV) == "1",
-    f"set {_SMOKE_ENV}=1 to run the live Camoufox observation tests",
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox observation tests",
 )
-class CamoufoxObservationEdgeCaseTests(unittest.TestCase):
-    admin_credential = _ADMIN_CREDENTIAL
-
-    def setUp(self) -> None:
-        self._temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self._temporary.name)
-        self.pages = _FixturePages(self.root)
-        browser_dir = os.environ.get(_BROWSER_DIR_ENV)
-        if browser_dir is None:
-            raise RuntimeError(f"set {_BROWSER_DIR_ENV} to `uv run camoufox path`")
-        self.browser_dir = Path(browser_dir)
-        self.profile_dir = self.root / "profile"
-
-    def tearDown(self) -> None:
-        self.pages.close()
-        self._temporary.cleanup()
-
-    def cli(
-        self, credential_path: Path, *arguments: str, admin: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        return run_cli(
-            self.root,
-            arguments,
-            credential_path=credential_path,
-            administrator_tty=admin,
-            timeout=_PROCESS_TIMEOUT,
-        )
-
-    def admin_cli(
-        self, admin_path: Path, *arguments: str
-    ) -> subprocess.CompletedProcess[str]:
-        return self.cli(admin_path, "admin", *arguments, "--json", admin=True)
-
-    def workspace_result(
-        self, workspace_path: Path, *arguments: str
-    ) -> dict[str, object]:
-        if "--json" not in arguments:
-            arguments = (*arguments, "--json")
-        completed = self.cli(workspace_path, *arguments)
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-        payload = json.loads(completed.stdout)
-        self.assertEqual("succeeded", payload["status"], payload)
-        return payload["result"]
-
-    def workspace_error(
-        self, workspace_path: Path, *arguments: str
-    ) -> dict[str, object]:
-        if "--json" not in arguments:
-            arguments = (*arguments, "--json")
-        completed = self.cli(workspace_path, *arguments)
-        self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
-        payload = json.loads(completed.stdout)
-        self.assertEqual("failed", payload["status"], payload)
-        return payload["error"]
-
-    def create_workspace(self, admin_path: Path) -> Path:
-        created = json.loads(self.admin_cli(admin_path, "workspace", "create").stdout)
-        return seed_credential_file(
-            self.root / "workspace.credential", created["result"]["credential"]
-        )
-
-    def broker(self) -> Broker:
-        driver = CamoufoxDriver(
-            CamoufoxDriverConfig(
-                profile_dir=self.profile_dir,
-                browser_dir=self.browser_dir,
-            )
-        )
-        return Broker(
-            self.root / "broker.sock",
-            credentials=(),
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="smoke-administrator",
-                    credential=self.admin_credential,
-                ),
-            ),
-            workspace_authority_path=self.root / "data" / "workspace-authority.json",
-            driver=driver,
-        )
-
+class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
     @staticmethod
     def _ref_of(snapshot_content: str, needle: str) -> str:
         """Return the public ref of the first snapshot line containing needle."""
@@ -141,7 +51,7 @@ class CamoufoxObservationEdgeCaseTests(unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             completed = self.admin_cli(
-                admin_path, "browser", "start", "--timeout", _BROWSER_TIMEOUT
+                admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
             )
             self.assertEqual(
                 0, completed.returncode, completed.stdout + completed.stderr
@@ -208,6 +118,18 @@ class CamoufoxObservationEdgeCaseTests(unittest.TestCase):
             self.workspace_result(
                 workspace_path, "wait", "--text", "frames ready", "--json"
             )
+            text_matches = self.workspace_result(
+                workspace_path, "find", "text", "frames ready", "--json"
+            )["matches"]
+            self.assertEqual(1, len(text_matches))
+            self.assertEqual("generic", text_matches[0]["role"])
+            self.assertIsNone(text_matches[0]["name"])
+            self.assertEqual(
+                {"content": "frames ready"},
+                self.workspace_result(
+                    workspace_path, "read", str(text_matches[0]["ref"]), "--json"
+                ),
+            )
             snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
             self._ref_of(snapshot["content"], 'button "Save"')
             # Later observations replace the tab's active ref set and the
@@ -254,7 +176,7 @@ class CamoufoxObservationEdgeCaseTests(unittest.TestCase):
             self.assertEqual("stale_ref", error["code"])
 
             completed = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", _BROWSER_TIMEOUT
+                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
             )
             self.assertEqual(0, completed.returncode, completed.stderr)
 

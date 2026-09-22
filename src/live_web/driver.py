@@ -7,6 +7,17 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+NAMED_REF_ROLES = frozenset(
+    {
+        "article",
+        "cell",
+        "heading",
+        "listitem",
+        "navigation",
+        "region",
+    }
+)
+
 
 @dataclass(frozen=True)
 class DriverTab:

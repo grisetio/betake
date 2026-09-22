@@ -54,9 +54,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, Protocol, cast, get_args, get_type_hints
+from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 
 from .driver import (
+    NAMED_REF_ROLES,
     DriverAccessibilityNode,
     DriverChildFrame,
     DriverChildFrameSnapshot,
@@ -630,9 +631,9 @@ _VISIBILITY_SCRIPT = r"""
 }
 """
 
-# ARIA role classification used for public ref eligibility and interactive
-# filtering. Both mirror the broker's public ref rules; the roles come from
-# the engine's own accessibility tree, never from DOM inspection.
+# ARIA widget classification used for public ref eligibility and interactive
+# filtering. Named-role eligibility comes from the shared driver policy. The
+# roles come from the engine's accessibility tree, never from DOM inspection.
 _WIDGET_ROLES = frozenset(
     {
         "button",
@@ -653,16 +654,6 @@ _WIDGET_ROLES = frozenset(
         "tab",
         "textbox",
         "treeitem",
-    }
-)
-_NAMED_REF_ROLES = frozenset(
-    {
-        "article",
-        "cell",
-        "heading",
-        "listitem",
-        "navigation",
-        "region",
     }
 )
 _LABEL_CONTROL_ROLES = frozenset(
@@ -821,33 +812,36 @@ class _AriaEntry:
     children: list[_AriaEntry] = dataclasses.field(default_factory=list)
 
 
-def _yaml_unescape(value: str) -> str:
-    """Undo the engine's double-quote escaping of snapshot text values."""
+def _decode_snapshot_string(value: str) -> str:
+    """Decode one engine-rendered double-quoted snapshot string."""
 
-    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        body = value[1:-1]
-        out: list[str] = []
-        index = 0
-        while index < len(body):
-            char = body[index]
-            if char != "\\":
-                out.append(char)
-                index += 1
-                continue
-            escape = body[index + 1 : index + 2]
-            if escape in _AI_YAML_ESCAPES:
-                out.append(_AI_YAML_ESCAPES[escape])
-                index += 2
-            elif escape == "x":
-                out.append(chr(int(body[index + 2 : index + 4], 16)))
-                index += 4
-            elif escape == "u":
-                out.append(chr(int(body[index + 2 : index + 6], 16)))
-                index += 6
-            else:
-                raise _invalid_snapshot()
-        return "".join(out)
-    return value
+    if len(value) < 2 or value[0] != '"' or value[-1] != '"':
+        return value
+    body = value[1:-1]
+    out: list[str] = []
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char != "\\":
+            out.append(char)
+            index += 1
+            continue
+        escape = body[index + 1 : index + 2]
+        if escape in _AI_YAML_ESCAPES:
+            out.append(_AI_YAML_ESCAPES[escape])
+            index += 2
+            continue
+        width = 2 if escape == "x" else 4 if escape == "u" else 0
+        digits = body[index + 2 : index + 2 + width]
+        if (
+            width == 0
+            or len(digits) != width
+            or re.fullmatch(r"[0-9a-fA-F]+", digits) is None
+        ):
+            raise _invalid_snapshot()
+        out.append(chr(int(digits, 16)))
+        index += width + 2
+    return "".join(out)
 
 
 def _split_marker_line(body: str) -> tuple[str, str | None]:
@@ -890,12 +884,7 @@ def _entry_from_key(key: str, value: str | None) -> _AriaEntry:
     name: str | None = None
     name_match = _AI_NAME_RE.match(rest)
     if name_match is not None:
-        try:
-            name = json.loads(name_match.group(0))
-        except ValueError as error:
-            raise _invalid_snapshot() from error
-        if not isinstance(name, str):
-            raise _invalid_snapshot()
+        name = _decode_snapshot_string(name_match.group(0))
         rest = rest[name_match.end() :]
     markers = _AI_MARKER_RE.findall(rest)
     ref_match = _AI_REF_RE.search(rest)
@@ -929,7 +918,7 @@ def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
         if key.startswith("/"):
             continue  # engine-only property line (/url, /placeholder)
         if key == "text":
-            entry = _AriaEntry(role="text", value=_yaml_unescape(value or ""))
+            entry = _AriaEntry(role="text", value=_decode_snapshot_string(value or ""))
         else:
             entry = _entry_from_key(key, value)
         while stack and stack[-1][0] >= depth:
@@ -1000,6 +989,46 @@ async def _candidate_handle(located: CamoufoxLocator) -> CamoufoxElement | None:
         return await located.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
     except Exception:  # noqa: BLE001 - one lost candidate is local
         return None
+
+
+def _contains_ref(entries: list[_AriaEntry], ref: str) -> bool:
+    stack = list(reversed(entries))
+    while stack:
+        entry = stack.pop()
+        if entry.ref == ref:
+            return True
+        stack.extend(reversed(entry.children))
+    return False
+
+
+async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bool:
+    """Distinguish a detached target from a failed browser operation."""
+
+    try:
+        connected = await target.element.evaluate("element => element.isConnected")
+    except Exception:  # noqa: BLE001 - use a page-level liveness probe below
+        try:
+            text = await page.aria_snapshot(mode="ai")
+            return not _contains_ref(_parse_ai_snapshot(text), target.ref)
+        except Exception:  # noqa: BLE001 - a failed page probe is a browser failure
+            return False
+    return connected is False
+
+
+async def _raise_observation_error(
+    error: Exception,
+    *,
+    page: CamoufoxPage,
+    failure_detail: str,
+    target: _CamoufoxTarget | None = None,
+) -> NoReturn:
+    """Translate engine observation failures without exposing diagnostics."""
+
+    if isinstance(error, ProtocolError):
+        raise error
+    if target is not None and await _target_is_detached(page, target):
+        raise ProtocolError(STALE_REF, "element is detached") from error
+    raise ProtocolError(BROWSER_CRASHED, failure_detail) from error
 
 
 _INPUT_TYPE_SCRIPT = r"""
@@ -1202,7 +1231,7 @@ class _AiSnapshotConverter:
     @staticmethod
     def _needs_target(entry: _AriaEntry) -> bool:
         return entry.role in _WIDGET_ROLES or (
-            entry.name is not None and entry.role in _NAMED_REF_ROLES
+            entry.name is not None and entry.role in NAMED_REF_ROLES
         )
 
     def _filtered(
@@ -1464,13 +1493,20 @@ class CamoufoxDriver:
         state: ElementWaitState,
         timeout_ms: int,
     ) -> None:
-        element = self._scoped_element(target)
+        page = self._page(tab_id)
+        scoped_target = self._scoped_target(target)
+        element = scoped_target.element
 
         async def visible() -> bool:
             try:
                 result = await element.evaluate(_VISIBILITY_SCRIPT)
-            except Exception as error:
-                raise ProtocolError(STALE_REF, "element is detached") from error
+            except Exception as error:  # noqa: BLE001 - translate engine failures
+                await _raise_observation_error(
+                    error,
+                    page=page,
+                    target=scoped_target,
+                    failure_detail="element state could not be read",
+                )
             if result is True:
                 return state is ElementWaitState.VISIBLE
             if result is False:
@@ -1509,19 +1545,22 @@ class CamoufoxDriver:
                 raise ProtocolError(STALE_REF, "element is detached")
             try:
                 return await self._read_rendered_root(target.element)
-            except ProtocolError:
-                raise
-            except Exception as error:
-                raise ProtocolError(STALE_REF, "element is detached") from error
+            except Exception as error:  # noqa: BLE001 - translate engine failures
+                await _raise_observation_error(
+                    error,
+                    page=page,
+                    target=target,
+                    failure_detail="rendered element text could not be read",
+                )
         try:
             root = await page.locator("body").element_handle()
             return await self._read_rendered_root(root)
-        except ProtocolError:
-            raise
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "rendered page text could not be read"
-            ) from error
+        except Exception as error:  # noqa: BLE001 - translate engine failures
+            await _raise_observation_error(
+                error,
+                page=page,
+                failure_detail="rendered page text could not be read",
+            )
 
     async def inspect_element(
         self,
@@ -1531,7 +1570,9 @@ class CamoufoxDriver:
         kind: ElementInspectionKind,
         attribute_name: str | None = None,
     ) -> DriverElementInspection:
-        element = self._scoped_element(target)
+        page = self._page(tab_id)
+        scoped_target = self._scoped_target(target)
+        element = scoped_target.element
         if kind is ElementInspectionKind.ATTRIBUTE and attribute_name is None:
             raise RuntimeError("attribute inspection requires a name")
         try:
@@ -1559,10 +1600,13 @@ class CamoufoxDriver:
             if not isinstance(value, str):
                 return DriverElementAttributeMissing(input_type=input_type)
             return DriverElementAttributeInspection(input_type=input_type, value=value)
-        except ProtocolError:
-            raise
-        except Exception as error:
-            raise ProtocolError(STALE_REF, "element is detached") from error
+        except Exception as error:  # noqa: BLE001 - translate engine failures
+            await _raise_observation_error(
+                error,
+                page=page,
+                target=scoped_target,
+                failure_detail="element inspection failed",
+            )
 
     async def snapshot(
         self,
@@ -1580,10 +1624,13 @@ class CamoufoxDriver:
                 parts = await converter.scoped_parts(target)
                 document = DriverSnapshotDocument(parts)
                 return DriverPageSnapshot(url=page.url, document=document)
-            except ProtocolError:
-                raise
-            except Exception as error:
-                raise ProtocolError(STALE_REF, "element is detached") from error
+            except Exception as error:  # noqa: BLE001 - translate engine failures
+                await _raise_observation_error(
+                    error,
+                    page=page,
+                    target=target,
+                    failure_detail="element accessibility snapshot could not be read",
+                )
         converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
         try:
             text = await page.aria_snapshot(mode="ai")
@@ -1593,12 +1640,12 @@ class CamoufoxDriver:
                 (DriverAccessibilityNode(role="document", children=parts),)
             )
             return DriverPageSnapshot(url=page.url, document=document)
-        except ProtocolError:
-            raise
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "accessibility snapshot could not be read"
-            ) from error
+        except Exception as error:  # noqa: BLE001 - translate engine failures
+            await _raise_observation_error(
+                error,
+                page=page,
+                failure_detail="accessibility snapshot could not be read",
+            )
 
     async def click(
         self,
@@ -1725,8 +1772,10 @@ class CamoufoxDriver:
     ) -> tuple[DriverElementMatch, ...]:
         pattern = re.compile(re.escape(text))
 
-        def matches(entry: _AriaEntry) -> bool:
-            return entry.role != "generic"
+        def matches(_entry: _AriaEntry) -> bool:
+            # The engine text locator already chooses the innermost carrier.
+            # Keep generic carriers so unroleed rendered text remains findable.
+            return True
 
         def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
             return (scope.get_by_text(pattern),)
@@ -1772,10 +1821,12 @@ class CamoufoxDriver:
                 for _, entry in ordered_entries
                 if entry.ref in found_by_ref
             )
-        except ProtocolError:
-            raise
-        except Exception as error:
-            raise ProtocolError(BROWSER_CRASHED, "semantic lookup failed") from error
+        except Exception as error:  # noqa: BLE001 - translate engine failures
+            await _raise_observation_error(
+                error,
+                page=page,
+                failure_detail="semantic lookup failed",
+            )
 
     async def _collect_entries(
         self,
@@ -1886,12 +1937,12 @@ class CamoufoxDriver:
             raise invalid
         return input_type, result.get("value")
 
-    def _scoped_element(self, target: object) -> CamoufoxElement:
-        """Return the exact engine element behind a broker ref target."""
+    def _scoped_target(self, target: object) -> _CamoufoxTarget:
+        """Return the exact engine target behind a broker ref."""
 
         if not isinstance(target, _CamoufoxTarget):
             raise ProtocolError(STALE_REF, "element is detached")
-        return target.element
+        return target
 
     async def _wait_until(
         self, timeout_ms: int, description: str, condition: Callable[[], object]
@@ -1932,7 +1983,7 @@ class CamoufoxDriver:
                     frame = await frame_elements[frame_index].content_frame()
                     if frame is not None:
                         frame_root = await frame.locator("body").element_handle(
-                            timeout=1_000
+                            timeout=_FRAME_READY_TIMEOUT_MS
                         )
                         document = await self._read_rendered_root(frame_root)
                 except Exception:  # noqa: BLE001 - one unavailable frame is local

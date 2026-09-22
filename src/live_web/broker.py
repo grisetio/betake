@@ -317,21 +317,28 @@ class Broker:
                 raise
             self._browser_state = completed_state
 
+    async def _cleanup_failed_browser_transition(
+        self, *, context_known_open: bool
+    ) -> None:
+        self._snapshots.invalidate_all()
+        try:
+            await self._tabs.clear()
+        finally:
+            if context_known_open:
+                await self._driver.stop()
+
     async def _start_browser(self) -> None:
         async def start() -> None:
-            context_started = False
+            context_known_open = False
             try:
                 await self._driver.start()
-                context_started = True
+                context_known_open = True
                 await self._tabs.open()
                 await self._seed_workspace_tabs()
             except BaseException:
-                self._snapshots.invalidate_all()
-                try:
-                    await self._tabs.clear()
-                finally:
-                    if context_started:
-                        await self._driver.stop()
+                await self._cleanup_failed_browser_transition(
+                    context_known_open=context_known_open
+                )
                 raise
 
         await self._transition_browser(
@@ -366,19 +373,16 @@ class Broker:
             await self._browser_requests_idle.wait()
             self._snapshots.invalidate_all()
             await self._tabs.clear()
-            context_recovered = False
+            context_known_open = False
             try:
                 await self._driver.recover()
-                context_recovered = True
+                context_known_open = True
                 await self._tabs.open()
                 await self._seed_workspace_tabs()
             except BaseException:
-                if context_recovered:
-                    self._snapshots.invalidate_all()
-                    try:
-                        await self._tabs.clear()
-                    finally:
-                        await self._driver.stop()
+                await self._cleanup_failed_browser_transition(
+                    context_known_open=context_known_open
+                )
                 raise
 
         await self._transition_browser(

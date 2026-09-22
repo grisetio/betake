@@ -182,9 +182,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             # reset its target instead of inheriting this pointer position.
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "hover", role_ref("region", "Scroll pane")
-                ),
+                self.workspace_result(workspace_path, "hover", pane_ref),
             )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):

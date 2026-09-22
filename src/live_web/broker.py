@@ -157,6 +157,13 @@ class _VisibleInputCall(TypedDict):
     mark_visible_input: VisibleInputMarker
 
 
+@dataclass
+class _RequestProgress:
+    """Mutable execution facts reported across the scheduled request call."""
+
+    takeover_epoch: int | None = None
+
+
 def _action_may_have_started(
     command: Command, visible_input: _VisibleInputState
 ) -> bool:
@@ -275,6 +282,7 @@ class Broker:
         self._takeover_epoch = 0
         self._takeover_released = asyncio.Event()
         self._takeover_released.set()
+        self._takeover_tabs_requiring_observation: set[tuple[str, str]] = set()
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
 
@@ -317,10 +325,14 @@ class Broker:
                 raise
             self._browser_state = completed_state
 
+    def _clear_browser_tab_state(self) -> None:
+        self._snapshots.invalidate_all()
+        self._takeover_tabs_requiring_observation.clear()
+
     async def _cleanup_failed_browser_transition(
         self, *, context_known_open: bool
     ) -> None:
-        self._snapshots.invalidate_all()
+        self._clear_browser_tab_state()
         try:
             await self._tabs.clear()
         finally:
@@ -351,7 +363,7 @@ class Broker:
     async def _stop_browser(self) -> None:
         async def stop() -> None:
             await self._browser_requests_idle.wait()
-            self._snapshots.invalidate_all()
+            self._clear_browser_tab_state()
             await self._tabs.clear()
             await self._driver.stop()
 
@@ -371,7 +383,7 @@ class Broker:
 
         async def recover() -> None:
             await self._browser_requests_idle.wait()
-            self._snapshots.invalidate_all()
+            self._clear_browser_tab_state()
             await self._tabs.clear()
             context_known_open = False
             try:
@@ -615,12 +627,18 @@ class Broker:
         for deadline in self._queue_deadlines:
             deadline.pause()
 
-    def _release_takeover(self) -> None:
+    async def _release_takeover(self) -> None:
         if not self._takeover_active:
             return
+        affected_tabs = await self._tabs.snapshots()
         self._takeover_active = False
         self._takeover_epoch += 1
         self._snapshots.invalidate_all()
+        self._takeover_tabs_requiring_observation = {
+            (tab.owner, tab.tab.tab_id)
+            for tab in affected_tabs
+            if tab.owner is not None
+        }
         for deadline in self._queue_deadlines:
             deadline.resume()
         self._takeover_released.set()
@@ -674,8 +692,10 @@ class Broker:
         arguments: Mapping[str, object],
         execution_deadline: Deadline | None,
         visible_input: _VisibleInputState,
+        progress: _RequestProgress,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
+        progress.takeover_epoch = self._takeover_epoch
         async with self._browser_request_turn(command):
             return await self._execute(
                 credential, command.operation, arguments, visible_input=visible_input
@@ -845,6 +865,7 @@ class Broker:
         operation_error: ProtocolError | None = None
         command: Command | None = None
         visible_input = _VisibleInputState()
+        progress = _RequestProgress()
         browser_generation: int | None = None
         try:
             ensure_operation_available(request.operation, protocol_minor)
@@ -881,6 +902,7 @@ class Broker:
                         request.arguments,
                         execution_deadline,
                         visible_input,
+                        progress,
                     )
                     if execution_deadline is None:
                         execution = await execution_call
@@ -912,12 +934,22 @@ class Broker:
                     bounded_matches
                 )
             if prepared_observation is not None:
-                if browser_generation != self._browser_generation:
+                if (
+                    browser_generation != self._browser_generation
+                    or progress.takeover_epoch != self._takeover_epoch
+                ):
                     raise ProtocolError(
                         BROWSER_STATE_CHANGED,
                         "browser state changed during the request; re-observe before acting",
                     )
                 self._snapshots.commit(prepared_observation)
+                if isinstance(prepared_observation, PreparedSnapshot):
+                    self._takeover_tabs_requiring_observation.discard(
+                        (
+                            prepared_observation.workspace_id,
+                            prepared_observation.tab_id,
+                        )
+                    )
         except ProtocolError as error:
             operation_error = error
         except Exception:  # noqa: BLE001 - every accepted request needs a terminal
@@ -1009,6 +1041,12 @@ class Broker:
         return workspace.workspace_id, await self._tabs.resolve(
             workspace.workspace_id, requested_tab_id
         )
+
+    def _require_post_takeover_observation(
+        self, workspace_id: str, tab_id: str
+    ) -> None:
+        if (workspace_id, tab_id) in self._takeover_tabs_requiring_observation:
+            raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
 
     async def _record_navigation(
         self, workspace_id: str, tab: DriverTab
@@ -1246,6 +1284,7 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
             )
+            self._require_post_takeover_observation(workspace_id, tab.tab_id)
             navigated = await self._driver.navigate(
                 tab.tab_id,
                 cast("str", arguments["url"]),
@@ -1256,6 +1295,7 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
             )
+            self._require_post_takeover_observation(workspace_id, tab.tab_id)
             if operation == "page.reload":
                 navigated = await self._driver.reload(
                     tab.tab_id, wait_until=LoadState.DOM_CONTENT_LOADED
@@ -1324,6 +1364,7 @@ class Broker:
             )
 
             async def drive(target: object | None) -> None:
+                self._require_post_takeover_observation(workspace_id, tab.tab_id)
                 await self._drive_input(
                     operation,
                     tab.tab_id,
@@ -1476,10 +1517,14 @@ class Broker:
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "tab.select":
             workspace = cast("WorkspaceCredential", credential)
-            tab = await self._tabs.select(workspace.workspace_id, arguments["tab_id"])
+            tab = await self._tabs.resolve(workspace.workspace_id, arguments["tab_id"])
+            self._require_post_takeover_observation(workspace.workspace_id, tab.tab_id)
+            await self._tabs.select(workspace.workspace_id, tab.tab_id)
             return {"tab_id": tab.tab_id}
         if operation == "tab.close":
             workspace = cast("WorkspaceCredential", credential)
+            tab = await self._tabs.resolve(workspace.workspace_id, arguments["tab_id"])
+            self._require_post_takeover_observation(workspace.workspace_id, tab.tab_id)
             closed_id, current_id = await self._tabs.close_workspace_tab(
                 workspace.workspace_id, arguments["tab_id"]
             )
@@ -1506,7 +1551,7 @@ class Broker:
             self._begin_takeover()
             return {}
         if operation == "admin.takeover.release":
-            self._release_takeover()
+            await self._release_takeover()
             return {}
         if operation == "admin.tab.list":
             tab_snapshots = await self._tabs.snapshots()

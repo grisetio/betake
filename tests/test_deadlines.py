@@ -17,6 +17,7 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -187,6 +188,10 @@ class DeadlineContractTests(unittest.TestCase):
                 AdministratorCredential.create(
                     principal="administrator",
                     credential=self.administrator_credential,
+                ),
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
             clock=clock,

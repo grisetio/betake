@@ -38,6 +38,7 @@ from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
 
 _LENGTH_PREFIX = struct.Struct(">I")
+DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
 
 
 class _DriverGate:
@@ -77,9 +78,12 @@ class FakeDriver:
         self.start_failures = 0
         self.stop_failures = 0
         self.recover_failures = 0
+        self.create_tab_calls = 0
+        self.create_tab_failure_on_call: int | None = None
         self.start_gate: _DriverGate | None = None
         self.stop_gate: _DriverGate | None = None
         self.recover_gate: _DriverGate | None = None
+        self.snapshot_gate: _DriverGate | None = None
         self.disposition_failures = disposition_failures
         self.tabs: dict[str, DriverTab] = {}
         self.next_tab = 1
@@ -138,6 +142,10 @@ class FakeDriver:
         self.recover_gate = _DriverGate()
         return self.recover_gate
 
+    def block_snapshot(self) -> _DriverGate:
+        self.snapshot_gate = _DriverGate()
+        return self.snapshot_gate
+
     async def start(self) -> None:
         self.start_calls.append(None)
         if self.start_gate is not None:
@@ -172,6 +180,9 @@ class FakeDriver:
         return tab
 
     async def create_tab(self, url: str | None = None) -> DriverTab:
+        self.create_tab_calls += 1
+        if self.create_tab_calls == self.create_tab_failure_on_call:
+            raise RuntimeError("fake tab creation failed")
         tab = self._new_tab(url or "about:blank", "")
         opener_tab_id = self.popup_on_next_create_from
         self.popup_on_next_create_from = None
@@ -292,6 +303,10 @@ class FakeDriver:
     ) -> DriverPageSnapshot:
         self.snapshot_calls.append((tab_id, interactive_only))
         self.snapshot_targets.append(target)
+        if self.snapshot_gate is not None:
+            gate = self.snapshot_gate
+            self.snapshot_gate = None
+            await gate.wait()
         return self.page_snapshot
 
     async def click(
@@ -443,9 +458,24 @@ class RunningBroker:
         self.thread.start()
         asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
         if self.start_browser:
-            asyncio.run_coroutine_threadsafe(
-                self.broker._start_browser(), self.loop
-            ).result(5)
+            with open_command_request(
+                self.broker.socket_path,
+                DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                request_id="running-broker-start",
+                operation="admin.browser.start",
+                arguments={},
+            ) as connection:
+                acceptance = receive_message(connection)
+                if acceptance != {
+                    "type": "accepted",
+                    "request_id": "running-broker-start",
+                }:
+                    raise RuntimeError(
+                        f"browser start was not accepted: {acceptance!r}"
+                    )
+                terminal = receive_message(connection)
+                if terminal.get("status") != "succeeded":
+                    raise RuntimeError(f"browser start failed: {terminal!r}")
         return self
 
     def __exit__(self, *args: object) -> None:

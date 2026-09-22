@@ -15,6 +15,7 @@ from live_web.driver import (
 )
 from live_web.protocol import MAX_FRAME_BYTES
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -42,14 +43,20 @@ class RenderedReadContractTests(unittest.TestCase):
                 ),
             )
         administrator_credentials = (
-            ()
-            if administrator_credential is None
-            else (
-                AdministratorCredential.create(
-                    principal="local-administrator",
-                    credential=administrator_credential,
-                ),
-            )
+            AdministratorCredential.create(
+                principal="test-administrator",
+                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+            ),
+            *(
+                ()
+                if administrator_credential is None
+                else (
+                    AdministratorCredential.create(
+                        principal="local-administrator",
+                        credential=administrator_credential,
+                    ),
+                )
+            ),
         )
         return Broker(
             root / "broker.sock",

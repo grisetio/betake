@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .driver import DriverPageOpened, DriverTab, SemanticDriver
 from .protocol import ProtocolError
-from .protocol.errors import NOT_FOUND, TAB_LIMIT_REACHED
+from .protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, TAB_LIMIT_REACHED
 
 
 @dataclass(frozen=True)
@@ -58,14 +58,22 @@ class TabState:
         self._current_tabs: dict[str, str] = {}
         self._reserved_creations: dict[str, int] = {}
         self._workspace_dispositions: dict[str, str] = {}
+        self._accepting_pages = False
         self._lock = asyncio.Lock()
         self._creation_lock = asyncio.Lock()
+
+    async def open(self) -> None:
+        """Accept pages created by the current browser context."""
+        async with self._creation_lock, self._lock:
+            self._accepting_pages = True
 
     async def page_opened(self, event: DriverPageOpened) -> PopupLimitWarning | None:
         owner: str | None = None
         close_page = False
         warn_at_limit = False
         async with self._lock:
+            if not self._accepting_pages:
+                return None
             if event.opener_tab_id is not None:
                 opener = self._records.get(event.opener_tab_id)
                 if opener is not None:
@@ -149,6 +157,11 @@ class TabState:
     async def create(self, workspace_id: str) -> DriverTab:
         async with self._creation_lock:
             async with self._lock:
+                if not self._accepting_pages:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED,
+                        "browser context changed before page creation",
+                    )
                 self._require_capacity(workspace_id)
                 self._reserved_creations[workspace_id] = (
                     self._reserved_creations.get(workspace_id, 0) + 1
@@ -204,6 +217,7 @@ class TabState:
     async def clear(self) -> None:
         """Forget all pages after their browser context has ended."""
         async with self._creation_lock, self._lock:
+            self._accepting_pages = False
             self._records.clear()
             self._workspace_tab_ids.clear()
             self._current_tabs.clear()

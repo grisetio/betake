@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import WorkspaceCredential
+from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -17,6 +17,7 @@ from live_web.output_bounds import HARD_OUTPUT_BYTES
 from live_web.protocol import ProtocolError
 from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -41,6 +42,12 @@ class SnapshotContractTests(unittest.TestCase):
             ),
             driver=driver,
             snapshots=snapshots,
+            administrator_credentials=(
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                ),
+            ),
         )
 
     def test_full_and_interactive_snapshots_have_stable_model_facing_output(

@@ -8,7 +8,10 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.broker import Broker
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -16,8 +19,6 @@ from tests.broker_test_support import (
     run_cli,
     seed_credential_file,
 )
-from live_web.authority import AdministratorCredential, WorkspaceCredential
-from live_web.broker import Broker
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
@@ -47,6 +48,10 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 AdministratorCredential.create(
                     principal="local-administrator",
                     credential=self.admin_credential,
+                ),
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
             driver=driver,

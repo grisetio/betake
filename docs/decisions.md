@@ -72,8 +72,9 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 
 - Use the terminal-only `live-web admin` namespace for setup, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown.
 - A broker starts with the browser stopped. Only an administrator request starts it. Start is allowed from stopped or failed; stop is allowed only from running, and lifecycle transitions do not overlap.
-- Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. Recovery remains an internal transition until crash recovery is implemented.
-- Stopping closes the browser context, invalidates refs, and removes tabs without removing workspace principals or credentials. A later start gives every open workspace one fresh blank tab.
+- Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. Recovery remains an internal transition until crash recovery is implemented. Keep the internal driver recovery seam because bounded same-profile recovery is accepted behavior even though no public v1 command triggers it.
+- Stop and internal recovery reject new browser-dependent work, wait for active browser requests to leave the driver, then clear refs and tabs. An observation that spans the transition fails with `browser_state_changed` instead of publishing refs from the old context.
+- Stopping closes the browser context, invalidates refs, and removes tabs without removing workspace principals or credentials. A later start gives every open workspace one fresh blank tab. If start launches the driver but workspace tab seeding fails, the broker clears the partial state and closes that context before accepting a retry from `failed`.
 - Pi uses the same public client contract instead of a second control plane.
 - Workspace creation, rotation, and closure remain single requests. Rotation returns the replacement credential once and immediately invalidates the old credential.
 - V1 does not implement prepare-and-confirm nonces. Reevaluate confirmation only when an independent authority, rather than the initiating agent, makes the second decision.

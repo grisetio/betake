@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import socket
 import tempfile
 import threading
@@ -10,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import WorkspaceCredential
+from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -20,6 +19,7 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     _DriverGate,
@@ -74,16 +74,22 @@ class _InputAndObservationDriver(_InputRecordingDriver):
 
 
 class _PageCreationRecordingDriver(FakeDriver):
-    def __init__(self, first_creation_gate: _DriverGate) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self.first_creation_gate = first_creation_gate
+        self.creation_gate: _DriverGate | None = None
         self.creation_order: list[str] = []
+
+    def block_next_creation(self) -> _DriverGate:
+        self.creation_gate = _DriverGate()
+        return self.creation_gate
 
     async def create_tab(self, url: str | None = None) -> DriverTab:
         number = self.next_tab
         self.creation_order.append(f"create-{number}:start")
-        if number == 1:
-            await self.first_creation_gate.wait()
+        if self.creation_gate is not None:
+            gate = self.creation_gate
+            self.creation_gate = None
+            await gate.wait()
         tab = self._new_tab(url or "about:blank", "")
         self.creation_order.append(f"create-{number}:end")
         return tab
@@ -136,6 +142,12 @@ class CoordinationContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
+            administrator_credentials=(
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                ),
+            ),
             before_tab_ownership_assignment=before_tab_ownership_assignment,
         )
 
@@ -313,57 +325,81 @@ class CoordinationContractTests(unittest.TestCase):
     def test_page_creation_finishes_ownership_assignment_before_the_next_creation(
         self,
     ) -> None:
-        creation_gate = _DriverGate()
         ownership_assignment_gate = _DriverGate()
-        driver = _PageCreationRecordingDriver(creation_gate)
+        driver = _PageCreationRecordingDriver()
 
         async def pause_ownership_assignment(_workspace_id: str, tab_id: str) -> None:
-            if tab_id == "tab-1":
+            if tab_id == "tab-3":
                 await ownership_assignment_gate.wait()
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with RunningBroker(
-                self.broker(
+            first_path = seed_credential_file(
+                root / "first.credential", self.first_credential
+            )
+            with (
+                RunningBroker(
+                    self.broker(
+                        root,
+                        driver,
+                        before_tab_ownership_assignment=pause_ownership_assignment,
+                    )
+                ) as running,
+                ThreadPoolExecutor(max_workers=1) as executor,
+            ):
+                creation_gate = driver.block_next_creation()
+                first_creation = executor.submit(
+                    run_cli,
                     root,
-                    driver,
-                    before_tab_ownership_assignment=pause_ownership_assignment,
-                ),
-                start_browser=False,
-            ) as running:
-                starting = asyncio.run_coroutine_threadsafe(
-                    running.broker._start_browser(), running.loop
+                    ("tab", "new", "--json"),
+                    credential_path=first_path,
                 )
                 self.assertTrue(creation_gate.entered.wait(2))
-                order_while_first_is_blocked = list(driver.creation_order)
-                creation_gate.release()
-                self.assertTrue(ownership_assignment_gate.entered.wait(2))
-                order_while_ownership_is_pending = list(driver.creation_order)
-                ownership_assignment_gate.release()
-                starting.result(5)
+                with self.open_request(
+                    root,
+                    self.second_credential,
+                    "second-tab",
+                    "tab.new",
+                    {},
+                ) as second_creation:
+                    self.wait_for_broker_turn(running)
+                    order_while_first_is_blocked = list(driver.creation_order)
+                    creation_gate.release()
+                    self.assertTrue(ownership_assignment_gate.entered.wait(2))
+                    order_while_ownership_is_pending = list(driver.creation_order)
+                    ownership_assignment_gate.release()
+                    first_result = first_creation.result(5)
+                    second_result = receive_message(second_creation)
 
-                first_tabs = self.open_request(
+                with self.open_request(
                     root,
                     self.first_credential,
                     "first-tabs",
                     "tab.list",
                     {},
-                )
-                with first_tabs:
+                ) as first_tabs:
                     first_list = receive_message(first_tabs)
-                second_tabs = self.open_request(
+                with self.open_request(
                     root,
                     self.second_credential,
                     "second-tabs",
                     "tab.list",
                     {},
-                )
-                with second_tabs:
+                ) as second_tabs:
                     second_list = receive_message(second_tabs)
 
-        self.assertEqual(["create-1:start"], order_while_first_is_blocked)
         self.assertEqual(
-            ["create-1:start", "create-1:end"],
+            [
+                "create-1:start",
+                "create-1:end",
+                "create-2:start",
+                "create-2:end",
+                "create-3:start",
+            ],
+            order_while_first_is_blocked,
+        )
+        self.assertEqual(
+            [*order_while_first_is_blocked, "create-3:end"],
             order_while_ownership_is_pending,
         )
         self.assertEqual(
@@ -372,9 +408,15 @@ class CoordinationContractTests(unittest.TestCase):
                 "create-1:end",
                 "create-2:start",
                 "create-2:end",
+                "create-3:start",
+                "create-3:end",
+                "create-4:start",
+                "create-4:end",
             ],
             driver.creation_order,
         )
+        self.assertEqual(0, first_result.returncode)
+        self.assertEqual("succeeded", second_result["status"])
         first_tab_list = cast(
             "list[Mapping[str, object]]",
             cast("Mapping[str, object]", first_list["result"])["tabs"],
@@ -383,5 +425,5 @@ class CoordinationContractTests(unittest.TestCase):
             "list[Mapping[str, object]]",
             cast("Mapping[str, object]", second_list["result"])["tabs"],
         )
-        self.assertEqual("tab-1", first_tab_list[0]["tab_id"])
-        self.assertEqual("tab-2", second_tab_list[0]["tab_id"])
+        self.assertEqual(["tab-1", "tab-3"], [tab["tab_id"] for tab in first_tab_list])
+        self.assertEqual(["tab-2", "tab-4"], [tab["tab_id"] for tab in second_tab_list])

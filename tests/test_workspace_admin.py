@@ -9,17 +9,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from live_web.authority import AdministratorCredential
+from live_web.broker import Broker
 from tests.broker_test_support import (
-    FakeDriver as SharedFakeDriver,
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     RunningBroker,
     connect_command,
     receive_message,
-    send_command_request,
     run_cli,
     seed_credential_file,
+    send_command_request,
 )
-from live_web.authority import AdministratorCredential
-from live_web.broker import Broker
+from tests.broker_test_support import (
+    FakeDriver as SharedFakeDriver,
+)
 
 
 class FakeDriver(SharedFakeDriver):
@@ -47,6 +50,10 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
                 AdministratorCredential.create(
                     principal="local-administrator",
                     credential=self.admin_credential,
+                ),
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
             workspace_authority_path=root / "data" / "workspace-authority.json",

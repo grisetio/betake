@@ -266,6 +266,10 @@ class Broker:
         self._administrator_tab_lock = asyncio.Lock()
         self._visible_input_lock = asyncio.Lock()
         self._browser_lifecycle_lock = asyncio.Lock()
+        self._browser_requests_idle = asyncio.Event()
+        self._browser_requests_idle.set()
+        self._active_browser_requests = 0
+        self._browser_generation = 0
         self._browser_state = BrowserState.STOPPED
         self._takeover_active = False
         self._takeover_epoch = 0
@@ -284,63 +288,94 @@ class Broker:
                 BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
             )
 
-    async def _start_browser(self) -> None:
+    async def _transition_browser(
+        self,
+        *,
+        allowed_states: frozenset[BrowserState],
+        transition_state: BrowserState,
+        completed_state: BrowserState,
+        body: Callable[[], Awaitable[None]],
+        stopped_error: ProtocolError | None = None,
+    ) -> None:
         self._require_idle_lifecycle()
-        if self._browser_state not in {BrowserState.STOPPED, BrowserState.FAILED}:
+        if self._browser_state not in allowed_states:
+            if (
+                stopped_error is not None
+                and self._browser_state is BrowserState.STOPPED
+            ):
+                raise stopped_error
             raise ProtocolError(
                 BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
             )
         async with self._browser_lifecycle_lock:
-            self._browser_state = BrowserState.STARTING
+            self._browser_generation += 1
+            self._browser_state = transition_state
+            try:
+                await body()
+            except BaseException:
+                self._browser_state = BrowserState.FAILED
+                raise
+            self._browser_state = completed_state
+
+    async def _start_browser(self) -> None:
+        async def start() -> None:
+            context_started = False
             try:
                 await self._driver.start()
+                context_started = True
+                await self._tabs.open()
                 await self._seed_workspace_tabs()
             except BaseException:
-                self._browser_state = BrowserState.FAILED
                 self._snapshots.invalidate_all()
-                await self._tabs.clear()
+                try:
+                    await self._tabs.clear()
+                finally:
+                    if context_started:
+                        await self._driver.stop()
                 raise
-            self._browser_state = BrowserState.RUNNING
+
+        await self._transition_browser(
+            allowed_states=frozenset({BrowserState.STOPPED, BrowserState.FAILED}),
+            transition_state=BrowserState.STARTING,
+            completed_state=BrowserState.RUNNING,
+            body=start,
+        )
 
     async def _stop_browser(self) -> None:
-        self._require_idle_lifecycle()
-        if self._browser_state is BrowserState.STOPPED:
-            raise ProtocolError(
-                NOT_RUNNING,
-                "the browser is stopped; ask the administrator to start it",
-            )
-        if self._browser_state is not BrowserState.RUNNING:
-            raise ProtocolError(
-                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
-            )
-        async with self._browser_lifecycle_lock:
-            self._browser_state = BrowserState.STOPPED
+        async def stop() -> None:
+            await self._browser_requests_idle.wait()
             self._snapshots.invalidate_all()
             await self._tabs.clear()
-            try:
-                await self._driver.stop()
-            except BaseException:
-                self._browser_state = BrowserState.FAILED
-                raise
+            await self._driver.stop()
+
+        await self._transition_browser(
+            allowed_states=frozenset({BrowserState.RUNNING}),
+            transition_state=BrowserState.STOPPED,
+            completed_state=BrowserState.STOPPED,
+            body=stop,
+            stopped_error=ProtocolError(
+                NOT_RUNNING,
+                "the browser is stopped; ask the administrator to start it",
+            ),
+        )
 
     async def _recover_browser(self) -> None:
         """Run the serialized recovery transition used by crash handling."""
-        self._require_idle_lifecycle()
-        if self._browser_state is not BrowserState.RUNNING:
-            raise ProtocolError(
-                BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
-            )
-        async with self._browser_lifecycle_lock:
-            self._browser_state = BrowserState.RECOVERING
+
+        async def recover() -> None:
+            await self._browser_requests_idle.wait()
             self._snapshots.invalidate_all()
             await self._tabs.clear()
-            try:
-                await self._driver.recover()
-                await self._seed_workspace_tabs()
-            except BaseException:
-                self._browser_state = BrowserState.FAILED
-                raise
-            self._browser_state = BrowserState.RUNNING
+            await self._driver.recover()
+            await self._tabs.open()
+            await self._seed_workspace_tabs()
+
+        await self._transition_browser(
+            allowed_states=frozenset({BrowserState.RUNNING}),
+            transition_state=BrowserState.RECOVERING,
+            completed_state=BrowserState.RUNNING,
+            body=recover,
+        )
 
     async def start(self) -> None:
         if self._server is not None:
@@ -597,6 +632,25 @@ class Broker:
         ):
             raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
 
+    @asynccontextmanager
+    async def _browser_request_turn(self, command: Command) -> AsyncIterator[None]:
+        if Gate.BROWSER_RUNNING not in command.gates:
+            yield
+            return
+        if self._browser_state is not BrowserState.RUNNING:
+            raise ProtocolError(
+                NOT_RUNNING,
+                "the browser is stopped; ask the administrator to start it",
+            )
+        self._active_browser_requests += 1
+        self._browser_requests_idle.clear()
+        try:
+            yield
+        finally:
+            self._active_browser_requests -= 1
+            if self._active_browser_requests == 0:
+                self._browser_requests_idle.set()
+
     async def _execute_after_takeover(
         self,
         credential: _AuthenticatedCredential,
@@ -607,9 +661,10 @@ class Broker:
         visible_input: _VisibleInputState,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
-        return await self._execute(
-            credential, command.operation, arguments, visible_input=visible_input
-        )
+        async with self._browser_request_turn(command):
+            return await self._execute(
+                credential, command.operation, arguments, visible_input=visible_input
+            )
 
     async def _acquire_before_deadline(
         self, lock: asyncio.Lock, deadline: Deadline
@@ -775,6 +830,7 @@ class Broker:
         operation_error: ProtocolError | None = None
         command: Command | None = None
         visible_input = _VisibleInputState()
+        browser_generation: int | None = None
         try:
             ensure_operation_available(request.operation, protocol_minor)
             command = command_for_operation(request.operation)
@@ -801,6 +857,8 @@ class Broker:
                         if timeout_ms is not None
                         else None
                     )
+                    if Gate.BROWSER_RUNNING in command.gates:
+                        browser_generation = self._browser_generation
                     execution_call = self._execute_after_takeover(
                         credential,
                         command,
@@ -839,6 +897,11 @@ class Broker:
                     bounded_matches
                 )
             if prepared_observation is not None:
+                if browser_generation != self._browser_generation:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED,
+                        "browser state changed during the request; re-observe before acting",
+                    )
                 self._snapshots.commit(prepared_observation)
         except ProtocolError as error:
             operation_error = error

@@ -18,6 +18,7 @@ from live_web.driver import (
 from live_web.protocol import ProtocolError
 from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -54,6 +55,10 @@ class RefLifecycleContractTests(unittest.TestCase):
                 AdministratorCredential.create(
                     principal="local-administrator",
                     credential=self.admin_credential,
+                ),
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
         )

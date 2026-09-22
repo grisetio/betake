@@ -14,6 +14,7 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
+from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -26,10 +27,18 @@ class BrowserLifecycleContractTests(unittest.TestCase):
     administrator_credential = "browser-lifecycle-administrator"
     workspace_credential = "browser-lifecycle-workspace"
 
-    def broker(self, root: Path, driver: FakeDriver) -> Broker:
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        *,
+        snapshots: SnapshotState | None = None,
+        credentials: tuple[WorkspaceCredential, ...] | None = None,
+    ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
+            credentials=credentials
+            or (
                 WorkspaceCredential.create(
                     principal="workspace-principal",
                     workspace_id="workspace-1",
@@ -43,6 +52,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
+            snapshots=snapshots,
         )
 
     def request(
@@ -216,6 +226,229 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([None], driver.stop_calls)
         self.assertEqual([None, None], driver.start_calls)
         self.assertEqual([], driver.action_calls)
+
+    def test_stop_waits_for_an_in_flight_snapshot_before_clearing_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            target = object()
+            driver.page_snapshot = DriverPageSnapshot(
+                url="about:blank",
+                document=DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", "Save", target=target, interactive=True
+                        ),
+                    )
+                ),
+            )
+            snapshots = SnapshotState()
+            snapshot_gate = driver.block_snapshot()
+            with RunningBroker(
+                self.broker(root, driver, snapshots=snapshots), start_browser=False
+            ):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-snapshot-race",
+                )
+                with open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="snapshot-racing-stop",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot_request:
+                    self.assertEqual(
+                        {
+                            "type": "accepted",
+                            "request_id": "snapshot-racing-stop",
+                        },
+                        receive_message(snapshot_request),
+                    )
+                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    with open_command_request(
+                        root / "broker.sock",
+                        self.administrator_credential,
+                        request_id="stop-during-snapshot",
+                        operation="admin.browser.stop",
+                        arguments={},
+                    ) as stop_request:
+                        self.assertEqual(
+                            {
+                                "type": "accepted",
+                                "request_id": "stop-during-snapshot",
+                            },
+                            receive_message(stop_request),
+                        )
+                        stopped_status = self.request(
+                            root,
+                            self.administrator_credential,
+                            "admin.status",
+                            request_id="status-during-snapshot-stop",
+                        )
+                        self.assertEqual([], driver.stop_calls)
+                        snapshot_gate.release()
+                        snapshot_result = receive_message(snapshot_request)
+                        stop_result = receive_message(stop_request)
+
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="restart-after-snapshot-race",
+                )
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-snapshot-race",
+                )
+
+        status_result = cast("Mapping[str, object]", stopped_status["result"])
+        self.assertEqual("stopped", status_result["browser_state"])
+        self.assertEqual("failed", snapshot_result["status"])
+        snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
+        self.assertEqual("browser_state_changed", snapshot_error["code"])
+        self.assertEqual("succeeded", stop_result["status"])
+        self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
+        tab_result = cast("Mapping[str, object]", tabs["result"])
+        tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+
+    def test_recovery_waits_for_an_in_flight_snapshot_before_clearing_state(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            driver.page_snapshot = DriverPageSnapshot(
+                url="about:blank",
+                document=DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", "Save", target=object(), interactive=True
+                        ),
+                    )
+                ),
+            )
+            snapshots = SnapshotState()
+            snapshot_gate = driver.block_snapshot()
+            with RunningBroker(
+                self.broker(root, driver, snapshots=snapshots), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-race",
+                )
+                with open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="snapshot-racing-recovery",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot_request:
+                    self.assertEqual(
+                        {
+                            "type": "accepted",
+                            "request_id": "snapshot-racing-recovery",
+                        },
+                        receive_message(snapshot_request),
+                    )
+                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    recovering = asyncio.run_coroutine_threadsafe(
+                        running.broker._recover_browser(), running.loop
+                    )
+                    asyncio.run_coroutine_threadsafe(
+                        asyncio.sleep(0), running.loop
+                    ).result(2)
+                    self.assertEqual([], driver.recover_calls)
+                    snapshot_gate.release()
+                    snapshot_result = receive_message(snapshot_request)
+                    recovering.result(2)
+
+                recovered_tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-snapshot-recovery",
+                )
+
+        self.assertEqual("failed", snapshot_result["status"])
+        snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
+        self.assertEqual("browser_state_changed", snapshot_error["code"])
+        self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
+        tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
+        tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+
+    def test_failed_workspace_seeding_closes_the_context_before_retry(self) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            driver.create_tab_failure_on_call = 2
+            with RunningBroker(
+                self.broker(root, driver, credentials=credentials),
+                start_browser=False,
+            ):
+                failed_start = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-with-seeding-failure",
+                )
+                failed_status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-seeding-failure",
+                )
+                retried = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="retry-after-seeding-failure",
+                )
+                first_tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="first-tabs-after-seeding-retry",
+                )
+                second_tabs = self.request(
+                    root,
+                    second_credential,
+                    "tab.list",
+                    request_id="second-tabs-after-seeding-retry",
+                )
+
+        self.assertEqual("failed", failed_start["status"])
+        status_result = cast("Mapping[str, object]", failed_status["result"])
+        self.assertEqual("failed", status_result["browser_state"])
+        self.assertEqual([None], driver.stop_calls)
+        self.assertEqual("succeeded", retried["status"])
+        first_result = cast("Mapping[str, object]", first_tabs["result"])
+        first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
+        second_result = cast("Mapping[str, object]", second_tabs["result"])
+        second_items = cast("list[Mapping[str, object]]", second_result["tabs"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in first_items])
+        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in second_items])
 
     def test_rejected_transitions_and_failed_start_retry_are_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

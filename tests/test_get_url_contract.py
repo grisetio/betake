@@ -13,15 +13,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
+from live_web.authority import AdministratorCredential
+from live_web.broker import Broker, WorkspaceCredential
+from live_web.protocol import encode_frame
 from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     receive_message,
     run_cli,
     seed_credential_file,
 )
-from live_web.broker import Broker, WorkspaceCredential
-from live_web.protocol import encode_frame
 
 
 class SingleReplyBroker:
@@ -78,11 +80,23 @@ class GetUrlContractTests(unittest.TestCase):
                 credential=self.credential,
             ),
         )
+        administrator_credentials = (
+            AdministratorCredential.create(
+                principal="test-administrator",
+                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+            ),
+        )
         if peer_uid is None:
-            return Broker(root / "broker.sock", credentials=credentials, driver=driver)
+            return Broker(
+                root / "broker.sock",
+                credentials=credentials,
+                administrator_credentials=administrator_credentials,
+                driver=driver,
+            )
         return Broker(
             root / "broker.sock",
             credentials=credentials,
+            administrator_credentials=administrator_credentials,
             driver=driver,
             peer_uid=peer_uid,
         )
@@ -312,7 +326,7 @@ class GetUrlContractTests(unittest.TestCase):
                 peer_uid=lambda _connection: os.geteuid() + 1,
             )
             with (
-                RunningBroker(wrong_uid),
+                RunningBroker(wrong_uid, start_browser=False),
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
                 connection.settimeout(2)

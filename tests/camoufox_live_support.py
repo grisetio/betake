@@ -21,7 +21,11 @@ from pathlib import Path
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.camoufox_driver import (
+    CamoufoxDriver,
+    CamoufoxDriverConfig,
+    create_or_load_identity,
+)
 from tests.broker_test_support import run_cli, seed_credential_file
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
@@ -76,6 +80,20 @@ class FixturePages:
         (pages / "next.html").write_text(
             "<html><head><title>Fixture Next</title></head>"
             "<body><h1>next</h1></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "profile-state.html").write_text(
+            "<html><head><title>Profile State</title></head><body>"
+            '<p id="status">loading</p><script>'
+            "const prior=localStorage.getItem('live-web-auth-state');"
+            "if(prior===null){"
+            "localStorage.setItem('live-web-auth-state','stored');"
+            "document.cookie='live_web_auth=stored; Max-Age=86400; SameSite=Lax';"
+            "document.getElementById('status').textContent='profile state seeded';"
+            "}else{document.getElementById('status').textContent="
+            "document.cookie.includes('live_web_auth=stored')?"
+            "'profile state restored':'profile cookie missing';}"
+            "</script></body></html>",
             encoding="utf-8",
         )
         (pages / "rich.html").write_text(
@@ -263,6 +281,11 @@ class FixturePages:
         return f"http://{host}:{port}/next.html"
 
     @property
+    def profile_state_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/profile-state.html"
+
+    @property
     def rich_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/rich.html"
@@ -326,6 +349,7 @@ class CamoufoxLiveHarness:
             raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
         self.browser_dir = Path(browser_dir)
         self.profile_dir = self.root / "profile"
+        create_or_load_identity(self.profile_dir / "identity.json")
 
     def tearDown(self) -> None:
         self.pages.close()

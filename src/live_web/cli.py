@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -12,6 +13,7 @@ from typing import TextIO
 
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
+from .protocol import ProtocolError
 from .reference import format_recovery
 from .registry import (
     COMMON_ARGUMENTS,
@@ -274,6 +276,16 @@ def _default_dispatch(command: ParsedCommand) -> ClientResult:
         ) from error
 
 
+def _dispatch_setup(_command: ParsedCommand) -> ClientResult:
+    from .installation import setup_installation_from_environment
+
+    try:
+        result = setup_installation_from_environment()
+    except ProtocolError as error:
+        raise OperationError(error.code, error.detail) from error
+    return ClientResult(str(uuid.uuid4()), result)
+
+
 def _warning_message(warning: Mapping[str, object]) -> str:
     code = warning.get("code")
     detail = warning.get("detail")
@@ -478,6 +490,9 @@ def main(
             "live-web: error: administrator commands require a controlling terminal\n"
         )
         return 2
+
+    if dispatch is None and parsed.operation == "admin.setup":
+        send = _dispatch_setup
 
     try:
         response = send(parsed)

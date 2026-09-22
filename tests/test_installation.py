@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from typing import cast
+from unittest import mock
+
+from live_web.broker import Broker
+from live_web.camoufox_driver import (
+    CamoufoxDriver,
+    CamoufoxDriverConfig,
+    CamoufoxTransport,
+)
+from live_web.cli import main
+from live_web.installation import create_production_broker
+from tests.broker_test_support import RunningBroker, run_cli
+from tests.test_camoufox_driver import FakeTransport, make_browser_dir
+
+VALID_IDENTITY: dict[str, object] = {
+    "version": 1,
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "os": "macos",
+    "fingerprint": {"navigator": {"userAgent": "setup-agent"}},
+    "config": {"audio:seed": 7},
+}
+
+
+class InstallationCliTests(unittest.TestCase):
+    def environment(self, root: Path) -> dict[str, str]:
+        return {
+            "LIVE_WEB_DATA_DIR": str(root / "data"),
+            "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
+            "LIVE_WEB_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
+            "LIVE_WEB_CREDENTIAL_PATH": str(root / "secrets" / "admin.credential"),
+        }
+
+    def test_setup_resumes_after_artifact_preparation_is_interrupted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+            stdout = __import__("io").StringIO()
+            stderr = __import__("io").StringIO()
+
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation.prepare_browser_artifacts",
+                    side_effect=RuntimeError("download interrupted"),
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                interrupted = main(
+                    ["admin", "setup", "--json"],
+                    stdout=stdout,
+                    stderr=stderr,
+                    is_tty=lambda: True,
+                )
+
+            identity_path = root / "data" / "profile" / "identity.json"
+            credential_path = root / "secrets" / "admin.credential"
+            authority_path = root / "data" / "administrator-authority.json"
+            self.assertEqual(1, interrupted)
+            self.assertTrue(identity_path.is_file())
+            self.assertTrue(credential_path.is_file())
+            self.assertTrue(authority_path.is_file())
+            identity_before = identity_path.read_bytes()
+            credential_before = credential_path.read_bytes()
+
+            stdout = __import__("io").StringIO()
+            stderr = __import__("io").StringIO()
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch("live_web.installation.prepare_browser_artifacts"),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    side_effect=AssertionError("identity regenerated"),
+                ),
+            ):
+                resumed = main(
+                    ["admin", "setup", "--json"],
+                    stdout=stdout,
+                    stderr=stderr,
+                    is_tty=lambda: True,
+                )
+
+            result = json.loads(stdout.getvalue())["result"]
+            self.assertEqual(0, resumed)
+            self.assertEqual("", stderr.getvalue())
+            self.assertEqual(str(root / "data" / "profile"), result["profile_dir"])
+            self.assertEqual(str(credential_path), result["credential_path"])
+            self.assertEqual(identity_before, identity_path.read_bytes())
+            self.assertEqual(credential_before, credential_path.read_bytes())
+            self.assertNotIn(
+                credential_path.read_text(encoding="utf-8").strip(),
+                authority_path.read_text(encoding="utf-8"),
+            )
+            for path, mode in (
+                (root / "data", 0o700),
+                (root / "data" / "profile", 0o700),
+                (root / "secrets", 0o700),
+                (identity_path, 0o600),
+                (credential_path, 0o600),
+                (authority_path, 0o600),
+            ):
+                self.assertEqual(mode, stat.S_IMODE(path.stat().st_mode), path)
+
+    def test_setup_prepares_the_exact_pinned_browser_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+            calls: list[list[str]] = []
+
+            def fetch(command: list[str]) -> None:
+                calls.append(command)
+                make_browser_dir(root)
+
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation._run_artifact_command", side_effect=fetch
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                status = main(
+                    ["admin", "setup"],
+                    stdout=__import__("io").StringIO(),
+                    stderr=__import__("io").StringIO(),
+                    is_tty=lambda: True,
+                )
+
+            self.assertEqual(0, status)
+            self.assertEqual(1, len(calls))
+            self.assertEqual("-m", calls[0][1])
+            self.assertEqual("camoufox", calls[0][2])
+            self.assertEqual("fetch", calls[0][3])
+            self.assertEqual("official/152.0.4-beta.30", calls[0][4])
+
+    def test_browser_start_reports_profile_in_use_without_adopting_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation.prepare_browser_artifacts",
+                    side_effect=lambda _path: make_browser_dir(root),
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                self.assertEqual(
+                    0,
+                    main(
+                        ["admin", "setup"],
+                        stdout=__import__("io").StringIO(),
+                        stderr=__import__("io").StringIO(),
+                        is_tty=lambda: True,
+                    ),
+                )
+
+            config = CamoufoxDriverConfig(
+                profile_dir=root / "data" / "profile",
+                browser_dir=root / "browser",
+                identity_path=root / "data" / "profile" / "identity.json",
+                profile_authority_path=root / "runtime" / "profile-authority.json",
+            )
+            owner_transport = FakeTransport()
+            owner = CamoufoxDriver(
+                config, transport=cast("CamoufoxTransport", owner_transport)
+            )
+            __import__("asyncio").run(owner.start())
+            contender_transport = FakeTransport()
+            broker = Broker(
+                root / "broker.sock",
+                credentials=(),
+                administrator_authority_path=(
+                    root / "data" / "administrator-authority.json"
+                ),
+                workspace_authority_path=root / "data" / "workspace-authority.json",
+                driver=CamoufoxDriver(
+                    config,
+                    transport=cast("CamoufoxTransport", contender_transport),
+                ),
+            )
+            try:
+                with RunningBroker(broker, start_browser=False):
+                    attempted = run_cli(
+                        root,
+                        ("admin", "browser", "start", "--json"),
+                        credential_path=root / "secrets" / "admin.credential",
+                        administrator_tty=True,
+                    )
+                self.assertEqual(1, attempted.returncode)
+                self.assertEqual(
+                    "profile_in_use",
+                    json.loads(attempted.stdout)["error"]["code"],
+                )
+                self.assertEqual([], contender_transport.launches)
+                self.assertEqual(1, len(owner_transport.launches))
+            finally:
+                __import__("asyncio").run(owner.stop())
+
+    def test_browser_start_reports_corrupt_identity_without_launching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation.prepare_browser_artifacts",
+                    side_effect=lambda _path: make_browser_dir(root),
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                self.assertEqual(
+                    0,
+                    main(
+                        ["admin", "setup"],
+                        stdout=__import__("io").StringIO(),
+                        stderr=__import__("io").StringIO(),
+                        is_tty=lambda: True,
+                    ),
+                )
+
+            identity_path = root / "data" / "profile" / "identity.json"
+            identity_path.write_text("{not json", encoding="utf-8")
+            identity_path.chmod(0o600)
+            transport = FakeTransport()
+            broker = create_production_broker(
+                root / "broker.sock",
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=root / "browser",
+                transport=cast("CamoufoxTransport", transport),
+            )
+            with RunningBroker(broker, start_browser=False):
+                attempted = run_cli(
+                    root,
+                    ("admin", "browser", "start", "--json"),
+                    credential_path=root / "secrets" / "admin.credential",
+                    administrator_tty=True,
+                )
+
+            self.assertEqual(1, attempted.returncode)
+            self.assertEqual(
+                "identity_incompatible",
+                json.loads(attempted.stdout)["error"]["code"],
+            )
+            self.assertEqual([], transport.launches)
+
+    def test_setup_credential_starts_the_same_identity_after_clean_broker_restart(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+
+            def prepare(_browser_dir: Path) -> None:
+                make_browser_dir(root)
+
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation.prepare_browser_artifacts",
+                    side_effect=prepare,
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                self.assertEqual(
+                    0,
+                    main(
+                        ["admin", "setup"],
+                        stdout=__import__("io").StringIO(),
+                        stderr=__import__("io").StringIO(),
+                        is_tty=lambda: True,
+                    ),
+                )
+
+            credential_path = root / "secrets" / "admin.credential"
+            identity_path = root / "data" / "profile" / "identity.json"
+            identity_before = identity_path.read_bytes()
+            launches = []
+            for _restart in range(2):
+                transport = FakeTransport()
+                broker = create_production_broker(
+                    root / "broker.sock",
+                    data_dir=root / "data",
+                    runtime_dir=root / "runtime",
+                    browser_dir=root / "browser",
+                    transport=cast("CamoufoxTransport", transport),
+                )
+                with RunningBroker(broker, start_browser=False):
+                    started = run_cli(
+                        root,
+                        ("admin", "browser", "start", "--json"),
+                        credential_path=credential_path,
+                        administrator_tty=True,
+                    )
+                    stopped = run_cli(
+                        root,
+                        ("admin", "browser", "stop", "--json"),
+                        credential_path=credential_path,
+                        administrator_tty=True,
+                    )
+                self.assertEqual(0, started.returncode, started.stderr)
+                self.assertEqual(0, stopped.returncode, stopped.stderr)
+                launches.append(transport.launches[0])
+
+            self.assertEqual(launches[0], launches[1])
+            self.assertEqual(identity_before, identity_path.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

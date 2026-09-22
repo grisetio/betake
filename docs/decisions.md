@@ -38,8 +38,8 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - One asynchronous Python broker owns one headed persistent Camoufox context in-process through the official Camoufox package and Playwright transport.
 - Independent Playwright clients do not attach to that context.
 - Keep the Camoufox profile separate from Zen and every other live browser profile.
-- Persist one stable Camoufox fingerprint configuration with the dedicated profile.
-- Pin Camoufox, its browser build, and Playwright as one tested set.
+- Persist one stable Camoufox fingerprint configuration with the dedicated profile. Setup creates it before the first browser launch. Browser start fails with `identity_incompatible` if the record is later missing, corrupt, unsafe, or uses an unsupported version.
+- Pin Camoufox, its browser build, and Playwright as one tested set. Resumable setup prepares the pinned browser artifact before production start.
 - Disable main-world evaluation. Use accessibility data and locators without page-visible ref markers.
 - Manual login under explicit takeover is the MVP authentication path. The user enters passwords and MFA in the headed browser.
 - Cookie import is a post-v1 candidate.
@@ -71,7 +71,8 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 
 ## Administration
 
-- Use the terminal-only `live-web admin` namespace for setup, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown.
+- Use the terminal-only `live-web admin` namespace for setup, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown. Setup runs locally because it creates the administrator credential needed for the first broker connection.
+- Setup is idempotent. It creates mode-`0700` private directories, a mode-`0600` administrator credential and verifier, the stable identity, and the pinned browser artifact. An interrupted run resumes without replacing valid identity or credential data.
 - A broker starts with the browser stopped. Only an administrator request starts it. Start is allowed from stopped or failed; stop is allowed only from running, and lifecycle transitions do not overlap.
 - Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. Recovery remains an internal transition until crash recovery is implemented. Keep the internal driver recovery seam because bounded same-profile recovery is accepted behavior even though no public v1 command triggers it.
 - Stop and internal recovery reject new browser-dependent work, wait for active browser requests to leave the driver, then clear refs and tabs. An observation that spans the transition fails with `browser_state_changed` instead of publishing refs from the old context.
@@ -92,6 +93,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - General cancellation, event delivery, durable replay, and global request history are deferred.
 - The existing event connection role is reserved. V1 MVP has no event subscriptions.
 - Make one bounded browser recovery attempt with the same profile and identity. Do not preserve live tabs or in-flight work across a crash.
+- One broker authority record and Firefox's native profile lock protect the profile. A live, foreign, malformed, or otherwise unsafe lock returns `profile_in_use`. The broker may reclaim its own valid stale authority record, but it never removes a Firefox lock or adopts a browser started by another process.
 
 ## Acceptance and distribution
 

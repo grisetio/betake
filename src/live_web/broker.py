@@ -19,6 +19,7 @@ from .authority import (
     AdministratorCredential,
     WorkspaceAuthorityStore,
     WorkspaceCredential,
+    load_administrator_authority,
 )
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .driver import (
@@ -243,6 +244,7 @@ class Broker:
         driver: SemanticDriver,
         snapshots: SnapshotState | None = None,
         administrator_credentials: Iterable[AdministratorCredential] = (),
+        administrator_authority_path: Path | None = None,
         workspace_authority_path: Path | None = None,
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
         effective_uid: int | None = None,
@@ -255,7 +257,16 @@ class Broker:
         self._workspace_authority = WorkspaceAuthorityStore(
             workspace_authority_path, credentials
         )
-        self._administrator_credentials = tuple(administrator_credentials)
+        configured_administrators = tuple(administrator_credentials)
+        if administrator_authority_path is not None:
+            if configured_administrators:
+                raise ValueError(
+                    "administrator credentials cannot be combined with persisted authority"
+                )
+            configured_administrators = load_administrator_authority(
+                Path(administrator_authority_path)
+            )
+        self._administrator_credentials = configured_administrators
         self._driver = driver
         self._peer_uid = peer_uid
         self._effective_uid = os.geteuid() if effective_uid is None else effective_uid

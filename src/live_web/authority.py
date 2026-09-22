@@ -82,6 +82,110 @@ class IssuedWorkspaceCredential:
         }
 
 
+def load_administrator_authority(path: Path) -> tuple[AdministratorCredential, ...]:
+    """Load one protected administrator verifier from installation storage."""
+
+    parent_metadata = path.parent.lstat()
+    if (
+        not stat.S_ISDIR(parent_metadata.st_mode)
+        or stat.S_IMODE(parent_metadata.st_mode) != 0o700
+    ):
+        raise RuntimeError("administrator authority directory must have mode 0700")
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
+        raise RuntimeError("administrator authority file must have mode 0600")
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict) or document.get("version") != 1:
+            raise ValueError
+        record = document.get("administrator")
+        if not isinstance(record, dict):
+            raise TypeError
+        principal = record.get("principal")
+        verifier = record.get("verifier")
+        if (
+            not isinstance(principal, str)
+            or not principal
+            or not isinstance(verifier, str)
+        ):
+            raise TypeError
+        verifier_bytes = bytes.fromhex(verifier)
+        if len(verifier_bytes) != hashlib.sha256().digest_size:
+            raise ValueError
+    except (
+        OSError,
+        UnicodeError,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+    ) as error:
+        raise RuntimeError("administrator authority file is invalid") from error
+    return (AdministratorCredential(principal, verifier_bytes),)
+
+
+def ensure_administrator_authority(
+    path: Path,
+    credential: str,
+    *,
+    principal: str = "local-administrator",
+) -> AdministratorCredential:
+    """Persist one administrator verifier once and verify it on resume."""
+
+    authority = AdministratorCredential.create(
+        principal=principal,
+        credential=credential,
+    )
+    if path.exists():
+        stored = load_administrator_authority(path)
+        if len(stored) != 1 or not stored[0].matches(credential):
+            raise RuntimeError(
+                "administrator credential does not match installation authority"
+            )
+        return stored[0]
+
+    parent_existed = path.parent.exists()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not parent_existed:
+        path.parent.chmod(0o700)
+    elif stat.S_IMODE(path.parent.stat().st_mode) != 0o700:
+        raise RuntimeError("administrator authority directory must have mode 0700")
+    document = {
+        "version": 1,
+        "administrator": {
+            "principal": authority.principal,
+            "verifier": authority.verifier.hex(),
+        },
+    }
+    payload = json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n"
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            os.chmod(temporary.fileno(), 0o600)
+            temporary.write(payload)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        try:
+            os.link(temporary_path, path)
+        except FileExistsError:
+            stored = load_administrator_authority(path)
+            if len(stored) != 1 or not stored[0].matches(credential):
+                raise RuntimeError(
+                    "administrator credential does not match installation authority"
+                )
+            return stored[0]
+        return authority
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 class WorkspaceAuthorityStore:
     """Own workspace credential generation, verification, and atomic persistence."""
 

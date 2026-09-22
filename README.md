@@ -39,15 +39,22 @@ With direnv installed, run `direnv allow` once instead. Run project commands thr
 
 The driver core pins one tested set: `camoufox==0.5.6`, `playwright==1.62.0`, and the browser build `152.0.4-beta.30`. The two Python package pins live in the `camoufox` project extra. `PINNED_BROWSER_BUILD` in `src/live_web/camoufox_driver.py` records the browser build. Launch verifies the installed Python distributions and the browser's `version.json`; a mismatch fails closed.
 
-To run the driver for real, install the extra and fetch the pinned browser build:
+Install the Camoufox extra, then run the resumable local setup:
 
 ```console
 $ devenv shell -- uv sync --extra camoufox
-$ devenv shell -- uv run camoufox fetch official/152.0.4-beta.30
-$ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run camoufox path)"
+$ export LIVE_WEB_DATA_DIR="$HOME/.local/share/live-web"
+$ export LIVE_WEB_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$TMPDIR/live-web-$UID}"
+$ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run python -c 'from camoufox.pkgman import INSTALL_DIR; print(INSTALL_DIR)')"
+$ export LIVE_WEB_CREDENTIAL_PATH="$LIVE_WEB_DATA_DIR/admin.credential"
+$ live-web admin setup
 ```
 
-The browser downloads to the camoufox-managed cache directory. Production wiring passes that directory to `CamoufoxDriverConfig.browser_dir` and supplies a separate `profile_dir`; the driver does not read environment variables. Browser builds and profiles are runtime data and stay outside the repository.
+Setup creates the stable fingerprint record and administrator credential before it prepares `152.0.4-beta.30`. Re-running the command resumes the same installation and never replaces a valid identity or credential. The profile and private directories use mode `0700`; identity, authority, and credential files use mode `0600`.
+
+Deployment code calls `live_web.installation.create_production_broker` with the configured socket, data, runtime, and browser paths. The returned broker starts with the browser stopped. `live-web admin browser start` then launches the pinned headed browser through the public socket contract. Process supervision and machine path declarations remain in `nix-hosts`.
+
+The browser downloads to the Camoufox-managed cache directory. Browser builds and profiles are runtime data and stay outside the repository.
 
 The opt-in browser suite reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises lifecycle, observations, and input actions through the public broker and CLI contract against the real headed browser:
 

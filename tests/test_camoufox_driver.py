@@ -12,6 +12,7 @@ import dataclasses
 import importlib.metadata
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -35,7 +36,11 @@ from live_web.driver import (
     HistoryDirection,
     LoadState,
 )
-from live_web.protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
+from live_web.protocol.errors import (
+    BROWSER_CRASHED,
+    IDENTITY_INCOMPATIBLE,
+    PROFILE_IN_USE,
+)
 
 # --------------------------------------------------------------------------
 # Fake transport: a minimal structural stand-in for the Playwright surface
@@ -221,8 +226,10 @@ def seed_identity(root: Path) -> Path:
     """Pre-seed a valid identity file for tests not exercising generation."""
 
     identity_path = root / "state" / "identity.json"
-    identity_path.parent.mkdir(parents=True, exist_ok=True)
+    identity_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    identity_path.parent.chmod(0o700)
     identity_path.write_text(json.dumps(VALID_IDENTITY), encoding="utf-8")
+    identity_path.chmod(0o600)
     return identity_path
 
 
@@ -424,7 +431,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 CamoufoxDriverConfig(
                     profile_dir=root / "profile",
                     browser_dir=browser_dir,
-                    identity_path=root / "state" / "identity.json",
+                    identity_path=seed_identity(root),
                 ),
                 transport=transport,
             )
@@ -447,6 +454,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 CamoufoxDriverConfig(
                     profile_dir=root / "profile",
                     browser_dir=browser_dir,
+                    identity_path=seed_identity(root),
                 ),
                 transport=transport,
             )
@@ -545,11 +553,21 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertIn(pin, readme)
 
-    async def test_missing_identity_dependency_returns_a_stable_error(self) -> None:
+    async def test_missing_identity_fails_closed_without_launching(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             transport = FakeTransport()
             driver = self.unseeded_driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertEqual([], transport.launches)
+
+    def test_missing_identity_dependency_returns_a_stable_setup_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            identity_path = Path(directory) / "state" / "identity.json"
             with (
                 mock.patch.dict(
                     sys.modules,
@@ -557,11 +575,133 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 self.assertRaises(camoufox_driver.ProtocolError) as caught,
             ):
-                await driver.start()
+                camoufox_driver.create_or_load_identity(identity_path)
 
             self.assertEqual(BROWSER_CRASHED, caught.exception.code)
             self.assertIn("camoufox extra", caught.exception.detail)
-            self.assertEqual([], transport.launches)
+
+    async def test_profile_authority_rejects_a_second_driver_until_clean_stop(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = dataclasses.replace(
+                self.config(root),
+                profile_authority_path=root / "runtime" / "profile-authority.json",
+            )
+            first_transport = FakeTransport()
+            second_transport = FakeTransport()
+            first = CamoufoxDriver(config, transport=first_transport)
+            second = CamoufoxDriver(config, transport=second_transport)
+
+            await first.start()
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await second.start()
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual([], second_transport.launches)
+
+            await first.stop()
+            await second.start()
+
+            self.assertEqual(1, len(second_transport.launches))
+            await second.stop()
+
+    def test_native_profile_lock_is_never_adopted_and_stale_file_restarts(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir = root / "profile"
+            profile_dir.mkdir(mode=0o700)
+            parent_lock = profile_dir / ".parentlock"
+            holder = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import fcntl, os, sys; "
+                        "fd=os.open(sys.argv[1], os.O_RDWR|os.O_CREAT, 0o600); "
+                        "fcntl.lockf(fd, fcntl.LOCK_EX); "
+                        "print('ready', flush=True); sys.stdin.read()"
+                    ),
+                    str(parent_lock),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            assert holder.stdout is not None
+            self.assertEqual("ready\n", holder.stdout.readline())
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+            try:
+                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                    asyncio.run(driver.start())
+                self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+                self.assertEqual([], transport.launches)
+                self.assertIsNone(holder.poll())
+            finally:
+                assert holder.stdin is not None
+                holder.stdin.close()
+                holder.wait(5)
+                holder.stdout.close()
+
+            asyncio.run(driver.start())
+            self.assertEqual(1, len(transport.launches))
+            self.assertTrue(parent_lock.is_file())
+            asyncio.run(driver.stop())
+
+    async def test_launch_race_with_a_foreign_native_lock_returns_profile_in_use(
+        self,
+    ) -> None:
+        def hold_lock(path: Path) -> subprocess.Popen[str]:
+            holder = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import fcntl, os, sys; "
+                        "fd=os.open(sys.argv[1], os.O_RDWR|os.O_CREAT, 0o600); "
+                        "fcntl.lockf(fd, fcntl.LOCK_EX); "
+                        "print('ready', flush=True); sys.stdin.read()"
+                    ),
+                    str(path),
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            assert holder.stdout is not None
+            if holder.stdout.readline() != "ready\n":
+                raise RuntimeError("lock holder did not start")
+            return holder
+
+        class RacingTransport(FakeTransport):
+            holder: subprocess.Popen[str] | None = None
+
+            async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
+                self.holder = await asyncio.to_thread(
+                    hold_lock, launch.user_data_dir / ".parentlock"
+                )
+                raise RuntimeError("browser lost the profile lock race")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = RacingTransport()
+            driver = self.driver(root, transport)
+            try:
+                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                    await driver.start()
+                self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            finally:
+                holder = transport.holder
+                if holder is not None:
+                    assert holder.stdin is not None
+                    assert holder.stdout is not None
+                    holder.stdin.close()
+                    holder.wait(5)
+                    holder.stdout.close()
 
     async def test_identity_is_generated_once_and_reused_across_restarts(
         self,
@@ -572,6 +712,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             driver = self.unseeded_driver(root, transport)
             identity_path = root / "state" / "identity.json"
 
+            camoufox_driver.create_or_load_identity(identity_path)
             await driver.start()
             first_launch = transport.launches[0]
             self.assertTrue(identity_path.is_file())
@@ -596,13 +737,11 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 "identity must not regenerate",
             )
 
-    async def test_new_identity_is_atomically_installed_from_a_mode_0600_file(
+    def test_new_identity_is_atomically_installed_from_a_mode_0600_file(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
             root = Path(directory)
-            transport = FakeTransport()
-            driver = self.unseeded_driver(root, transport)
             identity_path = root / "state" / "identity.json"
             real_link = os.link
             staged_files: list[Path] = []
@@ -620,17 +759,15 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 real_link(source, target)
 
             with mock.patch.object(os, "link", side_effect=observe_install):
-                await driver.start()
+                camoufox_driver.create_or_load_identity(identity_path)
 
             self.assertEqual(1, len(staged_files))
             self.assertFalse(staged_files[0].exists())
             self.assertEqual(0o600, identity_path.stat().st_mode & 0o777)
 
-    async def test_identity_install_failure_leaves_no_torn_record(self) -> None:
+    def test_identity_install_failure_leaves_no_torn_record(self) -> None:
         with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
             root = Path(directory)
-            transport = FakeTransport()
-            driver = self.unseeded_driver(root, transport)
             identity_path = root / "state" / "identity.json"
 
             with (
@@ -639,7 +776,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 self.assertRaises(camoufox_driver.ProtocolError) as caught,
             ):
-                await driver.start()
+                camoufox_driver.create_or_load_identity(identity_path)
 
             self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
             self.assertNotIn("filesystem", caught.exception.detail)
@@ -647,15 +784,12 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 [], list(identity_path.parent.glob(".identity.json.*.tmp"))
             )
-            self.assertEqual([], transport.launches)
 
-    async def test_identity_creation_does_not_replace_a_concurrent_valid_identity(
+    def test_identity_creation_does_not_replace_a_concurrent_valid_identity(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
             root = Path(directory)
-            transport = FakeTransport()
-            driver = self.unseeded_driver(root, transport)
             identity_path = root / "state" / "identity.json"
             concurrent_identity = dict(VALID_IDENTITY)
             concurrent_identity["created_at"] = "2026-02-01T00:00:00+00:00"
@@ -671,9 +805,9 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 raise FileExistsError(target)
 
             with mock.patch.object(os, "link", side_effect=install_concurrently):
-                await driver.start()
+                installed = camoufox_driver.create_or_load_identity(identity_path)
 
-            self.assertEqual(concurrent_identity, transport.launches[0].identity)
+            self.assertEqual(concurrent_identity, installed)
             self.assertEqual(
                 concurrent_identity,
                 json.loads(identity_path.read_text(encoding="utf-8")),

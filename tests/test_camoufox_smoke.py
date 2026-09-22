@@ -57,7 +57,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.start_browser(admin_path)
             self.assertTrue(
-                self.identity_path.exists(), "start must persist the identity"
+                self.identity_path.exists(), "setup must persist the identity"
             )
             identity_before = self.identity_path.read_bytes()
 
@@ -102,6 +102,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertTrue(listing["tabs"])
 
             self.workspace_result(workspace_path, "tab", "close", str(tab_id))
+            self.workspace_result(workspace_path, "open", self.pages.profile_state_url)
+            self.workspace_result(
+                workspace_path, "wait", "--text", "profile state seeded"
+            )
 
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
             self.assertEqual("running", status["result"]["browser_state"])
@@ -118,6 +122,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 identity_before,
                 self.identity_path.read_bytes(),
                 "restart must reuse the persisted identity",
+            )
+            self.workspace_result(workspace_path, "open", self.pages.profile_state_url)
+            self.workspace_result(
+                workspace_path, "wait", "--text", "profile state restored"
             )
 
             completed = self.admin_cli(

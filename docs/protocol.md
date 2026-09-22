@@ -115,6 +115,8 @@ The broker returns each credential only in that operation result. Persistent bro
 
 The `live-web` CLI checks for a controlling terminal before opening the socket for every administrator command. It exits locally with status 2 when no controlling terminal exists. Administrator help remains local and does not open a connection.
 
+`live-web admin setup` is also local. It cannot use the socket because it creates the administrator credential required by the first handshake. The command creates or validates the installation identity and protected storage, checks that the profile is safe to use, and prepares the pinned browser artifact. A direct `admin.setup` socket request returns `unsupported_operation`.
+
 ## Negotiation
 
 The broker selects the highest minor that both sides support under one shared major. A major mismatch or an empty minor intersection fails with a typed `incompatible_protocol` error before any request executes. Negotiation happens once, during the handshake.
@@ -271,8 +273,8 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `output_too_large` | Full output exceeds 16 MiB, or an encoded terminal result exceeds the 64 MiB frame limit; narrow the request. |
 | `unsupported_operation` | The operation does not exist in the negotiated minor. |
 | `incompatible_protocol` | Major mismatch or empty minor intersection. |
-| `identity_incompatible` | The identity record is missing, corrupt, or incompatible. |
-| `profile_in_use` | The profile lock is unusable. |
+| `identity_incompatible` | Identity or administrator authority data is missing, corrupt, has unsafe permissions, or uses an unsupported version. |
+| `profile_in_use` | Another process owns the profile, or a native or broker authority lock cannot be classified safely. |
 | `import_recovery_required` | Cookie-import rollback could not be verified. |
 
 Operation errors are delivered in a failed terminal result. The error fixtures also pin the typed connection-error shape `{"type":"error","error":{"code":...,"detail":...}}`.

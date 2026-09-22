@@ -28,11 +28,12 @@ Pi integration may administer the broker through its public protocol. It must no
 
 Runtime files do not belong in either Git repository or in immutable Nix store paths.
 
-- A runtime directory holds the socket and process ownership record.
-- A data directory holds the persistent browser profile and stable identity.
-- A cache directory holds downloaded browser artifacts and disposable extraction output.
+- `LIVE_WEB_RUNTIME_DIR` holds the profile authority record. The deployment supplies the socket path separately through `LIVE_WEB_SOCKET_PATH`.
+- `LIVE_WEB_DATA_DIR` holds the persistent browser profile, stable identity, and authority verifiers.
+- `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the Camoufox-managed browser cache.
+- `LIVE_WEB_CREDENTIAL_PATH` names the administrator credential file created by setup.
 
-The final path names and maintenance mechanism remain deployment decisions.
+Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents, and `nix-hosts` declares the environment and process supervision.
 
 ## Settled constraints
 
@@ -50,8 +51,7 @@ Do not encode these in the repository layout before the relevant task settles th
 
 - internal module boundaries
 - process supervision mechanism
-- exact runtime paths
-- browser artifact installation and upgrade flow
+- browser artifact upgrade flow after the pinned MVP build
 - manual-input detection beyond explicit takeover
 - the final split between adapted upstream modules and local implementations
 - event delivery and durable request history

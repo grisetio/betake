@@ -55,6 +55,7 @@ import json
 import os
 import random
 import re
+import stat
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -90,6 +91,7 @@ from .driver import (
     VisibleInputMarker,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
+from .profile_lock import ProfileLock
 from .protocol import ProtocolError
 from .protocol.errors import (
     BROWSER_CRASHED,
@@ -124,12 +126,18 @@ class CamoufoxDriverConfig:
     profile_dir: Path
     browser_dir: Path
     identity_path: Path | None = None
+    profile_authority_path: Path | None = None
     browser_build: str = PINNED_BROWSER_BUILD
 
     def resolved_identity_path(self) -> Path:
         if self.identity_path is not None:
             return self.identity_path
         return self.profile_dir / "identity.json"
+
+    def resolved_profile_authority_path(self) -> Path:
+        if self.profile_authority_path is not None:
+            return self.profile_authority_path
+        return self.profile_dir.parent / ".profile-authority.json"
 
 
 @dataclass(frozen=True)
@@ -534,6 +542,18 @@ def _read_identity(path: Path) -> Mapping[str, object]:
         "repair the installation before starting the browser",
     )
     try:
+        parent_metadata = path.parent.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISDIR(parent_metadata.st_mode)
+            or stat.S_IMODE(parent_metadata.st_mode) != 0o700
+        ):
+            raise OSError("identity directory permissions are unsafe")
+        metadata = path.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or stat.S_IMODE(metadata.st_mode) != 0o600
+        ):
+            raise OSError("identity file permissions are unsafe")
         identity = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise incompatible from error
@@ -541,14 +561,18 @@ def _read_identity(path: Path) -> Mapping[str, object]:
         raise incompatible
     if identity.get("version") != IDENTITY_VERSION:
         raise incompatible
+    created_at = identity.get("created_at")
     os_name = identity.get("os")
     fingerprint = identity.get("fingerprint")
     config = identity.get("config")
     if (
-        not isinstance(os_name, str)
-        or not os_name
+        not isinstance(created_at, str)
+        or not created_at
+        or os_name not in {"linux", "macos", "windows"}
         or not isinstance(fingerprint, Mapping)
+        or not fingerprint
         or not isinstance(config, Mapping)
+        or not config
     ):
         raise incompatible
     return identity
@@ -584,8 +608,8 @@ def _persist_new_identity(
             temporary_path.unlink(missing_ok=True)
 
 
-def _load_or_create_identity(path: Path) -> Mapping[str, object]:
-    """Return the profile's identity, generating and persisting it once."""
+def create_or_load_identity(path: Path) -> Mapping[str, object]:
+    """Create the installation identity once or validate the stored record."""
 
     if path.is_file():
         return _read_identity(path)
@@ -1539,6 +1563,7 @@ class CamoufoxDriver:
         )
         self._handler: PageOpenedHandler | None = None
         self._context: CamoufoxContext | None = None
+        self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
         self._tab_ids: dict[CamoufoxPage, str] = {}
         self._startup_pages: list[CamoufoxPage] = []
@@ -1560,17 +1585,31 @@ class CamoufoxDriver:
 
         if self._context is not None:
             raise RuntimeError("camoufox driver is already started")
+        identity = _read_identity(self._config.resolved_identity_path())
         self._verify_browser_build()
+        profile_lock = ProfileLock(
+            self._config.profile_dir,
+            self._config.resolved_profile_authority_path(),
+        )
+        profile_lock.acquire()
+        self._profile_lock = profile_lock
         launch = CamoufoxLaunch(
             executable_path=executable_path(self._config.browser_dir),
             user_data_dir=self._config.profile_dir,
-            identity=_load_or_create_identity(self._config.resolved_identity_path()),
+            identity=identity,
         )
         try:
             context = await self._transport.launch(launch)
         except ProtocolError:
+            self._release_profile_lock()
             raise
         except Exception as error:
+            try:
+                profile_lock.assert_native_lock_safe()
+            except ProtocolError as lock_error:
+                self._release_profile_lock()
+                raise lock_error from error
+            self._release_profile_lock()
             raise ProtocolError(
                 BROWSER_CRASHED, "the pinned browser failed to start"
             ) from error
@@ -1617,13 +1656,19 @@ class CamoufoxDriver:
         context, self._context = self._context, None
         await self._cancel_page_events()
         self._reset_pages()
-        if context is None:
-            return
         try:
-            await self._transport.shutdown(context)
+            if context is not None:
+                await self._transport.shutdown(context)
         except Exception as error:
             if shutdown_failure_detail is not None:
                 raise ProtocolError(BROWSER_CRASHED, shutdown_failure_detail) from error
+        finally:
+            self._release_profile_lock()
+
+    def _release_profile_lock(self) -> None:
+        profile_lock, self._profile_lock = self._profile_lock, None
+        if profile_lock is not None:
+            profile_lock.release()
 
     # -- pages --------------------------------------------------------
 

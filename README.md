@@ -35,6 +35,28 @@ $ devenv shell
 
 With direnv installed, run `direnv allow` once instead. Run project commands through `uv run`, and check the locked environment with `devenv test`.
 
+## Pinned Camoufox driver
+
+The driver core pins one tested set: `camoufox==0.5.6`, `playwright==1.62.0`, and the browser build `152.0.4-beta.30`. The pins live in the `camoufox` project extra and are verified at every launch; a mismatch fails closed.
+
+To run the driver for real, install the extra and fetch the pinned browser build:
+
+```console
+$ devenv shell -- uv sync --extra camoufox
+$ devenv shell -- uv run camoufox fetch official/152.0.4-beta.30
+$ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run camoufox path)"
+```
+
+The browser downloads to the camoufox-managed cache directory. The driver requires its location through `LIVE_WEB_CAMOUFOX_BROWSER_DIR`. Browser builds and profiles are runtime data and stay outside the repository.
+
+An opt-in smoke test exercises the public broker and CLI contract against the real headed browser:
+
+```console
+$ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke
+```
+
+Without `LIVE_WEB_CAMOUFOX_SMOKE=1` the suite stays browser-free.
+
 ## Start here
 
 - [Architecture boundary](docs/architecture.md)

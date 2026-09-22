@@ -6,6 +6,13 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
+[project.optional-dependencies]
+# Pinned tested set for the Camoufox driver core (issue #35).
+camoufox = [
+    "camoufox==0.5.6",
+    "playwright==1.62.0",
+]
+
 [project.scripts]
 live-web = "live_web.cli:main"
 

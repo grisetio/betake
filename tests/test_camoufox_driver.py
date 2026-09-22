@@ -1,0 +1,1054 @@
+"""Focused browser-free tests for the pinned Camoufox semantic driver.
+
+The driver is exercised through its SemanticDriver methods with a fake
+page/context transport, so no test here launches, downloads, or imports a
+browser. The opt-in real-browser smoke test lives in test_camoufox_smoke.py.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib.metadata
+import json
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from typing import ClassVar
+from unittest import mock
+
+from live_web import camoufox_driver
+from live_web.camoufox_driver import (
+    PINNED_BROWSER_BUILD,
+    PINNED_CAMOUFOX_VERSION,
+    PINNED_PLAYWRIGHT_VERSION,
+    CamoufoxDriver,
+    CamoufoxDriverConfig,
+    CamoufoxLaunch,
+)
+from live_web.driver import DriverPageOpened, HistoryDirection, LoadState
+from live_web.protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
+
+# --------------------------------------------------------------------------
+# Fake transport: a minimal structural stand-in for the Playwright surface
+# the driver is allowed to use. Every page call is recorded so tests can
+# assert exactly which engine operations ran, including focus changes.
+# --------------------------------------------------------------------------
+
+
+class FakePage:
+    def __init__(self, url: str = "about:blank", title: str = "") -> None:
+        self.url = url
+        self.title_value = title
+        self.calls: list[tuple[object, ...]] = []
+        self.close_handlers: list[object] = []
+        self.opener_page: FakePage | None = None
+        self.closed = False
+        self.close_failure: Exception | None = None
+        self.goto_failure: Exception | None = None
+
+    def is_closed(self) -> bool:
+        return self.closed
+
+    async def opener(self) -> FakePage | None:
+        self.calls.append(("opener",))
+        return self.opener_page
+
+    async def title(self) -> str:
+        self.calls.append(("title",))
+        return self.title_value
+
+    async def goto(self, url: str, *, wait_until: str) -> None:
+        self.calls.append(("goto", url, wait_until))
+        if self.goto_failure is not None:
+            raise self.goto_failure
+        self.url = url
+
+    async def go_back(self, *, wait_until: str) -> None:
+        self.calls.append(("go_back", wait_until))
+
+    async def go_forward(self, *, wait_until: str) -> None:
+        self.calls.append(("go_forward", wait_until))
+
+    async def reload(self, *, wait_until: str) -> None:
+        self.calls.append(("reload", wait_until))
+
+    async def bring_to_front(self) -> None:
+        self.calls.append(("bring_to_front",))
+
+    def on(self, event: str, handler: object) -> None:
+        self.calls.append(("on", event))
+        if event == "close":
+            self.close_handlers.append(handler)
+
+    async def close(self) -> None:
+        self.calls.append(("close",))
+        if self.close_failure is not None:
+            raise self.close_failure
+        self.closed = True
+        for handler in tuple(self.close_handlers):
+            handler(self)
+
+    def all_calls(self) -> list[tuple[object, ...]]:
+        return list(self.calls)
+
+
+class FakeContext:
+    def __init__(self, *initial_pages: FakePage) -> None:
+        self.pages = list(initial_pages)
+        self.page_handler: object | None = None
+        self.calls: list[tuple[object, ...]] = []
+
+    def on(self, event: str, handler: object) -> None:
+        self.calls.append(("on", event))
+        if event == "page":
+            self.page_handler = handler
+
+    async def new_page(self) -> FakePage:
+        self.calls.append(("new_page",))
+        page = FakePage()
+        self.pages.append(page)
+        if self.page_handler is not None:
+            emitted = self.page_handler(page)  # type: ignore[operator]
+            if emitted is not None:
+                await emitted  # type: ignore[misc]
+        return page
+
+    async def emit_page(self, page: FakePage) -> None:
+        assert self.page_handler is not None
+        emitted = self.page_handler(page)  # type: ignore[operator]
+        if emitted is not None:
+            await emitted  # type: ignore[misc]
+
+    async def close(self) -> None:
+        self.calls.append(("close",))
+
+
+class FakeTransport:
+    def __init__(self, *initial_pages: FakePage) -> None:
+        self.initial_pages = initial_pages
+        self.launches: list[CamoufoxLaunch] = []
+        self.shutdowns: list[object] = []
+        self.context: FakeContext | None = None
+        self.launch_failure: Exception | None = None
+        self.shutdown_failure: Exception | None = None
+
+    async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
+        if self.launch_failure is not None:
+            raise self.launch_failure
+        self.launches.append(launch)
+        self.context = FakeContext(*self.initial_pages)
+        return self.context
+
+    async def shutdown(self, context: object) -> None:
+        if self.shutdown_failure is not None:
+            raise self.shutdown_failure
+        self.shutdowns.append(context)
+
+
+# --------------------------------------------------------------------------
+# browserforge stub: lets identity generation and the Fingerprint round-trip
+# run without the optional dependency installed.
+# --------------------------------------------------------------------------
+
+
+@dataclasses.dataclass
+class StubNavigator:
+    userAgent: str
+
+
+@dataclasses.dataclass
+class StubFingerprint:
+    navigator: StubNavigator
+
+
+class StubFingerprintGenerator:
+    calls: ClassVar[list[tuple[object, ...]]] = []
+
+    def __init__(self, browser: str, os: str) -> None:
+        StubFingerprintGenerator.calls.append((browser, os))
+
+    def generate(self) -> StubFingerprint:
+        return StubFingerprint(navigator=StubNavigator(userAgent="stub-agent"))
+
+
+def install_browserforge_stub() -> mock._patch_dict:
+    package = types.ModuleType("browserforge")
+    fingerprints = types.ModuleType("browserforge.fingerprints")
+    fingerprints.Fingerprint = StubFingerprint  # type: ignore[attr-defined]
+    fingerprints.FingerprintGenerator = StubFingerprintGenerator  # type: ignore[attr-defined]
+    package.fingerprints = fingerprints  # type: ignore[attr-defined]
+    return mock.patch.dict(
+        sys.modules,
+        {"browserforge": package, "browserforge.fingerprints": fingerprints},
+    )
+
+
+# --------------------------------------------------------------------------
+
+
+def make_browser_dir(root: Path) -> Path:
+    """Create a fake browser dir with a pinned version.json and executables."""
+    browser_dir = root / "browser"
+    for relative in camoufox_driver.EXECUTABLE_RELATIVE_PATHS.values():
+        executable = browser_dir / relative
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        executable.write_bytes(b"stub")
+    (browser_dir / "version.json").write_text(
+        json.dumps({"version": "152.0.4", "build": "beta.30"}), encoding="utf-8"
+    )
+    return browser_dir
+
+
+VALID_IDENTITY: dict[str, object] = {
+    "version": 1,
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "os": "macos",
+    "fingerprint": {"navigator": {"userAgent": "seeded-agent"}},
+    "config": {"audio:seed": 11, "canvas:seed": 12, "fonts:spacing_seed": 13},
+}
+
+
+def seed_identity(root: Path) -> Path:
+    """Pre-seed a valid identity file for tests not exercising generation."""
+
+    identity_path = root / "state" / "identity.json"
+    identity_path.parent.mkdir(parents=True, exist_ok=True)
+    identity_path.write_text(json.dumps(VALID_IDENTITY), encoding="utf-8")
+    return identity_path
+
+
+class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def config(self, root: Path) -> CamoufoxDriverConfig:
+        seed_identity(root)
+        return CamoufoxDriverConfig(
+            profile_dir=root / "profile",
+            browser_dir=make_browser_dir(root),
+            identity_path=root / "state" / "identity.json",
+        )
+
+    def driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
+        return CamoufoxDriver(self.config(root), transport=transport)
+
+    def unseeded_driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
+        """A driver whose identity state the test controls itself."""
+
+        return CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=make_browser_dir(root),
+                identity_path=root / "state" / "identity.json",
+            ),
+            transport=transport,
+        )
+
+    async def test_official_transport_uses_the_persistent_headed_safety_options(
+        self,
+    ) -> None:
+        captured: dict[str, object] = {}
+        option_call: dict[str, object] = {}
+        context = FakeContext()
+
+        class StubAsyncCamoufox:
+            def __init__(self, **kwargs: object) -> None:
+                captured.update(kwargs)
+
+            async def __aenter__(self) -> FakeContext:
+                return context
+
+            async def __aexit__(self, *args: object) -> None:
+                captured["closed"] = True
+
+        def stub_launch_options(**kwargs: object) -> dict[str, object]:
+            option_call.update(kwargs)
+            return dict(kwargs)
+
+        package = types.ModuleType("camoufox")
+        async_api = types.ModuleType("camoufox.async_api")
+        utils = types.ModuleType("camoufox.utils")
+        async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
+        utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
+        package.async_api = async_api  # type: ignore[attr-defined]
+        package.utils = utils  # type: ignore[attr-defined]
+        launch = CamoufoxLaunch(
+            executable_path="/runtime/camoufox",
+            user_data_dir=Path("/runtime/profile"),
+            identity=VALID_IDENTITY,
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "camoufox": package,
+                    "camoufox.async_api": async_api,
+                    "camoufox.utils": utils,
+                },
+            ),
+            install_browserforge_stub(),
+            mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
+        ):
+            transport = camoufox_driver.AsyncCamoufoxTransport()
+            launched = await transport.launch(launch)
+            await transport.shutdown(launched)
+
+        self.assertIs(context, launched)
+        self.assertIs(True, captured["persistent_context"])
+        from_options = captured["from_options"]
+        assert isinstance(from_options, dict)
+        expected_options = dict(option_call)
+        expected_options["executable_path"] = "/runtime/camoufox"
+        self.assertEqual(expected_options, from_options)
+        self.assertIs(False, option_call["headless"])
+        self.assertIs(False, option_call["main_world_eval"])
+        self.assertIs(True, option_call["i_know_what_im_doing"])
+        self.assertEqual("/runtime/profile", option_call["user_data_dir"])
+        self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
+        preferences = option_call["firefox_user_prefs"]
+        assert isinstance(preferences, dict)
+        self.assertIs(False, preferences["signon.rememberSignons"])
+        self.assertIs(False, preferences["browser.formfill.enable"])
+        self.assertIs(False, preferences["extensions.formautofill.addresses.enabled"])
+        self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])
+        self.assertIs(True, captured["closed"])
+
+    async def test_start_launches_one_headed_persistent_context(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+            initial = FakePage()
+            transport.initial_pages = (initial,)
+
+            await driver.start()
+
+            self.assertEqual(1, len(transport.launches))
+            launch = transport.launches[0]
+            self.assertTrue(Path(launch.executable_path).is_file())
+            self.assertEqual(root / "profile", launch.user_data_dir)
+            self.assertEqual(
+                {
+                    "version",
+                    "created_at",
+                    "os",
+                    "fingerprint",
+                    "config",
+                },
+                set(launch.identity),
+            )
+            self.assertIsNotNone(transport.context)
+            # Preserve the first startup page for the first broker tab. Closing
+            # the only window and opening another would activate it twice.
+            self.assertNotIn(("close",), initial.calls)
+
+            tab = await driver.create_tab()
+
+            self.assertEqual("tab-1", tab.tab_id)
+            self.assertNotIn(("new_page",), transport.context.calls)
+            self.assertNotIn(("close",), initial.calls)
+
+    async def test_start_rejects_a_browser_build_outside_the_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            browser_dir = make_browser_dir(root)
+            (browser_dir / "version.json").write_text(
+                json.dumps({"version": "152.0.4", "build": "beta.29"}),
+                encoding="utf-8",
+            )
+            driver = CamoufoxDriver(
+                CamoufoxDriverConfig(
+                    profile_dir=root / "profile",
+                    browser_dir=browser_dir,
+                    identity_path=root / "state" / "identity.json",
+                ),
+                transport=transport,
+            )
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertIn("152.0.4-beta.29", caught.exception.detail)
+            self.assertIn(PINNED_BROWSER_BUILD, caught.exception.detail)
+            self.assertEqual([], transport.launches)
+
+    async def test_start_rejects_a_missing_browser_build_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            browser_dir = make_browser_dir(root)
+            (browser_dir / "version.json").unlink()
+            driver = CamoufoxDriver(
+                CamoufoxDriverConfig(
+                    profile_dir=root / "profile",
+                    browser_dir=browser_dir,
+                ),
+                transport=transport,
+            )
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertEqual([], transport.launches)
+
+    def test_camoufox_cache_root_resolves_its_active_browser_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "camoufox"
+            active = cache / "browsers" / "official" / "pinned"
+            for relative in camoufox_driver.EXECUTABLE_RELATIVE_PATHS.values():
+                executable = active / relative
+                executable.parent.mkdir(parents=True, exist_ok=True)
+                executable.write_bytes(b"stub")
+            (active / "version.json").write_text(
+                json.dumps({"version": "152.0.4", "build": "beta.30"}),
+                encoding="utf-8",
+            )
+            cache.mkdir(parents=True, exist_ok=True)
+            (cache / "config.json").write_text(
+                json.dumps({"active_version": "browsers/official/pinned"}),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                PINNED_BROWSER_BUILD, camoufox_driver.read_browser_build(cache)
+            )
+            self.assertTrue(Path(camoufox_driver.executable_path(cache)).is_file())
+
+    def test_legacy_build_manifests_are_accepted_as_upstream_writes_them(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            browser_dir = root / "browser"
+            browser_dir.mkdir()
+            (browser_dir / "version.json").write_text(
+                json.dumps({"version": "152.0.4", "release": "beta.30"}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                PINNED_BROWSER_BUILD, camoufox_driver.read_browser_build(browser_dir)
+            )
+
+    def test_pinned_distributions_fail_closed_on_mismatch_or_absence(self) -> None:
+        def mismatched(name: str) -> str:
+            return {"camoufox": "0.5.5", "playwright": "1.62.0"}[name]
+
+        with (
+            mock.patch.object(importlib.metadata, "version", side_effect=mismatched),
+            self.assertRaises(camoufox_driver.ProtocolError) as caught,
+        ):
+            camoufox_driver.verify_pinned_distributions()
+        self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+        self.assertIn(f"camoufox=={PINNED_CAMOUFOX_VERSION}", caught.exception.detail)
+
+        def absent(name: str) -> str:
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        with (
+            mock.patch.object(importlib.metadata, "version", side_effect=absent),
+            self.assertRaises(camoufox_driver.ProtocolError) as caught,
+        ):
+            camoufox_driver.verify_pinned_distributions()
+        self.assertIn("camoufox", caught.exception.detail)
+
+    def test_pinned_distributions_accept_the_tested_set(self) -> None:
+        with mock.patch.object(
+            importlib.metadata,
+            "version",
+            side_effect=lambda name: {
+                "camoufox": PINNED_CAMOUFOX_VERSION,
+                "playwright": PINNED_PLAYWRIGHT_VERSION,
+            }[name],
+        ):
+            camoufox_driver.verify_pinned_distributions()
+
+    async def test_identity_is_generated_once_and_reused_across_restarts(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.unseeded_driver(root, transport)
+            identity_path = root / "state" / "identity.json"
+
+            await driver.start()
+            first_launch = transport.launches[0]
+            self.assertTrue(identity_path.is_file())
+            self.assertEqual(0o600 & 0o777, identity_path.stat().st_mode & 0o777)
+            stored = json.loads(identity_path.read_text(encoding="utf-8"))
+            self.assertEqual(1, stored["version"])
+            self.assertEqual(
+                ["firefox", camoufox_driver._host_os()],
+                list(StubFingerprintGenerator.calls[0]),
+            )
+            self.assertEqual(stored, dict(first_launch.identity))
+            first_identity = identity_path.read_bytes()
+
+            await driver.stop()
+            await driver.start()
+
+            self.assertEqual(2, len(transport.launches))
+            self.assertEqual(first_launch, transport.launches[1])
+            self.assertEqual(
+                first_identity,
+                identity_path.read_bytes(),
+                "identity must not regenerate",
+            )
+
+    async def test_stored_identity_converts_to_pinned_launch_kwargs(self) -> None:
+        identity = {
+            "version": 1,
+            "created_at": "2026-01-01T00:00:00+00:00",
+            "os": "macos",
+            "fingerprint": {"navigator": {"userAgent": "stub-agent"}},
+            "config": {"audio:seed": 7},
+        }
+        with install_browserforge_stub():
+            kwargs = camoufox_driver._identity_launch_kwargs(identity)
+
+        fingerprint = kwargs["fingerprint"]
+        self.assertIsInstance(fingerprint, StubFingerprint)
+        assert isinstance(fingerprint, StubFingerprint)
+        self.assertEqual("stub-agent", fingerprint.navigator.userAgent)
+        self.assertEqual("macos", kwargs["os"])
+        self.assertEqual({"audio:seed": 7}, kwargs["config"])
+
+    async def test_corrupt_identity_fails_closed_without_launching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            identity_path = root / "state" / "identity.json"
+            identity_path.parent.mkdir(parents=True)
+            identity_path.write_text("{not json", encoding="utf-8")
+            driver = self.unseeded_driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertIn("identity", caught.exception.detail)
+            self.assertEqual([], transport.launches)
+
+    async def test_structurally_invalid_identity_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            identity_path = root / "state" / "identity.json"
+            identity_path.parent.mkdir(parents=True)
+            identity_path.write_text(
+                json.dumps({"version": 99, "os": "macos"}), encoding="utf-8"
+            )
+            driver = self.unseeded_driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+            self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertEqual([], transport.launches)
+
+    async def test_identity_rejects_a_non_mapping_fingerprint(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            identity_path = root / "state" / "identity.json"
+            identity_path.parent.mkdir(parents=True)
+            invalid = dict(VALID_IDENTITY)
+            invalid["fingerprint"] = "not-a-fingerprint"
+            identity_path.write_text(json.dumps(invalid), encoding="utf-8")
+            driver = self.unseeded_driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertEqual([], transport.launches)
+
+    async def test_stop_shuts_the_transport_down_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+            await driver.start()
+            await driver.stop()
+            await driver.stop()
+
+            self.assertEqual([transport.context], transport.shutdowns)
+
+    async def test_stop_failure_maps_to_a_stable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            transport.shutdown_failure = RuntimeError("pipe closed unexpectedly 42")
+            driver = self.driver(root, transport)
+            await driver.start()
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.stop()
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertNotIn("42", caught.exception.detail)
+            self.assertNotIn("pipe", caught.exception.detail)
+
+    async def test_launch_failure_maps_to_a_stable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            transport.launch_failure = RuntimeError("camoufox exited during startup")
+            driver = self.driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertNotIn("exited", caught.exception.detail)
+
+    async def test_failed_start_leaves_no_live_context(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            kept_initial = FakePage()
+            broken_extra = FakePage()
+            broken_extra.close_failure = RuntimeError("close failed")
+            transport.initial_pages = (kept_initial, broken_extra)
+            driver = self.driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError):
+                await driver.start()
+
+            self.assertEqual([transport.context], transport.shutdowns)
+
+    async def test_recover_replaces_the_context_on_the_same_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+            await driver.start()
+            first_context = transport.context
+            identity_before = (root / "state" / "identity.json").read_bytes()
+
+            await driver.recover()
+
+            self.assertIn(first_context, transport.shutdowns)
+            self.assertEqual(2, len(transport.launches))
+            self.assertEqual(
+                transport.launches[0].user_data_dir,
+                transport.launches[1].user_data_dir,
+            )
+            self.assertEqual(transport.launches[0], transport.launches[1])
+            self.assertEqual(
+                identity_before,
+                (root / "state" / "identity.json").read_bytes(),
+            )
+
+
+class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
+    def driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
+        seed_identity(root)
+        return CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=make_browser_dir(root),
+                identity_path=root / "state" / "identity.json",
+            ),
+            transport=transport,
+        )
+
+    async def started_driver(
+        self, root: Path, transport: FakeTransport
+    ) -> CamoufoxDriver:
+        driver = self.driver(root, transport)
+        await driver.start()
+        return driver
+
+    async def test_create_tab_creates_a_blank_page_and_reports_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+
+            tab = await driver.create_tab()
+
+            assert transport.context is not None
+            self.assertIn(("new_page",), transport.context.calls)
+            self.assertEqual("tab-1", tab.tab_id)
+            self.assertEqual("about:blank", tab.url)
+            self.assertEqual("", tab.title)
+            self.assertEqual(1, len(transport.context.pages))
+            self.assertEqual("about:blank", await driver.get_url("tab-1"))
+
+    async def test_create_tab_with_a_url_navigates_before_reporting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+
+            tab = await driver.create_tab("https://example.test/start")
+
+            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            self.assertEqual(
+                [("goto", "https://example.test/start", "domcontentloaded")],
+                [call for call in page.calls if call[0] == "goto"],
+            )
+            self.assertEqual("https://example.test/start", tab.url)
+
+    async def test_create_tab_failure_maps_to_a_stable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            assert transport.context is not None
+
+            async def failing_new_page() -> FakePage:
+                raise RuntimeError("target closed")
+
+            transport.context.new_page = failing_new_page  # type: ignore[method-assign]
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.create_tab()
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertNotIn("target closed", caught.exception.detail)
+
+    async def test_navigate_history_and_reload_pass_the_load_state_through(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            tab = await driver.create_tab()
+
+            navigated = await driver.navigate(
+                tab.tab_id,
+                "https://example.test/next",
+                wait_until=LoadState.DOM_CONTENT_LOADED,
+            )
+            back = await driver.traverse_history(
+                tab.tab_id,
+                HistoryDirection.BACK,
+                wait_until=LoadState.DOM_CONTENT_LOADED,
+            )
+            forward = await driver.traverse_history(
+                tab.tab_id,
+                HistoryDirection.FORWARD,
+                wait_until=LoadState.DOM_CONTENT_LOADED,
+            )
+            reloaded = await driver.reload(
+                tab.tab_id, wait_until=LoadState.DOM_CONTENT_LOADED
+            )
+
+            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            self.assertEqual(
+                [
+                    ("goto", "https://example.test/next", "domcontentloaded"),
+                    ("go_back", "domcontentloaded"),
+                    ("go_forward", "domcontentloaded"),
+                    ("reload", "domcontentloaded"),
+                ],
+                [
+                    call
+                    for call in page.calls
+                    if call[0] in {"goto", "go_back", "go_forward", "reload"}
+                ],
+            )
+            for result in (navigated, back, forward, reloaded):
+                self.assertEqual("tab-1", result.tab_id)
+
+    async def test_navigation_failure_maps_to_a_stable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            tab = await driver.create_tab()
+            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page.goto_failure = RuntimeError(
+                "Navigation failed: juggler pipe closed unexpectedly"
+            )
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.navigate(
+                    tab.tab_id,
+                    "https://example.test/broken",
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
+                )
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertNotIn("juggler", caught.exception.detail)
+            self.assertNotIn("Navigation failed", caught.exception.detail)
+
+    async def test_unknown_tab_ids_raise_not_found(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+
+            for call in (
+                driver.get_url("tab-9"),
+                driver.get_title("tab-9"),
+                driver.navigate(
+                    "tab-9",
+                    "https://example.test/",
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
+                ),
+                driver.close_tab("tab-9"),
+            ):
+                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                    await call
+                self.assertEqual("not_found", caught.exception.code)
+
+    async def test_close_tab_closes_and_forgets_the_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            tab = await driver.create_tab()
+            page = transport.context.pages[-1]  # type: ignore[union-attr]
+
+            await driver.close_tab(tab.tab_id)
+
+            self.assertIn(("close",), page.calls)
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.get_url(tab.tab_id)
+            self.assertEqual("not_found", caught.exception.code)
+
+    async def test_get_url_and_title_read_the_live_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            tab = await driver.create_tab()
+            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page.url = "https://example.test/live"
+            page.title_value = "Live title"
+
+            self.assertEqual(
+                "https://example.test/live", await driver.get_url(tab.tab_id)
+            )
+            self.assertEqual("Live title", await driver.get_title(tab.tab_id))
+
+    async def test_dispose_workspace_tabs_closes_pages_or_releases_them(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            first = await driver.create_tab()
+            second = await driver.create_tab()
+
+            await driver.dispose_workspace_tabs(
+                "workspace-1", (first.tab_id, second.tab_id), "release"
+            )
+            pages = transport.context.pages  # type: ignore[union-attr]
+            for page in pages:
+                self.assertNotIn(("close",), page.calls)
+
+            await driver.dispose_workspace_tabs(
+                "workspace-1", (first.tab_id, second.tab_id), "close"
+            )
+            closed = [page for page in pages if ("close",) in page.calls]
+            self.assertEqual(2, len(closed))
+            with self.assertRaises(camoufox_driver.ProtocolError):
+                await driver.get_url(first.tab_id)
+
+    async def test_disposition_close_failures_map_to_a_stable_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            first = await driver.create_tab()
+            second = await driver.create_tab()
+            pages = transport.context.pages  # type: ignore[union-attr]
+            pages[0].close_failure = RuntimeError("page already closed")
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.dispose_workspace_tabs(
+                    "workspace-1", (first.tab_id, second.tab_id), "close"
+                )
+
+            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+            self.assertNotIn("already closed", caught.exception.detail)
+            # Every requested tab still got its close attempt.
+            self.assertEqual(2, sum(1 for p in pages if ("close",) in p.calls))
+
+    async def test_unimplemented_operations_fail_with_a_stable_code(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport)
+            tab = await driver.create_tab()
+
+            for call in (
+                driver.snapshot(tab.tab_id, interactive_only=False),
+                driver.click(
+                    tab.tab_id, target=object(), mark_visible_input=lambda: None
+                ),
+                driver.read_rendered_text(tab.tab_id),
+                driver.find_by_text(tab.tab_id, "anything"),
+            ):
+                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                    await call
+                self.assertEqual("unsupported_operation", caught.exception.code)
+
+
+class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
+    def driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
+        seed_identity(root)
+        return CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=make_browser_dir(root),
+                identity_path=root / "state" / "identity.json",
+            ),
+            transport=transport,
+        )
+
+    async def started_driver(
+        self,
+        root: Path,
+        transport: FakeTransport,
+        events: list[DriverPageOpened],
+    ) -> CamoufoxDriver:
+        driver = self.driver(root, transport)
+
+        async def record(event: DriverPageOpened) -> None:
+            events.append(event)
+
+        driver.set_page_opened_handler(record)
+        await driver.start()
+        return driver
+
+    async def test_start_registers_the_context_page_listener(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+
+            await driver.start()
+
+            assert transport.context is not None
+            self.assertIn(("on", "page"), transport.context.calls)
+
+    async def test_explicit_tab_creation_does_not_emit_an_openerless_event(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+
+            tab = await driver.create_tab()
+
+            self.assertEqual("tab-1", tab.tab_id)
+            self.assertEqual([], events)
+            self.assertEqual("about:blank", await driver.get_url("tab-1"))
+            with self.assertRaises(camoufox_driver.ProtocolError):
+                await driver.get_url("tab-2")
+
+    async def test_popup_event_reports_the_tracked_opener(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+            opener_tab = await driver.create_tab()
+            popup = FakePage("https://popup.test/landing", "Popup")
+            popup.opener_page = self._page_for(driver, opener_tab.tab_id)
+
+            assert transport.context is not None
+            await transport.context.emit_page(popup)
+
+            self.assertEqual(1, len(events))
+            self.assertEqual("tab-2", events[0].tab.tab_id)
+            self.assertEqual("https://popup.test/landing", events[0].tab.url)
+            self.assertEqual("Popup", events[0].tab.title)
+            self.assertEqual(opener_tab.tab_id, events[0].opener_tab_id)
+            self.assertEqual(
+                "https://popup.test/landing", await driver.get_url("tab-2")
+            )
+
+    async def test_openerless_page_event_has_no_opener(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            await self.started_driver(root, transport, events)
+            stray = FakePage("https://stray.test/", "Stray")
+            stray.opener_page = None
+
+            assert transport.context is not None
+            await transport.context.emit_page(stray)
+
+            self.assertEqual(1, len(events))
+            self.assertIsNone(events[0].opener_tab_id)
+
+    async def test_untracked_opener_reports_no_opener(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            await self.started_driver(root, transport, events)
+            popup = FakePage("https://popup.test/", "Popup")
+            popup.opener_page = FakePage("https://unknown.test/", "Unknown")
+
+            assert transport.context is not None
+            await transport.context.emit_page(popup)
+
+            self.assertEqual(1, len(events))
+            self.assertIsNone(events[0].opener_tab_id)
+
+    async def test_externally_closed_page_is_forgotten(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = await self.started_driver(root, transport, [])
+            tab = await driver.create_tab()
+            page = self._page_for(driver, tab.tab_id)
+
+            # The user closes the headed window outside any broker command.
+            await page.close()
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.get_url(tab.tab_id)
+            self.assertEqual("not_found", caught.exception.code)
+
+    async def test_ordinary_commands_never_activate_a_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+            tab = await driver.create_tab()
+            await driver.navigate(
+                tab.tab_id,
+                "https://example.test/",
+                wait_until=LoadState.DOM_CONTENT_LOADED,
+            )
+            assert transport.context is not None
+            popup = FakePage("https://popup.test/", "Popup")
+            popup.opener_page = self._page_for(driver, tab.tab_id)
+            await transport.context.emit_page(popup)
+            await driver.close_tab("tab-2")
+            await driver.stop()
+
+            touched = [page for page in transport.context.pages]
+            for page in touched:
+                self.assertEqual(
+                    [],
+                    [call for call in page.calls if call[0] == "bring_to_front"],
+                )
+
+    def test_driver_source_never_calls_bring_to_front(self) -> None:
+        source = Path(camoufox_driver.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(".bring_to_front(", source)
+
+    @staticmethod
+    def _page_for(driver: CamoufoxDriver, tab_id: str) -> FakePage:
+        page = driver._pages.get(tab_id)
+        assert isinstance(page, FakePage)
+        return page
+
+
+if __name__ == "__main__":
+    unittest.main()

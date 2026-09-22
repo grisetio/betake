@@ -66,6 +66,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Release invalidates refs. Each affected tab needs a fresh snapshot before another action.
 - Trust the model-facing policy to identify semantic side effects and yield before posting, messaging, purchasing, submitting forms, or changing accounts.
 - V1 does not implement arbitrary consequential workflows, semantic click classification, or mutation leases.
+- Page scroll must find a viewport point routed to the document before physical input. Route exhaustion is a pre-input driver delivery failure and returns `browser_crashed`. A completed wheel that fails document-delivery verification remains `unknown_outcome`, including when a closed shadow root hid the route during preflight.
 - Uploads, downloads, browser shutdown, profile operations, cookie operations, and credential operations remain unavailable to workspace principals.
 
 ## Administration

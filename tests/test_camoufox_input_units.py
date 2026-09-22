@@ -40,8 +40,11 @@ class FakePage:
         raise AssertionError("an input action must not take a snapshot")
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
-        self.mouse.events.append(("page-scroll-point",))
-        return [320, 240]
+        if expression == camoufox_driver._PAGE_SCROLL_POINT_SCRIPT:
+            self.mouse.events.append(("page-scroll-point",))
+            return [320, 240, 0, True]
+        self.mouse.events.append(("page-scroll-result",))
+        return True
 
 
 class FakeElement:
@@ -285,9 +288,132 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
                         ("mark",),
                         ("move", 320, 240),
                         ("wheel", *delta),
+                        ("page-scroll-result",),
                     ],
                     events,
                 )
+
+    async def test_page_scroll_at_document_limit_remains_a_successful_no_op(
+        self,
+    ) -> None:
+        class LimitedPage(FakePage):
+            async def evaluate(
+                self, expression: str, arg: object | None = None
+            ) -> object:
+                if expression != camoufox_driver._PAGE_SCROLL_POINT_SCRIPT:
+                    raise AssertionError("a page at its limit needs no result probe")
+                self.mouse.events.append(("page-scroll-point",))
+                return [320, 240, 0, False]
+
+        events: list[tuple[object, ...]] = []
+        root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=root / "browser",
+            )
+        )
+        tab_id = driver._register(
+            cast("camoufox_driver.CamoufoxPage", LimitedPage(events))
+        )
+
+        await driver.scroll(
+            tab_id,
+            ScrollDirection.UP,
+            125,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("page-scroll-point",),
+                ("mark",),
+                ("move", 320, 240),
+                ("wheel", 0, -125),
+            ],
+            events,
+        )
+
+    async def test_page_route_exhaustion_fails_before_visible_input(self) -> None:
+        class RouteExhaustedPage(FakePage):
+            async def evaluate(
+                self, expression: str, arg: object | None = None
+            ) -> object:
+                self.mouse.events.append(("page-scroll-point",))
+                raise RuntimeError(
+                    "page has no visible point routed to the document scroller"
+                )
+
+        events: list[tuple[object, ...]] = []
+        root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=root / "browser",
+            )
+        )
+        tab_id = driver._register(
+            cast("camoufox_driver.CamoufoxPage", RouteExhaustedPage(events))
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "page has no visible point routed"):
+            await driver.scroll(
+                tab_id,
+                ScrollDirection.DOWN,
+                125,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual([("page-scroll-point",)], events)
+
+    async def test_shadow_misroute_fails_after_the_page_wheel_is_sent(self) -> None:
+        class MisroutedPage(FakePage):
+            def __init__(self, events: list[tuple[object, ...]]) -> None:
+                super().__init__(events)
+                self.probed = False
+
+            async def evaluate(
+                self, expression: str, arg: object | None = None
+            ) -> object:
+                if not self.probed:
+                    self.probed = True
+                    self.mouse.events.append(("page-scroll-point",))
+                    return [320, 240, 0, True]
+                self.mouse.events.append(("page-scroll-result",))
+                return False
+
+        events: list[tuple[object, ...]] = []
+        root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=root / "profile",
+                browser_dir=root / "browser",
+            )
+        )
+        tab_id = driver._register(
+            cast("camoufox_driver.CamoufoxPage", MisroutedPage(events))
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError, "page wheel did not reach the document scroller"
+        ):
+            await driver.scroll(
+                tab_id,
+                ScrollDirection.DOWN,
+                125,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual(
+            [
+                ("page-scroll-point",),
+                ("mark",),
+                ("move", 320, 240),
+                ("wheel", 0, 125),
+                ("page-scroll-result",),
+            ],
+            events,
+        )
 
     async def test_element_scroll_waits_then_wheels_over_the_target(self) -> None:
         events: list[tuple[object, ...]] = []

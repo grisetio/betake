@@ -263,6 +263,62 @@ class ElementActionContractTests(unittest.TestCase):
         self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
         self.assertEqual([("click", "tab-1", target)], driver.action_calls)
 
+    def test_page_scroll_route_exhaustion_is_a_sanitized_driver_failure(self) -> None:
+        class RouteExhaustedDriver(FakeDriver):
+            async def scroll(
+                self,
+                tab_id: str,
+                direction: ScrollDirection,
+                pixels: int,
+                *,
+                target: object | None = None,
+                mark_visible_input: VisibleInputMarker,
+            ) -> None:
+                self.action_calls.append(
+                    ("scroll-route-exhausted", tab_id, target, direction, pixels)
+                )
+                raise RuntimeError(
+                    "page has no visible point routed to the document scroller"
+                )
+
+        driver = RouteExhaustedDriver()
+        snapshots = SnapshotState()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, snapshots)):
+                failed = run_cli(
+                    root,
+                    ("scroll", "down", "125", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, failed.returncode)
+        self.assertEqual("", failed.stderr)
+        output = json.loads(failed.stdout)
+        self.assertEqual("failed", output["status"])
+        self.assertEqual("browser_crashed", output["error"]["code"])
+        self.assertEqual(
+            "action failed before visible input started",
+            output["error"]["detail"],
+        )
+        self.assertNotIn("document scroller", failed.stdout)
+        self.assertEqual(
+            [
+                (
+                    "scroll-route-exhausted",
+                    "tab-1",
+                    None,
+                    ScrollDirection.DOWN,
+                    125,
+                )
+            ],
+            driver.action_calls,
+        )
+
     def test_raw_driver_failure_is_typed_sanitized_and_not_replayed(self) -> None:
         class FailingActionDriver(FakeDriver):
             async def click(

@@ -129,6 +129,8 @@ class FixturePages:
             "body{width:1800px;height:1800px;margin:0;padding:20px}"
             "#pane{width:240px;height:180px;overflow:scroll}"
             "#pane-content{width:800px;height:700px}"
+            "#shadow-host{position:fixed;left:calc(50% - 120px);"
+            "top:calc(50% - 90px);width:240px;height:180px;z-index:2}"
             "#page-status{position:fixed;right:10px;top:10px}"
             "</style></head><body>"
             '<p id="ready">actions ready</p>'
@@ -146,6 +148,8 @@ class FixturePages:
             '<option value="two">Two</option></select>'
             '<div id="pane" role="region" aria-label="Scroll pane" tabindex="0">'
             '<div id="pane-content">pane content</div></div>'
+            '<div id="shadow-host" role="region"'
+            ' aria-label="Shadow scroll pane" tabindex="0"></div>'
             '<p id="action-status">idle</p><p id="pane-status">pane-idle</p>'
             '<p id="page-status">page-idle</p>'
             "<script>"
@@ -171,6 +175,15 @@ class FixturePages:
             "Math.abs(dx)>Math.abs(dy)?(dx>0?'pane-right':'pane-left')"
             ":(dy>0?'pane-down':'pane-up');"
             "},100);});"
+            "const shadowHost=document.getElementById('shadow-host');"
+            "const shadowRoot=shadowHost.attachShadow({mode:'open'});"
+            "shadowRoot.innerHTML='<style>html,body{margin:0}'"
+            "+'#shadow-pane{width:240px;height:180px;overflow:scroll}'"
+            "+'#shadow-content{width:800px;height:700px}</style>'"
+            '+\'<div id="shadow-pane"><div id="shadow-content">\''
+            "+'shadow pane content</div></div>';"
+            "const shadowPane=shadowRoot.getElementById('shadow-pane');"
+            "shadowPane.scrollLeft=200;shadowPane.scrollTop=200;"
             "const pageStatus=document.getElementById('page-status');"
             "window.addEventListener('wheel',event=>{"
             "if(pane.contains(event.target))return;"
@@ -183,6 +196,33 @@ class FixturePages:
             "},100);});"
             "</script></body></html>",
             encoding="utf-8",
+        )
+
+        def shadow_cover_page(mode: str) -> str:
+            return (
+                "<html><head><style>"
+                "html,body{margin:0;min-height:1800px}"
+                "#shadow-cover{position:fixed;inset:0;display:block}"
+                "</style></head><body>"
+                '<div id="shadow-cover"></div>'
+                '<p id="ready">shadow route exhaustion ready</p>'
+                "<script>"
+                "const host=document.getElementById('shadow-cover');"
+                f"const root=host.attachShadow({{mode:'{mode}'}});"
+                "root.innerHTML='<style>html,body{margin:0}'"
+                "+'#pane{width:100vw;height:100vh;overflow:scroll}'"
+                "+'#content{width:2000px;height:2000px}</style>'"
+                '+\'<div id="pane"><div id="content">covered</div></div>\';'
+                "const pane=root.getElementById('pane');"
+                "pane.scrollLeft=200;pane.scrollTop=200;"
+                "</script></body></html>"
+            )
+
+        (pages / "shadow-route-exhausted.html").write_text(
+            shadow_cover_page("open"), encoding="utf-8"
+        )
+        (pages / "closed-shadow-route.html").write_text(
+            shadow_cover_page("closed"), encoding="utf-8"
         )
         (pages / "detach.html").write_text(
             '<html><body><p id="status">waiting</p>'
@@ -241,6 +281,16 @@ class FixturePages:
     def actions_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/actions.html"
+
+    @property
+    def shadow_route_exhausted_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/shadow-route-exhausted.html"
+
+    @property
+    def closed_shadow_route_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/closed-shadow-route.html"
 
     @property
     def detach_url(self) -> str:

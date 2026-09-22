@@ -48,6 +48,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 "press": snapshot_ref(content, 'textbox "Press input"'),
                 "choice": snapshot_ref(content, 'combobox "Choice"'),
                 "pane": snapshot_ref(content, 'region "Scroll pane"'),
+                "shadow": snapshot_ref(content, 'region "Shadow scroll pane"'),
             }
 
             self.assertEqual(
@@ -130,6 +131,23 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                         workspace_path, "wait", "--text", f"page-{direction}"
                     )
 
+            # The first route candidate is inside an open shadow-root scroller.
+            # Page scroll must inspect the shadow tree and choose another point.
+            self.assertEqual(
+                {}, self.workspace_result(workspace_path, "hover", f"@{refs['shadow']}")
+            )
+            for direction in ("down", "up", "right", "left"):
+                with self.subTest(scroll="page-shadow", direction=direction):
+                    self.assertEqual(
+                        {},
+                        self.workspace_result(
+                            workspace_path, "scroll", direction, "120"
+                        ),
+                    )
+                    self.workspace_result(
+                        workspace_path, "wait", "--text", f"page-{direction}"
+                    )
+
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="element", direction=direction):
                     self.assertEqual(
@@ -145,6 +163,43 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                     self.workspace_result(
                         workspace_path, "wait", "--text", f"pane-{direction}"
                     )
+
+            self.workspace_result(
+                workspace_path,
+                "tab",
+                "new",
+                self.pages.shadow_route_exhausted_url,
+            )
+            self.workspace_result(
+                workspace_path, "wait", "--text", "shadow route exhaustion ready"
+            )
+            exhausted = self.workspace_error(
+                workspace_path, "scroll", "down", "120", "--json"
+            )
+            self.assertEqual("browser_crashed", exhausted["code"])
+            self.assertEqual(
+                "action failed before visible input started", exhausted["detail"]
+            )
+
+            # Closed shadow roots cannot be inspected during preflight. A wheel
+            # delivered there fails after the visible-input boundary.
+            self.workspace_result(
+                workspace_path,
+                "tab",
+                "new",
+                self.pages.closed_shadow_route_url,
+            )
+            self.workspace_result(
+                workspace_path, "wait", "--text", "shadow route exhaustion ready"
+            )
+            hidden_route = self.workspace_error(
+                workspace_path, "scroll", "down", "120", "--json"
+            )
+            self.assertEqual("unknown_outcome", hidden_route["code"])
+            self.assertEqual(
+                "action outcome is unknown; inspect page state before continuing",
+                hidden_route["detail"],
+            )
 
             self.workspace_result(workspace_path, "tab", "new", self.pages.detach_url)
             detached_snapshot = self.workspace_result(

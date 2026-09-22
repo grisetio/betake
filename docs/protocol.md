@@ -200,7 +200,9 @@ A successful lookup replaces the target tab's active ref set with the returned m
 
 `page.click`, `page.hover`, `page.check`, `page.uncheck`, `page.fill`, `page.type`, `page.press`, and `page.select` require an active broker ref. The broker resolves the ref to its exact private driver target. It never accepts a selector or inline locator. `page.scroll` may target an active ref or the page and accepts `up`, `down`, `left`, or `right` with a positive CSS-pixel count.
 
-The driver waits for the action's required actionability state before sending input. It marks the visible-input boundary immediately before it may send input. Fill replaces the control value, type appends text, press sends one named key, and select chooses the requested value. The broker invokes the driver once and does not replay an action after a failure. An untyped driver failure before the boundary returns `browser_crashed`, which tells the caller that visible input did not start. An untyped failure after the boundary returns `unknown_outcome` with a generic detail instead of exposing driver diagnostics.
+The driver waits for the action's required actionability state before sending input. It marks the visible-input boundary immediately before it may send input. Fill replaces the control value, type appends text, press sends one named key, and select chooses the requested value. Page scroll searches light DOM and open shadow roots for a viewport point whose wheel route reaches the document scroller. If no such point exists, the driver cannot deliver the page wheel and fails before the boundary with `browser_crashed`. This code reports a driver delivery failure and does not imply that the browser process exited. After sending a page wheel, the driver verifies that a document with room in the requested direction moved. Failure at this check returns `unknown_outcome`; this covers routes hidden inside closed shadow roots and routes changed after preflight. A document already at its directional limit remains a successful no-op.
+
+The broker invokes the driver once and does not replay an action after a failure. An untyped driver failure before the boundary returns `browser_crashed`, which tells the caller that visible input did not start. An untyped failure after the boundary returns `unknown_outcome` with a generic detail instead of exposing driver diagnostics.
 
 Successful actions return `{}`. Plain CLI mode writes no success output. JSON mode wraps that empty result in the normal request acknowledgment. Actions do not take a snapshot, mint refs, or change the active ref set. A detached target returns `stale_ref` and expires only that ref.
 
@@ -261,7 +263,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `sensitive_input` | Inspection would expose a hidden input or password value. |
 | `browser_state_changed` | Browser state changed under the request; re-observe before acting. |
 | `not_running` | The browser is stopped. |
-| `browser_crashed` | The browser, driver, or broker failed before an action was known to start. |
+| `browser_crashed` | The browser, driver, or broker failed before an action was known to start, including a driver delivery failure. |
 | `unknown_outcome` | The action may have started; inspect state instead of replaying it. |
 | `stale_ref` | The referenced element no longer exists. |
 | `not_found` | Unknown or foreign identifier. |

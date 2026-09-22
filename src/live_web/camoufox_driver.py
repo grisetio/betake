@@ -9,7 +9,9 @@ recovery) plus its observation surface: rendered reads, accessibility
 snapshots with exact private element targets, scoped observations with
 detachment handling, semantic lookup, waits, inspections, and input actions.
 Ref-targeted actionability checks and physical input stay behind exact element
-handles. Page scrolling validates a document-scroll route before moving the pointer.
+handles. Page scrolling validates a document-scroll route through light DOM and
+open shadow roots before moving the pointer, then verifies document delivery when
+scrolling was possible.
 
 The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
 browser build ``152.0.4-beta.30``. The Python package pins live in the
@@ -36,8 +38,9 @@ element. Waits poll the observed condition until the deadline and
 translate expiry to the stable wait timeout. Input actions use Playwright's
 engine actionability checks before reporting the visible-input boundary. Page
 and element scrolling send signed physical wheel deltas from positive CSS-pixel
-counts. Action failures probe only the retained element handle for detachment;
-they never take an accessibility snapshot.
+counts. Page-route exhaustion fails before physical input; a wheel that does not
+reach a movable document fails after physical input. Action failures probe only the
+retained element handle for detachment; they never take an accessibility snapshot.
 
 Focus rules: the driver never calls ``bring_to_front``. The one permitted
 focus change is the headed window activation intrinsic to browser startup.
@@ -1135,7 +1138,7 @@ async def _wheel_over_element(
 
 
 _PAGE_SCROLL_POINT_SCRIPT = r"""
-([horizontal, vertical]) => {
+([deltaX, deltaY]) => {
   const documentScroller = document.scrollingElement;
   const root = document.documentElement;
   const width = Math.floor(root.clientWidth);
@@ -1145,9 +1148,25 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
     throw new Error('page has no usable scroll viewport');
   }
 
+  const horizontal = deltaX !== 0;
+  const vertical = deltaY !== 0;
   const scrollableOverflow = new Set(['auto', 'scroll', 'overlay']);
+  const deepestElementFromPoint = (x, y) => {
+    let target = document.elementFromPoint(x, y);
+    while (target && target.shadowRoot) {
+      const innerTarget = target.shadowRoot.elementFromPoint(x, y);
+      if (!innerTarget || innerTarget === target) break;
+      target = innerTarget;
+    }
+    return target;
+  };
+  const parentOrShadowHost = (element) => {
+    if (element.parentElement) return element.parentElement;
+    const rootNode = element.getRootNode();
+    return rootNode instanceof ShadowRoot ? rootNode.host : null;
+  };
   const routesToInnerScroller = (target) => {
-    for (let element = target; element; element = element.parentElement) {
+    for (let element = target; element; element = parentOrShadowHost(element)) {
       if (element === documentScroller) return false;
       if (['iframe', 'frame', 'object', 'embed'].includes(element.localName)) {
         return true;
@@ -1188,32 +1207,99 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
     for (let x = inset; x <= maxX; x += 24) add(x, y);
   }
 
+  const position = horizontal
+    ? documentScroller.scrollLeft : documentScroller.scrollTop;
+  const limit = horizontal
+    ? documentScroller.scrollWidth - documentScroller.clientWidth
+    : documentScroller.scrollHeight - documentScroller.clientHeight;
+  const delta = horizontal ? deltaX : deltaY;
+  const canMove = delta < 0 ? position > 0 : position < limit;
   for (const [x, y] of candidates) {
-    const target = document.elementFromPoint(x, y);
-    if (target && !routesToInnerScroller(target)) return [x, y];
+    const target = deepestElementFromPoint(x, y);
+    if (target && !routesToInnerScroller(target)) {
+      return [x, y, position, canMove];
+    }
   }
   throw new Error('page has no visible point routed to the document scroller');
 }
 """
 
+_PAGE_SCROLL_RESULT_SCRIPT = r"""
+([horizontal, start, delta]) => {
+  const documentScroller = document.scrollingElement;
+  if (!documentScroller) throw new Error('page lost its document scroller');
+  const position = () => horizontal
+    ? documentScroller.scrollLeft : documentScroller.scrollTop;
+  const moved = () => delta < 0 ? position() < start : position() > start;
+  if (moved()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let timer = null;
+    const finish = (result) => {
+      documentScroller.removeEventListener('scroll', onScroll);
+      if (timer !== null) clearTimeout(timer);
+      resolve(result);
+    };
+    const onScroll = () => {
+      if (moved()) finish(true);
+    };
+    documentScroller.addEventListener('scroll', onScroll);
+    timer = setTimeout(() => finish(moved()), 250);
+  });
+}
+"""
 
-async def _page_scroll_point(
+
+@dataclass(frozen=True)
+class _PageScrollPlan:
+    x: float
+    y: float
+    start: float
+    can_move: bool
+
+
+async def _page_scroll_plan(
     page: CamoufoxPage, delta_x: int, delta_y: int
-) -> tuple[float, float]:
-    """Find an interior hit-tested point whose wheel route reaches the document."""
+) -> _PageScrollPlan:
+    """Find a document route and capture enough state to verify delivery."""
 
-    point = await page.evaluate(
+    plan = await page.evaluate(
         _PAGE_SCROLL_POINT_SCRIPT,
-        [delta_x != 0, delta_y != 0],
+        [delta_x, delta_y],
     )
     if (
-        not isinstance(point, Sequence)
-        or isinstance(point, (str, bytes))
-        or len(point) != 2
-        or not all(isinstance(value, int | float) for value in point)
+        not isinstance(plan, Sequence)
+        or isinstance(plan, (str, bytes))
+        or len(plan) != 4
+        or not all(type(value) in (int, float) for value in plan[:3])
+        or not isinstance(plan[3], bool)
     ):
-        raise RuntimeError("page scroll point probe returned an invalid point")
-    return float(point[0]), float(point[1])
+        raise RuntimeError("page scroll point probe returned an invalid plan")
+    return _PageScrollPlan(
+        x=float(plan[0]),
+        y=float(plan[1]),
+        start=float(plan[2]),
+        can_move=plan[3],
+    )
+
+
+async def _page_scroll_reached_document(
+    page: CamoufoxPage,
+    plan: _PageScrollPlan,
+    delta_x: int,
+    delta_y: int,
+) -> bool:
+    """Report whether a movable document changed after the physical wheel."""
+
+    if not plan.can_move:
+        return True
+    delta = delta_x if delta_x != 0 else delta_y
+    result = await page.evaluate(
+        _PAGE_SCROLL_RESULT_SCRIPT,
+        [delta_x != 0, plan.start, delta],
+    )
+    if not isinstance(result, bool):
+        raise TypeError("page scroll result probe returned an invalid result")
+    return result
 
 
 _INPUT_TYPE_SCRIPT = r"""
@@ -1981,10 +2067,12 @@ class CamoufoxDriver:
         page = self._page(tab_id)
         delta_x, delta_y = _scroll_delta(direction, pixels)
         if target is None:
-            x, y = await _page_scroll_point(page, delta_x, delta_y)
+            plan = await _page_scroll_plan(page, delta_x, delta_y)
             mark_visible_input()
-            await page.mouse.move(x, y)
+            await page.mouse.move(plan.x, plan.y)
             await page.mouse.wheel(delta_x, delta_y)
+            if not await _page_scroll_reached_document(page, plan, delta_x, delta_y):
+                raise RuntimeError("page wheel did not reach the document scroller")
             return
         await self._run_element_input(
             tab_id,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
@@ -37,87 +38,153 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.workspace_result(workspace_path, "tab", "new", self.pages.actions_url)
             self.workspace_result(workspace_path, "wait", "--text", "actions ready")
 
-            snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
-            content = str(snapshot["content"])
-            refs = {
-                "click": snapshot_ref(content, 'button "Click target"'),
-                "hover": snapshot_ref(content, 'button "Hover target"'),
-                "toggle": snapshot_ref(content, 'checkbox "Toggle"'),
-                "fill": snapshot_ref(content, 'textbox "Fill input"'),
-                "type": snapshot_ref(content, 'textbox "Type input"'),
-                "press": snapshot_ref(content, 'textbox "Press input"'),
-                "choice": snapshot_ref(content, 'combobox "Choice"'),
-                "pane": snapshot_ref(content, 'region "Scroll pane"'),
-                "shadow": snapshot_ref(content, 'region "Shadow scroll pane"'),
-            }
+            # The pinned engine renders native option nodes without resolvable
+            # snapshot refs. Role lookup keeps this input suite independent of
+            # that observation limitation.
+            def role_ref(role: str, name: str) -> str:
+                result = self.workspace_result(
+                    workspace_path,
+                    "find",
+                    "role",
+                    role,
+                    "--name",
+                    name,
+                    "--json",
+                )
+                matches_value = result["matches"]
+                self.assertIsInstance(matches_value, list)
+                matches = cast("list[object]", matches_value)
+                self.assertEqual(1, len(matches))
+                self.assertIsInstance(matches[0], dict)
+                match = cast("dict[str, object]", matches[0])
+                ref = match["ref"]
+                self.assertIsInstance(ref, str)
+                return cast("str", ref)
 
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "click", f"@{refs['click']}")
+                {},
+                self.workspace_result(
+                    workspace_path, "click", role_ref("button", "Click target")
+                ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "clicked")
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "hover", f"@{refs['hover']}")
+                {},
+                self.workspace_result(
+                    workspace_path, "hover", role_ref("button", "Hover target")
+                ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "hovered")
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "check", f"@{refs['toggle']}")
+                {},
+                self.workspace_result(
+                    workspace_path, "check", role_ref("checkbox", "Toggle")
+                ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "checked")
             self.assertEqual(
                 {},
-                self.workspace_result(workspace_path, "uncheck", f"@{refs['toggle']}"),
+                self.workspace_result(
+                    workspace_path, "uncheck", role_ref("checkbox", "Toggle")
+                ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "unchecked")
 
             self.assertEqual(
                 {},
                 self.workspace_result(
-                    workspace_path, "fill", f"@{refs['fill']}", "replacement"
+                    workspace_path,
+                    "fill",
+                    role_ref("textbox", "Fill input"),
+                    "replacement",
                 ),
             )
             self.assertEqual(
                 {"value": "replacement"},
                 self.workspace_result(
-                    workspace_path, "get", "value", f"@{refs['fill']}", "--json"
+                    workspace_path,
+                    "get",
+                    "value",
+                    role_ref("textbox", "Fill input"),
+                    "--json",
                 ),
             )
             self.assertEqual(
                 {},
                 self.workspace_result(
-                    workspace_path, "type", f"@{refs['type']}", " appended"
+                    workspace_path,
+                    "type",
+                    role_ref("textbox", "Type input"),
+                    " appended",
                 ),
             )
             self.assertEqual(
                 {"value": "start appended"},
                 self.workspace_result(
-                    workspace_path, "get", "value", f"@{refs['type']}", "--json"
+                    workspace_path,
+                    "get",
+                    "value",
+                    role_ref("textbox", "Type input"),
+                    "--json",
                 ),
             )
             self.assertEqual(
                 {},
                 self.workspace_result(
-                    workspace_path, "press", f"@{refs['press']}", "Enter"
+                    workspace_path,
+                    "press",
+                    role_ref("textbox", "Press input"),
+                    "Enter",
                 ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "pressed")
             self.assertEqual(
                 {},
                 self.workspace_result(
-                    workspace_path, "select", f"@{refs['choice']}", "two"
+                    workspace_path,
+                    "select",
+                    role_ref("combobox", "Choice"),
+                    "two",
                 ),
             )
             self.workspace_result(workspace_path, "wait", "--text", "selected-two")
             self.assertEqual(
                 {"value": "two"},
                 self.workspace_result(
-                    workspace_path, "get", "value", f"@{refs['choice']}", "--json"
+                    workspace_path,
+                    "get",
+                    "value",
+                    role_ref("combobox", "Choice"),
+                    "--json",
                 ),
             )
+
+            # Firefox retains one wheel transaction's scroll target briefly.
+            # Exercise one target per contiguous direction sequence.
+            pane_ref = role_ref("region", "Scroll pane")
+            for direction in ("down", "up", "right", "left"):
+                with self.subTest(scroll="element", direction=direction):
+                    self.assertEqual(
+                        {},
+                        self.workspace_result(
+                            workspace_path,
+                            "scroll",
+                            pane_ref,
+                            direction,
+                            "80",
+                        ),
+                    )
+                    self.workspace_result(
+                        workspace_path, "wait", "--text", f"pane-{direction}"
+                    )
 
             # Leave the pointer over the inner scroller. Page scroll must
             # reset its target instead of inheriting this pointer position.
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "hover", f"@{refs['pane']}")
+                {},
+                self.workspace_result(
+                    workspace_path, "hover", role_ref("region", "Scroll pane")
+                ),
             )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
@@ -134,7 +201,12 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             # The first route candidate is inside an open shadow-root scroller.
             # Page scroll must inspect the shadow tree and choose another point.
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "hover", f"@{refs['shadow']}")
+                {},
+                self.workspace_result(
+                    workspace_path,
+                    "hover",
+                    role_ref("region", "Shadow scroll pane"),
+                ),
             )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page-shadow", direction=direction):
@@ -146,22 +218,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                     )
                     self.workspace_result(
                         workspace_path, "wait", "--text", f"page-{direction}"
-                    )
-
-            for direction in ("down", "up", "right", "left"):
-                with self.subTest(scroll="element", direction=direction):
-                    self.assertEqual(
-                        {},
-                        self.workspace_result(
-                            workspace_path,
-                            "scroll",
-                            f"@{refs['pane']}",
-                            direction,
-                            "80",
-                        ),
-                    )
-                    self.workspace_result(
-                        workspace_path, "wait", "--text", f"pane-{direction}"
                     )
 
             self.workspace_result(

@@ -171,6 +171,8 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
 
 
 class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
+    scoped_operations = ("wait", "read", "inspect", "snapshot")
+
     def driver_with_page(self, page: FakePage) -> tuple[CamoufoxDriver, str]:
         root = Path(tempfile.gettempdir()) / "live-web-camoufox-observation-tests"
         driver = CamoufoxDriver(
@@ -180,6 +182,32 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         return driver, driver._register(page)
+
+    async def run_scoped_observation(
+        self,
+        driver: CamoufoxDriver,
+        tab_id: str,
+        target: object,
+        operation: str,
+    ) -> None:
+        if operation == "wait":
+            await driver.wait_for_element(
+                tab_id,
+                target=target,
+                state=ElementWaitState.VISIBLE,
+                timeout_ms=10,
+            )
+        elif operation == "read":
+            await driver.read_rendered_text(tab_id, target=target)
+        elif operation == "inspect":
+            await driver.inspect_element(
+                tab_id,
+                target=target,
+                kind=ElementInspectionKind.VALUE,
+            )
+        else:
+            self.assertEqual("snapshot", operation)
+            await driver.snapshot(tab_id, interactive_only=False, target=target)
 
     async def test_find_text_returns_a_generic_text_carrier(self) -> None:
         page = FakePage(
@@ -220,7 +248,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_scoped_observations_report_detached_targets(self) -> None:
         engine_message = "Element is not attached to the DOM"
-        for operation in ("wait", "read", "inspect", "snapshot"):
+        for operation in self.scoped_operations:
             with self.subTest(operation=operation):
                 page = FakePage("- document:")
                 element = FakeElement()
@@ -229,25 +257,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 target = camoufox_driver._CamoufoxTarget(element, "missing")
 
                 with self.assertRaises(ProtocolError) as caught:
-                    if operation == "wait":
-                        await driver.wait_for_element(
-                            tab_id,
-                            target=target,
-                            state=ElementWaitState.VISIBLE,
-                            timeout_ms=10,
-                        )
-                    elif operation == "read":
-                        await driver.read_rendered_text(tab_id, target=target)
-                    elif operation == "inspect":
-                        await driver.inspect_element(
-                            tab_id,
-                            target=target,
-                            kind=ElementInspectionKind.VALUE,
-                        )
-                    else:
-                        await driver.snapshot(
-                            tab_id, interactive_only=False, target=target
-                        )
+                    await self.run_scoped_observation(driver, tab_id, target, operation)
 
                 self.assertEqual(STALE_REF, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)
@@ -256,8 +266,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         engine_message = "Juggler connection closed"
-        operations = ("wait", "read", "inspect", "snapshot")
-        for operation in operations:
+        for operation in self.scoped_operations:
             with self.subTest(operation=operation):
                 page = FakePage('- document:\n  - button "Save" [ref=target]')
                 element = FakeElement()
@@ -269,25 +278,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 target = camoufox_driver._CamoufoxTarget(element, "target")
 
                 with self.assertRaises(ProtocolError) as caught:
-                    if operation == "wait":
-                        await driver.wait_for_element(
-                            tab_id,
-                            target=target,
-                            state=ElementWaitState.VISIBLE,
-                            timeout_ms=10,
-                        )
-                    elif operation == "read":
-                        await driver.read_rendered_text(tab_id, target=target)
-                    elif operation == "inspect":
-                        await driver.inspect_element(
-                            tab_id,
-                            target=target,
-                            kind=ElementInspectionKind.VALUE,
-                        )
-                    else:
-                        await driver.snapshot(
-                            tab_id, interactive_only=False, target=target
-                        )
+                    await self.run_scoped_observation(driver, tab_id, target, operation)
 
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)

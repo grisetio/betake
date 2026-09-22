@@ -120,6 +120,7 @@ class RegistryContractTests(unittest.TestCase):
             self.assertIsInstance(command.kind, CommandKind)
             self.assertIsInstance(command.input_lane, InputLane)
             self.assertIsInstance(command.coordination_turn, CoordinationTurn)
+            self.assertIsInstance(command.targets_existing_tab, bool)
             self.assertIsInstance(command.gates, frozenset)
             self.assertTrue(all(isinstance(gate, Gate) for gate in command.gates))
             self.assertNotIn(command.operation, operations)
@@ -206,6 +207,21 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.close",
             },
             actions,
+        )
+
+    def test_workspace_actions_target_existing_tabs_except_tab_new(self) -> None:
+        existing_tab_actions = {
+            command.operation for command in REGISTRY if command.targets_existing_tab
+        }
+        self.assertEqual(
+            {
+                command.operation
+                for command in REGISTRY
+                if command.authority is Authority.WORKSPACE
+                and command.kind is CommandKind.ACTION
+            }
+            - {"tab.new"},
+            existing_tab_actions,
         )
 
     def test_scroll_directions_match_the_driver_contract(self) -> None:

@@ -15,6 +15,7 @@ from .driver import (
 from .frames import FrameMarkers
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND, STALE_REF
+from .tab_state import WorkspaceTabKey
 
 
 def _json_string(value: str) -> str:
@@ -90,8 +91,8 @@ class SnapshotState:
 
     def __init__(self) -> None:
         self._next_ref: dict[str, int] = {}
-        self._active: dict[tuple[str, str], dict[str, object]] = {}
-        self._stale: dict[tuple[str, str], set[str]] = {}
+        self._active: dict[WorkspaceTabKey, dict[str, object]] = {}
+        self._stale: dict[WorkspaceTabKey, set[str]] = {}
 
     def _mint_ref(
         self,
@@ -209,7 +210,7 @@ class SnapshotState:
         )
 
     def commit(self, prepared: PreparedSnapshot | PreparedFind) -> None:
-        key = (prepared.workspace_id, prepared.tab_id)
+        key = WorkspaceTabKey(prepared.workspace_id, prepared.tab_id)
         previous = self._active.get(key, {})
         if previous:
             self._stale.setdefault(key, set()).update(previous)
@@ -218,7 +219,7 @@ class SnapshotState:
     def invalidate_tab(self, workspace_id: str, tab_id: str) -> None:
         """Expire every active ref for one owned tab."""
 
-        key = (workspace_id, tab_id)
+        key = WorkspaceTabKey(workspace_id, tab_id)
         active = self._active.pop(key, {})
         if active:
             self._stale.setdefault(key, set()).update(active)
@@ -234,7 +235,7 @@ class SnapshotState:
     def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
         """Expire one ref after the driver reports its target detached."""
 
-        key = (workspace_id, tab_id)
+        key = WorkspaceTabKey(workspace_id, tab_id)
         target = self._active.get(key, {}).pop(public_ref, None)
         if target is not None:
             self._stale.setdefault(key, set()).add(public_ref)
@@ -242,7 +243,7 @@ class SnapshotState:
     def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object:
         """Resolve one active ref without searching another tab or workspace."""
 
-        key = (workspace_id, tab_id)
+        key = WorkspaceTabKey(workspace_id, tab_id)
         target = self._active.get(key, {}).get(public_ref)
         if target is not None:
             return target
@@ -253,4 +254,4 @@ class SnapshotState:
     def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
         """Test-only seam returning a copy of one tab's active refs."""
 
-        return dict(self._active.get((workspace_id, tab_id), {}))
+        return dict(self._active.get(WorkspaceTabKey(workspace_id, tab_id), {}))

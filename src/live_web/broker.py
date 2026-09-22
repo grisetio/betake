@@ -90,7 +90,7 @@ from .registry import (
     command_for_operation,
 )
 from .snapshot import PreparedFind, PreparedSnapshot, SnapshotState
-from .tab_state import TabState
+from .tab_state import TabState, WorkspaceTabKey
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
@@ -162,6 +162,14 @@ class _RequestProgress:
     """Mutable execution facts reported across the scheduled request call."""
 
     takeover_epoch: int | None = None
+
+
+@dataclass(frozen=True)
+class _WorkspaceActionTarget:
+    """One resolved existing tab targeted by a workspace action."""
+
+    key: WorkspaceTabKey
+    tab: DriverTab
 
 
 def _action_may_have_started(
@@ -282,7 +290,7 @@ class Broker:
         self._takeover_epoch = 0
         self._takeover_released = asyncio.Event()
         self._takeover_released.set()
-        self._takeover_tabs_requiring_observation: set[tuple[str, str]] = set()
+        self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
 
@@ -635,7 +643,7 @@ class Broker:
         self._takeover_epoch += 1
         self._snapshots.invalidate_all()
         self._takeover_tabs_requiring_observation = {
-            (tab.owner, tab.tab.tab_id)
+            WorkspaceTabKey(tab.owner, tab.tab.tab_id)
             for tab in affected_tabs
             if tab.owner is not None
         }
@@ -945,7 +953,7 @@ class Broker:
                 self._snapshots.commit(prepared_observation)
                 if isinstance(prepared_observation, PreparedSnapshot):
                     self._takeover_tabs_requiring_observation.discard(
-                        (
+                        WorkspaceTabKey(
                             prepared_observation.workspace_id,
                             prepared_observation.tab_id,
                         )
@@ -1042,11 +1050,20 @@ class Broker:
             workspace.workspace_id, requested_tab_id
         )
 
-    def _require_post_takeover_observation(
-        self, workspace_id: str, tab_id: str
-    ) -> None:
-        if (workspace_id, tab_id) in self._takeover_tabs_requiring_observation:
+    def _require_post_takeover_observation(self, key: WorkspaceTabKey) -> None:
+        if key in self._takeover_tabs_requiring_observation:
             raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
+
+    async def _resolve_workspace_action_target(
+        self,
+        credential: _AuthenticatedCredential,
+        requested_tab_id: object | None,
+    ) -> _WorkspaceActionTarget:
+        workspace_id, tab = await self._workspace_tab(credential, requested_tab_id)
+        return _WorkspaceActionTarget(
+            key=WorkspaceTabKey(workspace_id, tab.tab_id),
+            tab=tab,
+        )
 
     async def _record_navigation(
         self, workspace_id: str, tab: DriverTab
@@ -1163,21 +1180,24 @@ class Broker:
 
     async def _run_action(
         self,
-        workspace_id: str,
-        tab_id: str,
+        action_target: _WorkspaceActionTarget,
         public_ref: str | None,
         drive: Callable[[object | None], Awaitable[None]],
         visible_input: _VisibleInputState,
     ) -> Mapping[str, object]:
+        async def drive_after_gate(target: object | None) -> None:
+            self._require_post_takeover_observation(action_target.key)
+            await drive(target)
+
         try:
             if public_ref is None:
-                await drive(None)
+                await drive_after_gate(None)
             else:
                 await self._run_scoped_ref(
-                    workspace_id,
-                    tab_id,
+                    action_target.key.workspace_id,
+                    action_target.key.tab_id,
                     public_ref,
-                    drive,
+                    drive_after_gate,
                 )
         except ProtocolError:
             raise
@@ -1280,25 +1300,29 @@ class Broker:
                 NOT_RUNNING,
                 "the browser is stopped; ask the administrator to start it",
             )
-        if operation == "page.open":
-            workspace_id, tab = await self._workspace_tab(
+        workspace_action_target: _WorkspaceActionTarget | None = None
+        if command.targets_existing_tab:
+            workspace_action_target = await self._resolve_workspace_action_target(
                 credential, arguments.get("tab_id")
             )
-            self._require_post_takeover_observation(workspace_id, tab.tab_id)
+            if command.input_lane is not InputLane.REQUIRED:
+                self._require_post_takeover_observation(workspace_action_target.key)
+        if operation == "page.open":
+            assert workspace_action_target is not None
             navigated = await self._driver.navigate(
-                tab.tab_id,
+                workspace_action_target.tab.tab_id,
                 cast("str", arguments["url"]),
                 wait_until=LoadState.DOM_CONTENT_LOADED,
             )
-            return await self._record_navigation(workspace_id, navigated)
-        if operation in {"page.back", "page.forward", "page.reload"}:
-            workspace_id, tab = await self._workspace_tab(
-                credential, arguments.get("tab_id")
+            return await self._record_navigation(
+                workspace_action_target.key.workspace_id, navigated
             )
-            self._require_post_takeover_observation(workspace_id, tab.tab_id)
+        if operation in {"page.back", "page.forward", "page.reload"}:
+            assert workspace_action_target is not None
             if operation == "page.reload":
                 navigated = await self._driver.reload(
-                    tab.tab_id, wait_until=LoadState.DOM_CONTENT_LOADED
+                    workspace_action_target.tab.tab_id,
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
             else:
                 direction = (
@@ -1307,11 +1331,13 @@ class Broker:
                     else HistoryDirection.FORWARD
                 )
                 navigated = await self._driver.traverse_history(
-                    tab.tab_id,
+                    workspace_action_target.tab.tab_id,
                     direction,
                     wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
-            return await self._record_navigation(workspace_id, navigated)
+            return await self._record_navigation(
+                workspace_action_target.key.workspace_id, navigated
+            )
         if operation == "page.read":
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")
@@ -1359,23 +1385,19 @@ class Broker:
         if command.input_lane is InputLane.REQUIRED:
             if visible_input is None:
                 raise RuntimeError("input command has no visible-input state")
-            workspace_id, tab = await self._workspace_tab(
-                credential, arguments.get("tab_id")
-            )
+            assert workspace_action_target is not None
 
             async def drive(target: object | None) -> None:
-                self._require_post_takeover_observation(workspace_id, tab.tab_id)
                 await self._drive_input(
                     operation,
-                    tab.tab_id,
+                    workspace_action_target.tab.tab_id,
                     arguments,
                     target,
                     visible_input.mark_started,
                 )
 
             return await self._run_action(
-                workspace_id,
-                tab.tab_id,
+                workspace_action_target,
                 cast("str | None", arguments.get("ref")),
                 drive,
                 visible_input,
@@ -1516,17 +1538,17 @@ class Broker:
                 await self._tabs.record_navigation(workspace.workspace_id, tab)
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "tab.select":
-            workspace = cast("WorkspaceCredential", credential)
-            tab = await self._tabs.resolve(workspace.workspace_id, arguments["tab_id"])
-            self._require_post_takeover_observation(workspace.workspace_id, tab.tab_id)
-            await self._tabs.select(workspace.workspace_id, tab.tab_id)
-            return {"tab_id": tab.tab_id}
+            assert workspace_action_target is not None
+            await self._tabs.select(
+                workspace_action_target.key.workspace_id,
+                workspace_action_target.key.tab_id,
+            )
+            return {"tab_id": workspace_action_target.key.tab_id}
         if operation == "tab.close":
-            workspace = cast("WorkspaceCredential", credential)
-            tab = await self._tabs.resolve(workspace.workspace_id, arguments["tab_id"])
-            self._require_post_takeover_observation(workspace.workspace_id, tab.tab_id)
+            assert workspace_action_target is not None
             closed_id, current_id = await self._tabs.close_workspace_tab(
-                workspace.workspace_id, arguments["tab_id"]
+                workspace_action_target.key.workspace_id,
+                workspace_action_target.key.tab_id,
             )
             return {"closed_tab_id": closed_id, "current_tab_id": current_id}
         if operation == "request.status":

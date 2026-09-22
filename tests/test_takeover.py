@@ -184,6 +184,45 @@ class TakeoverContractTests(unittest.TestCase):
             driver.navigation_calls,
         )
 
+    def test_release_blocks_tab_select_and_close_before_a_fresh_snapshot(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                self.request(
+                    root,
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "begin-takeover-before-tab-actions",
+                    "admin.takeover.begin",
+                )
+                self.request(
+                    root,
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "release-takeover-before-tab-actions",
+                    "admin.takeover.release",
+                )
+                blocked_select = self.request(
+                    root,
+                    self.credential,
+                    "blocked-select",
+                    "tab.select",
+                    {"tab_id": "tab-1"},
+                )
+                blocked_close = self.request(
+                    root,
+                    self.credential,
+                    "blocked-close",
+                    "tab.close",
+                    {"tab_id": "tab-1"},
+                )
+
+        self.assertEqual("failed", blocked_select["status"])
+        self.assertEqual("browser_state_changed", self.error_code(blocked_select))
+        self.assertEqual("failed", blocked_close["status"])
+        self.assertEqual("browser_state_changed", self.error_code(blocked_close))
+
     def test_observation_parks_then_authorizes_its_tab_after_release(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:

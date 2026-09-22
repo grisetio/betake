@@ -258,6 +258,7 @@ class Command:
     plain_result_field: str | None = None
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
+    targets_existing_tab: bool = False
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -279,6 +280,10 @@ class Command:
             and self.coordination_turn is not CoordinationTurn.NONE
         ):
             raise ValueError("only administrator commands use coordination turns")
+        if self.targets_existing_tab and not (
+            self.authority is Authority.WORKSPACE and self.kind is CommandKind.ACTION
+        ):
+            raise ValueError("only workspace actions target existing tabs")
 
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
@@ -394,6 +399,7 @@ def _workspace(
     timeout_default_ms: int | None = None,
     recovery_tags: frozenset[str] = frozenset(),
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
+    targets_existing_tab: bool | None = None,
 ) -> Command:
     return Command(
         path=path,
@@ -417,6 +423,11 @@ def _workspace(
         plain_result_field=plain_result_field,
         timeout_default_ms=timeout_default_ms,
         recovery_tags=recovery_tags,
+        targets_existing_tab=(
+            kind is CommandKind.ACTION
+            if targets_existing_tab is None
+            else targets_existing_tab
+        ),
     )
 
 
@@ -736,6 +747,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=NO_TAB_OPTIONS,
         plain_result_field="tab_id",
         timeout_default_ms=10_000,
+        targets_existing_tab=False,
     ),
     _workspace(
         ("tab", "select"),

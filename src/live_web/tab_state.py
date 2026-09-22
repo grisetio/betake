@@ -12,6 +12,14 @@ from .protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, TAB_LIMIT_REACHED
 
 
 @dataclass(frozen=True)
+class WorkspaceTabKey:
+    """Identity of one tab within its owning workspace."""
+
+    workspace_id: str
+    tab_id: str
+
+
+@dataclass(frozen=True)
 class PopupLimitWarning:
     """An owned popup closed because its workspace was at the tab limit."""
 

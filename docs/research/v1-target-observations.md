@@ -1,0 +1,90 @@
+# V1 target observations
+
+Date: 2026-09-23
+
+Issue: [#59](https://github.com/iluvshiwoon/live-web/issues/59)
+
+## Test environment
+
+Both flows ran in one broker lifetime with the shipped `live-web-broker` and `live-web` entry points. They used one new anonymous persistent profile and the same Mac and network.
+
+| Component | Identifier |
+| --- | --- |
+| live-web | 0.1.0 at `268396b362a7677f00ed14f9e08730b51064ecce` |
+| Camoufox Python package | 0.5.6 |
+| Camoufox browser build | 152.0.4-beta.30 |
+| Playwright | 1.62.0 |
+| macOS | 26.5, build 25F71, arm64 |
+| Network | Direct `en0` route, no configured system or environment proxy, public egress AS5410 Bouygues Telecom SA, France |
+
+The network identifier was checked once during the broker lifetime. Both flows used that same egress session.
+
+## Classifications
+
+Detection classifications describe only what this run exposed:
+
+- `no challenge observed`: the target returned the requested page without an explicit CAPTCHA, challenge, access-denied page, or block message in the bounded observations.
+- `challenge`: the target presented an interactive or interstitial verification step.
+- `blocked`: the target refused the request.
+- `inconclusive`: the available observations could not distinguish a target response from a client failure.
+
+Usefulness classifications describe whether the CLI supported this specific research flow:
+
+- `useful`: the bounded observation commands returned enough result structure and rendered content to continue research.
+- `partial`: some research output was available, but a normal observation path failed.
+- `unusable`: the flow returned no research output.
+
+## Google Search
+
+Flow identifier: `google-anonymous-search-v1`
+
+UTC interval: 2026-09-23T13:10:28Z to 2026-09-23T13:10:30Z
+
+Command sequence:
+
+```console
+$ live-web open 'https://www.google.com/search?q=site%3Agithub.com%2Fdaijro%2Fcamoufox+Camoufox' --timeout 45s --json
+$ live-web get url --timeout 15s --json
+$ live-web get title --timeout 15s --json
+$ live-web snapshot -i --timeout 30s --json
+$ live-web read --timeout 30s --json
+```
+
+All five commands succeeded. The final URL remained on Google's search path. The snapshot returned 72 broker refs, and the rendered read returned 4,887 bounded bytes.
+
+Detection: `no challenge observed`. No CAPTCHA, unusual-traffic page, access-denied page, or block message appeared.
+
+Usefulness: `useful`. The snapshot exposed actionable result structure and the rendered read exposed the search results without requiring unbounded output.
+
+## Leboncoin
+
+Flow identifier: `leboncoin-anonymous-search-v1`
+
+UTC intervals: 2026-09-23T13:11:12Z to 2026-09-23T13:11:17Z, then 2026-09-23T13:12:31Z to 2026-09-23T13:12:39Z after automatic broker recovery
+
+Command sequence:
+
+```console
+$ live-web open 'https://www.leboncoin.fr/recherche?text=velo' --timeout 45s --json
+$ live-web get url --timeout 15s --json
+$ live-web get title --timeout 15s --json
+$ live-web snapshot -i --timeout 30s --json
+# The broker recovered and reset the workspace to a blank tab.
+$ live-web open 'https://www.leboncoin.fr/recherche?text=velo' --timeout 45s --json
+$ sleep 5
+$ live-web get url --timeout 15s --json
+$ live-web get title --timeout 15s --json
+$ live-web read --timeout 30s --json
+```
+
+The initial URL and title checks succeeded. The interactive snapshot failed with `browser_crashed` because the browser returned an invalid accessibility snapshot. After recovery, the repeated URL, title, and rendered-read checks succeeded. The read returned 2,943 bounded bytes of results, including listing and price signals.
+
+Detection: `no challenge observed`. Neither attempt exposed a CAPTCHA, challenge, access-denied page, or block message. The snapshot failure came from the broker's accessibility conversion path, so it is not classified as target blocking.
+
+Usefulness: `partial`. Rendered reads supplied usable listing results after recovery, but the normal interactive snapshot path failed and interrupted the first attempt.
+
+## Release decision
+
+Neither observation is a universal detection claim. The Leboncoin snapshot failure does not block v1 release. Leboncoin is not required by the generic MVP workflow, and this run did not include a controlled comparison that attributes the failure to the shipped stack rather than the page's accessibility data. The failure remains recorded instead of being treated as a successful target result.
+
+This record contains classifications and aggregate measurements only. It contains no credentials, cookies, profile data, screenshots, captured page text, or raw authenticated output.

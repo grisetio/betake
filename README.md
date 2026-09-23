@@ -61,10 +61,10 @@ Set `LIVE_WEB_SOCKET_PATH` and run `live-web-broker` under the process superviso
 
 The browser downloads to the Camoufox-managed cache directory. Browser builds and profiles are runtime data and stay outside the repository.
 
-The opt-in browser suite reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises lifecycle, observations, and input actions through the public broker and CLI contract against the real headed browser:
+The opt-in browser suite reads `LIVE_WEB_CAMOUFOX_BROWSER_DIR` and exercises lifecycle, observations, input actions, workspace isolation, takeover, interruption handling, and output bounds through the public broker and CLI contract against the real headed browser:
 
 ```console
-$ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke tests.test_camoufox_observations tests.test_camoufox_actions tests.test_camoufox_manual_login
+$ LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke tests.test_camoufox_observations tests.test_camoufox_actions tests.test_camoufox_acceptance tests.test_camoufox_manual_login
 ```
 
 The manual-login test uses a local self-signed HTTPS fixture. Its browser context ignores certificate errors only for this test. Set `LIVE_WEB_MANUAL_LOGIN_CHECK=1` to pause after the login page opens. Confirm the page has no certificate warning, check that Firefox offers no saved data in the password, address, and card fields, enter dummy values, select "Sign in", and confirm Firefox offers no password-save prompt. Then return to the terminal and press Enter.

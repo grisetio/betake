@@ -16,9 +16,11 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -53,7 +55,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 class QuietLoginHandler(QuietHandler):
-    def do_POST(self) -> None:  # noqa: N802 - inherited HTTP handler API
+    def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         _ = self.rfile.read(length)
         response = b"<html><body><h1>Submitted locally</h1></body></html>"
@@ -77,6 +79,8 @@ class FixturePages:
     """
 
     def __init__(self, root: Path) -> None:
+        self._input_event_condition = threading.Condition()
+        self._input_event_log: list[str] = []
         pages = root / "fixture-pages"
         pages.mkdir()
         (pages / "index.html").write_text(
@@ -137,9 +141,54 @@ class FixturePages:
         )
         (pages / "rich-child.html").write_text(
             "<html><body>"
-            '<button type="button">Child action</button>'
+            '<button id="child-action" type="button">Child action</button>'
             '<p><a href="next.html">Child link</a></p>'
+            "<script>document.getElementById('child-action').addEventListener("
+            "'click',event=>{event.target.textContent='child clicked';});</script>"
             "</body></html>",
+            encoding="utf-8",
+        )
+        (pages / "popup.html").write_text(
+            "<html><head><title>Popup Opener</title></head><body>"
+            '<p>popup ready</p><button id="open" type="button">Open popup</button>'
+            "<script>document.getElementById('open').addEventListener('click',()=>{"
+            "window.open('popup-target.html','_blank');});</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "popup-target.html").write_text(
+            "<html><head><title>Popup Target</title></head>"
+            "<body><p>popup target</p></body></html>",
+            encoding="utf-8",
+        )
+        bounded_parts = ["<html><head><title>Output Bounds</title></head><body>"]
+        for index in range(140):
+            bounded_parts.append(
+                f"<p>bounded text {index:03d} {'x' * 160}</p>"
+                f'<button type="button">Bounded button {index:03d} '
+                f"{'n' * 80}</button>"
+            )
+        bounded_parts.append("<p>bounds tail</p></body></html>")
+        (pages / "bounds.html").write_text("".join(bounded_parts), encoding="utf-8")
+        (pages / "hard-bounds.html").write_text(
+            "<html><head><title>Hard Output Bounds</title></head><body>"
+            '<p>hard bounds ready</p><div id="payload"></div>'
+            "<script>document.getElementById('payload').textContent="
+            "'x'.repeat(16*1024*1024+1);</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "input-sequence.html").write_text(
+            "<html><head><title>Input Sequence</title></head><body>"
+            '<p>sequence ready</p><button id="record" type="button">'
+            'Record input</button><p id="status">clicks 0</p><script>'
+            "const id=new URLSearchParams(location.search).get('id');let count=0;"
+            "function record(value){const request=new XMLHttpRequest();"
+            "request.open('GET','/input-event?value='+encodeURIComponent(value),false);"
+            "request.send();}"
+            "document.getElementById('record').addEventListener('click',()=>{"
+            "record(id+':start');const deadline=performance.now()+1000;"
+            "while(performance.now()<deadline){}count+=1;"
+            "document.getElementById('status').textContent='clicks '+count;"
+            "record(id+':end');});</script></body></html>",
             encoding="utf-8",
         )
         (pages / "markers.html").write_text(
@@ -195,17 +244,21 @@ class FixturePages:
             "if(event.key==='Enter')actionStatus.textContent='pressed';});"
             "document.getElementById('choice').addEventListener('change',event=>{"
             "actionStatus.textContent='selected-'+event.target.value;});"
+            "function reportMovement(position,status,prefix,x,y){"
+            "const deadline=performance.now()+1000;function check(){"
+            "const current=position(),dx=current.x-x,dy=current.y-y;"
+            "if(dx!==0||dy!==0){status.textContent=prefix+'-'"
+            "+(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left')"
+            ":(dy>0?'down':'up'));return;}"
+            "if(performance.now()<deadline){setTimeout(check,50);return;}"
+            "status.textContent=prefix+'-no-move';}setTimeout(check,50);}"
             "const pane=document.getElementById('pane');"
             "const paneStatus=document.getElementById('pane-status');"
             "pane.scrollLeft=200;pane.scrollTop=200;"
             "pane.addEventListener('wheel',event=>{"
             "const x=pane.scrollLeft,y=pane.scrollTop;"
-            "setTimeout(()=>{"
-            "const dx=pane.scrollLeft-x,dy=pane.scrollTop-y;"
-            "paneStatus.textContent=dx===0&&dy===0?'pane-no-move':"
-            "Math.abs(dx)>Math.abs(dy)?(dx>0?'pane-right':'pane-left')"
-            ":(dy>0?'pane-down':'pane-up');"
-            "},100);});"
+            "reportMovement(()=>({x:pane.scrollLeft,y:pane.scrollTop}),"
+            "paneStatus,'pane',x,y);});"
             "const shadowHost=document.getElementById('shadow-host');"
             "const shadowRoot=shadowHost.attachShadow({mode:'open'});"
             "shadowRoot.innerHTML='<style>html,body{margin:0}'"
@@ -219,12 +272,8 @@ class FixturePages:
             "window.addEventListener('wheel',event=>{"
             "if(pane.contains(event.target))return;"
             "const x=window.scrollX,y=window.scrollY;"
-            "setTimeout(()=>{"
-            "const dx=window.scrollX-x,dy=window.scrollY-y;"
-            "pageStatus.textContent=dx===0&&dy===0?'page-no-move':"
-            "Math.abs(dx)>Math.abs(dy)?(dx>0?'page-right':'page-left')"
-            ":(dy>0?'page-down':'page-up');"
-            "},100);});"
+            "reportMovement(()=>({x:window.scrollX,y:window.scrollY}),"
+            "pageStatus,'page',x,y);});"
             "</script></body></html>",
             encoding="utf-8",
         )
@@ -278,7 +327,27 @@ class FixturePages:
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
         )
-        handler = partial(QuietHandler, directory=str(pages))
+        fixture = self
+
+        class FixtureHandler(QuietHandler):
+            def do_GET(self) -> None:
+                parsed = urlparse(self.path)
+                if parsed.path != "/input-event":
+                    super().do_GET()
+                    return
+                values = parse_qs(parsed.query).get("value", [])
+                if len(values) != 1:
+                    self.send_error(400)
+                    return
+                fixture._record_input_event(values[0])
+                response = b"ok"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                _ = self.wfile.write(response)
+
+        handler = partial(FixtureHandler, directory=str(pages))
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
@@ -302,6 +371,53 @@ class FixturePages:
     def rich_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/rich.html"
+
+    @property
+    def popup_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/popup.html"
+
+    @property
+    def popup_target_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/popup-target.html"
+
+    @property
+    def bounds_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/bounds.html"
+
+    @property
+    def hard_bounds_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/hard-bounds.html"
+
+    def input_sequence_url(self, sequence_id: str) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/input-sequence.html?id={quote(sequence_id)}"
+
+    def _record_input_event(self, event: str) -> None:
+        with self._input_event_condition:
+            self._input_event_log.append(event)
+            self._input_event_condition.notify_all()
+
+    def clear_input_events(self) -> None:
+        with self._input_event_condition:
+            self._input_event_log.clear()
+
+    def wait_for_input_event(self, event: str, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        with self._input_event_condition:
+            while event not in self._input_event_log:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._input_event_condition.wait(remaining)
+            return True
+
+    def input_events(self) -> list[str]:
+        with self._input_event_condition:
+            return list(self._input_event_log)
 
     @property
     def markers_url(self) -> str:
@@ -495,8 +611,10 @@ class CamoufoxLiveHarness:
             driver=driver,
         )
 
-    def create_workspace(self, admin_path: Path) -> Path:
+    def create_workspace(
+        self, admin_path: Path, credential_name: str = "workspace.credential"
+    ) -> Path:
         created = json.loads(self.admin_cli(admin_path, "workspace", "create").stdout)
         return seed_credential_file(
-            self.root / "workspace.credential", created["result"]["credential"]
+            self.root / credential_name, created["result"]["credential"]
         )

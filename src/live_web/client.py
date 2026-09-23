@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import socket
-import stat
 import uuid
 from collections import deque
 from collections.abc import Mapping
@@ -12,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
+from .protected_fs import ProtectedPathError, verify_private_file
 from .protocol import (
     Acceptance,
     FrameDecoder,
@@ -94,11 +94,12 @@ def _error_fields(message: Mapping[str, object]) -> tuple[str, str] | None:
 
 
 def _credential(path: Path) -> str:
-    metadata = path.stat()
-    if not stat.S_ISREG(metadata.st_mode):
-        raise RuntimeError("credential path is not a regular file")
-    if stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise RuntimeError("credential file must have mode 0600")
+    try:
+        verify_private_file(path)
+    except ProtectedPathError as error:
+        raise RuntimeError(
+            "credential path must be a mode-0600 regular file"
+        ) from error
     value = path.read_text(encoding="utf-8").strip()
     if not value:
         raise RuntimeError("credential file is empty")

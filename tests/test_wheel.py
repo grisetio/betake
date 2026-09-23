@@ -1,38 +1,96 @@
 from __future__ import annotations
 
-import ast
 import configparser
 import os
+import subprocess
+import sys
 import unittest
 import zipfile
+from email.message import Message
 from email.parser import BytesParser
+from functools import cached_property
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WHEEL_PATH = os.environ.get("LIVE_WEB_WHEEL")
 
 
+class WheelArtifact:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.archive = zipfile.ZipFile(path)
+
+    def close(self) -> None:
+        self.archive.close()
+
+    def read(self, member: str) -> bytes:
+        return self.archive.read(member)
+
+    def member_ending_with(self, suffix: str) -> str:
+        matches = [name for name in self.archive.namelist() if name.endswith(suffix)]
+        if len(matches) != 1:
+            raise AssertionError(
+                f"expected exactly one wheel member ending with {suffix!r}, "
+                f"found {matches!r}"
+            )
+        return matches[0]
+
+    @cached_property
+    def metadata_member(self) -> str:
+        return self.member_ending_with(".dist-info/METADATA")
+
+    @cached_property
+    def metadata(self) -> Message:
+        return BytesParser().parsebytes(self.read(self.metadata_member))
+
+    @property
+    def dist_info(self) -> str:
+        return self.metadata_member.rsplit("/", 1)[0]
+
+    @property
+    def packaged_files(self) -> set[str]:
+        return {
+            member.filename for member in self.archive.infolist() if not member.is_dir()
+        }
+
+    def pinned_browser_build(self) -> str:
+        inspection = (
+            "import sys; "
+            "sys.path.insert(0, sys.argv[1]); "
+            "from live_web.camoufox_driver import pinned_browser_build; "
+            "print(pinned_browser_build())"
+        )
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                inspection,
+                str(self.path.resolve()),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            raise AssertionError(
+                "could not inspect the packaged browser build:\n"
+                f"{completed.stderr.strip()}"
+            )
+        return completed.stdout.strip()
+
+
 @unittest.skipUnless(WHEEL_PATH, "LIVE_WEB_WHEEL is not set")
 class WheelContractTests(unittest.TestCase):
     def setUp(self) -> None:
         assert WHEEL_PATH is not None
-        self.wheel = zipfile.ZipFile(Path(WHEEL_PATH))
+        self.wheel = WheelArtifact(Path(WHEEL_PATH))
         self.addCleanup(self.wheel.close)
 
     def test_wheel_exposes_client_and_broker_entry_points(self) -> None:
-        metadata_name = next(
-            name
-            for name in self.wheel.namelist()
-            if name.endswith(".dist-info/METADATA")
-        )
-        metadata = BytesParser().parsebytes(self.wheel.read(metadata_name))
-        self.assertEqual("live-web", metadata["Name"])
+        self.assertEqual("live-web", self.wheel.metadata["Name"])
 
-        entry_points_name = next(
-            name
-            for name in self.wheel.namelist()
-            if name.endswith(".dist-info/entry_points.txt")
-        )
+        entry_points_name = self.wheel.member_ending_with(".dist-info/entry_points.txt")
         entry_points = configparser.ConfigParser()
         entry_points.read_string(self.wheel.read(entry_points_name).decode())
 
@@ -45,10 +103,8 @@ class WheelContractTests(unittest.TestCase):
         )
 
     def test_wheel_carries_the_adapted_upstream_license(self) -> None:
-        license_name = next(
-            name
-            for name in self.wheel.namelist()
-            if name.endswith(".dist-info/licenses/licenses/camoufox-cli-MIT.txt")
+        license_name = self.wheel.member_ending_with(
+            ".dist-info/licenses/licenses/camoufox-cli-MIT.txt"
         )
 
         self.assertEqual(
@@ -57,31 +113,14 @@ class WheelContractTests(unittest.TestCase):
         )
 
     def test_wheel_records_the_tested_camoufox_set(self) -> None:
-        metadata_name = next(
-            name
-            for name in self.wheel.namelist()
-            if name.endswith(".dist-info/METADATA")
-        )
-        metadata = BytesParser().parsebytes(self.wheel.read(metadata_name))
         self.assertEqual(
             {
                 "camoufox==0.5.6 ; extra == 'camoufox'",
                 "playwright==1.62.0 ; extra == 'camoufox'",
             },
-            set(metadata.get_all("Requires-Dist") or ()),
+            set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
-
-        module = ast.parse(self.wheel.read("live_web/camoufox_driver.py"))
-        browser_build = next(
-            node.value.value
-            for node in module.body
-            if isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-            and node.targets[0].id == "PINNED_BROWSER_BUILD"
-            and isinstance(node.value, ast.Constant)
-        )
-        self.assertEqual("152.0.4-beta.30", browser_build)
+        self.assertEqual("152.0.4-beta.30", self.wheel.pinned_browser_build())
 
     def test_wheel_contains_only_source_distribution_metadata_and_attribution(
         self,
@@ -90,27 +129,18 @@ class WheelContractTests(unittest.TestCase):
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
             for source in (PROJECT_ROOT / "src/live_web").rglob("*.py")
         }
-        metadata_name = next(
-            name
-            for name in self.wheel.namelist()
-            if name.endswith(".dist-info/METADATA")
-        )
-        dist_info = metadata_name.rsplit("/", 1)[0]
         expected_files = set(package_files)
         expected_files.update(
             {
-                f"{dist_info}/METADATA",
-                f"{dist_info}/RECORD",
-                f"{dist_info}/WHEEL",
-                f"{dist_info}/entry_points.txt",
-                f"{dist_info}/licenses/licenses/camoufox-cli-MIT.txt",
+                f"{self.wheel.dist_info}/METADATA",
+                f"{self.wheel.dist_info}/RECORD",
+                f"{self.wheel.dist_info}/WHEEL",
+                f"{self.wheel.dist_info}/entry_points.txt",
+                f"{self.wheel.dist_info}/licenses/licenses/camoufox-cli-MIT.txt",
             }
         )
-        packaged_files = {
-            member.filename for member in self.wheel.infolist() if not member.is_dir()
-        }
 
-        self.assertEqual(expected_files, packaged_files)
+        self.assertEqual(expected_files, self.wheel.packaged_files)
         for packaged_name, source in package_files.items():
             self.assertEqual(source.read_bytes(), self.wheel.read(packaged_name))
 

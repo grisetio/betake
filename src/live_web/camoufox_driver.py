@@ -108,6 +108,13 @@ PINNED_CAMOUFOX_VERSION = "0.5.6"
 PINNED_PLAYWRIGHT_VERSION = "1.62.0"
 PINNED_BROWSER_BUILD = "152.0.4-beta.30"
 
+
+def pinned_browser_build() -> str:
+    """Return the browser build in the tested Camoufox set."""
+
+    return PINNED_BROWSER_BUILD
+
+
 IDENTITY_VERSION = 1
 
 EXECUTABLE_RELATIVE_PATHS: Mapping[str, Path] = {

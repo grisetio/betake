@@ -33,7 +33,7 @@ Runtime files do not belong in either Git repository or in immutable Nix store p
 - `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the Camoufox-managed browser cache.
 - `LIVE_WEB_CREDENTIAL_PATH` names the administrator credential file created by setup.
 
-Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents. `nix-hosts` declares the environment and supervises `live-web admin broker serve` through the executable boundary.
+Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents. `nix-hosts` declares the environment and supervises `live-web-broker` through the executable boundary. That supervisor entry point and `live-web admin broker serve` call the same installation service operation.
 
 ## Settled constraints
 
@@ -64,7 +64,8 @@ Do not encode these in the repository layout before the relevant task settles th
 
 The first stable boundary between repositories should contain only:
 
-- the `live-web` executable
+- the `live-web` client and administration executable
+- the `live-web-broker` supervisor entry point, equivalent to `live-web admin broker serve`
 - the broker socket contract and typed errors
 - generated command-reference output
 - user-only administration operations needed by the Pi extension

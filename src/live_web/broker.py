@@ -97,6 +97,10 @@ _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
+_TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
+    "manual login timed out; takeover remains active; run admin status, start the "
+    "browser if needed, then release takeover"
+)
 _BROWSER_STATE_CHANGED_DETAIL = (
     "browser state changed during takeover; re-observe before acting"
 )
@@ -956,9 +960,13 @@ class Broker:
                                 if _action_may_have_started(command, visible_input)
                                 else WAIT_TIMEOUT
                             )
-                            raise ProtocolError(
-                                code, _EXECUTION_TIMEOUT_DETAIL
-                            ) from error
+                            detail = (
+                                _TIMED_OUT_LOGIN_TAKEOVER_DETAIL
+                                if request.operation == "admin.login"
+                                and self._takeover_active
+                                else _EXECUTION_TIMEOUT_DETAIL
+                            )
+                            raise ProtocolError(code, detail) from error
             if isinstance(execution, PreparedSnapshot):
                 prepared_observation: PreparedSnapshot | PreparedFind | None = execution
                 result = {"content": execution.content}

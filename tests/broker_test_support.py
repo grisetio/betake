@@ -80,6 +80,7 @@ class FakeDriver:
         self.recover_failures = 0
         self.create_tab_calls = 0
         self.create_tab_failure_on_call: int | None = None
+        self.create_tab_gate: _DriverGate | None = None
         self.start_gate: _DriverGate | None = None
         self.stop_gate: _DriverGate | None = None
         self.recover_gate: _DriverGate | None = None
@@ -129,6 +130,10 @@ class FakeDriver:
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self.page_opened_handler = handler
+
+    def block_create_tab(self) -> _DriverGate:
+        self.create_tab_gate = _DriverGate()
+        return self.create_tab_gate
 
     def block_start(self) -> _DriverGate:
         self.start_gate = _DriverGate()
@@ -183,6 +188,8 @@ class FakeDriver:
         self.create_tab_calls += 1
         if self.create_tab_calls == self.create_tab_failure_on_call:
             raise RuntimeError("fake tab creation failed")
+        if self.create_tab_gate is not None:
+            await self.create_tab_gate.wait()
         tab = self._new_tab(url or "about:blank", "")
         opener_tab_id = self.popup_on_next_create_from
         self.popup_on_next_create_from = None

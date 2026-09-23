@@ -599,7 +599,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 target: object | None = None,
             ) -> DriverPageSnapshot:
                 if target is not None and self.fail_scoped:
-                    raise ProtocolError("browser_crashed", "observation failed")
+                    raise ProtocolError("wait_timeout", "observation timed out")
                 return await super().snapshot(
                     tab_id, interactive_only=interactive_only, target=target
                 )
@@ -658,12 +658,12 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual(0, replacement.returncode)
         self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
-        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual("wait_timeout", json.loads(failed.stdout)["error"]["code"])
         self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])
         self.assertEqual(0, preserved.returncode)
         self.assertEqual(0, other_tab.returncode)
 
-    def test_failed_observation_does_not_reuse_minted_numbers(self) -> None:
+    def test_crashed_observation_invalidates_refs_without_reusing_numbers(self) -> None:
         driver = FakeDriver()
 
         def observed(name: str) -> DriverPageSnapshot:
@@ -711,8 +711,9 @@ class RefLifecycleContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual(0, preserved.returncode)
+        self.assertEqual("not_found", json.loads(preserved.stdout)["error"]["code"])
         self.assertIn("[ref=e3]", json.loads(after_failure.stdout)["result"]["content"])
+        self.assertEqual([None], driver.recover_calls)
 
 
 if __name__ == "__main__":

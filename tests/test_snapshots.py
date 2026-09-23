@@ -218,7 +218,7 @@ class SnapshotContractTests(unittest.TestCase):
                     credential_path=credential_path,
                 )
                 driver.failure = ProtocolError(
-                    "browser_crashed", "snapshot observation failed"
+                    "wait_timeout", "snapshot observation timed out"
                 )
                 failed = run_cli(
                     root,
@@ -230,7 +230,7 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertIn("[ref=e2]", json.loads(second.stdout)["result"]["content"])
         self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
         self.assertEqual(1, failed.returncode)
-        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual("wait_timeout", json.loads(failed.stdout)["error"]["code"])
         self.assertEqual(
             {"@e3": replacement_target},
             state.active_refs("workspace-1", "tab-1"),

@@ -143,6 +143,10 @@ class _PeerClosedConnection(Exception):
     """Signal that the peer closed its connection between protocol messages."""
 
 
+class _BrowserCrashOperationError(ProtocolError):
+    """An operation failure caused by a browser crash."""
+
+
 class _VisibleInputState:
     """Track whether an action crossed the driver's visible-input boundary."""
 
@@ -297,6 +301,7 @@ class Broker:
         self._active_browser_requests = 0
         self._browser_generation = 0
         self._browser_state = BrowserState.STOPPED
+        self._recovery_attempted = False
         self._takeover_active = False
         self._takeover_epoch = 0
         self._takeover_released = asyncio.Event()
@@ -366,6 +371,7 @@ class Broker:
                 context_known_open = True
                 await self._tabs.open()
                 await self._seed_workspace_tabs()
+                self._recovery_attempted = False
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -422,6 +428,17 @@ class Broker:
             completed_state=BrowserState.RUNNING,
             body=recover,
         )
+
+    async def _attempt_crash_recovery(self) -> None:
+        if self._browser_state is not BrowserState.RUNNING or self._recovery_attempted:
+            return
+        self._recovery_attempted = True
+        try:
+            await self._recover_browser()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
 
     async def start(self) -> None:
         if self._server is not None:
@@ -882,6 +899,7 @@ class Broker:
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
+        recover_after_crash = False
         command: Command | None = None
         visible_input = _VisibleInputState()
         progress = _RequestProgress()
@@ -971,7 +989,11 @@ class Broker:
                     )
         except ProtocolError as error:
             operation_error = error
+            recover_after_crash = error.code == BROWSER_CRASHED or isinstance(
+                error, _BrowserCrashOperationError
+            )
         except Exception:  # noqa: BLE001 - every accepted request needs a terminal
+            recover_after_crash = True
             code = (
                 UNKNOWN_OUTCOME
                 if command is not None
@@ -979,6 +1001,8 @@ class Broker:
                 else BROWSER_CRASHED
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
+        if recover_after_crash:
+            await self._attempt_crash_recovery()
         warnings = (
             self._drain_warnings(credential.workspace_id)
             if isinstance(credential, WorkspaceCredential)
@@ -1214,11 +1238,11 @@ class Broker:
             raise
         except Exception as error:
             if not visible_input.started:
-                raise ProtocolError(
+                raise _BrowserCrashOperationError(
                     BROWSER_CRASHED,
                     "action failed before visible input started",
                 ) from error
-            raise ProtocolError(
+            raise _BrowserCrashOperationError(
                 UNKNOWN_OUTCOME,
                 "action outcome is unknown; inspect page state before continuing",
             ) from error

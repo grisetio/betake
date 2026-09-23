@@ -119,7 +119,7 @@ class SemanticFindContractTests(unittest.TestCase):
             set(snapshots.active_refs("workspace-1", "tab-1")),
         )
 
-    def test_targetless_match_fails_without_reusing_or_replacing_refs(self) -> None:
+    def test_targetless_match_recovers_without_reusing_ref_numbers(self) -> None:
         driver = FakeDriver()
         driver.text_matches = (DriverElementMatch("button", "Active", object()),)
 
@@ -158,7 +158,8 @@ class SemanticFindContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual(0, preserved.returncode)
+        self.assertEqual("not_found", json.loads(preserved.stdout)["error"]["code"])
+        self.assertEqual([None], driver.recover_calls)
         self.assertEqual(
             "@e3",
             json.loads(after_failure.stdout)["result"]["matches"][0]["ref"],
@@ -250,7 +251,7 @@ class SemanticFindContractTests(unittest.TestCase):
                 self, tab_id: str, text: str
             ) -> tuple[DriverElementMatch, ...]:
                 if self.fail:
-                    raise ProtocolError("browser_crashed", "semantic lookup failed")
+                    raise ProtocolError("wait_timeout", "semantic lookup timed out")
                 return self.text_matches
 
         driver = FailingFindDriver()
@@ -291,7 +292,7 @@ class SemanticFindContractTests(unittest.TestCase):
                 )
 
         self.assertEqual(0, observed.returncode)
-        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual("wait_timeout", json.loads(failed.stdout)["error"]["code"])
         self.assertEqual(0, preserved.returncode)
         self.assertEqual([], json.loads(empty.stdout)["result"]["matches"])
         self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])

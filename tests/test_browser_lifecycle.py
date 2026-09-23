@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
+import threading
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +14,7 @@ from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    VisibleInputMarker,
 )
 from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
@@ -21,6 +23,34 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
+
+
+class _CrashingObservationDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.crash_failures = 0
+        self.crashed = threading.Event()
+
+    async def get_title(self, tab_id: str) -> str:
+        self.get_title_calls.append(tab_id)
+        if self.crash_failures:
+            self.crash_failures -= 1
+            self.crashed.set()
+            raise RuntimeError("fake browser crashed")
+        return self.title
+
+
+class _CrashingActionDriver(FakeDriver):
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("click", tab_id, target))
+        raise RuntimeError("fake browser crashed after visible input")
 
 
 class BrowserLifecycleContractTests(unittest.TestCase):
@@ -153,6 +183,244 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual({"url": "about:blank"}, page["result"])
         self.assertEqual([None], driver.start_calls)
         self.assertEqual(2, driver.next_tab)
+
+    def test_observation_crash_recovers_with_fresh_tabs_and_invalid_refs(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CrashingObservationDriver()
+            driver.page_snapshot = DriverPageSnapshot(
+                url="about:blank",
+                document=DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", "Save", target=object(), interactive=True
+                        ),
+                    )
+                ),
+            )
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-crash",
+                )
+                self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.snapshot",
+                    request_id="snapshot-before-crash",
+                )
+                driver.crash_failures = 1
+                crashed = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="crashing-observation",
+                )
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-recovery",
+                )
+                invalidated = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.click",
+                    request_id="click-invalidated-ref",
+                    arguments={"ref": "@e1"},
+                )
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-recovery",
+                )
+                observed = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="observation-after-recovery",
+                )
+
+        crash_error = cast("Mapping[str, object]", crashed["error"])
+        self.assertEqual("browser_crashed", crash_error["code"])
+        status_result = cast("Mapping[str, object]", status["result"])
+        self.assertEqual("running", status_result["browser_state"])
+        invalidated_error = cast("Mapping[str, object]", invalidated["error"])
+        self.assertEqual("not_found", invalidated_error["code"])
+        tab_result = cast("Mapping[str, object]", tabs["result"])
+        tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+        self.assertEqual("succeeded", observed["status"])
+        self.assertEqual([None], driver.start_calls)
+        self.assertEqual([None], driver.recover_calls)
+
+    def test_action_crash_after_visible_input_has_unknown_outcome_and_recovers(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CrashingActionDriver()
+            driver.page_snapshot = DriverPageSnapshot(
+                url="about:blank",
+                document=DriverSnapshotDocument(
+                    (
+                        DriverAccessibilityNode(
+                            "button", "Save", target=object(), interactive=True
+                        ),
+                    )
+                ),
+            )
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-action-crash",
+                )
+                self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.snapshot",
+                    request_id="snapshot-before-action-crash",
+                )
+                crashed = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.click",
+                    request_id="crashing-action",
+                    arguments={"ref": "@e1"},
+                )
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-action-recovery",
+                )
+                invalidated = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.click",
+                    request_id="click-old-ref-after-action-recovery",
+                    arguments={"ref": "@e1"},
+                )
+
+        crash_error = cast("Mapping[str, object]", crashed["error"])
+        self.assertEqual("unknown_outcome", crash_error["code"])
+        status_result = cast("Mapping[str, object]", status["result"])
+        self.assertEqual("running", status_result["browser_state"])
+        invalidated_error = cast("Mapping[str, object]", invalidated["error"])
+        self.assertEqual("not_found", invalidated_error["code"])
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual(1, len(driver.action_calls))
+
+    def test_failed_automatic_recovery_requires_an_explicit_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CrashingObservationDriver()
+            driver.recover_failures = 1
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-failed-recovery",
+                )
+                driver.crash_failures = 1
+                crashed = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="crash-before-failed-recovery",
+                )
+                failed_status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-failed-recovery",
+                )
+                before_restart = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_url",
+                    request_id="page-before-explicit-restart",
+                )
+                restarted = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="explicit-restart-after-failed-recovery",
+                )
+                after_restart = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_url",
+                    request_id="page-after-explicit-restart",
+                )
+
+        crash_error = cast("Mapping[str, object]", crashed["error"])
+        self.assertEqual("browser_crashed", crash_error["code"])
+        status_result = cast("Mapping[str, object]", failed_status["result"])
+        self.assertEqual("failed", status_result["browser_state"])
+        stopped_error = cast("Mapping[str, object]", before_restart["error"])
+        self.assertEqual("not_running", stopped_error["code"])
+        self.assertEqual("succeeded", restarted["status"])
+        self.assertEqual("succeeded", after_restart["status"])
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual([], driver.stop_calls)
+        self.assertEqual([None, None], driver.start_calls)
+
+    def test_automatic_recovery_runs_once_per_browser_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CrashingObservationDriver()
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-first-lifetime",
+                )
+                driver.crash_failures = 2
+                first_crash = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="first-crash",
+                )
+                second_crash = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="second-crash",
+                )
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="stop-first-lifetime",
+                )
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-second-lifetime",
+                )
+                driver.crash_failures = 1
+                third_crash = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_title",
+                    request_id="third-crash",
+                )
+
+        for crashed in (first_crash, second_crash, third_crash):
+            error = cast("Mapping[str, object]", crashed["error"])
+            self.assertEqual("browser_crashed", error["code"])
+        self.assertEqual([None, None], driver.start_calls)
+        self.assertEqual([None, None], driver.recover_calls)
 
     def test_stop_clears_browser_state_and_restart_creates_a_fresh_tab(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -317,12 +585,23 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
 
-    def test_recovery_waits_for_an_in_flight_snapshot_before_clearing_state(
-        self,
-    ) -> None:
+    def test_crash_recovery_waits_for_an_in_flight_observation(self) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            driver = FakeDriver()
+            driver = _CrashingObservationDriver()
             driver.page_snapshot = DriverPageSnapshot(
                 url="about:blank",
                 document=DriverSnapshotDocument(
@@ -336,21 +615,36 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             snapshots = SnapshotState()
             snapshot_gate = driver.block_snapshot()
             with RunningBroker(
-                self.broker(root, driver, snapshots=snapshots), start_browser=False
-            ) as running:
+                self.broker(
+                    root,
+                    driver,
+                    snapshots=snapshots,
+                    credentials=credentials,
+                ),
+                start_browser=False,
+            ):
                 self.request(
                     root,
                     self.administrator_credential,
                     "admin.browser.start",
                     request_id="start-before-recovery-race",
                 )
-                with open_command_request(
-                    root / "broker.sock",
-                    self.workspace_credential,
-                    request_id="snapshot-racing-recovery",
-                    operation="page.snapshot",
-                    arguments={},
-                ) as snapshot_request:
+                with (
+                    open_command_request(
+                        root / "broker.sock",
+                        self.workspace_credential,
+                        request_id="snapshot-racing-recovery",
+                        operation="page.snapshot",
+                        arguments={},
+                    ) as snapshot_request,
+                    open_command_request(
+                        root / "broker.sock",
+                        second_credential,
+                        request_id="crash-during-snapshot",
+                        operation="page.get_title",
+                        arguments={},
+                    ) as crash_request,
+                ):
                     self.assertEqual(
                         {
                             "type": "accepted",
@@ -359,16 +653,25 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         receive_message(snapshot_request),
                     )
                     self.assertTrue(snapshot_gate.entered.wait(2))
-                    recovering = asyncio.run_coroutine_threadsafe(
-                        running.broker._recover_browser(), running.loop
+                    driver.crash_failures = 1
+                    self.assertEqual(
+                        {
+                            "type": "accepted",
+                            "request_id": "crash-during-snapshot",
+                        },
+                        receive_message(crash_request),
                     )
-                    asyncio.run_coroutine_threadsafe(
-                        asyncio.sleep(0), running.loop
-                    ).result(2)
+                    self.assertTrue(driver.crashed.wait(2))
+                    status = self.request(
+                        root,
+                        self.administrator_credential,
+                        "admin.status",
+                        request_id="status-during-crash-recovery",
+                    )
                     self.assertEqual([], driver.recover_calls)
                     snapshot_gate.release()
                     snapshot_result = receive_message(snapshot_request)
-                    recovering.result(2)
+                    crash_result = receive_message(crash_request)
 
                 recovered_tabs = self.request(
                     root,
@@ -377,13 +680,17 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="tabs-after-snapshot-recovery",
                 )
 
+        status_result = cast("Mapping[str, object]", status["result"])
+        self.assertEqual("recovering", status_result["browser_state"])
         self.assertEqual("failed", snapshot_result["status"])
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
+        crash_error = cast("Mapping[str, object]", crash_result["error"])
+        self.assertEqual("browser_crashed", crash_error["code"])
         self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
         tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tab_items])
 
     def test_failed_workspace_seeding_closes_the_context_before_retry(self) -> None:
         second_credential = "browser-lifecycle-second-workspace"

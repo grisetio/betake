@@ -108,6 +108,10 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     "limit; narrow the request"
 )
 _UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
+_FAILED_LOGIN_TAKEOVER_DETAIL = (
+    "manual login tab creation failed; takeover remains active; run admin status, "
+    "start the browser if needed, then release takeover"
+)
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
 
@@ -1653,7 +1657,12 @@ class Broker:
             return {"tab_id": tab_id}
         if operation == "admin.login":
             self._begin_takeover()
-            tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
+            try:
+                tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
+            except Exception as error:
+                raise _AutomaticRecoveryOperationError(
+                    BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL
+                ) from error
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "admin.workspace.create":
             return self._workspace_authority.create().to_result()

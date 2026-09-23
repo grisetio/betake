@@ -128,6 +128,59 @@ class ManualLoginContractTests(unittest.TestCase):
         self.assertEqual({}, json.loads(released.stdout)["result"])
         self.assertEqual("succeeded", resumed["status"])
 
+    def test_failed_login_keeps_takeover_active_until_explicit_release(self) -> None:
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 2
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            admin_path = seed_credential_file(
+                root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
+            with RunningBroker(self.broker(root, driver)):
+                login = run_cli(
+                    root,
+                    ("admin", "login", "https://login.example.test/", "--json"),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                self.assertEqual(1, login.returncode)
+                self.assertEqual(
+                    {
+                        "code": "browser_crashed",
+                        "detail": (
+                            "manual login tab creation failed; takeover remains active; "
+                            "run admin status, start the browser if needed, then release "
+                            "takeover"
+                        ),
+                    },
+                    json.loads(login.stdout)["error"],
+                )
+                parked = open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="parked-after-failed-login",
+                    operation="page.get_url",
+                    arguments={"tab_id": "tab-2"},
+                )
+                with parked:
+                    self.assertEqual("accepted", receive_message(parked)["type"])
+                    parked.settimeout(0.05)
+                    with self.assertRaises(socket.timeout):
+                        receive_message(parked)
+                    parked.settimeout(2)
+                    released = run_cli(
+                        root,
+                        ("admin", "takeover", "release", "--json"),
+                        credential_path=admin_path,
+                        administrator_tty=True,
+                    )
+                    resumed = receive_message(parked)
+
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual(0, released.returncode, released.stdout + released.stderr)
+        self.assertEqual({}, json.loads(released.stdout)["result"])
+        self.assertEqual("succeeded", resumed["status"])
+
     def test_login_tab_remains_unowned_until_claimed_and_can_be_released(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:

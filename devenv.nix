@@ -1,7 +1,10 @@
 { pkgs, ... }:
 
 {
-  packages = [ pkgs.ruff ];
+  packages = [
+    pkgs.openssl
+    pkgs.ruff
+  ];
 
   languages.python = {
     enable = true;

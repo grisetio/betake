@@ -56,7 +56,7 @@ The headed fixture then presented three controls. The user selected them in this
 2. `Manual interaction`
 3. `Release takeover`
 
-No script posted those browser signals. The coordinator translated the begin and release signals into public administrator CLI commands. The signal log contained exactly `begin`, `manual`, `release`, and takeover ended in the released state.
+No script posted those browser signals. The parent translated the begin and release signals into public administrator CLI commands. The signal log contained exactly `begin`, `manual`, `release`, and takeover ended in the released state.
 
 The manual interaction completed the first wait. The queued snapshot remained parked until release, then succeeded. While takeover was active, `beta-worker` submitted an action based on its earlier snapshot. Release rejected that unexecuted action with `browser_state_changed`. `beta-worker` then confirmed the URL, took a fresh interactive snapshot, acted through the fresh ref, and observed the expected result.
 

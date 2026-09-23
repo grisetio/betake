@@ -22,7 +22,6 @@ from tests.broker_test_support import (
     seed_credential_file,
 )
 from tests.camoufox_live_support import (
-    BROWSER_TIMEOUT,
     SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
@@ -34,12 +33,6 @@ from tests.camoufox_live_support import (
     f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
 )
 class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
-    def start_browser(self, admin_path: Path) -> None:
-        started = self.admin_cli(
-            admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-        )
-        self.assertEqual(0, started.returncode, started.stdout + started.stderr)
-
     def wait_for_popup(self, workspace_path: Path) -> dict[str, object]:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -158,10 +151,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             oversized = self.workspace_error(workspace_path, "read", "--full")
             self.assertEqual("output_too_large", oversized["code"])
 
-            stopped = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.stop_browser(admin_path)
 
     def test_workspace_isolation_input_serialization_and_takeover_workflow(
         self,
@@ -293,10 +283,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 second_path, "wait", "--text", "clicks 2", "--tab", second_tab
             )
 
-            stopped = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.stop_browser(admin_path)
 
     def test_disconnected_action_is_completed_once_and_never_replayed(self) -> None:
         admin_path = seed_credential_file(
@@ -355,10 +342,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.workspace_result(workspace_path, "read", "--tab", tab_id),
             )
 
-            stopped = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

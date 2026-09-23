@@ -21,14 +21,9 @@ from __future__ import annotations
 import json
 import os
 import unittest
-from pathlib import Path
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
-from tests.camoufox_live_support import (
-    BROWSER_TIMEOUT,
-    SMOKE_ENV,
-    CamoufoxLiveHarness,
-)
+from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 
 @unittest.skipUnless(
@@ -39,13 +34,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.identity_path = self.profile_dir / "identity.json"
-
-    def start_browser(self, admin_path: Path) -> None:
-        completed = self.admin_cli(
-            admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-        )
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-        self.assertEqual("succeeded", json.loads(completed.stdout)["status"])
 
     def test_public_command_surface_over_the_pinned_camoufox_core(self) -> None:
         admin_path = seed_credential_file(
@@ -110,10 +98,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
             self.assertEqual("running", status["result"]["browser_state"])
 
-            completed = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.stop_browser(admin_path)
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
             self.assertEqual("stopped", status["result"]["browser_state"])
 
@@ -128,10 +113,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 workspace_path, "wait", "--text", "profile state restored"
             )
 
-            completed = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.stop_browser(admin_path)
 
     def test_public_observations_over_the_pinned_camoufox_core(self) -> None:
         """Exercise every issue #36 observation through the public CLI."""
@@ -438,10 +420,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 json.dumps([snapshot, interactive, scoped, links, buttons, labeled]),
             )
 
-            completed = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

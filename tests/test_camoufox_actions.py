@@ -13,7 +13,6 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
-    BROWSER_TIMEOUT,
     SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
@@ -30,10 +29,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            started = self.admin_cli(
-                admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, started.returncode, started.stdout + started.stderr)
+            self.start_browser(admin_path)
             workspace_path = self.create_workspace(admin_path)
             self.workspace_result(workspace_path, "tab", "new", self.pages.actions_url)
             self.workspace_result(workspace_path, "wait", "--text", "actions ready")
@@ -269,10 +265,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("stale_ref", stale["code"])
             self.assertNotIn("playwright", str(stale).lower())
 
-            stopped = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

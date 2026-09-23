@@ -54,10 +54,7 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
             )["result"]["workspaces"]
             self.assertEqual(1, len(workspace_list))
             workspace_id = str(workspace_list[0]["workspace_id"])
-            started = self.admin_cli(
-                admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, started.returncode, started.stdout + started.stderr)
+            self.start_browser(admin_path)
 
             login = self.admin_cli(
                 admin_path,
@@ -110,10 +107,7 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual("not_found", hidden_again["code"])
 
-            stopped = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

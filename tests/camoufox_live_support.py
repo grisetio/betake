@@ -566,6 +566,20 @@ class CamoufoxLiveHarness:
     ) -> subprocess.CompletedProcess[str]:
         return self.cli(admin_path, "admin", *arguments, "--json", admin=True)
 
+    def start_browser(self, admin_path: Path) -> None:
+        completed = self.admin_cli(
+            admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
+        )
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertEqual("succeeded", payload["status"], payload)
+
+    def stop_browser(self, admin_path: Path) -> None:
+        completed = self.admin_cli(
+            admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
+        )
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+
     def workspace_result(
         self, workspace_path: Path, *arguments: str
     ) -> dict[str, object]:

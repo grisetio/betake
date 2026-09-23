@@ -22,7 +22,6 @@ import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
-    BROWSER_TIMEOUT,
     SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
@@ -39,12 +38,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            completed = self.admin_cli(
-                admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(
-                0, completed.returncode, completed.stdout + completed.stderr
-            )
+            self.start_browser(admin_path)
             workspace_path = self.create_workspace(admin_path)
 
             # A wait started while the page still shows the old text must
@@ -168,10 +162,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual("stale_ref", error["code"])
 
-            completed = self.admin_cli(
-                admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-            )
-            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

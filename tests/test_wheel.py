@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import configparser
-import fnmatch
 import os
 import subprocess
 import sys
@@ -11,6 +10,11 @@ from email.message import Message
 from email.parser import BytesParser
 from functools import cached_property
 from pathlib import Path
+
+from tests.runtime_artifact_test_support import (
+    contains_runtime_artifact_signature,
+    is_runtime_artifact,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WHEEL_PATH = os.environ.get("LIVE_WEB_WHEEL")
@@ -124,22 +128,11 @@ class WheelContractTests(unittest.TestCase):
         self.assertEqual("152.0.4-beta.30", self.wheel.pinned_browser_build())
 
     def test_wheel_contains_no_journal_runtime_artifacts(self) -> None:
-        patterns = ("*.db", "*.sqlite", "*.sqlite3", "*-wal", "*-shm", "*-journal")
         for member in self.wheel.packaged_files:
             with self.subTest(member=member):
+                self.assertFalse(is_runtime_artifact(member))
                 self.assertFalse(
-                    any(
-                        fnmatch.fnmatch(Path(member).name, pattern)
-                        for pattern in patterns
-                    )
-                )
-                payload = self.wheel.read(member)
-                self.assertNotIn(b"SQLite format 3\x00", payload)
-                self.assertFalse(
-                    payload.startswith((b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"))
-                )
-                self.assertFalse(
-                    payload.startswith(b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+                    contains_runtime_artifact_signature(self.wheel.read(member))
                 )
 
     def test_wheel_contains_only_source_distribution_metadata_and_attribution(

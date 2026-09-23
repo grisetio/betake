@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import sqlite3
 import stat
 from collections.abc import Callable
@@ -11,9 +10,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
+from .authority import _is_workspace_identifier
 from .registry import command_for_operation
 
 SCHEMA_VERSION: Final[int] = 1
@@ -22,9 +22,6 @@ DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
 MAX_EVENT_BYTES: Final[int] = 4_096
 MAX_SQLITE_INTEGER: Final[int] = (1 << 63) - 1
-_WORKSPACE_ID = re.compile(
-    r"workspace-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
-)
 
 
 class JournalError(RuntimeError):
@@ -263,10 +260,7 @@ class EventScope:
         if type(self.kind) is not ScopeKind:
             raise JournalValidationError("scope kind must be a declared value")
         if self.kind is ScopeKind.WORKSPACE:
-            if (
-                not isinstance(self.workspace_id, str)
-                or _WORKSPACE_ID.fullmatch(self.workspace_id) is None
-            ):
+            if not _is_workspace_identifier(self.workspace_id):
                 raise JournalValidationError(
                     "workspace scope must use a broker workspace ID"
                 )
@@ -592,20 +586,259 @@ JournalEvent = (
     | CaptureEvent
 )
 
-_JOURNAL_EVENT_TYPES: Final[frozenset[type[JournalEvent]]] = frozenset(
-    (
-        RequestEvent,
-        DriverFailureEvent,
-        BrokerEvent,
-        BrowserEvent,
-        TakeoverEvent,
-        OwnershipEvent,
-        CredentialEvent,
-        WarningEvent,
-        RetentionEvent,
-        CaptureEvent,
-    )
+_TransitionEvent = (
+    BrokerEvent | BrowserEvent | TakeoverEvent | OwnershipEvent | CaptureEvent
 )
+_JOURNAL_FIELDS: Final[tuple[str, ...]] = (
+    "operation",
+    "outcome",
+    "queue_duration_us",
+    "execution_duration_us",
+    "state_domain",
+    "state_from",
+    "state_to",
+    "diagnostic_stage",
+    "sanitized_cause",
+    "event_count",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _EventCodec[E: JournalEvent]:
+    """The single storage owner of one journal event type.
+
+    Encoding, byte accounting, decoding, and query-visible metadata live in
+    one registry entry, and unsupported event types fail through the
+    journal's documented error contract. SQLiteJournal and the
+    failure-injection adapter share this registry and the query plan built
+    from it; nothing here is public API.
+    """
+
+    fields: Callable[[E], dict[str, object | None]]
+    payload: Callable[[E], tuple[str, ...]]
+    decode: Callable[[EventContext, sqlite3.Row, str], JournalEvent]
+    operation: Callable[[E], str | None]
+    outcome: Callable[[E], EventOutcome | None]
+    name: str = ""
+    prefix: str = ""
+
+
+def _transition_fields(event: _TransitionEvent) -> dict[str, object | None]:
+    transition = event.transition
+    return {
+        "state_domain": transition.domain.value,
+        "state_from": transition.previous.value,
+        "state_to": transition.current.value,
+    }
+
+
+_EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
+    RequestEvent: _EventCodec[RequestEvent](
+        fields=lambda event: {
+            "operation": event.operation,
+            "outcome": None if event.outcome is None else event.outcome.value,
+            "queue_duration_us": event.queue_duration_us,
+            "execution_duration_us": event.execution_duration_us,
+        },
+        payload=lambda event: (
+            event.operation,
+            "" if event.outcome is None else event.outcome.value,
+        ),
+        decode=lambda context, row, discriminator: RequestEvent(
+            context=context,
+            phase=RequestPhase(discriminator),
+            operation=row["operation"],
+            outcome=None if row["outcome"] is None else EventOutcome(row["outcome"]),
+            queue_duration_us=row["queue_duration_us"],
+            execution_duration_us=row["execution_duration_us"],
+        ),
+        operation=lambda event: event.operation,
+        outcome=lambda event: event.outcome,
+        prefix="request.",
+    ),
+    DriverFailureEvent: _EventCodec[DriverFailureEvent](
+        fields=lambda event: {
+            "operation": event.operation,
+            "outcome": EventOutcome.FAILED.value,
+            "diagnostic_stage": event.stage.value,
+            "sanitized_cause": event.cause.value,
+        },
+        payload=lambda event: (
+            event.operation,
+            event.stage.value,
+            event.cause.value,
+        ),
+        decode=lambda context, row, discriminator: DriverFailureEvent(
+            context=context,
+            operation=row["operation"],
+            stage=DiagnosticStage(row["diagnostic_stage"]),
+            cause=SanitizedCause(row["sanitized_cause"]),
+        ),
+        operation=lambda event: event.operation,
+        outcome=lambda event: EventOutcome.FAILED,
+        name="driver.failure",
+    ),
+    BrokerEvent: _EventCodec[BrokerEvent](
+        fields=_transition_fields,
+        payload=lambda event: (event.phase.value,),
+        decode=lambda context, row, discriminator: BrokerEvent(
+            context=context, phase=BrokerPhase(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="broker.",
+    ),
+    BrowserEvent: _EventCodec[BrowserEvent](
+        fields=_transition_fields,
+        payload=lambda event: (event.phase.value,),
+        decode=lambda context, row, discriminator: BrowserEvent(
+            context=context, phase=BrowserPhase(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="browser.",
+    ),
+    TakeoverEvent: _EventCodec[TakeoverEvent](
+        fields=_transition_fields,
+        payload=lambda event: (event.phase.value,),
+        decode=lambda context, row, discriminator: TakeoverEvent(
+            context=context, phase=TakeoverPhase(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="takeover.",
+    ),
+    OwnershipEvent: _EventCodec[OwnershipEvent](
+        fields=_transition_fields,
+        payload=lambda event: (event.kind.value,),
+        decode=lambda context, row, discriminator: OwnershipEvent(
+            context=context, kind=OwnershipKind(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="ownership.",
+    ),
+    CredentialEvent: _EventCodec[CredentialEvent](
+        fields=lambda event: {"outcome": event.outcome.value},
+        payload=lambda event: (event.action.value, event.outcome.value),
+        decode=lambda context, row, discriminator: CredentialEvent(
+            context=context,
+            action=CredentialAction(discriminator),
+            outcome=EventOutcome(row["outcome"]),
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: event.outcome,
+        prefix="credential.",
+    ),
+    WarningEvent: _EventCodec[WarningEvent](
+        fields=lambda event: {},
+        payload=lambda event: (event.kind.value,),
+        decode=lambda context, row, discriminator: WarningEvent(
+            context=context, kind=WarningKind(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="warning.",
+    ),
+    RetentionEvent: _EventCodec[RetentionEvent](
+        fields=lambda event: {"event_count": event.pruned_records},
+        payload=lambda event: (str(event.pruned_records),),
+        decode=lambda context, row, discriminator: RetentionEvent(
+            context=context, pruned_records=row["event_count"]
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        name="retention",
+    ),
+    CaptureEvent: _EventCodec[CaptureEvent](
+        fields=lambda event: {
+            **_transition_fields(event),
+            "operation": event.operation,
+        },
+        payload=lambda event: (event.operation, event.phase.value),
+        decode=lambda context, row, discriminator: CaptureEvent(
+            context=context,
+            phase=CapturePhase(discriminator),
+            operation=row["operation"],
+        ),
+        operation=lambda event: event.operation,
+        outcome=lambda event: None,
+        prefix="capture.",
+    ),
+}
+
+_CODEC_BY_NAME: Final[dict[str, _EventCodec]] = {
+    codec.name: codec for codec in _EVENT_CODECS.values() if codec.name
+}
+_CODEC_BY_PREFIX: Final[dict[str, _EventCodec]] = {
+    codec.prefix: codec for codec in _EVENT_CODECS.values() if codec.prefix
+}
+
+
+def _codec_for(event: JournalEvent) -> _EventCodec[Any]:
+    codec = _EVENT_CODECS.get(type(event))
+    if codec is None:
+        raise JournalValidationError("journal accepts only declared typed events")
+    return codec
+
+
+def _codec_for_stored_name(event_type: object) -> tuple[_EventCodec, str] | None:
+    if not isinstance(event_type, str):
+        return None
+    named = _CODEC_BY_NAME.get(event_type)
+    if named is not None:
+        return named, ""
+    for prefix, codec in _CODEC_BY_PREFIX.items():
+        if event_type.startswith(prefix):
+            return codec, event_type[len(prefix) :]
+    return None
+
+
+def _encoded_fields(event: JournalEvent) -> dict[str, object | None]:
+    fields: dict[str, object | None] = {name: None for name in _JOURNAL_FIELDS}
+    fields.update(_codec_for(event).fields(event))
+    return fields
+
+
+def _event_size(event: JournalEvent) -> int:
+    codec = _codec_for(event)
+    context = event.context
+    values = (
+        event.event_type,
+        str(context.broker_instance_id),
+        "" if context.trace_id is None else str(context.trace_id),
+        context.scope.kind.value,
+        context.scope.workspace_id or "",
+        *codec.payload(event),
+    )
+    return 64 + sum(len(value.encode("utf-8")) for value in values)
+
+
+def _decode(row: sqlite3.Row) -> CommittedEvent:
+    found = _codec_for_stored_name(row["event_type"])
+    if found is None:
+        raise JournalError("journal contains an unknown event type")
+    codec, discriminator = found
+    context = EventContext(
+        broker_instance_id=UUID(row["broker_instance_id"]),
+        trace_id=None if row["trace_id"] is None else UUID(row["trace_id"]),
+        scope=EventScope(ScopeKind(row["scope_kind"]), row["workspace_id"]),
+        browser_generation=row["browser_generation"],
+    )
+    event = codec.decode(context, row, discriminator)
+    if any(row[key] != value for key, value in _encoded_fields(event).items()):
+        raise JournalError("journal event fields do not match the event type")
+    if (
+        type(row["sequence"]) is not int
+        or row["sequence"] <= 0
+        or type(row["timestamp_us"]) is not int
+        or row["record_bytes"] != _event_size(event)
+        or row["record_bytes"] > MAX_EVENT_BYTES
+    ):
+        raise JournalError("journal event envelope is malformed")
+    return CommittedEvent(
+        row["sequence"], _timestamp_from_us(row["timestamp_us"]), event
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -672,6 +905,87 @@ class QueryPage:
     approximate_size_bytes: int
     pruning_occurred: bool
     health: HealthState
+
+
+@dataclass(frozen=True, slots=True)
+class _QueryFilter:
+    """One query selector defined once for SQL and in-memory evaluation."""
+
+    sql: str
+    parameters: tuple[object, ...]
+    matches: Callable[[CommittedEvent], bool]
+
+
+@dataclass(frozen=True, slots=True)
+class _QueryPlan:
+    """Scope-visible and page filters shared by every journal adapter."""
+
+    scope: tuple[_QueryFilter, ...]
+    records: tuple[_QueryFilter, ...]
+
+
+def _query_plan(scope: QueryScope, query: JournalQuery) -> _QueryPlan:
+    scope_filters: list[_QueryFilter] = []
+    if scope.kind is ScopeKind.WORKSPACE or scope.workspace_id is not None:
+        workspace_id = scope.workspace_id
+        scope_filters.append(
+            _QueryFilter(
+                "workspace_id = ?",
+                (workspace_id,),
+                lambda record: record.event.context.scope.workspace_id == workspace_id,
+            )
+        )
+    filters = list(scope_filters)
+    if query.before_sequence is not None:
+        before = query.before_sequence
+        filters.append(
+            _QueryFilter(
+                "sequence < ?",
+                (before,),
+                lambda record: record.sequence < before,
+            )
+        )
+    if query.since is not None:
+        since_us = _timestamp_to_us(query.since)
+        filters.append(
+            _QueryFilter(
+                "timestamp_us >= ?",
+                (since_us,),
+                lambda record: _timestamp_to_us(record.timestamp) >= since_us,
+            )
+        )
+    if query.operation is not None:
+        operation = query.operation
+        filters.append(
+            _QueryFilter(
+                "operation = ?",
+                (operation,),
+                lambda record: (
+                    _codec_for(record.event).operation(record.event) == operation
+                ),
+            )
+        )
+    if query.failed_only:
+        filters.append(
+            _QueryFilter(
+                "outcome IN ('failed', 'unknown')",
+                (),
+                lambda record: (
+                    _codec_for(record.event).outcome(record.event)
+                    in {EventOutcome.FAILED, EventOutcome.UNKNOWN}
+                ),
+            )
+        )
+    if query.trace_id is not None:
+        trace_id = query.trace_id
+        filters.append(
+            _QueryFilter(
+                "trace_id = ?",
+                (str(trace_id),),
+                lambda record: record.event.context.trace_id == trace_id,
+            )
+        )
+    return _QueryPlan(tuple(scope_filters), tuple(filters))
 
 
 @dataclass(frozen=True, slots=True)
@@ -807,7 +1121,7 @@ class SQLiteJournal:
             cls._validate_schema(connection)
             try:
                 for row in connection.execute("SELECT * FROM journal_events"):
-                    cls._decode(row)
+                    _decode(row)
             except (
                 JournalError,
                 JournalValidationError,
@@ -915,17 +1229,16 @@ class SQLiteJournal:
             raise JournalError("journal schema is missing the immutability guard")
 
     def append(self, event: JournalEvent) -> CommittedEvent:
-        if type(event) not in _JOURNAL_EVENT_TYPES:
-            raise JournalValidationError("journal accepts only declared typed events")
+        _codec_for(event)
         timestamp = self._clock()
         timestamp_us = _timestamp_to_us(timestamp)
         context = event.context
-        record_bytes = self._event_size(event)
+        record_bytes = _event_size(event)
         if record_bytes > MAX_EVENT_BYTES:
             raise JournalValidationError(
                 f"journal event exceeds the {MAX_EVENT_BYTES}-byte limit"
             )
-        fields = self._encoded_fields(event)
+        fields = _encoded_fields(event)
         try:
             self._connection.execute("BEGIN IMMEDIATE")
             cursor = self._connection.execute(
@@ -975,27 +1288,9 @@ class SQLiteJournal:
             raise JournalValidationError(
                 "journal queries require typed scope and selectors"
             )
-        scope_clauses: list[str] = []
-        scope_parameters: list[object] = []
-        if scope.kind is ScopeKind.WORKSPACE or scope.workspace_id is not None:
-            scope_clauses.append("workspace_id = ?")
-            scope_parameters.append(scope.workspace_id)
-        clauses = list(scope_clauses)
-        parameters = list(scope_parameters)
-        if query.before_sequence is not None:
-            clauses.append("sequence < ?")
-            parameters.append(query.before_sequence)
-        if query.since is not None:
-            clauses.append("timestamp_us >= ?")
-            parameters.append(_timestamp_to_us(query.since))
-        if query.operation is not None:
-            clauses.append("operation = ?")
-            parameters.append(query.operation)
-        if query.failed_only:
-            clauses.append("outcome IN ('failed', 'unknown')")
-        if query.trace_id is not None:
-            clauses.append("trace_id = ?")
-            parameters.append(str(query.trace_id))
+        plan = _query_plan(scope, query)
+        clauses = [entry.sql for entry in plan.records]
+        parameters = [value for entry in plan.records for value in entry.parameters]
         where = "" if not clauses else " WHERE " + " AND ".join(clauses)
         parameters.append(query.limit)
         try:
@@ -1005,7 +1300,11 @@ class SQLiteJournal:
                 + " ORDER BY sequence DESC LIMIT ?",
                 parameters,
             ).fetchall()
-            records = tuple(self._decode(row) for row in rows)
+            records = tuple(_decode(row) for row in rows)
+            scope_clauses = [entry.sql for entry in plan.scope]
+            scope_parameters = [
+                value for entry in plan.scope for value in entry.parameters
+            ]
             scope_where = (
                 "" if not scope_clauses else " WHERE " + " AND ".join(scope_clauses)
             )
@@ -1101,165 +1400,6 @@ class SQLiteJournal:
                 self._rollback()
             self._failed = True
             raise JournalError("journal retention failed") from error
-
-    @staticmethod
-    def _encoded_fields(event: JournalEvent) -> dict[str, object | None]:
-        fields: dict[str, object | None] = {
-            "operation": None,
-            "outcome": None,
-            "queue_duration_us": None,
-            "execution_duration_us": None,
-            "state_domain": None,
-            "state_from": None,
-            "state_to": None,
-            "diagnostic_stage": None,
-            "sanitized_cause": None,
-            "event_count": None,
-        }
-        if isinstance(event, RequestEvent):
-            fields.update(
-                operation=event.operation,
-                outcome=None if event.outcome is None else event.outcome.value,
-                queue_duration_us=event.queue_duration_us,
-                execution_duration_us=event.execution_duration_us,
-            )
-        elif isinstance(event, DriverFailureEvent):
-            fields.update(
-                operation=event.operation,
-                outcome=EventOutcome.FAILED.value,
-                diagnostic_stage=event.stage.value,
-                sanitized_cause=event.cause.value,
-            )
-        elif isinstance(event, CredentialEvent):
-            fields["outcome"] = event.outcome.value
-        elif isinstance(event, RetentionEvent):
-            fields["event_count"] = event.pruned_records
-        elif isinstance(
-            event,
-            (BrokerEvent, BrowserEvent, TakeoverEvent, OwnershipEvent, CaptureEvent),
-        ):
-            transition = event.transition
-            fields.update(
-                operation=event.operation if isinstance(event, CaptureEvent) else None,
-                state_domain=transition.domain.value,
-                state_from=transition.previous.value,
-                state_to=transition.current.value,
-            )
-        return fields
-
-    @staticmethod
-    def _event_size(event: JournalEvent) -> int:
-        values = [
-            event.event_type,
-            str(event.context.broker_instance_id),
-            "" if event.context.trace_id is None else str(event.context.trace_id),
-            event.context.scope.kind.value,
-            event.context.scope.workspace_id or "",
-        ]
-        if isinstance(event, RequestEvent):
-            values.extend(
-                (event.operation, "" if event.outcome is None else event.outcome.value)
-            )
-        elif isinstance(event, DriverFailureEvent):
-            values.extend((event.operation, event.stage.value, event.cause.value))
-        elif isinstance(event, CaptureEvent):
-            values.extend((event.operation, event.phase.value))
-        elif isinstance(event, (BrokerEvent, BrowserEvent, TakeoverEvent)):
-            values.append(event.phase.value)
-        elif isinstance(event, (OwnershipEvent, WarningEvent)):
-            values.append(event.kind.value)
-        elif isinstance(event, CredentialEvent):
-            values.extend((event.action.value, event.outcome.value))
-        else:
-            values.append(str(event.pruned_records))
-        return 64 + sum(len(value.encode("utf-8")) for value in values)
-
-    @staticmethod
-    def _decode(row: sqlite3.Row) -> CommittedEvent:
-        event_type = row["event_type"]
-        context = EventContext(
-            broker_instance_id=UUID(row["broker_instance_id"]),
-            trace_id=None if row["trace_id"] is None else UUID(row["trace_id"]),
-            scope=EventScope(ScopeKind(row["scope_kind"]), row["workspace_id"]),
-            browser_generation=row["browser_generation"],
-        )
-        prefix = "request."
-        if isinstance(event_type, str) and event_type.startswith(prefix):
-            event: JournalEvent = RequestEvent(
-                context=context,
-                phase=RequestPhase(event_type.removeprefix(prefix)),
-                operation=row["operation"],
-                outcome=None
-                if row["outcome"] is None
-                else EventOutcome(row["outcome"]),
-                queue_duration_us=row["queue_duration_us"],
-                execution_duration_us=row["execution_duration_us"],
-            )
-        elif event_type == "driver.failure":
-            event = DriverFailureEvent(
-                context=context,
-                operation=row["operation"],
-                stage=DiagnosticStage(row["diagnostic_stage"]),
-                cause=SanitizedCause(row["sanitized_cause"]),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("broker."):
-            event = BrokerEvent(
-                context=context,
-                phase=BrokerPhase(event_type.removeprefix("broker.")),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("browser."):
-            event = BrowserEvent(
-                context=context,
-                phase=BrowserPhase(event_type.removeprefix("browser.")),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("takeover."):
-            event = TakeoverEvent(
-                context=context,
-                phase=TakeoverPhase(event_type.removeprefix("takeover.")),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("ownership."):
-            event = OwnershipEvent(
-                context=context,
-                kind=OwnershipKind(event_type.removeprefix("ownership.")),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("credential."):
-            event = CredentialEvent(
-                context=context,
-                action=CredentialAction(event_type.removeprefix("credential.")),
-                outcome=EventOutcome(row["outcome"]),
-            )
-        elif isinstance(event_type, str) and event_type.startswith("warning."):
-            event = WarningEvent(
-                context=context,
-                kind=WarningKind(event_type.removeprefix("warning.")),
-            )
-        elif event_type == "retention":
-            event = RetentionEvent(
-                context=context,
-                pruned_records=row["event_count"],
-            )
-        elif isinstance(event_type, str) and event_type.startswith("capture."):
-            event = CaptureEvent(
-                context=context,
-                phase=CapturePhase(event_type.removeprefix("capture.")),
-                operation=row["operation"],
-            )
-        else:
-            raise JournalError("journal contains an unknown event type")
-        expected = SQLiteJournal._encoded_fields(event)
-        if any(row[key] != value for key, value in expected.items()):
-            raise JournalError("journal event fields do not match the event type")
-        if (
-            type(row["sequence"]) is not int
-            or row["sequence"] <= 0
-            or type(row["timestamp_us"]) is not int
-            or row["record_bytes"] != SQLiteJournal._event_size(event)
-            or row["record_bytes"] > MAX_EVENT_BYTES
-        ):
-            raise JournalError("journal event envelope is malformed")
-        return CommittedEvent(
-            row["sequence"], _timestamp_from_us(row["timestamp_us"]), event
-        )
 
     def _rollback(self) -> None:
         try:

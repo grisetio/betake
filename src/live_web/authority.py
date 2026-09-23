@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeGuard
 
 from .protected_fs import (
     ProtectedPathError,
@@ -20,6 +21,12 @@ from .protected_fs import (
     verify_private_file,
     write_once,
 )
+
+
+def _is_workspace_identifier(value: object) -> TypeGuard[str]:
+    """Return whether the authority can persist and authenticate a workspace ID."""
+
+    return isinstance(value, str) and bool(value)
 
 
 def _workspace_digest(principal: str, workspace_id: str, credential: str) -> bytes:
@@ -44,7 +51,11 @@ class WorkspaceCredential:
     def create(
         cls, *, principal: str, workspace_id: str, credential: str
     ) -> WorkspaceCredential:
-        if not principal or not workspace_id or not credential:
+        if (
+            not principal
+            or not _is_workspace_identifier(workspace_id)
+            or not credential
+        ):
             raise ValueError("credential scope and value must be non-empty")
         return cls(
             principal=principal,
@@ -289,19 +300,18 @@ class WorkspaceAuthorityStore:
                 raise ValueError
             records = document.get("workspaces")
             if not isinstance(records, list):
-                raise ValueError
+                raise TypeError
             credentials: dict[str, WorkspaceCredential] = {}
             for record in records:
                 if not isinstance(record, dict):
-                    raise ValueError
+                    raise TypeError
                 principal = record.get("principal")
                 workspace_id = record.get("workspace_id")
                 verifier = record.get("verifier")
                 if (
                     not isinstance(principal, str)
                     or not principal
-                    or not isinstance(workspace_id, str)
-                    or not workspace_id
+                    or not _is_workspace_identifier(workspace_id)
                     or not isinstance(verifier, str)
                 ):
                     raise ValueError
@@ -314,7 +324,13 @@ class WorkspaceAuthorityStore:
                     principal, workspace_id, verifier_bytes
                 )
             return credentials
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            TypeError,
+            ValueError,
+        ) as error:
             raise RuntimeError("workspace authority file is invalid") from error
 
     def _save(self, credentials: Mapping[str, WorkspaceCredential]) -> None:

@@ -7,11 +7,14 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import get_args
 from unittest import mock
 from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
+from live_web.authority import WorkspaceAuthorityStore, WorkspaceCredential
 from live_web.journal import (
+    _EVENT_CODECS,
     MAX_SQLITE_INTEGER,
     BrokerEvent,
     BrokerPhase,
@@ -27,6 +30,7 @@ from live_web.journal import (
     EventOutcome,
     EventScope,
     JournalError,
+    JournalEvent,
     JournalQuery,
     JournalValidationError,
     OwnershipEvent,
@@ -45,6 +49,9 @@ from live_web.journal import (
     TakeoverPhase,
     WarningEvent,
     WarningKind,
+    _decode,
+    _encoded_fields,
+    _event_size,
 )
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -155,6 +162,18 @@ class JournalContractTests(unittest.TestCase):
                 operation="page.snapshot",
                 arguments={"url": "https://secret.example"},  # type: ignore[call-arg]
             )
+
+    def test_every_declared_event_type_has_one_storage_owner(self) -> None:
+        self.assertEqual(frozenset(get_args(JournalEvent)), frozenset(_EVENT_CODECS))
+
+    def test_unsupported_event_types_fail_through_the_documented_errors(self) -> None:
+        foreign = object()
+        with self.assertRaises(JournalValidationError):
+            _event_size(foreign)  # type: ignore[arg-type]
+        with self.assertRaises(JournalValidationError):
+            _encoded_fields(foreign)  # type: ignore[arg-type]
+        with self.assertRaises(JournalError):
+            _decode({"event_type": "mystery"})  # type: ignore[arg-type]
 
     def test_integer_fields_reject_values_outside_sqlite_bounds(self) -> None:
         context = EventContext(
@@ -300,6 +319,38 @@ class JournalContractTests(unittest.TestCase):
         )
         self.assertEqual(workspace_records, filtered_records)
 
+    def test_persisted_authority_workspace_id_is_accepted_by_journal_scopes(
+        self,
+    ) -> None:
+        legacy_workspace_id = "persisted-workspace-id"
+        credential = WorkspaceCredential.create(
+            principal="persisted-principal",
+            workspace_id=legacy_workspace_id,
+            credential="persisted-credential",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            authority_path = root / "authority" / "workspace-authority.json"
+            WorkspaceAuthorityStore(authority_path, (credential,))
+            loaded = WorkspaceAuthorityStore(authority_path).list()[0]
+            event = RequestEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    trace_id=TRACE_ID,
+                    scope=EventScope.workspace(loaded.workspace_id),
+                ),
+                RequestPhase.ACCEPTED,
+                "page.snapshot",
+            )
+            journal = SQLiteJournal.open(root / "journal", clock=lambda: NOW)
+            committed = journal.append(event)
+            page = journal.query(
+                QueryScope.workspace(loaded.workspace_id), JournalQuery()
+            )
+            journal.close()
+
+        self.assertEqual((committed,), page.records)
+
     def test_workspace_query_never_returns_another_workspace(self) -> None:
         other_workspace_id = "workspace-44444444-4444-4444-8444-444444444444"
         events = (
@@ -392,6 +443,158 @@ class JournalContractTests(unittest.TestCase):
             journal.close()
 
         self.assertEqual((failed,), page.records)
+
+    def test_sqlite_and_failure_adapter_agree_on_every_query_filter(self) -> None:
+        other_trace = UUID("44444444-4444-4444-8444-444444444444")
+        other_workspace = "workspace-55555555-5555-5555-8555-555555555555"
+        system = EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system())
+        workspace_scope = EventScope.workspace(WORKSPACE_ID)
+        events = (
+            RequestEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                    browser_generation=1,
+                ),
+                RequestPhase.TERMINAL,
+                "page.snapshot",
+                outcome=EventOutcome.FAILED,
+                queue_duration_us=10,
+                execution_duration_us=20,
+            ),
+            DriverFailureEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                    browser_generation=2,
+                ),
+                "page.read",
+                DiagnosticStage.PARSING,
+                SanitizedCause.INVALID_LINE_SHAPE,
+            ),
+            BrokerEvent(system, BrokerPhase.STARTED),
+            BrowserEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=EventScope.administrator(),
+                    trace_id=TRACE_ID,
+                    browser_generation=3,
+                ),
+                BrowserPhase.RECOVERED,
+            ),
+            TakeoverEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                    browser_generation=4,
+                ),
+                TakeoverPhase.STARTED,
+            ),
+            OwnershipEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                ),
+                OwnershipKind.TAB_OPENED,
+            ),
+            CredentialEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=EventScope.administrator(),
+                    trace_id=TRACE_ID,
+                ),
+                CredentialAction.ROTATED,
+                EventOutcome.SUCCEEDED,
+            ),
+            WarningEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=other_trace,
+                ),
+                WarningKind.OUTPUT_TRUNCATED,
+            ),
+            RetentionEvent(system, pruned_records=3),
+            CaptureEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                    browser_generation=5,
+                ),
+                CapturePhase.ARMED,
+                "page.snapshot",
+            ),
+            RequestEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    scope=workspace_scope,
+                    trace_id=TRACE_ID,
+                ),
+                RequestPhase.TERMINAL,
+                "page.read",
+                outcome=EventOutcome.REJECTED,
+            ),
+        )
+        cases = (
+            (QueryScope.administrator(), JournalQuery()),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery()),
+            (QueryScope.workspace(other_workspace), JournalQuery()),
+            (QueryScope.administrator(WORKSPACE_ID), JournalQuery()),
+            (QueryScope.administrator(), JournalQuery(limit=3)),
+            (QueryScope.administrator(), JournalQuery(before_sequence=5)),
+            (
+                QueryScope.administrator(),
+                JournalQuery(since=NOW + timedelta(seconds=6)),
+            ),
+            (QueryScope.administrator(), JournalQuery(operation="page.snapshot")),
+            (QueryScope.administrator(), JournalQuery(operation="page.read")),
+            (QueryScope.administrator(), JournalQuery(failed_only=True)),
+            (QueryScope.administrator(), JournalQuery(failed_only=False)),
+            (QueryScope.administrator(), JournalQuery(trace_id=other_trace)),
+            (
+                QueryScope.workspace(WORKSPACE_ID),
+                JournalQuery(
+                    before_sequence=2,
+                    since=NOW,
+                    operation="page.snapshot",
+                    failed_only=True,
+                    trace_id=TRACE_ID,
+                    limit=5,
+                ),
+            ),
+        )
+        clock = [NOW]
+        with tempfile.TemporaryDirectory() as temporary:
+            sqlite_journal = SQLiteJournal.open(
+                Path(temporary) / "journal", clock=lambda: clock[0]
+            )
+            failure_journal = _FailureInjectionJournal.open(clock=lambda: clock[0])
+            committed = []
+            for event in events:
+                committed.append(sqlite_journal.append(event))
+                failure_journal.append(event)
+                clock[0] += timedelta(seconds=1)
+            for index, (scope, query) in enumerate(cases):
+                with self.subTest(index=index):
+                    self.assertEqual(
+                        failure_journal.query(scope, query),
+                        sqlite_journal.query(scope, query),
+                    )
+            all_records = sqlite_journal.query(
+                QueryScope.administrator(), JournalQuery()
+            ).records
+            sqlite_journal.close()
+            failure_journal.close()
+
+        self.assertEqual(tuple(reversed(committed)), all_records)
+        self.assertEqual(
+            tuple(reversed(events)), tuple(record.event for record in all_records)
+        )
 
     def test_event_vocabulary_covers_the_settled_operational_history(self) -> None:
         self.assertEqual(

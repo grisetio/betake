@@ -7,13 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from .journal import (
-    _JOURNAL_EVENT_TYPES,
     MAX_EVENT_BYTES,
-    CaptureEvent,
     CommittedEvent,
-    CredentialEvent,
-    DriverFailureEvent,
-    EventOutcome,
     HealthState,
     JournalError,
     JournalEvent,
@@ -22,10 +17,10 @@ from .journal import (
     JournalValidationError,
     QueryPage,
     QueryScope,
-    RequestEvent,
     RetainedRange,
-    ScopeKind,
-    SQLiteJournal,
+    _codec_for,
+    _event_size,
+    _query_plan,
     _timestamp_to_us,
 )
 
@@ -86,11 +81,10 @@ class _FailureInjectionJournal:
 
     def append(self, event: JournalEvent) -> CommittedEvent:
         self._require_open()
-        if type(event) not in _JOURNAL_EVENT_TYPES:
-            raise JournalValidationError("journal accepts only declared typed events")
+        _codec_for(event)
         timestamp = self._clock()
         _timestamp_to_us(timestamp)
-        if SQLiteJournal._event_size(event) > MAX_EVENT_BYTES:
+        if _event_size(event) > MAX_EVENT_BYTES:
             raise JournalValidationError(
                 f"journal event exceeds the {MAX_EVENT_BYTES}-byte limit"
             )
@@ -117,13 +111,16 @@ class _FailureInjectionJournal:
         if self._attempts["query"] in self._plan.query_on:
             self._failed = True
             raise JournalError("injected journal query failure")
+        plan = _query_plan(scope, query)
         records = tuple(
             record
             for record in reversed(self._records)
-            if self._matches(record, scope, query)
+            if all(entry.matches(record) for entry in plan.records)
         )[: query.limit]
         projection = tuple(
-            record for record in self._records if self._scope_matches(record, scope)
+            record
+            for record in self._records
+            if all(entry.matches(record) for entry in plan.scope)
         )
         health = self.health()
         return QueryPage(
@@ -132,7 +129,7 @@ class _FailureInjectionJournal:
                 projection[0].sequence if projection else None,
                 projection[-1].sequence if projection else None,
             ),
-            sum(SQLiteJournal._event_size(record.event) for record in projection),
+            sum(_event_size(record.event) for record in projection),
             health.pruning_occurred,
             health.state,
         )
@@ -144,55 +141,12 @@ class _FailureInjectionJournal:
         return JournalHealth(
             HealthState.FAILED if self._failed else HealthState.HEALTHY,
             RetainedRange(oldest, newest),
-            sum(SQLiteJournal._event_size(record.event) for record in self._records),
+            sum(_event_size(record.event) for record in self._records),
             False,
         )
 
     def close(self) -> None:
         self._closed = True
-
-    @staticmethod
-    def _matches(
-        record: CommittedEvent, scope: QueryScope, query: JournalQuery
-    ) -> bool:
-        event = record.event
-        context = event.context
-        if not _FailureInjectionJournal._scope_matches(record, scope):
-            return False
-        if (
-            query.before_sequence is not None
-            and record.sequence >= query.before_sequence
-        ):
-            return False
-        if query.since is not None and record.timestamp < query.since:
-            return False
-        operation = (
-            event.operation
-            if isinstance(event, (RequestEvent, DriverFailureEvent, CaptureEvent))
-            else None
-        )
-        if query.operation is not None and operation != query.operation:
-            return False
-        outcome = (
-            event.outcome
-            if isinstance(event, (RequestEvent, CredentialEvent))
-            else EventOutcome.FAILED
-            if isinstance(event, DriverFailureEvent)
-            else None
-        )
-        if query.failed_only and outcome not in {
-            EventOutcome.FAILED,
-            EventOutcome.UNKNOWN,
-        }:
-            return False
-        return query.trace_id is None or context.trace_id == query.trace_id
-
-    @staticmethod
-    def _scope_matches(record: CommittedEvent, scope: QueryScope) -> bool:
-        return (
-            not (scope.kind is ScopeKind.WORKSPACE or scope.workspace_id is not None)
-            or record.event.context.scope.workspace_id == scope.workspace_id
-        )
 
     def _require_open(self) -> None:
         if self._closed:

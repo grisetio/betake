@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import json
 import os
 import socket
 import uuid
@@ -11,6 +12,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict, TypeVar, cast
@@ -37,6 +39,22 @@ from .driver import (
     ScrollDirection,
     SemanticDriver,
     VisibleInputMarker,
+)
+from .journal import (
+    MAX_QUERY_RECORDS,
+    BrokerEvent,
+    BrokerPhase,
+    EventContext,
+    EventOutcome,
+    EventScope,
+    JournalError,
+    JournalQuery,
+    OperationalJournal,
+    QueryPage,
+    QueryScope,
+    RequestEvent,
+    RequestPhase,
+    project_record,
 )
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
@@ -67,6 +85,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_STATE_CHANGED,
     INVALID_HANDSHAKE,
+    JOURNAL_FAILED,
     NOT_FOUND,
     NOT_RUNNING,
     OUTPUT_TOO_LARGE,
@@ -112,6 +131,15 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     "limit; narrow the request"
 )
 _UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
+_JOURNAL_FAILED_DETAIL = (
+    "the operational journal failed; repair storage and restart the broker"
+)
+_LOG_LIST_DEFAULT_RECORDS = 100
+_LOG_EXPORT_DEFAULT_BYTES = 16_384
+_LOG_EXPORT_FULL_BYTES = HARD_OUTPUT_BYTES
+_JOURNAL_FAILURE_ALLOWED = frozenset(
+    {"admin.status", "admin.broker.shutdown", "logs.list", "logs.export"}
+)
 _FAILED_LOGIN_TAKEOVER_DETAIL = (
     "manual login tab creation failed; takeover remains active; run admin status, "
     "start the browser if needed, then release takeover"
@@ -177,6 +205,16 @@ class _RequestProgress:
     takeover_epoch: int | None = None
 
 
+@dataclass
+class _JournalRequest:
+    """Sanitized timing and trace state for one process-local request."""
+
+    context: EventContext
+    operation: str
+    accepted_at: float
+    execution_started_at: float | None = None
+
+
 @dataclass(frozen=True)
 class _WorkspaceActionTarget:
     """One resolved existing tab targeted by a workspace action."""
@@ -201,6 +239,7 @@ class _RequestExecution:
     queue_deadline: Deadline | None
     accepted_takeover_epoch: int | None
     workspace_lock: asyncio.Lock | None
+    journal_request: _JournalRequest | None
 
 
 @dataclass(frozen=True)
@@ -208,6 +247,7 @@ class _TerminalRequest:
     """A request whose terminal result is known before task creation."""
 
     terminal: TerminalResult
+    journal_request: _JournalRequest | None
 
 
 _RequestStart = _RequestExecution | _TerminalRequest
@@ -261,9 +301,11 @@ class Broker:
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
         effective_uid: int | None = None,
         clock: DeadlineClock | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
         before_tab_ownership_assignment: (
             Callable[[str, str], Awaitable[None]] | None
         ) = None,
+        journal_factory: Callable[[], OperationalJournal] | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -283,11 +325,21 @@ class Broker:
         self._peer_uid = peer_uid
         self._effective_uid = os.geteuid() if effective_uid is None else effective_uid
         self._clock = EventLoopClock() if clock is None else clock
+        self._wall_clock = (
+            (lambda: datetime.now(UTC)) if wall_clock is None else wall_clock
+        )
         self._server: asyncio.Server | None = None
         self._socket_identity: tuple[int, int] | None = None
-        self._instance_id = str(uuid.uuid4())
+        self._instance_uuid = uuid.uuid4()
+        self._instance_id = str(self._instance_uuid)
+        self._journal_factory = journal_factory
+        self._journal: OperationalJournal | None = None
+        self._journal_failed = False
+        self._journal_failure_task: asyncio.Task[None] | None = None
+        self._shutdown_requested = asyncio.Event()
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._requests: dict[tuple[str, str], asyncio.Task[_RecordedTerminal]] = {}
+        self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
         # Injectable so tests can inspect ref state through SnapshotState's
         # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
@@ -438,7 +490,11 @@ class Broker:
         )
 
     async def _attempt_automatic_recovery(self) -> None:
-        if self._browser_state is not BrowserState.RUNNING or self._recovery_attempted:
+        if (
+            self._journal_failed
+            or self._browser_state is not BrowserState.RUNNING
+            or self._recovery_attempted
+        ):
             return
         self._recovery_attempted = True
         try:
@@ -448,18 +504,40 @@ class Broker:
         except Exception:
             pass
 
+    async def wait_for_shutdown(self) -> None:
+        await self._shutdown_requested.wait()
+
     async def start(self) -> None:
         if self._server is not None:
             raise RuntimeError("broker is already started")
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.socket_path.exists():
             raise FileExistsError(self.socket_path)
-        self._server = await asyncio.start_unix_server(
-            self._handle_connection, path=self.socket_path
-        )
-        self.socket_path.chmod(0o600)
-        metadata = self.socket_path.stat()
-        self._socket_identity = (metadata.st_dev, metadata.st_ino)
+        journal = self._journal_factory() if self._journal_factory is not None else None
+        if journal is not None:
+            try:
+                journal.append(
+                    BrokerEvent(
+                        EventContext(self._instance_uuid, EventScope.system()),
+                        BrokerPhase.STARTED,
+                    )
+                )
+            except BaseException:
+                journal.close()
+                raise
+        self._journal = journal
+        try:
+            self._server = await asyncio.start_unix_server(
+                self._handle_connection, path=self.socket_path
+            )
+            self.socket_path.chmod(0o600)
+            metadata = self.socket_path.stat()
+            self._socket_identity = (metadata.st_dev, metadata.st_ino)
+        except BaseException:
+            self._journal = None
+            if journal is not None:
+                journal.close()
+            raise
 
     async def close(self) -> None:
         if self._server is None:
@@ -470,10 +548,25 @@ class Broker:
         active_requests = tuple(
             task for task in self._requests.values() if not task.done()
         )
-        for task in active_requests:
-            task.cancel()
         if active_requests:
             await asyncio.gather(*active_requests, return_exceptions=True)
+        if self._journal_failure_task is not None:
+            await asyncio.gather(self._journal_failure_task, return_exceptions=True)
+            self._journal_failure_task = None
+        journal = self._journal
+        self._journal = None
+        if journal is not None:
+            if not self._journal_failed:
+                try:
+                    journal.append(
+                        BrokerEvent(
+                            EventContext(self._instance_uuid, EventScope.system()),
+                            BrokerPhase.CLEAN_STOPPED,
+                        )
+                    )
+                except JournalError:
+                    self._journal_failed = True
+            journal.close()
         try:
             metadata = self.socket_path.stat()
         except FileNotFoundError:
@@ -482,6 +575,143 @@ class Broker:
             if self._socket_identity == (metadata.st_dev, metadata.st_ino):
                 self.socket_path.unlink()
         self._socket_identity = None
+
+    async def _close_browser_after_journal_failure(self) -> None:
+        await self._browser_requests_idle.wait()
+        async with self._browser_lifecycle_lock:
+            if self._browser_state is BrowserState.STOPPED:
+                return
+            self._clear_browser_tab_state()
+            try:
+                await self._tabs.clear()
+                await self._driver.stop()
+            finally:
+                self._browser_state = BrowserState.STOPPED
+
+    def _latch_journal_failure(self) -> None:
+        if self._journal_failed:
+            return
+        self._journal_failed = True
+        self._journal_failure_task = asyncio.create_task(
+            self._close_browser_after_journal_failure()
+        )
+
+    @staticmethod
+    def _event_scope(credential: _AuthenticatedCredential) -> EventScope:
+        if isinstance(credential, WorkspaceCredential):
+            return EventScope.workspace(credential.workspace_id)
+        return EventScope.administrator()
+
+    def _begin_request_journal(
+        self,
+        credential: _AuthenticatedCredential,
+        request: Request,
+        command: Command | None,
+    ) -> _JournalRequest | None:
+        journal = self._journal
+        if journal is None or command is None or self._journal_failed:
+            return None
+        key = self._request_key(credential, request)
+        existing = self._request_journals.get(key)
+        if existing is not None:
+            return existing
+        started = self._clock.time()
+        context = EventContext(
+            broker_instance_id=self._instance_uuid,
+            trace_id=uuid.uuid4(),
+            scope=self._event_scope(credential),
+            browser_generation=self._browser_generation,
+        )
+        journal_request = _JournalRequest(context, command.operation, started)
+        try:
+            journal.append(
+                RequestEvent(context, RequestPhase.ACCEPTED, command.operation)
+            )
+            journal.append(
+                RequestEvent(context, RequestPhase.QUEUED, command.operation)
+            )
+        except JournalError:
+            self._latch_journal_failure()
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+        self._request_journals[key] = journal_request
+        return journal_request
+
+    def _mark_request_execution_started(
+        self, journal_request: _JournalRequest | None
+    ) -> bool:
+        if journal_request is None:
+            return True
+        if self._journal_failed or self._journal is None:
+            return False
+        started = self._clock.time()
+        queue_duration_us = max(
+            0, int((started - journal_request.accepted_at) * 1_000_000)
+        )
+        try:
+            self._journal.append(
+                RequestEvent(
+                    journal_request.context,
+                    RequestPhase.EXECUTION_STARTED,
+                    journal_request.operation,
+                    queue_duration_us=queue_duration_us,
+                )
+            )
+        except JournalError:
+            self._latch_journal_failure()
+            return False
+        journal_request.execution_started_at = started
+        return True
+
+    def _finish_request_journal(
+        self,
+        journal_request: _JournalRequest | None,
+        terminal: TerminalResult,
+    ) -> None:
+        if journal_request is None or self._journal is None or self._journal_failed:
+            return
+        finished = self._clock.time()
+        queue_duration_us: int | None = None
+        execution_duration_us: int | None = None
+        if journal_request.execution_started_at is None:
+            queue_duration_us = max(
+                0, int((finished - journal_request.accepted_at) * 1_000_000)
+            )
+        else:
+            queue_duration_us = max(
+                0,
+                int(
+                    (journal_request.execution_started_at - journal_request.accepted_at)
+                    * 1_000_000
+                ),
+            )
+            execution_duration_us = max(
+                0,
+                int((finished - journal_request.execution_started_at) * 1_000_000),
+            )
+        error_code = terminal.error.code if terminal.error is not None else None
+        outcome = (
+            EventOutcome.SUCCEEDED
+            if terminal.succeeded
+            else EventOutcome.UNKNOWN
+            if error_code == UNKNOWN_OUTCOME
+            else EventOutcome.REJECTED
+            if journal_request.execution_started_at is None
+            else EventOutcome.FAILED
+        )
+        try:
+            self._journal.append(
+                RequestEvent(
+                    journal_request.context,
+                    RequestPhase.TERMINAL,
+                    journal_request.operation,
+                    outcome=outcome,
+                    error_code=error_code,
+                    queue_duration_us=queue_duration_us,
+                    execution_duration_us=execution_duration_us,
+                )
+            )
+        except JournalError:
+            self._latch_journal_failure()
 
     def _authenticate(self, credential: str) -> _AuthenticatedCredential | None:
         administrator_match: AdministratorCredential | None = None
@@ -555,6 +785,7 @@ class Broker:
                 return
             command = command_for_operation(request.operation)
             accepted_takeover_epoch: int | None = None
+            journal_request: _JournalRequest | None = None
             if command is not None and command.authority is authority:
                 try:
                     command.validate_wire_arguments(request.arguments)
@@ -571,6 +802,7 @@ class Broker:
                     self._track_queue_deadline(queue_deadline)
                     discard_queue_deadline_on_exit = True
                 accepted_takeover_epoch = self._takeover_epoch
+            journal_request = self._begin_request_journal(credential, request, command)
             if (
                 isinstance(credential, WorkspaceCredential)
                 and queue_deadline is not None
@@ -587,7 +819,8 @@ class Broker:
                         credential,
                         request,
                         _TerminalRequest(
-                            TerminalResult(request.request_id, error=error)
+                            TerminalResult(request.request_id, error=error),
+                            journal_request,
                         ),
                     )
                     await _send_message(
@@ -610,6 +843,7 @@ class Broker:
                             queue_deadline=queue_deadline,
                             accepted_takeover_epoch=accepted_takeover_epoch,
                             workspace_lock=workspace_lock,
+                            journal_request=journal_request,
                         ),
                     )
                     discard_queue_deadline_on_exit = False
@@ -626,6 +860,7 @@ class Broker:
                         queue_deadline=queue_deadline,
                         accepted_takeover_epoch=accepted_takeover_epoch,
                         workspace_lock=None,
+                        journal_request=journal_request,
                     ),
                 )
                 discard_queue_deadline_on_exit = False
@@ -779,7 +1014,9 @@ class Broker:
             )
         else:
             task = asyncio.create_task(
-                self._complete_terminal(credential, start.terminal)
+                self._complete_terminal(
+                    credential, start.terminal, start.journal_request
+                )
             )
         self._requests[key] = task
         return task
@@ -797,6 +1034,7 @@ class Broker:
                 execution.protocol_minor,
                 execution.queue_deadline,
                 execution.accepted_takeover_epoch,
+                execution.journal_request,
             )
             return self._record_terminal(credential, terminal)
         finally:
@@ -809,24 +1047,35 @@ class Broker:
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
+        journal_request: _JournalRequest | None = None,
     ) -> _RecordedTerminal:
+        terminal = self._normalize_terminal(credential, terminal)
+        self._finish_request_journal(journal_request, terminal)
         return self._record_terminal(credential, terminal)
+
+    def _normalize_terminal(
+        self,
+        credential: _AuthenticatedCredential,
+        terminal: TerminalResult,
+    ) -> TerminalResult:
+        try:
+            encode_frame(terminal.to_message())
+        except FrameTooLargeError:
+            if isinstance(credential, WorkspaceCredential) and terminal.warnings:
+                self._requeue_warnings(credential.workspace_id, terminal.warnings)
+            return TerminalResult(
+                terminal.request_id,
+                error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+            )
+        return terminal
 
     def _record_terminal(
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
     ) -> _RecordedTerminal:
-        try:
-            frame = encode_frame(terminal.to_message())
-        except FrameTooLargeError:
-            if isinstance(credential, WorkspaceCredential) and terminal.warnings:
-                self._requeue_warnings(credential.workspace_id, terminal.warnings)
-            terminal = TerminalResult(
-                terminal.request_id,
-                error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
-            )
-            frame = encode_frame(terminal.to_message())
+        terminal = self._normalize_terminal(credential, terminal)
+        frame = encode_frame(terminal.to_message())
         if isinstance(credential, WorkspaceCredential):
             self._request_statuses[(credential.workspace_id, terminal.request_id)] = (
                 "succeeded" if terminal.succeeded else "failed"
@@ -904,6 +1153,7 @@ class Broker:
         protocol_minor: int,
         queue_deadline: Deadline | None,
         accepted_takeover_epoch: int | None,
+        journal_request: _JournalRequest | None,
     ) -> TerminalResult:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
@@ -917,7 +1167,14 @@ class Broker:
             command = command_for_operation(request.operation)
             if command is None:
                 raise RuntimeError("executed command is absent from the registry")
+            if (
+                self._journal_failed
+                and request.operation not in _JOURNAL_FAILURE_ALLOWED
+            ):
+                raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
             if command.authority is not self._authority(credential):
+                if not self._mark_request_execution_started(journal_request):
+                    raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
                 execution = await self._execute(
                     credential, request.operation, request.arguments
                 )
@@ -932,6 +1189,8 @@ class Broker:
                             QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL
                         ) from error
                     self._queue_deadlines.discard(queue_deadline)
+                    if not self._mark_request_execution_started(journal_request):
+                        raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
                     timeout_ms = request.arguments.get("timeout_ms")
                     execution_deadline = (
                         Deadline(self._clock, cast("int", timeout_ms))
@@ -1013,19 +1272,24 @@ class Broker:
                 else BROWSER_CRASHED
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
-        if attempt_automatic_recovery:
-            await self._attempt_automatic_recovery()
         warnings = (
             self._drain_warnings(credential.workspace_id)
             if isinstance(credential, WorkspaceCredential)
             else ()
         )
-        return TerminalResult(
-            request.request_id,
-            result=result,
-            error=operation_error,
-            warnings=warnings,
+        terminal = self._normalize_terminal(
+            credential,
+            TerminalResult(
+                request.request_id,
+                result=result,
+                error=operation_error,
+                warnings=warnings,
+            ),
         )
+        self._finish_request_journal(journal_request, terminal)
+        if attempt_automatic_recovery:
+            await self._attempt_automatic_recovery()
+        return terminal
 
     @asynccontextmanager
     async def _queue_turn(
@@ -1326,6 +1590,160 @@ class Broker:
             )
         return bounded_result
 
+    def _query_logs(
+        self,
+        credential: _AuthenticatedCredential,
+        arguments: Mapping[str, object],
+        *,
+        limit: int,
+        before_sequence: int | None = None,
+    ) -> QueryPage:
+        journal = self._journal
+        if journal is None:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
+        if not isinstance(credential, WorkspaceCredential):
+            raise ProtocolError(UNSUPPORTED_OPERATION, "workspace logs are unavailable")
+        operation = cast("str | None", arguments.get("operation"))
+        if operation is not None and command_for_operation(operation) is None:
+            raise ProtocolError(
+                UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
+            )
+        since_ms = cast("int | None", arguments.get("since_ms"))
+        since = (
+            None
+            if since_ms is None
+            else self._wall_clock() - timedelta(milliseconds=since_ms)
+        )
+        query = JournalQuery(
+            limit=limit,
+            before_sequence=(
+                before_sequence
+                if before_sequence is not None
+                else cast("int | None", arguments.get("before_sequence"))
+            ),
+            since=since,
+            operation=operation,
+            failed_only=arguments.get("failed") is True,
+        )
+        try:
+            return journal.query(QueryScope.workspace(credential.workspace_id), query)
+        except JournalError:
+            self._latch_journal_failure()
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+
+    def _logs_have_more(
+        self,
+        credential: _AuthenticatedCredential,
+        arguments: Mapping[str, object],
+        oldest_sequence: int,
+    ) -> bool:
+        return bool(
+            self._query_logs(
+                credential,
+                arguments,
+                limit=1,
+                before_sequence=oldest_sequence,
+            ).records
+        )
+
+    @staticmethod
+    def _log_recovery(
+        operation: str, arguments: Mapping[str, object], before_sequence: int
+    ) -> str:
+        parts = ["live-web", "logs"]
+        if operation == "logs.export":
+            parts.append("export")
+        if arguments.get("failed") is True:
+            parts.append("--failed")
+        since_ms = arguments.get("since_ms")
+        if isinstance(since_ms, int) and not isinstance(since_ms, bool):
+            parts.extend(("--since", f"{since_ms}ms"))
+        selected_operation = arguments.get("operation")
+        if isinstance(selected_operation, str):
+            parts.extend(("--operation", selected_operation))
+        parts.extend(("--before", str(before_sequence)))
+        if arguments.get("full") is True:
+            parts.append("--full")
+        return " ".join(parts)
+
+    def _list_logs(
+        self,
+        credential: _AuthenticatedCredential,
+        arguments: Mapping[str, object],
+    ) -> Mapping[str, object]:
+        limit = (
+            MAX_QUERY_RECORDS
+            if arguments.get("full") is True
+            else _LOG_LIST_DEFAULT_RECORDS
+        )
+        page = self._query_logs(credential, arguments, limit=limit)
+        records = [project_record(record) for record in page.records]
+        result: dict[str, object] = {"records": records}
+        if (
+            page.records
+            and len(page.records) == limit
+            and self._logs_have_more(credential, arguments, page.records[-1].sequence)
+        ):
+            next_before = page.records[-1].sequence
+            result.update(
+                {
+                    "next_before": next_before,
+                    "recovery": [
+                        self._log_recovery("logs.list", arguments, next_before)
+                    ],
+                }
+            )
+        return result
+
+    def _export_logs(
+        self,
+        credential: _AuthenticatedCredential,
+        arguments: Mapping[str, object],
+    ) -> Mapping[str, object]:
+        page = self._query_logs(credential, arguments, limit=MAX_QUERY_RECORDS)
+        byte_limit = (
+            _LOG_EXPORT_FULL_BYTES
+            if arguments.get("full") is True
+            else _LOG_EXPORT_DEFAULT_BYTES
+        )
+        lines: list[str] = []
+        returned_bytes = 0
+        selected_count = 0
+        for record in page.records:
+            line = (
+                json.dumps(
+                    project_record(record),
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+            line_bytes = len(line.encode("utf-8"))
+            if returned_bytes + line_bytes > byte_limit:
+                break
+            lines.append(line)
+            returned_bytes += line_bytes
+            selected_count += 1
+        result: dict[str, object] = {"content": "".join(lines)}
+        if selected_count:
+            oldest_sequence = page.records[selected_count - 1].sequence
+            has_more = selected_count < len(page.records) or (
+                len(page.records) == MAX_QUERY_RECORDS
+                and self._logs_have_more(credential, arguments, oldest_sequence)
+            )
+            if has_more:
+                result.update(
+                    {
+                        "next_before": oldest_sequence,
+                        "recovery": [
+                            self._log_recovery(
+                                "logs.export", arguments, oldest_sequence
+                            )
+                        ],
+                    }
+                )
+        return result
+
     async def _execute(
         self,
         credential: _AuthenticatedCredential,
@@ -1354,6 +1772,10 @@ class Broker:
             )
             if command.input_lane is not InputLane.REQUIRED:
                 self._require_post_takeover_observation(workspace_action_target.key)
+        if operation == "logs.list":
+            return self._list_logs(credential, arguments)
+        if operation == "logs.export":
+            return self._export_logs(credential, arguments)
         if operation == "page.open":
             assert workspace_action_target is not None
             navigated = await self._driver.navigate(
@@ -1607,9 +2029,14 @@ class Broker:
             return {"request_id": request_id, "status": status}
         if operation == "admin.status":
             return {
-                "broker_state": "running",
+                "broker_state": (
+                    "journal_failed" if self._journal_failed else "running"
+                ),
                 "browser_state": self._browser_state.value,
             }
+        if operation == "admin.broker.shutdown":
+            self._shutdown_requested.set()
+            return {}
         if operation == "admin.browser.start":
             await self._start_browser()
             return {}

@@ -22,6 +22,7 @@ from .camoufox_driver import (
     executable_path,
     read_browser_build,
 )
+from .journal import SQLiteJournal
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -76,6 +77,10 @@ class InstallationPaths:
     @property
     def workspace_authority_path(self) -> Path:
         return self.data_dir / "workspace-authority.json"
+
+    @property
+    def journal_dir(self) -> Path:
+        return self.data_dir / "journal"
 
     @property
     def profile_authority_path(self) -> Path:
@@ -204,8 +209,19 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
             except NotImplementedError:
                 pass
     await broker.start()
-    try:
+
+    async def wait_for_stop() -> None:
         await stop_event.wait()
+
+    waits = (
+        asyncio.create_task(wait_for_stop()),
+        asyncio.create_task(broker.wait_for_shutdown()),
+    )
+    try:
+        _, pending = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     finally:
         await broker.close()
     return 0
@@ -248,4 +264,5 @@ def create_production_broker(
         administrator_authority_path=paths.administrator_authority_path,
         workspace_authority_path=paths.workspace_authority_path,
         driver=driver,
+        journal_factory=lambda: SQLiteJournal.open(paths.journal_dir),
     )

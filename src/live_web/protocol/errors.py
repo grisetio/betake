@@ -27,6 +27,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
     {
         "queue_timeout",
         "wait_timeout",
+        "journal_failed",
         "sensitive_input",
         "browser_state_changed",
         "not_running",
@@ -49,6 +50,7 @@ BROWSER_CRASHED: Final[str] = "browser_crashed"
 BROWSER_STATE_CHANGED: Final[str] = "browser_state_changed"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 IDENTITY_INCOMPATIBLE: Final[str] = "identity_incompatible"
+JOURNAL_FAILED: Final[str] = "journal_failed"
 NOT_FOUND: Final[str] = "not_found"
 NOT_RUNNING: Final[str] = "not_running"
 OUTPUT_TOO_LARGE: Final[str] = "output_too_large"

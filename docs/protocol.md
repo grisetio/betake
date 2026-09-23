@@ -101,9 +101,11 @@ A broker starts with its browser stopped. It never launches the browser as a sid
 {"broker_state":"running","browser_state":"stopped"}
 ```
 
-While the request is served, `broker_state` is `running`. `browser_state` is `stopped`, `starting`, `running`, `recovering`, or `failed`. The plain CLI writes `broker_state=running` and `browser_state=<state>` on separate lines in that order. `recovering` is observable during automatic crash recovery. No public v1 command enters it.
+While the journal is healthy, `broker_state` is `running`. A journal write or query failure changes it to `journal_failed` until broker restart. `browser_state` is `stopped`, `starting`, `running`, `recovering`, or `failed`. The plain CLI writes `broker_state=<state>` and `browser_state=<state>` on separate lines in that order. `recovering` is observable during automatic crash recovery. No public v1 command enters it.
 
 Browser-dependent workspace and administrator operations require `running`. Otherwise they return `not_running` without invoking a page driver operation. `request.status`, administrator status, and workspace credential administration remain available while stopped. Stop and automatic recovery first reject new browser-dependent work, then wait for active browser requests to leave the driver before clearing state. An observation that spans the transition fails with `browser_state_changed` and does not publish refs from the old context. A successful stop closes the driver context, invalidates refs, and removes all tab records. Workspace principals and credentials remain. A later successful start creates one fresh blank owned tab for every open workspace. If the driver starts or recovery replaces its context but tab-state initialization or workspace tab seeding fails, the broker clears the partial tab and ref state and closes that context before allowing another start from `failed`. If driver recovery itself fails, the broker does not close the context because it cannot know that replacement succeeded.
+
+The production broker validates and opens its operational journal before binding the socket. A journal failure latches `journal_failed`. The broker rejects queued and new browser or authority-changing work with the stable `journal_failed` code, suppresses automatic recovery, waits for active driver calls, and closes the browser. An action whose outcome is already known keeps that outcome. An action with no safe known outcome returns `unknown_outcome`. Only `admin.status`, `admin.broker.shutdown`, `logs`, and `logs export` remain available until restart. Repairing storage does not clear the latch in the running process.
 
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
@@ -166,11 +168,19 @@ A terminal result may include a `warnings` array. Each warning has non-empty `co
 
 The broker closes this command connection after the terminal result. Closing a client connection does not cancel an accepted request. The broker finishes the request and retains its terminal result for the rest of the broker lifetime.
 
-Request IDs are scoped to the authenticated workspace. Administrator request IDs are scoped to the administrator principal. A later request with an ID already accepted in that scope receives `accepted` followed by the original terminal result, whether the original request is still running or has finished. The later request never invokes another browser operation. Request records and terminal results do not survive broker restart.
+Request IDs are scoped to the authenticated workspace. Administrator request IDs are scoped to the administrator principal. A later request with an ID already accepted in that scope receives `accepted` followed by the original terminal result, whether the original request is still running or has finished. The later request never invokes another browser operation. Request-ID deduplication, retained terminal results, and `request.status` records do not survive broker restart. Sanitized operational history does survive restart.
 
 The broker records terminal request status under the authenticated workspace for its current lifetime. `request.status` returns `{"request_id":"...","status":"succeeded"}` or the corresponding `failed` status for the caller's own request. Unknown request IDs and IDs owned by another workspace both return `not_found`. The status query does not expose in-flight requests or replace transparent request-ID replay.
 
 After the client has sent a request, transport diagnostics include its request ID. A caller that loses the connection can reconnect with that ID to recover the original terminal result.
+
+## Operational logs
+
+The broker records start and clean stop plus the accepted, queued, execution-started, and terminal phases of each accepted request. Request records use broker-generated trace IDs. They contain the operation, authenticated scope, browser generation, queue and execution durations, terminal outcome, and stable error code when present. They never contain request arguments, response content, public error detail, credentials, or caller request IDs.
+
+`logs` returns the authenticated workspace's records newest first. `--failed`, `--since DURATION`, and `--operation OPERATION` combine as filters. `--before SEQUENCE` requests records with smaller stable sequence numbers. The default page contains at most 100 records, and `--full` raises that page limit to 1,000. A non-final page returns `next_before` and a valid continuation command. Plain output prints sequence, UTC timestamp, event type, operation, outcome, and error code as tab-separated fields. `--json` uses the normal JSON result envelope.
+
+`logs export` applies the same filters and emits one complete compact JSON object per line. The default output bound is 16,384 UTF-8 bytes. `--full` raises it to 16 MiB. The broker stops only between records and returns `next_before` plus a continuation command when more records remain. Exported records contain only the typed sanitized journal fields. Workspace scope applies before filtering and pagination, so one workspace cannot infer another workspace's records, sequence range, trace IDs, timings, or ownership history.
 
 ## Snapshot output
 
@@ -266,6 +276,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | --- | --- |
 | `queue_timeout` | The request waited past the queue deadline without starting. |
 | `wait_timeout` | An observation or page condition did not complete before its execution timeout. |
+| `journal_failed` | The operational journal failed. Repair storage and restart the broker. |
 | `sensitive_input` | Inspection would expose a hidden input or password value. |
 | `browser_state_changed` | Browser state changed under the request; re-observe before acting. |
 | `not_running` | The browser is stopped. |

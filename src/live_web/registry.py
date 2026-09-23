@@ -74,6 +74,8 @@ class PlainResult(Enum):
     FIELD = "field"
     NAVIGATION = "navigation"
     MATCH_LIST = "match_list"
+    LOG_LIST = "log_list"
+    LOG_EXPORT = "log_export"
     STATUS = "status"
     TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
@@ -376,6 +378,24 @@ NO_TAB_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
 STATUS_OPTIONS = frozenset({CommonOption.QUEUE_TIMEOUT, CommonOption.JSON})
+LOG_LIST_OPTIONS = frozenset(
+    {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
+)
+LOG_EXPORT_OPTIONS = frozenset({CommonOption.FULL, CommonOption.QUEUE_TIMEOUT})
+LOG_ARGUMENTS = (
+    FLAG("failed", "--failed"),
+    OPTION("since_ms", "--since", ArgumentType.DURATION, "DURATION", required=False),
+    OPTION(
+        "operation", "--operation", ArgumentType.IDENTIFIER, "OPERATION", required=False
+    ),
+    OPTION(
+        "before_sequence",
+        "--before",
+        ArgumentType.POSITIVE_INTEGER,
+        "SEQUENCE",
+        required=False,
+    ),
+)
 ADMIN_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
@@ -767,6 +787,27 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
+    ),
+    _workspace(
+        ("logs",),
+        "logs.list",
+        "List sanitized operational records newest first.",
+        OBS,
+        arguments=LOG_ARGUMENTS,
+        declared_common_options=LOG_LIST_OPTIONS,
+        plain_result=PlainResult.LOG_LIST,
+        gates=frozenset(),
+    ),
+    _workspace(
+        ("logs", "export"),
+        "logs.export",
+        "Export sanitized operational records as JSON Lines.",
+        OBS,
+        arguments=LOG_ARGUMENTS,
+        declared_common_options=LOG_EXPORT_OPTIONS,
+        plain_result=PlainResult.LOG_EXPORT,
+        plain_result_field="content",
+        gates=frozenset(),
     ),
     _workspace(
         ("request", "status"),

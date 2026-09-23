@@ -53,6 +53,20 @@ class ParserContractTests(unittest.TestCase):
                 "status",
                 "550e8400-e29b-41d4-a716-446655440000",
             ): "request.status",
+            ("logs",): "logs.list",
+            (
+                "logs",
+                "--failed",
+                "--since",
+                "2h",
+                "--operation",
+                "page.open",
+                "--before",
+                "42",
+                "--full",
+                "--json",
+            ): "logs.list",
+            ("logs", "export", "--before", "42", "--full"): "logs.export",
         }
         for argv, operation in cases.items():
             with self.subTest(argv=argv):
@@ -191,6 +205,10 @@ class ParserContractTests(unittest.TestCase):
             ["get", "url", "--full"],
             ["tab", "list", "--tab", "tab-1"],
             ["request", "status", "request-1", "--timeout", "1s"],
+            ["logs", "--before", "0"],
+            ["logs", "--since", "yesterday"],
+            ["logs", "--operation", "not an identifier"],
+            ["logs", "export", "--json"],
             ["click", "@e1", "--timeout", "0s"],
             ["click", "@e1", "--timeout", "ten"],
             ["click", "@e1", "--json", "--json"],
@@ -358,6 +376,76 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(1, len(sent))
         self.assertEqual("page.read", sent[0].operation)
         self.assertEqual(False, sent[0].arguments["full"])
+
+    def test_plain_log_listing_is_newest_first_sanitized_projection(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "records": [
+                    {
+                        "sequence": 12,
+                        "timestamp": "2026-01-02T03:04:05.000000Z",
+                        "event_type": "request.terminal",
+                        "operation": "page.open",
+                        "outcome": "failed",
+                        "error_code": "wait_timeout",
+                        "trace_id": "22222222-2222-4222-8222-222222222222",
+                    }
+                ],
+                "next_before": 12,
+                "recovery": ["live-web logs --before 12"],
+            },
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["logs"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: False,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "12\t2026-01-02T03:04:05.000000Z\trequest.terminal"
+            "\tpage.open\tfailed\twait_timeout\n",
+            stdout.getvalue(),
+        )
+        self.assertEqual(
+            "More records:\n  live-web logs --before 12\n", stderr.getvalue()
+        )
+
+    def test_log_export_emits_json_lines_and_continuation(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "content": '{"sequence":12,"event_type":"request.terminal"}\n',
+                "next_before": 12,
+                "recovery": ["live-web logs export --before 12"],
+            },
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["logs", "export"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: False,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            '{"sequence":12,"event_type":"request.terminal"}\n',
+            stdout.getvalue(),
+        )
+        self.assertEqual(
+            "More records:\n  live-web logs export --before 12\n",
+            stderr.getvalue(),
+        )
 
     def test_transport_os_error_has_a_clean_diagnostic(self) -> None:
         stdout = io.StringIO()

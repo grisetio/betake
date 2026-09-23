@@ -10,13 +10,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 from uuid import UUID
 
 from .authority import _is_workspace_identifier
+from .protocol.errors import STABLE_ERROR_CODES
 from .registry import command_for_operation
 
-SCHEMA_VERSION: Final[int] = 1
+SCHEMA_VERSION: Final[int] = 2
 DEFAULT_MAX_AGE: Final[timedelta] = timedelta(days=30)
 DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
@@ -333,6 +334,7 @@ class RequestEvent:
     phase: RequestPhase
     operation: str
     outcome: EventOutcome | None = None
+    error_code: str | None = None
     queue_duration_us: int | None = None
     execution_duration_us: int | None = None
 
@@ -352,6 +354,8 @@ class RequestEvent:
             )
         if self.outcome is not None and type(self.outcome) is not EventOutcome:
             raise JournalValidationError("outcome must be a declared value")
+        if self.error_code is not None and self.error_code not in STABLE_ERROR_CODES:
+            raise JournalValidationError("error code must be a stable operation code")
         for name, value in (
             ("queue duration", self.queue_duration_us),
             ("execution duration", self.execution_duration_us),
@@ -366,6 +370,14 @@ class RequestEvent:
         elif self.outcome is not None:
             raise JournalValidationError(
                 "only terminal request events carry an outcome"
+            )
+        if self.phase is not RequestPhase.TERMINAL and self.error_code is not None:
+            raise JournalValidationError(
+                "only terminal request events carry an error code"
+            )
+        if self.outcome is EventOutcome.SUCCEEDED and self.error_code is not None:
+            raise JournalValidationError(
+                "successful request events cannot carry an error code"
             )
         if self.phase in {RequestPhase.ACCEPTED, RequestPhase.QUEUED} and (
             self.queue_duration_us is not None or self.execution_duration_us is not None
@@ -589,9 +601,32 @@ JournalEvent = (
 _TransitionEvent = (
     BrokerEvent | BrowserEvent | TakeoverEvent | OwnershipEvent | CaptureEvent
 )
+_JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
+    "sequence",
+    "timestamp_us",
+    "event_type",
+    "broker_instance_id",
+    "trace_id",
+    "scope_kind",
+    "workspace_id",
+    "operation",
+    "browser_generation",
+    "outcome",
+    "error_code",
+    "queue_duration_us",
+    "execution_duration_us",
+    "state_domain",
+    "state_from",
+    "state_to",
+    "diagnostic_stage",
+    "sanitized_cause",
+    "event_count",
+    "record_bytes",
+)
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
     "outcome",
+    "error_code",
     "queue_duration_us",
     "execution_duration_us",
     "state_domain",
@@ -637,18 +672,21 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         fields=lambda event: {
             "operation": event.operation,
             "outcome": None if event.outcome is None else event.outcome.value,
+            "error_code": event.error_code,
             "queue_duration_us": event.queue_duration_us,
             "execution_duration_us": event.execution_duration_us,
         },
         payload=lambda event: (
             event.operation,
             "" if event.outcome is None else event.outcome.value,
+            event.error_code or "",
         ),
         decode=lambda context, row, discriminator: RequestEvent(
             context=context,
             phase=RequestPhase(discriminator),
             operation=row["operation"],
             outcome=None if row["outcome"] is None else EventOutcome(row["outcome"]),
+            error_code=row["error_code"],
             queue_duration_us=row["queue_duration_us"],
             execution_duration_us=row["execution_duration_us"],
         ),
@@ -848,6 +886,36 @@ class CommittedEvent:
     event: JournalEvent
 
 
+def project_record(record: CommittedEvent) -> dict[str, object]:
+    """Return one complete sanitized record for public history output."""
+
+    event = record.event
+    context = event.context
+    document: dict[str, object] = {
+        "sequence": record.sequence,
+        "timestamp": record.timestamp.isoformat(timespec="microseconds").replace(
+            "+00:00", "Z"
+        ),
+        "event_type": event.event_type,
+        "broker_instance_id": str(context.broker_instance_id),
+        "scope_kind": context.scope.kind.value,
+    }
+    if context.trace_id is not None:
+        document["trace_id"] = str(context.trace_id)
+    if context.scope.workspace_id is not None:
+        document["workspace_id"] = context.scope.workspace_id
+    if context.browser_generation is not None:
+        document["browser_generation"] = context.browser_generation
+    document.update(
+        {
+            name: value
+            for name, value in _encoded_fields(event).items()
+            if value is not None
+        }
+    )
+    return document
+
+
 @dataclass(frozen=True, slots=True)
 class RetainedRange:
     oldest_sequence: int | None
@@ -968,11 +1036,15 @@ def _query_plan(scope: QueryScope, query: JournalQuery) -> _QueryPlan:
     if query.failed_only:
         filters.append(
             _QueryFilter(
-                "outcome IN ('failed', 'unknown')",
+                "outcome IN ('failed', 'rejected', 'unknown')",
                 (),
                 lambda record: (
                     _codec_for(record.event).outcome(record.event)
-                    in {EventOutcome.FAILED, EventOutcome.UNKNOWN}
+                    in {
+                        EventOutcome.FAILED,
+                        EventOutcome.REJECTED,
+                        EventOutcome.UNKNOWN,
+                    }
                 ),
             )
         )
@@ -1057,6 +1129,18 @@ def _existing_path(path: Path) -> bool:
     return True
 
 
+class OperationalJournal(Protocol):
+    """Storage contract owned by the broker."""
+
+    def append(self, event: JournalEvent) -> CommittedEvent: ...
+
+    def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage: ...
+
+    def health(self) -> JournalHealth: ...
+
+    def close(self) -> None: ...
+
+
 class SQLiteJournal:
     """SQLite-backed journal with durable append and scoped projection queries."""
 
@@ -1125,6 +1209,7 @@ class SQLiteJournal:
             except (
                 JournalError,
                 JournalValidationError,
+                IndexError,
                 KeyError,
                 TypeError,
                 ValueError,
@@ -1168,7 +1253,7 @@ class SQLiteJournal:
                 schema_version INTEGER NOT NULL,
                 pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))
             );
-            INSERT INTO journal_metadata VALUES (1, 1, 0);
+            INSERT INTO journal_metadata VALUES (1, 2, 0);
             CREATE TABLE journal_events (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp_us INTEGER NOT NULL,
@@ -1180,6 +1265,7 @@ class SQLiteJournal:
                 operation TEXT,
                 browser_generation INTEGER,
                 outcome TEXT,
+                error_code TEXT,
                 queue_duration_us INTEGER,
                 execution_duration_us INTEGER,
                 state_domain TEXT,
@@ -1214,6 +1300,11 @@ class SQLiteJournal:
             raise JournalError("journal schema is missing or malformed") from error
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
+        columns = tuple(
+            row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
+        )
+        if columns != _JOURNAL_COLUMNS:
+            raise JournalError("journal schema columns are missing or malformed")
         trigger = connection.execute(
             """
             SELECT sql FROM sqlite_master
@@ -1246,10 +1337,10 @@ class SQLiteJournal:
                 INSERT INTO journal_events (
                     timestamp_us, event_type, broker_instance_id, trace_id,
                     scope_kind, workspace_id, operation, browser_generation,
-                    outcome, queue_duration_us, execution_duration_us,
+                    outcome, error_code, queue_duration_us, execution_duration_us,
                     state_domain, state_from, state_to,
                     diagnostic_stage, sanitized_cause, event_count, record_bytes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     timestamp_us,
@@ -1261,6 +1352,7 @@ class SQLiteJournal:
                     fields["operation"],
                     context.browser_generation,
                     fields["outcome"],
+                    fields["error_code"],
                     fields["queue_duration_us"],
                     fields["execution_duration_us"],
                     fields["state_domain"],
@@ -1320,6 +1412,7 @@ class SQLiteJournal:
             sqlite3.Error,
             JournalError,
             JournalValidationError,
+            IndexError,
             KeyError,
             TypeError,
             ValueError,

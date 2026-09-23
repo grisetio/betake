@@ -323,6 +323,23 @@ def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
         err.writelines(f"  {invocation}\n" for invocation in recovery)
 
 
+def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
+    next_before = result.get("next_before")
+    recovery = result.get("recovery")
+    if next_before is None and recovery is None:
+        return
+    if (
+        not isinstance(next_before, int)
+        or isinstance(next_before, bool)
+        or next_before <= 0
+        or not isinstance(recovery, list)
+        or not all(isinstance(item, str) and item for item in recovery)
+    ):
+        raise RuntimeError("broker returned invalid log continuation metadata")
+    err.write("More records:\n")
+    err.writelines(f"  {invocation}\n" for invocation in recovery)
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -375,6 +392,45 @@ def _render_success(
                 raise RuntimeError("broker returned an invalid match list result")
             suffix = "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"
             out.write(f"{public_ref}\t{role}{suffix}\n")
+        return
+    if parsed.command.plain_result is PlainResult.LOG_LIST:
+        records = response.result.get("records")
+        if not isinstance(records, list):
+            raise RuntimeError("broker returned an invalid log list result")
+        for record in records:
+            if not isinstance(record, Mapping):
+                raise RuntimeError(  # noqa: TRY004
+                    "broker returned an invalid log list result"
+                )
+            sequence = record.get("sequence")
+            timestamp = record.get("timestamp")
+            event_type = record.get("event_type")
+            operation = record.get("operation")
+            outcome = record.get("outcome")
+            error_code = record.get("error_code")
+            if (
+                not isinstance(sequence, int)
+                or isinstance(sequence, bool)
+                or not isinstance(timestamp, str)
+                or not isinstance(event_type, str)
+                or (operation is not None and not isinstance(operation, str))
+                or (outcome is not None and not isinstance(outcome, str))
+                or (error_code is not None and not isinstance(error_code, str))
+            ):
+                raise RuntimeError("broker returned an invalid log list result")
+            out.write(
+                f"{sequence}\t{timestamp}\t{event_type}"
+                f"\t{operation or '-'}\t{outcome or '-'}\t{error_code or '-'}\n"
+            )
+        _render_log_continuation(response.result, err)
+        return
+    if parsed.command.plain_result is PlainResult.LOG_EXPORT:
+        field = parsed.command.plain_result_field
+        content = response.result.get(field) if field is not None else None
+        if not isinstance(content, str):
+            raise RuntimeError("broker returned an invalid log export result")
+        out.write(content)
+        _render_log_continuation(response.result, err)
         return
     if parsed.command.plain_result is PlainResult.TAB_LIST:
         tabs = response.result.get("tabs")

@@ -128,6 +128,14 @@ Select the workspace's current tab.
 
 Close an owned tab; closing the last creates a blank current tab.
 
+`live-web logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full] [--queue-timeout DURATION] [--json]`
+
+List sanitized operational records newest first.
+
+`live-web logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full] [--queue-timeout DURATION]`
+
+Export sanitized operational records as JSON Lines.
+
 `live-web request status REQUEST_ID [--queue-timeout DURATION] [--json]`
 
 Get one request's terminal state.

@@ -90,7 +90,8 @@ class JournalContractTests(unittest.TestCase):
                 ),
                 phase=RequestPhase.TERMINAL,
                 operation="page.snapshot",
-                outcome=EventOutcome.SUCCEEDED,
+                outcome=EventOutcome.FAILED,
+                error_code="wait_timeout",
                 queue_duration_us=1200,
                 execution_duration_us=3400,
             )
@@ -110,6 +111,36 @@ class JournalContractTests(unittest.TestCase):
             self.assertEqual((2, 1), tuple(item.sequence for item in page.records))
             self.assertEqual(NOW, page.records[0].timestamp)
             self.assertEqual(event, page.records[0].event)
+
+    def test_terminal_request_error_codes_are_typed_and_phase_scoped(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        with self.assertRaises(JournalValidationError):
+            RequestEvent(
+                context=context,
+                phase=RequestPhase.ACCEPTED,
+                operation="page.snapshot",
+                error_code="wait_timeout",
+            )
+        with self.assertRaises(JournalValidationError):
+            RequestEvent(
+                context=context,
+                phase=RequestPhase.TERMINAL,
+                operation="page.snapshot",
+                outcome=EventOutcome.FAILED,
+                error_code="raw_exception",
+            )
+        with self.assertRaises(JournalValidationError):
+            RequestEvent(
+                context=context,
+                phase=RequestPhase.TERMINAL,
+                operation="page.snapshot",
+                outcome=EventOutcome.SUCCEEDED,
+                error_code="wait_timeout",
+            )
 
     def test_journal_rejects_untyped_or_undeclared_event_data(self) -> None:
         context = EventContext(
@@ -443,6 +474,33 @@ class JournalContractTests(unittest.TestCase):
             journal.close()
 
         self.assertEqual((failed,), page.records)
+
+    def test_failed_filter_includes_failed_rejected_and_unknown_outcomes(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        outcomes = tuple(EventOutcome)
+        journal = _FailureInjectionJournal.open(clock=lambda: NOW)
+        for outcome in outcomes:
+            journal.append(
+                RequestEvent(
+                    context,
+                    RequestPhase.TERMINAL,
+                    "page.snapshot",
+                    outcome=outcome,
+                )
+            )
+        page = journal.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery(failed_only=True)
+        )
+        journal.close()
+
+        self.assertEqual(
+            {EventOutcome.FAILED, EventOutcome.REJECTED, EventOutcome.UNKNOWN},
+            {record.event.outcome for record in page.records},
+        )
 
     def test_sqlite_and_failure_adapter_agree_on_every_query_filter(self) -> None:
         other_trace = UUID("44444444-4444-4444-8444-444444444444")

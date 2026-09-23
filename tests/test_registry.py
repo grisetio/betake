@@ -49,6 +49,8 @@ WORKSPACE_SYNTAXES = {
     "live-web tab select TAB_ID",
     "live-web tab close TAB_ID",
     "live-web request status REQUEST_ID",
+    "live-web logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "live-web logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
 }
 
 ADMIN_SYNTAXES = {
@@ -181,6 +183,8 @@ class RegistryContractTests(unittest.TestCase):
                 "page.get_attribute",
                 "tab.list",
                 "request.status",
+                "logs.list",
+                "logs.export",
             },
             observations,
         )
@@ -296,6 +300,8 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.list": (PlainResult.TAB_LIST, None),
                 "tab.new": (PlainResult.FIELD, "tab_id"),
                 "tab.select": (PlainResult.FIELD, "tab_id"),
+                "logs.list": (PlainResult.LOG_LIST, None),
+                "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "admin.status": (PlainResult.STATUS, None),
                 "admin.workspace.create": (
                     PlainResult.WORKSPACE_CREDENTIAL,
@@ -341,12 +347,14 @@ class RegistryContractTests(unittest.TestCase):
             for command in REGISTRY
             if CommonOption.FULL in command.accepted_common_options
         }
-        self.assertEqual(bounded, full)
-        self.assertTrue(
-            all(
-                CommonOption.FULL not in command.declared_common_options
+        self.assertEqual(bounded | {"logs.list", "logs.export"}, full)
+        self.assertEqual(
+            {"logs.list", "logs.export"},
+            {
+                command.operation
                 for command in REGISTRY
-            )
+                if CommonOption.FULL in command.declared_common_options
+            },
         )
 
     def test_every_recovery_rule_uses_declared_registry_tags(self) -> None:
@@ -366,6 +374,8 @@ class RegistryContractTests(unittest.TestCase):
     ) -> None:
         browser_independent = {
             "request.status",
+            "logs.list",
+            "logs.export",
             "admin.setup",
             "admin.broker.serve",
             "admin.status",

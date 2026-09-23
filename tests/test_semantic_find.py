@@ -143,7 +143,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     ("find", "text", "Broken", "--json"),
                     credential_path=credential_path,
                 )
-                preserved = run_cli(
+                invalidated = run_cli(
                     root,
                     ("read", "@e1", "--json"),
                     credential_path=credential_path,
@@ -158,7 +158,7 @@ class SemanticFindContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual("not_found", json.loads(preserved.stdout)["error"]["code"])
+        self.assertEqual("not_found", json.loads(invalidated.stdout)["error"]["code"])
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(
             "@e3",

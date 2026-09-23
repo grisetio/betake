@@ -702,7 +702,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 failed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                preserved = run_cli(
+                invalidated = run_cli(
                     root, ("read", "@e1", "--json"), credential_path=credential_path
                 )
                 driver.page_snapshot = observed("After failure")
@@ -711,7 +711,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual("not_found", json.loads(preserved.stdout)["error"]["code"])
+        self.assertEqual("not_found", json.loads(invalidated.stdout)["error"]["code"])
         self.assertIn("[ref=e3]", json.loads(after_failure.stdout)["result"]["content"])
         self.assertEqual([None], driver.recover_calls)
 

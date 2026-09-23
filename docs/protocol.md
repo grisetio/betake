@@ -91,6 +91,8 @@ Commands that declare `timeout_ms` use the supplied value or their registry defa
 
 `admin.takeover.begin` parks workspace observations that have not started. `admin.takeover.release` lets those observations proceed, invalidates all active refs, and fails actions accepted before or during the takeover with `browser_state_changed` before they invoke the driver. Every tab owned at release must complete a fresh snapshot before another action can target it. A snapshot authorizes only its own tab, and an observation that started before takeover cannot publish refs after release. Queue and execution deadlines pause while a request is parked for takeover.
 
+`admin.login` accepts only an absolute HTTPS URL. It begins takeover, opens that URL in a new unowned tab, and returns the tab ID, final URL, and title. The tab remains unowned until `admin.tab.claim` assigns it to a workspace. `admin.takeover.release` returns an empty result and makes no claim that login succeeded. `admin.tab.release` makes an owned tab unowned again. `admin.tab.list` is bounded and returns only tab ID, URL, title, ownership, and, for owned tabs, workspace ID and current-tab status. It never returns page content or workspace credentials.
+
 A broker starts with its browser stopped. It never launches the browser as a side effect of binding the socket or serving a workspace request. `admin.browser.start` is the only public operation that starts it. Start is allowed from `stopped` or `failed`; `admin.browser.stop` is allowed only from `running`. Start or stop during another lifecycle transition, and start while already running, return `browser_state_changed`. Stop while stopped returns `not_running`.
 
 `admin.status` returns a fixed-size object with two scalar fields:

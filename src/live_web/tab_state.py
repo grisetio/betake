@@ -189,6 +189,19 @@ class TabState:
                 self._current_tabs[workspace_id] = tab.tab_id
             return tab
 
+    async def create_unowned(self, url: str) -> DriverTab:
+        async with self._creation_lock:
+            async with self._lock:
+                if not self._accepting_pages:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED,
+                        "browser context changed before page creation",
+                    )
+            tab = await self._driver.create_tab(url)
+            async with self._lock:
+                self._records[tab.tab_id] = _TabRecord(None, tab)
+            return tab
+
     async def select(self, workspace_id: str, tab_id: object) -> DriverTab:
         tab = await self.resolve(workspace_id, tab_id)
         async with self._lock:

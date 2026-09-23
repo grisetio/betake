@@ -318,11 +318,13 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, option_call["headless"])
         self.assertIs(False, option_call["main_world_eval"])
         self.assertIs(True, option_call["i_know_what_im_doing"])
+        self.assertIs(False, option_call["ignore_https_errors"])
         self.assertEqual("/runtime/profile", option_call["user_data_dir"])
         self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
         preferences = option_call["firefox_user_prefs"]
         assert isinstance(preferences, dict)
         self.assertIs(False, preferences["signon.rememberSignons"])
+        self.assertIs(False, preferences["signon.autofillForms"])
         self.assertIs(False, preferences["browser.formfill.enable"])
         self.assertIs(False, preferences["extensions.formautofill.addresses.enabled"])
         self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])

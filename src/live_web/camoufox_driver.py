@@ -131,6 +131,7 @@ class CamoufoxDriverConfig:
     identity_path: Path
     profile_authority_path: Path
     browser_build: str = PINNED_BROWSER_BUILD
+    ignore_https_errors: bool = False
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,7 @@ class CamoufoxLaunch:
     executable_path: str
     user_data_dir: Path
     identity: Mapping[str, object]
+    ignore_https_errors: bool = False
 
 
 @dataclass(frozen=True)
@@ -319,8 +321,10 @@ class AsyncCamoufoxTransport:
             headless=False,
             main_world_eval=False,
             i_know_what_im_doing=True,
+            ignore_https_errors=launch.ignore_https_errors,
             firefox_user_prefs={
                 "signon.rememberSignons": False,
+                "signon.autofillForms": False,
                 "browser.formfill.enable": False,
                 "extensions.formautofill.addresses.enabled": False,
                 "extensions.formautofill.creditCards.enabled": False,
@@ -1557,6 +1561,7 @@ class CamoufoxDriver:
             executable_path=executable_path(self._config.browser_dir),
             user_data_dir=self._config.profile_dir,
             identity=identity,
+            ignore_https_errors=self._config.ignore_https_errors,
         )
         try:
             context = await self._transport.launch(launch)

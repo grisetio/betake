@@ -1651,6 +1651,10 @@ class Broker:
             tab_id = cast("str", arguments["tab_id"])
             await self._tabs.close_admin_tab(tab_id)
             return {"tab_id": tab_id}
+        if operation == "admin.login":
+            self._begin_takeover()
+            tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
+            return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "admin.workspace.create":
             return self._workspace_authority.create().to_result()
         if operation == "admin.workspace.list":

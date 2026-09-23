@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import ssl
 import subprocess
 import tempfile
 import threading
@@ -49,6 +50,18 @@ def snapshot_ref(snapshot_content: str, needle: str) -> str:
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+
+class QuietLoginHandler(QuietHandler):
+    def do_POST(self) -> None:  # noqa: N802 - inherited HTTP handler API
+        length = int(self.headers.get("Content-Length", "0"))
+        _ = self.rfile.read(length)
+        response = b"<html><body><h1>Submitted locally</h1></body></html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        _ = self.wfile.write(response)
 
 
 class FixturePages:
@@ -331,6 +344,71 @@ class FixturePages:
         self._thread.join(5)
 
 
+class HttpsLoginFixture:
+    """Local TLS page used only by the opt-in manual-login acceptance test."""
+
+    def __init__(self, root: Path) -> None:
+        pages = root / "https-login-fixture"
+        pages.mkdir()
+        (pages / "login.html").write_text(
+            "<html><head><title>Local HTTPS Login</title></head><body>"
+            "<h1>Local HTTPS Login</h1>"
+            '<form method="post"><label for="email">Email</label>'
+            '<input id="email" name="email" type="email" autocomplete="email">'
+            '<label for="password">Password</label>'
+            '<input id="password" name="password" type="password" '
+            'autocomplete="current-password">'
+            '<label for="address">Address</label>'
+            '<input id="address" name="address" autocomplete="street-address">'
+            '<label for="card">Card number</label>'
+            '<input id="card" name="card" autocomplete="cc-number">'
+            '<button type="submit">Sign in</button></form>'
+            "</body></html>",
+            encoding="utf-8",
+        )
+        certificate = pages / "certificate.pem"
+        private_key = pages / "private-key.pem"
+        subprocess.run(
+            (
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                str(private_key),
+                "-out",
+                str(certificate),
+                "-days",
+                "1",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ),
+            check=True,
+            capture_output=True,
+        )
+        handler = partial(QuietLoginHandler, directory=str(pages))
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(certificate, private_key)
+        self._server.socket = tls.wrap_socket(self._server.socket, server_side=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def login_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"https://{host}:{port}/login.html"
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
 class CamoufoxLiveHarness:
     """Mixin holding the broker and CLI setup shared by the live suites.
 
@@ -339,6 +417,7 @@ class CamoufoxLiveHarness:
     """
 
     admin_credential = ADMIN_CREDENTIAL
+    ignore_https_errors = False
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -400,6 +479,7 @@ class CamoufoxLiveHarness:
                 browser_dir=self.browser_dir,
                 identity_path=self.profile_dir / "identity.json",
                 profile_authority_path=self.root / "profile-authority.json",
+                ignore_https_errors=self.ignore_https_errors,
             )
         )
         return Broker(

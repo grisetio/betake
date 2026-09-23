@@ -240,6 +240,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             profile_dir=root / "profile",
             browser_dir=make_browser_dir(root),
             identity_path=root / "state" / "identity.json",
+            profile_authority_path=root / "runtime" / "profile-authority.json",
         )
 
     def driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
@@ -253,6 +254,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 profile_dir=root / "profile",
                 browser_dir=make_browser_dir(root),
                 identity_path=root / "state" / "identity.json",
+                profile_authority_path=root / "runtime" / "profile-authority.json",
             ),
             transport=transport,
         )
@@ -432,6 +434,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     profile_dir=root / "profile",
                     browser_dir=browser_dir,
                     identity_path=seed_identity(root),
+                    profile_authority_path=root / "runtime" / "profile-authority.json",
                 ),
                 transport=transport,
             )
@@ -455,6 +458,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     profile_dir=root / "profile",
                     browser_dir=browser_dir,
                     identity_path=seed_identity(root),
+                    profile_authority_path=root / "runtime" / "profile-authority.json",
                 ),
                 transport=transport,
             )
@@ -980,6 +984,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
                 profile_dir=root / "profile",
                 browser_dir=make_browser_dir(root),
                 identity_path=root / "state" / "identity.json",
+                profile_authority_path=root / "runtime" / "profile-authority.json",
             ),
             transport=transport,
         )
@@ -1211,6 +1216,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                 profile_dir=root / "profile",
                 browser_dir=make_browser_dir(root),
                 identity_path=root / "state" / "identity.json",
+                profile_authority_path=root / "runtime" / "profile-authority.json",
             ),
             transport=transport,
         )

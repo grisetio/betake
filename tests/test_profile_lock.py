@@ -1,0 +1,307 @@
+"""Stale and unsafe profile-authority records over the public lock seam."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from live_web import profile_lock
+from live_web.profile_lock import ProfileLock
+from live_web.protocol import ProtocolError
+from live_web.protocol.errors import PROFILE_IN_USE
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+_HOLDER_SCRIPT = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "from live_web.profile_lock import ProfileLock\n"
+    "lock = ProfileLock(Path(sys.argv[1]), Path(sys.argv[2]))\n"
+    "lock.acquire()\n"
+    "print('ready', flush=True)\n"
+    "sys.stdin.read()\n"
+)
+
+
+def _workspace(root: Path) -> tuple[Path, Path]:
+    profile_dir = root / "profile"
+    profile_dir.mkdir(mode=0o700)
+    runtime_dir = root / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    return profile_dir, runtime_dir / "profile-authority.json"
+
+
+def _payload(profile: str, hostname: str, pid: int, process_start: str) -> bytes:
+    document = {
+        "version": 1,
+        "kind": "live-web-profile-authority",
+        "profile": profile,
+        "hostname": hostname,
+        "pid": pid,
+        "process_start": process_start,
+    }
+    return json.dumps(document, separators=(",", ":"), sort_keys=True).encode()
+
+
+def _install(path: Path, payload: bytes, mode: int) -> tuple[int, int]:
+    path.write_bytes(payload)
+    path.chmod(mode)
+    return _identity(path)
+
+
+def _identity(path: Path) -> tuple[int, int]:
+    metadata = path.lstat()
+    return (metadata.st_dev, metadata.st_ino)
+
+
+def _reaped_child_pid() -> int:
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait(5)
+    return child.pid
+
+
+def _spawn_holder(profile_dir: Path, authority_path: Path) -> subprocess.Popen[str]:
+    holder = subprocess.Popen(
+        [sys.executable, "-c", _HOLDER_SCRIPT, str(profile_dir), str(authority_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=_REPO_ROOT,
+    )
+    assert holder.stdout is not None
+    if holder.stdout.readline() != "ready\n":
+        raise RuntimeError("profile authority holder did not start")
+    return holder
+
+
+class ProfileLockAuthorityTests(unittest.TestCase):
+    def test_live_owner_refuses_then_a_dead_process_record_is_reclaimed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            holder = _spawn_holder(profile_dir, authority_path)
+            try:
+                record = authority_path.read_bytes()
+                record_identity = _identity(authority_path)
+                self.assertEqual(holder.pid, json.loads(record.decode("utf-8"))["pid"])
+
+                lock = ProfileLock(profile_dir, authority_path)
+                with self.assertRaises(ProtocolError) as caught:
+                    lock.acquire()
+
+                self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+                self.assertIsNone(holder.poll())
+                self.assertEqual(record, authority_path.read_bytes())
+                self.assertEqual(record_identity, _identity(authority_path))
+
+                assert holder.stdin is not None
+                holder.stdin.close()
+                holder.wait(5)
+
+                restarted = ProfileLock(profile_dir, authority_path)
+                restarted.acquire()
+
+                document = json.loads(authority_path.read_text(encoding="utf-8"))
+                self.assertEqual(1, document["version"])
+                self.assertEqual("live-web-profile-authority", document["kind"])
+                self.assertEqual(str(profile_dir.resolve()), document["profile"])
+                self.assertEqual(socket.gethostname(), document["hostname"])
+                self.assertEqual(os.getpid(), document["pid"])
+                self.assertTrue(document["process_start"])
+                self.assertNotEqual(record_identity, _identity(authority_path))
+
+                restarted.release()
+                self.assertFalse(authority_path.exists())
+            finally:
+                if holder.poll() is None:
+                    holder.kill()
+                    holder.wait(5)
+                assert holder.stdout is not None
+                holder.stdout.close()
+
+    def test_malformed_record_fails_closed_and_stays_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            payload = b"{not json"
+            record_identity = _install(authority_path, payload, 0o600)
+
+            lock = ProfileLock(profile_dir, authority_path)
+            with self.assertRaises(ProtocolError) as caught:
+                lock.acquire()
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual(payload, authority_path.read_bytes())
+            self.assertEqual(record_identity, _identity(authority_path))
+            self.assertEqual(0o600, stat.S_IMODE(authority_path.lstat().st_mode))
+
+    def test_foreign_profile_and_foreign_hostname_records_fail_closed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            dead_pid = _reaped_child_pid()
+
+            foreign_profile = _install(
+                authority_path,
+                _payload(
+                    str(root / "elsewhere"),
+                    socket.gethostname(),
+                    dead_pid,
+                    "unused-start",
+                ),
+                0o600,
+            )
+            lock = ProfileLock(profile_dir, authority_path)
+            with self.assertRaises(ProtocolError) as caught:
+                lock.acquire()
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual(foreign_profile, _identity(authority_path))
+            foreign_bytes = authority_path.read_bytes()
+
+            foreign_hostname = _install(
+                authority_path,
+                _payload(
+                    str(profile_dir.resolve()),
+                    "other-host.invalid",
+                    dead_pid,
+                    "unused-start",
+                ),
+                0o600,
+            )
+            with self.assertRaises(ProtocolError) as caught:
+                lock.acquire()
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual(foreign_hostname, _identity(authority_path))
+            self.assertNotEqual(foreign_bytes, authority_path.read_bytes())
+
+    def test_mode_unsafe_record_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            dead_pid = _reaped_child_pid()
+            reclaimable = _payload(
+                str(profile_dir.resolve()),
+                socket.gethostname(),
+                dead_pid,
+                "unused-start",
+            )
+            record_identity = _install(authority_path, reclaimable, 0o644)
+
+            lock = ProfileLock(profile_dir, authority_path)
+            with self.assertRaises(ProtocolError) as caught:
+                lock.acquire()
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual(reclaimable, authority_path.read_bytes())
+            self.assertEqual(record_identity, _identity(authority_path))
+            self.assertEqual(0o644, stat.S_IMODE(authority_path.lstat().st_mode))
+
+    def test_symlink_record_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            dead_pid = _reaped_child_pid()
+            target = root / "record-copy.json"
+            reclaimable = _payload(
+                str(profile_dir.resolve()),
+                socket.gethostname(),
+                dead_pid,
+                "unused-start",
+            )
+            target_identity = _install(target, reclaimable, 0o600)
+            authority_path.symlink_to(target)
+
+            lock = ProfileLock(profile_dir, authority_path)
+            with self.assertRaises(ProtocolError) as caught:
+                lock.acquire()
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertTrue(authority_path.is_symlink())
+            self.assertEqual(str(target), os.readlink(authority_path))
+            self.assertEqual(reclaimable, target.read_bytes())
+            self.assertEqual(target_identity, _identity(target))
+
+    def test_acquire_race_preserves_the_replacement_and_fails_closed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            dead_pid = _reaped_child_pid()
+            stale = _payload(
+                str(profile_dir.resolve()),
+                socket.gethostname(),
+                dead_pid,
+                "unused-start",
+            )
+            _install(authority_path, stale, 0o600)
+            replacement = b"not the authority record"
+            replacement_file = root / "replacement.json"
+            replacement_identity = _install(replacement_file, replacement, 0o600)
+
+            swapped: list[bool] = []
+
+            def win_race(pid: int, expected_start: str) -> bool:
+                if not swapped:
+                    os.replace(replacement_file, authority_path)
+                    swapped.append(True)
+                return False
+
+            lock = ProfileLock(profile_dir, authority_path)
+            with (
+                mock.patch.object(profile_lock, "_record_process_is_live", win_race),
+                self.assertRaises(ProtocolError) as caught,
+            ):
+                lock.acquire()
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual([True], swapped)
+            self.assertEqual(replacement, authority_path.read_bytes())
+            self.assertEqual(replacement_identity, _identity(authority_path))
+
+    def test_release_race_preserves_the_replacement(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            lock = ProfileLock(profile_dir, authority_path)
+            lock.acquire()
+            self.assertEqual(os.getpid(), json.loads(authority_path.read_text())["pid"])
+
+            dead_pid = _reaped_child_pid()
+            replacement = _payload(
+                str(profile_dir.resolve()),
+                socket.gethostname(),
+                dead_pid,
+                "unused-start",
+            )
+            replacement_file = root / "replacement.json"
+            replacement_identity = _install(replacement_file, replacement, 0o600)
+            os.replace(replacement_file, authority_path)
+
+            lock.release()
+
+            self.assertEqual(replacement, authority_path.read_bytes())
+            self.assertEqual(replacement_identity, _identity(authority_path))
+            self.assertEqual(0o600, stat.S_IMODE(authority_path.lstat().st_mode))
+
+            successor = ProfileLock(profile_dir, authority_path)
+            successor.acquire()
+            self.assertEqual(os.getpid(), json.loads(authority_path.read_text())["pid"])
+            successor.release()
+            self.assertFalse(authority_path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

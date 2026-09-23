@@ -45,6 +45,7 @@ Install the Camoufox extra, then run the resumable local setup:
 $ devenv shell -- uv sync --extra camoufox
 $ export LIVE_WEB_DATA_DIR="$HOME/.local/share/live-web"
 $ export LIVE_WEB_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$TMPDIR/live-web-$UID}"
+$ export LIVE_WEB_SOCKET_PATH="$LIVE_WEB_RUNTIME_DIR/broker.sock"
 $ export LIVE_WEB_CAMOUFOX_BROWSER_DIR="$(devenv shell -- uv run python -c 'from camoufox.pkgman import INSTALL_DIR; print(INSTALL_DIR)')"
 $ export LIVE_WEB_CREDENTIAL_PATH="$LIVE_WEB_DATA_DIR/admin.credential"
 $ live-web admin setup
@@ -52,7 +53,7 @@ $ live-web admin setup
 
 Setup creates the stable fingerprint record and administrator credential before it prepares `152.0.4-beta.30`. Re-running the command resumes the same installation and never replaces a valid identity or credential. The profile and private directories use mode `0700`; identity, authority, and credential files use mode `0600`.
 
-Deployment code calls `live_web.installation.create_production_broker` with the configured socket, data, runtime, and browser paths. The returned broker starts with the browser stopped. `live-web admin browser start` then launches the pinned headed browser through the public socket contract. Process supervision and machine path declarations remain in `nix-hosts`.
+Set `LIVE_WEB_SOCKET_PATH` and run `live-web admin broker serve` under the process supervisor. The broker starts with the browser stopped. `live-web admin browser start` then launches the pinned headed browser through the public socket contract. Process supervision and machine path declarations remain in `nix-hosts`.
 
 The browser downloads to the Camoufox-managed cache directory. Browser builds and profiles are runtime data and stay outside the repository.
 

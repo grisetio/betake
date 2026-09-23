@@ -67,6 +67,7 @@ ADMIN_SYNTAXES = {
     "live-web admin tab release TAB_ID",
     "live-web admin tab close TAB_ID",
     "live-web admin login URL",
+    "live-web admin broker serve",
     "live-web admin broker shutdown",
 }
 
@@ -86,6 +87,7 @@ ADMIN_PATHS = {
     ("admin", "tab", "release"),
     ("admin", "tab", "close"),
     ("admin", "login"),
+    ("admin", "broker", "serve"),
     ("admin", "broker", "shutdown"),
 }
 
@@ -129,6 +131,7 @@ class RegistryContractTests(unittest.TestCase):
     def test_administrator_coordination_turns_are_explicit(self) -> None:
         expected = {
             "admin.setup": CoordinationTurn.NONE,
+            "admin.broker.serve": CoordinationTurn.NONE,
             "admin.status": CoordinationTurn.NONE,
             "admin.browser.start": CoordinationTurn.NONE,
             "admin.browser.stop": CoordinationTurn.NONE,
@@ -364,6 +367,7 @@ class RegistryContractTests(unittest.TestCase):
         browser_independent = {
             "request.status",
             "admin.setup",
+            "admin.broker.serve",
             "admin.status",
             "admin.browser.start",
             "admin.browser.stop",
@@ -382,14 +386,20 @@ class RegistryContractTests(unittest.TestCase):
             },
         )
 
-    def test_every_administrator_command_requires_a_controlling_terminal(self) -> None:
+    def test_administrator_commands_require_a_terminal_except_broker_serve(
+        self,
+    ) -> None:
         for command in REGISTRY:
-            if command.authority is Authority.ADMINISTRATOR:
+            if command.authority is not Authority.ADMINISTRATOR:
+                continue
+            if command.operation == "admin.broker.serve":
+                self.assertNotIn(Gate.CONTROLLING_TERMINAL, command.gates)
+            else:
                 self.assertIn(Gate.CONTROLLING_TERMINAL, command.gates)
-                if command.operation == "admin.login":
-                    self.assertIn(Gate.HTTPS_URL, command.gates)
-                else:
-                    self.assertNotIn(Gate.HTTPS_URL, command.gates)
+            if command.operation == "admin.login":
+                self.assertIn(Gate.HTTPS_URL, command.gates)
+            else:
+                self.assertNotIn(Gate.HTTPS_URL, command.gates)
 
 
 if __name__ == "__main__":

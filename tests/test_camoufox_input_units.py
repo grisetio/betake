@@ -105,6 +105,8 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",
                 browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
             )
         )
         tab_id = driver._register(
@@ -311,6 +313,8 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",
                 browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
             )
         )
         tab_id = driver._register(
@@ -350,6 +354,8 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",
                 browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
             )
         )
         tab_id = driver._register(
@@ -388,6 +394,8 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",
                 browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
             )
         )
         tab_id = driver._register(

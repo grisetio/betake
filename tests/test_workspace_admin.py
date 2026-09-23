@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
+from live_web.authority import AdministratorCredential, WorkspaceAuthorityStore
 from live_web.broker import Broker
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -31,6 +31,24 @@ class FakeDriver(SharedFakeDriver):
             "https://example.test/fake-tab",
             disposition_failures=disposition_failures,
         )
+
+
+class WorkspaceAuthorityStorageTests(unittest.TestCase):
+    def test_load_rejects_a_symlinked_authority_record(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.chmod(0o700)
+            authority_path = root / "workspace-authority.json"
+            WorkspaceAuthorityStore(authority_path)
+            target_path = root / "authority-target.json"
+            authority_path.replace(target_path)
+            authority_path.symlink_to(target_path)
+
+            with self.assertRaises(RuntimeError):
+                WorkspaceAuthorityStore(authority_path)
+
+            self.assertTrue(authority_path.is_symlink())
+            self.assertTrue(target_path.is_file())
 
 
 class WorkspaceAdministrationContractTests(unittest.TestCase):

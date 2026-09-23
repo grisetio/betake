@@ -71,7 +71,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 
 ## Administration
 
-- Use the terminal-only `live-web admin` namespace for setup, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown. Setup runs locally because it creates the administrator credential needed for the first broker connection.
+- Use the `live-web admin` namespace for setup, broker service, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown. Interactive administrator commands require a controlling terminal. `admin setup` runs locally because it creates the administrator credential needed for the first broker connection. `admin broker serve` also runs locally and does not require a terminal because a process supervisor starts it.
 - Setup is idempotent. It creates mode-`0700` private directories, a mode-`0600` administrator credential and verifier, the stable identity, and the pinned browser artifact. An interrupted run resumes without replacing valid identity or credential data.
 - A broker starts with the browser stopped. Only an administrator request starts it. Start is allowed from stopped or failed; stop is allowed only from running, and lifecycle transitions do not overlap.
 - Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. Recovery remains an internal transition until crash recovery is implemented. Keep the internal driver recovery seam because bounded same-profile recovery is accepted behavior even though no public v1 command triggers it.

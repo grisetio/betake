@@ -113,9 +113,9 @@ The broker returns each credential only in that operation result. Persistent bro
 
 `admin.workspace.list` returns `{"workspaces":[{"workspace_id":"workspace-example","principal":"principal-example"}]}` and never returns a credential or verifier. `admin.workspace.close` requires `tabs` to be `close` or `release`, revokes the credential, completes that tab disposition, and returns `{"workspace_id":"workspace-example"}`. Unknown workspace IDs return `not_found`. Closed credentials return `authentication_failed`, including after broker restart.
 
-The `live-web` CLI checks for a controlling terminal before opening the socket for every administrator command. It exits locally with status 2 when no controlling terminal exists. Administrator help remains local and does not open a connection.
+The `live-web` CLI checks for a controlling terminal before opening the socket for interactive administrator commands. It exits locally with status 2 when no controlling terminal exists. Administrator help remains local and does not open a connection.
 
-`live-web admin setup` is also local. It cannot use the socket because it creates the administrator credential required by the first handshake. The command creates or validates the installation identity and protected storage, checks that the profile is safe to use, and prepares the pinned browser artifact. A direct `admin.setup` socket request returns `unsupported_operation`.
+`live-web admin setup` is local. It cannot use the socket because it creates the administrator credential required by the first handshake. The command creates or validates the installation identity and protected storage, checks that the profile is safe to use, and prepares the pinned browser artifact. `live-web admin broker serve` is the local, noninteractive process-supervision entry point. It reads the installation paths and `LIVE_WEB_SOCKET_PATH` from the environment, starts the broker with the browser stopped, and runs until terminated. Direct `admin.setup` and `admin.broker.serve` socket requests return `unsupported_operation`.
 
 ## Negotiation
 
@@ -273,7 +273,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `output_too_large` | Full output exceeds 16 MiB, or an encoded terminal result exceeds the 64 MiB frame limit; narrow the request. |
 | `unsupported_operation` | The operation does not exist in the negotiated minor. |
 | `incompatible_protocol` | Major mismatch or empty minor intersection. |
-| `identity_incompatible` | Identity or administrator authority data is missing, corrupt, has unsafe permissions, or uses an unsupported version. |
+| `identity_incompatible` | An installation directory, identity, administrator credential, or administrator authority record is missing, corrupt, has unsafe permissions, or uses an unsupported version. |
 | `profile_in_use` | Another process owns the profile, or a native or broker authority lock cannot be classified safely. |
 | `import_recovery_required` | Cookie-import rollback could not be verified. |
 

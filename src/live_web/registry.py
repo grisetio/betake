@@ -918,6 +918,14 @@ REGISTRY: Final[tuple[Command, ...]] = (
         timeout_default_ms=30_000,
     ),
     _admin(
+        ("admin", "broker", "serve"),
+        "admin.broker.serve",
+        "Run the resident broker until terminated.",
+        ACT,
+        coordination_turn=CoordinationTurn.NONE,
+        gates=frozenset(),
+    ),
+    _admin(
         ("admin", "broker", "shutdown"),
         "admin.broker.shutdown",
         "Shut down the resident broker.",

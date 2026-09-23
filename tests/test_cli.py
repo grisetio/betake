@@ -4,6 +4,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from live_web.cli import OperationError, ParsedCommand, main, parse_command
 from live_web.client import ClientResult
@@ -60,6 +61,7 @@ class ParserContractTests(unittest.TestCase):
     def test_administrator_grammar_maps_to_semantic_operations(self) -> None:
         cases = {
             ("admin", "setup"): "admin.setup",
+            ("admin", "broker", "serve"): "admin.broker.serve",
             ("admin", "status"): "admin.status",
             ("admin", "browser", "start"): "admin.browser.start",
             ("admin", "browser", "stop"): "admin.browser.stop",
@@ -399,6 +401,25 @@ class CliContractTests(unittest.TestCase):
             "broker_state=running\nbrowser_state=recovering\n", stdout.getvalue()
         )
         self.assertEqual("", stderr.getvalue())
+
+    def test_broker_serve_dispatches_locally_without_a_terminal(self) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with mock.patch(
+            "live_web.installation.serve_installation_from_environment",
+            return_value=0,
+        ) as serve:
+            status = main(
+                ["admin", "broker", "serve"],
+                stdout=stdout,
+                stderr=stderr,
+                is_tty=lambda: False,
+            )
+
+        self.assertEqual(0, status)
+        self.assertEqual("", stdout.getvalue())
+        self.assertEqual("", stderr.getvalue())
+        serve.assert_called_once_with()
 
     def test_admin_request_requires_a_controlling_terminal_before_dispatch(
         self,

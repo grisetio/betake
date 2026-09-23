@@ -33,7 +33,7 @@ Runtime files do not belong in either Git repository or in immutable Nix store p
 - `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the Camoufox-managed browser cache.
 - `LIVE_WEB_CREDENTIAL_PATH` names the administrator credential file created by setup.
 
-Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents, and `nix-hosts` declares the environment and process supervision.
+Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents. `nix-hosts` declares the environment and supervises `live-web admin broker serve` through the executable boundary.
 
 ## Settled constraints
 

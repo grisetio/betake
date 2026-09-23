@@ -286,6 +286,12 @@ def _dispatch_setup(_command: ParsedCommand) -> ClientResult:
     return ClientResult(str(uuid.uuid4()), result)
 
 
+def _dispatch_serve(_command: ParsedCommand) -> int:
+    from .installation import serve_installation_from_environment
+
+    return serve_installation_from_environment()
+
+
 def _warning_message(warning: Mapping[str, object]) -> str:
     code = warning.get("code")
     detail = warning.get("detail")
@@ -493,6 +499,8 @@ def main(
 
     if dispatch is None and parsed.operation == "admin.setup":
         send = _dispatch_setup
+    elif dispatch is None and parsed.operation == "admin.broker.serve":
+        send = _dispatch_serve
 
     try:
         response = send(parsed)

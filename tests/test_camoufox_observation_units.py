@@ -179,6 +179,8 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",
                 browser_dir=root / "browser",
+                identity_path=root / "identity.json",
+                profile_authority_path=root / "profile-authority.json",
             )
         )
         return driver, driver._register(page)

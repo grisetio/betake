@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import secrets
-import stat
+import signal
 import subprocess
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +23,12 @@ from .camoufox_driver import (
     read_browser_build,
 )
 from .profile_lock import ProfileLock
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    verify_private_file,
+    write_once,
+)
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 
@@ -76,28 +82,14 @@ class InstallationPaths:
         return self.runtime_dir / "profile-authority.json"
 
 
-def _ensure_private_directory(path: Path) -> None:
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    metadata = path.lstat()
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise RuntimeError(f"installation path is not a directory: {path}")
-    path.chmod(0o700)
-    if stat.S_IMODE(path.stat().st_mode) != 0o700:
-        raise RuntimeError(f"installation directory must have mode 0700: {path}")
-
-
 def _read_credential(path: Path) -> str:
     try:
-        metadata = path.lstat()
-        if not stat.S_ISREG(metadata.st_mode):
-            raise ValueError
-        if stat.S_IMODE(metadata.st_mode) != 0o600:
-            raise ValueError
+        verify_private_file(path)
         value = path.read_text(encoding="utf-8").strip()
         if not value:
             raise ValueError
         return value
-    except (OSError, UnicodeError, ValueError) as error:
+    except (OSError, UnicodeError, ValueError, ProtectedPathError) as error:
         raise ProtocolError(
             IDENTITY_INCOMPATIBLE,
             "administrator credential data is missing, corrupt, or incompatible",
@@ -107,32 +99,15 @@ def _read_credential(path: Path) -> str:
 def _create_or_load_credential(path: Path) -> str:
     if path.exists():
         return _read_credential(path)
-    _ensure_private_directory(path.parent)
     credential = secrets.token_urlsafe(32)
-    temporary_path: Path | None = None
     try:
-        descriptor, name = tempfile.mkstemp(
-            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-        )
-        temporary_path = Path(name)
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as temporary:
-            temporary.write(credential + "\n")
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        try:
-            os.link(temporary_path, path)
-        except FileExistsError:
-            return _read_credential(path)
-        return credential
-    except OSError as error:
+        installed = write_once(path, (credential + "\n").encode())
+    except (OSError, ProtectedPathError) as error:
         raise ProtocolError(
             IDENTITY_INCOMPATIBLE,
             "administrator credential data could not be stored safely",
         ) from error
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    return credential if installed else _read_credential(path)
 
 
 def _run_artifact_command(command: list[str]) -> None:
@@ -175,10 +150,16 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
 def setup_installation(paths: InstallationPaths) -> dict[str, object]:
     """Converge installation state without replacing an existing identity."""
 
-    _ensure_private_directory(paths.data_dir)
-    _ensure_private_directory(paths.runtime_dir)
-    _ensure_private_directory(paths.profile_dir)
-    _ensure_private_directory(paths.credential_path.parent)
+    try:
+        ensure_private_directory(paths.data_dir)
+        ensure_private_directory(paths.runtime_dir)
+        ensure_private_directory(paths.profile_dir)
+        ensure_private_directory(paths.credential_path.parent)
+    except (OSError, ProtectedPathError) as error:
+        raise ProtocolError(
+            IDENTITY_INCOMPATIBLE,
+            "installation directory is missing, unsafe, or incompatible",
+        ) from error
 
     create_or_load_identity(paths.identity_path)
     credential = _create_or_load_credential(paths.credential_path)
@@ -211,30 +192,60 @@ def setup_installation_from_environment() -> dict[str, object]:
     return setup_installation(InstallationPaths.from_environment())
 
 
+async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
+    """Run one broker until a supplied event or process signal requests stop."""
+
+    stop_event = asyncio.Event() if stop is None else stop
+    loop = asyncio.get_running_loop()
+    if stop is None:
+        for process_signal in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(process_signal, stop_event.set)
+            except NotImplementedError:
+                pass
+    await broker.start()
+    try:
+        await stop_event.wait()
+    finally:
+        await broker.close()
+    return 0
+
+
+def serve_installation_from_environment() -> int:
+    """Assemble and serve the configured installation until terminated."""
+
+    socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
+    if not socket_value:
+        raise RuntimeError("LIVE_WEB_SOCKET_PATH is not configured")
+    paths = InstallationPaths.from_environment()
+    broker = create_production_broker(Path(socket_value), paths)
+    try:
+        return asyncio.run(_serve_broker(broker))
+    except KeyboardInterrupt:
+        return 0
+
+
 def create_production_broker(
     socket_path: Path,
+    paths: InstallationPaths,
     *,
-    data_dir: Path,
-    runtime_dir: Path,
-    browser_dir: Path,
     transport: CamoufoxTransport | None = None,
 ) -> Broker:
     """Assemble the persisted authority and production Camoufox driver."""
 
-    profile_dir = data_dir / "profile"
     driver = CamoufoxDriver(
         CamoufoxDriverConfig(
-            profile_dir=profile_dir,
-            browser_dir=browser_dir,
-            identity_path=profile_dir / "identity.json",
-            profile_authority_path=runtime_dir / "profile-authority.json",
+            profile_dir=paths.profile_dir,
+            browser_dir=paths.browser_dir,
+            identity_path=paths.identity_path,
+            profile_authority_path=paths.profile_authority_path,
         ),
         transport=transport,
     )
     return Broker(
         socket_path,
         credentials=(),
-        administrator_authority_path=data_dir / "administrator-authority.json",
-        workspace_authority_path=data_dir / "workspace-authority.json",
+        administrator_authority_path=paths.administrator_authority_path,
+        workspace_authority_path=paths.workspace_authority_path,
         driver=driver,
     )

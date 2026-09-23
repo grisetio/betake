@@ -7,12 +7,19 @@ import hmac
 import json
 import os
 import secrets
-import stat
 import tempfile
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    verify_private_directory,
+    verify_private_file,
+    write_once,
+)
 
 
 def _workspace_digest(principal: str, workspace_id: str, credential: str) -> bytes:
@@ -85,15 +92,18 @@ class IssuedWorkspaceCredential:
 def load_administrator_authority(path: Path) -> tuple[AdministratorCredential, ...]:
     """Load one protected administrator verifier from installation storage."""
 
-    parent_metadata = path.parent.lstat()
-    if (
-        not stat.S_ISDIR(parent_metadata.st_mode)
-        or stat.S_IMODE(parent_metadata.st_mode) != 0o700
-    ):
-        raise RuntimeError("administrator authority directory must have mode 0700")
-    metadata = path.lstat()
-    if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
-        raise RuntimeError("administrator authority file must have mode 0600")
+    try:
+        verify_private_directory(path.parent)
+    except (OSError, ProtectedPathError) as error:
+        raise RuntimeError(
+            "administrator authority directory must have mode 0700"
+        ) from error
+    try:
+        verify_private_file(path)
+    except (OSError, ProtectedPathError) as error:
+        raise RuntimeError(
+            "administrator authority file must have mode 0600"
+        ) from error
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(document, dict) or document.get("version") != 1:
@@ -143,12 +153,12 @@ def ensure_administrator_authority(
             )
         return stored[0]
 
-    parent_existed = path.parent.exists()
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not parent_existed:
-        path.parent.chmod(0o700)
-    elif stat.S_IMODE(path.parent.stat().st_mode) != 0o700:
-        raise RuntimeError("administrator authority directory must have mode 0700")
+    try:
+        ensure_private_directory(path.parent)
+    except (OSError, ProtectedPathError) as error:
+        raise RuntimeError(
+            "administrator authority directory must have mode 0700"
+        ) from error
     document = {
         "version": 1,
         "administrator": {
@@ -156,34 +166,23 @@ def ensure_administrator_authority(
             "verifier": authority.verifier.hex(),
         },
     }
-    payload = json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n"
-    temporary_path: Path | None = None
+    payload = (
+        json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n"
+    ).encode()
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            os.chmod(temporary.fileno(), 0o600)
-            temporary.write(payload)
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        try:
-            os.link(temporary_path, path)
-        except FileExistsError:
-            stored = load_administrator_authority(path)
-            if len(stored) != 1 or not stored[0].matches(credential):
-                raise RuntimeError(
-                    "administrator credential does not match installation authority"
-                )
-            return stored[0]
-        return authority
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+        installed = write_once(path, payload)
+    except (OSError, ProtectedPathError) as error:
+        raise RuntimeError(
+            "administrator authority file could not be stored safely"
+        ) from error
+    if not installed:
+        stored = load_administrator_authority(path)
+        if len(stored) != 1 or not stored[0].matches(credential):
+            raise RuntimeError(
+                "administrator credential does not match installation authority"
+            )
+        return stored[0]
+    return authority
 
 
 class WorkspaceAuthorityStore:
@@ -272,10 +271,18 @@ class WorkspaceAuthorityStore:
 
     @staticmethod
     def _load(path: Path) -> dict[str, WorkspaceCredential]:
-        if stat.S_IMODE(path.parent.stat().st_mode) != 0o700:
-            raise RuntimeError("workspace authority directory must have mode 0700")
-        if stat.S_IMODE(path.stat().st_mode) != 0o600:
-            raise RuntimeError("workspace authority file must have mode 0600")
+        try:
+            verify_private_directory(path.parent)
+        except (OSError, ProtectedPathError) as error:
+            raise RuntimeError(
+                "workspace authority directory must have mode 0700"
+            ) from error
+        try:
+            verify_private_file(path)
+        except (OSError, ProtectedPathError) as error:
+            raise RuntimeError(
+                "workspace authority file must have mode 0600"
+            ) from error
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(document, dict) or document.get("version") != 1:
@@ -313,12 +320,12 @@ class WorkspaceAuthorityStore:
     def _save(self, credentials: Mapping[str, WorkspaceCredential]) -> None:
         if self._path is None:
             return
-        parent_existed = self._path.parent.exists()
-        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if not parent_existed:
-            self._path.parent.chmod(0o700)
-        elif stat.S_IMODE(self._path.parent.stat().st_mode) != 0o700:
-            raise RuntimeError("workspace authority directory must have mode 0700")
+        try:
+            ensure_private_directory(self._path.parent)
+        except (OSError, ProtectedPathError) as error:
+            raise RuntimeError(
+                "workspace authority directory must have mode 0700"
+            ) from error
         document = {
             "version": 1,
             "workspaces": [

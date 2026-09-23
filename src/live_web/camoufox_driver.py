@@ -52,12 +52,9 @@ import asyncio
 import dataclasses
 import importlib.metadata
 import json
-import os
 import random
 import re
-import stat
 import sys
-import tempfile
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -92,6 +89,12 @@ from .driver import (
 )
 from .output_bounds import normalize_rendered_text, render_page_text
 from .profile_lock import ProfileLock
+from .protected_fs import (
+    ProtectedPathError,
+    verify_private_directory,
+    verify_private_file,
+    write_once,
+)
 from .protocol import ProtocolError
 from .protocol.errors import (
     BROWSER_CRASHED,
@@ -125,19 +128,9 @@ class CamoufoxDriverConfig:
 
     profile_dir: Path
     browser_dir: Path
-    identity_path: Path | None = None
-    profile_authority_path: Path | None = None
+    identity_path: Path
+    profile_authority_path: Path
     browser_build: str = PINNED_BROWSER_BUILD
-
-    def resolved_identity_path(self) -> Path:
-        if self.identity_path is not None:
-            return self.identity_path
-        return self.profile_dir / "identity.json"
-
-    def resolved_profile_authority_path(self) -> Path:
-        if self.profile_authority_path is not None:
-            return self.profile_authority_path
-        return self.profile_dir.parent / ".profile-authority.json"
 
 
 @dataclass(frozen=True)
@@ -542,20 +535,10 @@ def _read_identity(path: Path) -> Mapping[str, object]:
         "repair the installation before starting the browser",
     )
     try:
-        parent_metadata = path.parent.stat(follow_symlinks=False)
-        if (
-            not stat.S_ISDIR(parent_metadata.st_mode)
-            or stat.S_IMODE(parent_metadata.st_mode) != 0o700
-        ):
-            raise OSError("identity directory permissions are unsafe")
-        metadata = path.stat(follow_symlinks=False)
-        if (
-            not stat.S_ISREG(metadata.st_mode)
-            or stat.S_IMODE(metadata.st_mode) != 0o600
-        ):
-            raise OSError("identity file permissions are unsafe")
+        verify_private_directory(path.parent)
+        verify_private_file(path)
         identity = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, json.JSONDecodeError, ProtectedPathError) as error:
         raise incompatible from error
     if not isinstance(identity, Mapping):
         raise incompatible
@@ -581,31 +564,8 @@ def _read_identity(path: Path) -> Mapping[str, object]:
 def _persist_new_identity(
     path: Path, identity: Mapping[str, object]
 ) -> Mapping[str, object]:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = -1
-    temporary_path: Path | None = None
-    try:
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-        )
-        temporary_path = Path(temporary_name)
-        os.fchmod(descriptor, 0o600)
-        temporary_file = os.fdopen(descriptor, "w", encoding="utf-8")
-        descriptor = -1
-        with temporary_file:
-            temporary_file.write(json.dumps(identity, indent=2, sort_keys=True) + "\n")
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        try:
-            os.link(temporary_path, path)
-        except FileExistsError:
-            return _read_identity(path)
-        return identity
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    payload = (json.dumps(identity, indent=2, sort_keys=True) + "\n").encode()
+    return identity if write_once(path, payload) else _read_identity(path)
 
 
 def create_or_load_identity(path: Path) -> Mapping[str, object]:
@@ -625,7 +585,7 @@ def create_or_load_identity(path: Path) -> Mapping[str, object]:
         return _persist_new_identity(path, identity)
     except ProtocolError:
         raise
-    except OSError as error:
+    except (OSError, ProtectedPathError) as error:
         raise ProtocolError(
             IDENTITY_INCOMPATIBLE,
             f"browser identity data could not be stored safely at {path}",
@@ -1585,11 +1545,11 @@ class CamoufoxDriver:
 
         if self._context is not None:
             raise RuntimeError("camoufox driver is already started")
-        identity = _read_identity(self._config.resolved_identity_path())
+        identity = _read_identity(self._config.identity_path)
         self._verify_browser_build()
         profile_lock = ProfileLock(
             self._config.profile_dir,
-            self._config.resolved_profile_authority_path(),
+            self._config.profile_authority_path,
         )
         profile_lock.acquire()
         self._profile_lock = profile_lock

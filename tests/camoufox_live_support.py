@@ -398,6 +398,8 @@ class CamoufoxLiveHarness:
             CamoufoxDriverConfig(
                 profile_dir=self.profile_dir,
                 browser_dir=self.browser_dir,
+                identity_path=self.profile_dir / "identity.json",
+                profile_authority_path=self.root / "profile-authority.json",
             )
         )
         return Broker(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import stat
@@ -16,20 +17,47 @@ from live_web.camoufox_driver import (
     CamoufoxTransport,
 )
 from live_web.cli import main
-from live_web.installation import create_production_broker
-from tests.broker_test_support import RunningBroker, run_cli
-from tests.test_camoufox_driver import FakeTransport, make_browser_dir
+from live_web.installation import (
+    InstallationPaths,
+    _serve_broker,
+    create_production_broker,
+)
+from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
+from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
 
-VALID_IDENTITY: dict[str, object] = {
-    "version": 1,
-    "created_at": "2026-01-01T00:00:00+00:00",
-    "os": "macos",
-    "fingerprint": {"navigator": {"userAgent": "setup-agent"}},
-    "config": {"audio:seed": 7},
-}
+
+class BrokerServeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_serve_runs_until_stopped_and_removes_its_socket(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broker = Broker(
+                root / "broker.sock",
+                credentials=(),
+                administrator_credentials=(),
+                driver=FakeDriver("https://example.test/"),
+            )
+            stop = asyncio.Event()
+            serving = asyncio.create_task(_serve_broker(broker, stop=stop))
+            for _attempt in range(20):
+                if broker.socket_path.exists():
+                    break
+                await asyncio.sleep(0)
+
+            self.assertTrue(broker.socket_path.is_socket())
+            stop.set()
+            self.assertEqual(0, await serving)
+            self.assertFalse(broker.socket_path.exists())
 
 
 class InstallationCliTests(unittest.TestCase):
+    def paths(self, root: Path) -> InstallationPaths:
+        return InstallationPaths(
+            data_dir=root / "data",
+            runtime_dir=root / "runtime",
+            browser_dir=root / "browser",
+            credential_path=root / "secrets" / "admin.credential",
+        )
+
     def environment(self, root: Path) -> dict[str, str]:
         return {
             "LIVE_WEB_DATA_DIR": str(root / "data"),
@@ -110,6 +138,31 @@ class InstallationCliTests(unittest.TestCase):
                 (authority_path, 0o600),
             ):
                 self.assertEqual(mode, stat.S_IMODE(path.stat().st_mode), path)
+
+    def test_setup_reports_unsafe_installation_path_as_identity_incompatible(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+            (root / "data").write_text("not a directory", encoding="utf-8")
+            stdout = __import__("io").StringIO()
+            stderr = __import__("io").StringIO()
+
+            with mock.patch.dict(os.environ, environment, clear=False):
+                status = main(
+                    ["admin", "setup", "--json"],
+                    stdout=stdout,
+                    stderr=stderr,
+                    is_tty=lambda: True,
+                )
+
+            self.assertEqual(1, status)
+            self.assertEqual("", stderr.getvalue())
+            self.assertEqual(
+                "identity_incompatible",
+                json.loads(stdout.getvalue())["error"]["code"],
+            )
 
     def test_setup_prepares_the_exact_pinned_browser_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -244,9 +297,7 @@ class InstallationCliTests(unittest.TestCase):
             transport = FakeTransport()
             broker = create_production_broker(
                 root / "broker.sock",
-                data_dir=root / "data",
-                runtime_dir=root / "runtime",
-                browser_dir=root / "browser",
+                self.paths(root),
                 transport=cast("CamoufoxTransport", transport),
             )
             with RunningBroker(broker, start_browser=False):
@@ -303,9 +354,7 @@ class InstallationCliTests(unittest.TestCase):
                 transport = FakeTransport()
                 broker = create_production_broker(
                     root / "broker.sock",
-                    data_dir=root / "data",
-                    runtime_dir=root / "runtime",
-                    browser_dir=root / "browser",
+                    self.paths(root),
                     transport=cast("CamoufoxTransport", transport),
                 )
                 with RunningBroker(broker, start_browser=False):

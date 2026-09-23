@@ -13,6 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .protected_fs import (
+    ProtectedPathError,
+    ensure_private_directory,
+    verify_private_file,
+)
 from .protocol import ProtocolError
 from .protocol.errors import PROFILE_IN_USE
 
@@ -22,16 +27,6 @@ _LOCK_DETAIL = "browser profile is already in use or has an unsafe lock"
 
 def _profile_in_use() -> ProtocolError:
     return ProtocolError(PROFILE_IN_USE, _LOCK_DETAIL)
-
-
-def _ensure_private_directory(path: Path) -> None:
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    metadata = path.lstat()
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise _profile_in_use()
-    path.chmod(0o700)
-    if stat.S_IMODE(path.stat().st_mode) != 0o700:
-        raise _profile_in_use()
 
 
 def _process_start(pid: int) -> str | None:
@@ -181,8 +176,11 @@ class ProfileLock:
     def acquire(self) -> None:
         if self._identity is not None:
             raise RuntimeError("profile lock is already acquired")
-        _ensure_private_directory(self._profile_dir)
-        _ensure_private_directory(self._authority_path.parent)
+        try:
+            ensure_private_directory(self._profile_dir)
+            ensure_private_directory(self._authority_path.parent)
+        except (OSError, ProtectedPathError) as error:
+            raise _profile_in_use() from error
         start = _process_start(os.getpid())
         if start is None:
             raise _profile_in_use()
@@ -235,14 +233,9 @@ class ProfileLock:
 
     def _remove_stale_authority(self) -> bool:
         try:
-            metadata = self._authority_path.lstat()
-            if (
-                not stat.S_ISREG(metadata.st_mode)
-                or stat.S_IMODE(metadata.st_mode) != 0o600
-            ):
-                return False
+            metadata = verify_private_file(self._authority_path)
             document = json.loads(self._authority_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
+        except (OSError, UnicodeError, json.JSONDecodeError, ProtectedPathError):
             return False
         if not isinstance(document, dict):
             return False

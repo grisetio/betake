@@ -33,6 +33,7 @@ class HelpContractTests(unittest.TestCase):
     def test_administrator_help_is_available_only_on_explicit_topic(self) -> None:
         help_text = render_help(("admin",))
         self.assertIn("live-web admin setup", help_text)
+        self.assertIn("live-web admin broker serve", help_text)
         self.assertIn("live-web admin browser stop", help_text)
         self.assertIn("live-web admin workspace rotate WORKSPACE_ID", help_text)
         self.assertIn("live-web admin workspace close WORKSPACE_ID", help_text)

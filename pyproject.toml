@@ -3,6 +3,7 @@ name = "live-web"
 version = "0.1.0"
 description = "Local browser broker and command-line client"
 readme = "README.md"
+license-files = ["licenses/camoufox-cli-MIT.txt"]
 requires-python = ">=3.12,<3.13"
 dependencies = []
 
@@ -15,6 +16,7 @@ camoufox = [
 
 [project.scripts]
 live-web = "live_web.cli:main"
+live-web-broker = "live_web.installation:serve_installation_from_environment"
 
 [build-system]
 requires = ["uv_build==0.12.5"]

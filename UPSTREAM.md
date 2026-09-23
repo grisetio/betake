@@ -6,7 +6,7 @@ with its license, source repository, pinned version, and local changes.
 ## Bin-Huang/camoufox-cli persistent-identity file handling
 
 - Source repository: https://github.com/Bin-Huang/camoufox-cli
-- License: MIT, copied at `licenses/camoufox-cli-MIT.txt`
+- License: MIT, copied at `licenses/camoufox-cli-MIT.txt` and included in the wheel
 - Pinned version: 0.7.3 (`src/camoufox_cli/identity.py`)
 - Local changes (adapted into `src/live_web/camoufox_driver.py`):
   - Simplified from the CLI's profile/daemon plumbing into one driver-internal

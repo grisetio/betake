@@ -9,7 +9,7 @@ This repository defines the product boundary and v1 contract. Implementation shi
 This repository owns:
 
 - the browser broker and its state rules
-- the `live-web` command
+- the `live-web` and `live-web-broker` commands
 - the Camoufox and Playwright integration
 - the command registry and generated command reference
 - protocol, behavior, and browser integration tests
@@ -35,6 +35,10 @@ $ devenv shell
 
 With direnv installed, run `direnv allow` once instead. Run project commands through `uv run`, and check the locked environment with `devenv test`.
 
+## Wheel installation
+
+[Build and inspect the wheel](docs/distribution.md) documents the locked build, isolated installation, installed-artifact checks, and complete wheel-member inspection. Managed deployment remains in `nix-hosts`.
+
 ## Pinned Camoufox driver
 
 The driver core pins one tested set: `camoufox==0.5.6`, `playwright==1.62.0`, and the browser build `152.0.4-beta.30`. The two Python package pins live in the `camoufox` project extra. `PINNED_BROWSER_BUILD` in `src/live_web/camoufox_driver.py` records the browser build. Launch verifies the installed Python distributions and the browser's `version.json`; a mismatch fails closed.
@@ -53,7 +57,7 @@ $ live-web admin setup
 
 Setup creates the stable fingerprint record and administrator credential before it prepares `152.0.4-beta.30`. Re-running the command resumes the same installation and never replaces a valid identity or credential. The profile and private directories use mode `0700`; identity, authority, and credential files use mode `0600`.
 
-Set `LIVE_WEB_SOCKET_PATH` and run `live-web admin broker serve` under the process supervisor. The broker starts with the browser stopped. `live-web admin browser start` then launches the pinned headed browser through the public socket contract. Process supervision and machine path declarations remain in `nix-hosts`.
+Set `LIVE_WEB_SOCKET_PATH` and run `live-web-broker` under the process supervisor. The equivalent administrator command is `live-web admin broker serve`. The broker starts with the browser stopped. `live-web admin browser start` then launches the pinned headed browser through the public socket contract. Process supervision and machine path declarations remain in `nix-hosts`.
 
 The browser downloads to the Camoufox-managed cache directory. Browser builds and profiles are runtime data and stay outside the repository.
 
@@ -72,4 +76,5 @@ Without `LIVE_WEB_CAMOUFOX_SMOKE=1` the suite stays browser-free.
 - [Architecture boundary](docs/architecture.md)
 - [Accepted decisions](docs/decisions.md)
 - [Protocol v1 contract](docs/protocol.md)
+- [Wheel build and installation](docs/distribution.md)
 - [Research reports](docs/research/)

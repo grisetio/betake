@@ -8,13 +8,14 @@ This document separates responsibilities. It intentionally leaves implementation
 
 ## Responsibilities in this repository
 
-The implementation has five conceptual parts. Their final directories and package boundaries are not decided yet.
+The implementation has six conceptual parts. Their package boundaries may change as the broker wiring is completed.
 
 1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events.
 2. The broker applies workspace ownership, takeover epochs, command ordering, and visible-input serialization.
 3. The local transport accepts authenticated clients through a private Unix socket.
 4. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output.
 5. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
+6. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state.
 
 The repository also owns tests for these contracts and attribution for adapted upstream code.
 
@@ -29,7 +30,7 @@ Pi integration may administer the broker through its public protocol. It must no
 Runtime files do not belong in either Git repository or in immutable Nix store paths.
 
 - `LIVE_WEB_RUNTIME_DIR` holds the profile authority record. The deployment supplies the socket path separately through `LIVE_WEB_SOCKET_PATH`.
-- `LIVE_WEB_DATA_DIR` holds the persistent browser profile, stable identity, and authority verifiers.
+- `LIVE_WEB_DATA_DIR` holds the persistent browser profile, stable identity, authority verifiers, and the private operational journal directory.
 - `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the Camoufox-managed browser cache.
 - `LIVE_WEB_CREDENTIAL_PATH` names the administrator credential file created by setup.
 
@@ -44,6 +45,7 @@ Deployments choose the concrete paths. `live-web admin setup` creates or verifie
 - The model uses the CLI and an on-demand skill rather than a browser tool schema.
 - Protocol messages use one framed strict UTF-8 JSON object with explicit version negotiation and typed errors. The contract lives in [Protocol v1](protocol.md).
 - The browser engine may reduce some automation signals but cannot promise invisibility.
+- V1 includes a durable SQLite operational journal with typed sanitized events, scoped queries, fixed retention, and fail-closed storage validation. Runtime journal data never belongs in Git or release artifacts.
 
 ## Choices still open
 
@@ -54,11 +56,10 @@ Do not encode these in the repository layout before the relevant task settles th
 - browser artifact upgrade flow after the pinned MVP build
 - manual-input detection beyond explicit takeover
 - the final split between adapted upstream modules and local implementations
-- event delivery and durable request history
+- event delivery
 - advanced scheduling and target pacing
 - cookie import and destructive identity reset
 - an independent confirmation authority
-- persistent audit projections
 
 ## Integration contract
 

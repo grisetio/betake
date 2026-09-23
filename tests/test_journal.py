@@ -1,0 +1,708 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+from uuid import UUID
+
+from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
+from live_web.journal import (
+    MAX_SQLITE_INTEGER,
+    BrokerEvent,
+    BrokerPhase,
+    BrowserEvent,
+    BrowserPhase,
+    CaptureEvent,
+    CapturePhase,
+    CredentialAction,
+    CredentialEvent,
+    DiagnosticStage,
+    DriverFailureEvent,
+    EventContext,
+    EventOutcome,
+    EventScope,
+    JournalError,
+    JournalQuery,
+    JournalValidationError,
+    OwnershipEvent,
+    OwnershipKind,
+    QueryScope,
+    RequestEvent,
+    RequestPhase,
+    RetentionEvent,
+    RetentionPolicy,
+    SanitizedCause,
+    SQLiteJournal,
+    StateDomain,
+    StateTransition,
+    StateValue,
+    TakeoverEvent,
+    TakeoverPhase,
+    WarningEvent,
+    WarningKind,
+)
+
+BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
+TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
+WORKSPACE_ID = "workspace-33333333-3333-4333-8333-333333333333"
+NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+class JournalContractTests(unittest.TestCase):
+    def test_default_clock_writes_utc_timestamps(self) -> None:
+        event = RequestEvent(
+            context=EventContext(
+                broker_instance_id=BROKER_ID,
+                trace_id=TRACE_ID,
+                scope=EventScope.workspace(WORKSPACE_ID),
+            ),
+            phase=RequestPhase.ACCEPTED,
+            operation="page.snapshot",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(Path(temporary) / "journal")
+            committed = journal.append(event)
+            journal.close()
+
+        self.assertEqual(UTC, committed.timestamp.tzinfo)
+
+    def test_committed_event_survives_reopen_with_a_monotonic_sequence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            event = RequestEvent(
+                context=EventContext(
+                    broker_instance_id=BROKER_ID,
+                    trace_id=TRACE_ID,
+                    scope=EventScope.workspace(WORKSPACE_ID),
+                    browser_generation=4,
+                ),
+                phase=RequestPhase.TERMINAL,
+                operation="page.snapshot",
+                outcome=EventOutcome.SUCCEEDED,
+                queue_duration_us=1200,
+                execution_duration_us=3400,
+            )
+
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            first = journal.append(event)
+            journal.close()
+
+            reopened = SQLiteJournal.open(directory, clock=lambda: NOW)
+            second = reopened.append(event)
+            page = reopened.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=10)
+            )
+            reopened.close()
+
+            self.assertEqual((1, 2), (first.sequence, second.sequence))
+            self.assertEqual((2, 1), tuple(item.sequence for item in page.records))
+            self.assertEqual(NOW, page.records[0].timestamp)
+            self.assertEqual(event, page.records[0].event)
+
+    def test_journal_rejects_untyped_or_undeclared_event_data(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        driver_failure = DriverFailureEvent(
+            context=context,
+            operation="page.snapshot",
+            stage=DiagnosticStage.SNAPSHOT_CAPTURE,
+            cause=SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(Path(temporary) / "journal", clock=lambda: NOW)
+            committed = journal.append(driver_failure)
+
+            prohibited = (
+                {"message": "raw exception"},
+                RuntimeError("raw exception"),
+                "raw exception",
+            )
+            for value in prohibited:
+                with (
+                    self.subTest(value=type(value).__name__),
+                    self.assertRaises(JournalValidationError),
+                ):
+                    journal.append(value)  # type: ignore[arg-type]
+            journal.close()
+
+        self.assertEqual(driver_failure, committed.event)
+        with self.assertRaises(JournalValidationError):
+            DriverFailureEvent(
+                context=context,
+                operation="https://secret.example/path",
+                stage=DiagnosticStage.SNAPSHOT_CAPTURE,
+                cause=SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+            )
+        with self.assertRaises(JournalValidationError):
+            DriverFailureEvent(
+                context=context,
+                operation="page.snapshot",
+                stage=DiagnosticStage.SNAPSHOT_CAPTURE,
+                cause="engine exploded at https://secret.example",  # type: ignore[arg-type]
+            )
+        with self.assertRaises(TypeError):
+            RequestEvent(
+                context=context,
+                phase=RequestPhase.ACCEPTED,
+                operation="page.snapshot",
+                arguments={"url": "https://secret.example"},  # type: ignore[call-arg]
+            )
+
+    def test_integer_fields_reject_values_outside_sqlite_bounds(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        too_large = MAX_SQLITE_INTEGER + 1
+        invalid_constructors = (
+            lambda: EventContext(
+                broker_instance_id=BROKER_ID,
+                scope=EventScope.system(),
+                browser_generation=too_large,
+            ),
+            lambda: RequestEvent(
+                context=context,
+                phase=RequestPhase.TERMINAL,
+                operation="page.snapshot",
+                outcome=EventOutcome.SUCCEEDED,
+                queue_duration_us=too_large,
+            ),
+            lambda: RetentionEvent(
+                EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system()),
+                pruned_records=too_large,
+            ),
+            lambda: JournalQuery(before_sequence=too_large),
+        )
+        for constructor in invalid_constructors:
+            with (
+                self.subTest(constructor=constructor),
+                self.assertRaises(JournalValidationError),
+            ):
+                constructor()
+
+    def test_prohibited_runtime_data_has_no_valid_event_field(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        prohibited = {
+            "credential": "credential-secret-01",
+            "verifier": "verifier-secret-02",
+            "cookies": "cookie-secret-03",
+            "profile": "profile-secret-04",
+            "arguments": "argument-secret-05",
+            "result": "result-secret-06",
+            "page_data": "page-secret-07",
+            "url": "https://secret-08.example/path",
+            "ref": "@secret-ref-09",
+            "screenshot": "screenshot-secret-10",
+            "download": "download-secret-11",
+            "exception": "exception-secret-12",
+        }
+        for field, value in prohibited.items():
+            with self.subTest(field=field), self.assertRaises(TypeError):
+                RequestEvent(
+                    context=context,
+                    phase=RequestPhase.ACCEPTED,
+                    operation="page.snapshot",
+                    **{field: value},  # pyright: ignore[reportArgumentType]
+                )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            journal.append(
+                RequestEvent(
+                    context=context,
+                    phase=RequestPhase.ACCEPTED,
+                    operation="page.snapshot",
+                )
+            )
+            stored = b"".join(path.read_bytes() for path in directory.iterdir())
+            journal.close()
+
+        for value in prohibited.values():
+            with self.subTest(value=value):
+                self.assertNotIn(value.encode(), stored)
+
+    def test_closed_event_kinds_round_trip_and_queries_enforce_scope(self) -> None:
+        system = EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system())
+        workspace = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+            browser_generation=7,
+        )
+        administrator = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.administrator(),
+        )
+        events = (
+            BrokerEvent(system, BrokerPhase.STARTED),
+            BrowserEvent(system, BrowserPhase.RECOVERED),
+            TakeoverEvent(workspace, TakeoverPhase.STARTED),
+            OwnershipEvent(workspace, OwnershipKind.TAB_OPENED),
+            CredentialEvent(
+                administrator, CredentialAction.ROTATED, EventOutcome.SUCCEEDED
+            ),
+            WarningEvent(workspace, WarningKind.OUTPUT_TRUNCATED),
+            DriverFailureEvent(
+                workspace,
+                "page.snapshot",
+                DiagnosticStage.PARSING,
+                SanitizedCause.INVALID_LINE_SHAPE,
+            ),
+            RetentionEvent(system, pruned_records=4),
+            CaptureEvent(
+                administrator,
+                CapturePhase.ARMED,
+                operation="page.snapshot",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(Path(temporary) / "journal", clock=lambda: NOW)
+            for event in events:
+                journal.append(event)
+            all_records = journal.query(
+                QueryScope.administrator(), JournalQuery(limit=20)
+            ).records
+            workspace_records = journal.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=20)
+            ).records
+            filtered_records = journal.query(
+                QueryScope.administrator(WORKSPACE_ID), JournalQuery(limit=20)
+            ).records
+            journal.close()
+
+        self.assertEqual(
+            tuple(reversed(events)), tuple(item.event for item in all_records)
+        )
+        expected_workspace = tuple(
+            reversed(
+                tuple(
+                    event for event in events if event.context.scope == workspace.scope
+                )
+            )
+        )
+        self.assertEqual(
+            expected_workspace, tuple(item.event for item in workspace_records)
+        )
+        self.assertEqual(workspace_records, filtered_records)
+
+    def test_workspace_query_never_returns_another_workspace(self) -> None:
+        other_workspace_id = "workspace-44444444-4444-4444-8444-444444444444"
+        events = (
+            RequestEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    trace_id=TRACE_ID,
+                    scope=EventScope.workspace(WORKSPACE_ID),
+                ),
+                RequestPhase.ACCEPTED,
+                "page.snapshot",
+            ),
+            RequestEvent(
+                EventContext(
+                    broker_instance_id=BROKER_ID,
+                    trace_id=TRACE_ID,
+                    scope=EventScope.workspace(other_workspace_id),
+                ),
+                RequestPhase.ACCEPTED,
+                "page.snapshot",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(Path(temporary) / "journal", clock=lambda: NOW)
+            for event in events:
+                journal.append(event)
+            page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
+            records = page.records
+            journal.close()
+
+        self.assertEqual((events[0],), tuple(record.event for record in records))
+        self.assertEqual(
+            (1, 1),
+            (
+                page.retained_range.oldest_sequence,
+                page.retained_range.newest_sequence,
+            ),
+        )
+
+    def test_query_filters_combine_and_use_stable_sequence_cursors(self) -> None:
+        now = [NOW]
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            trace_id=TRACE_ID,
+            scope=EventScope.workspace(WORKSPACE_ID),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(
+                Path(temporary) / "journal", clock=lambda: now[0]
+            )
+            journal.append(
+                RequestEvent(
+                    context=context,
+                    phase=RequestPhase.TERMINAL,
+                    operation="page.snapshot",
+                    outcome=EventOutcome.SUCCEEDED,
+                    execution_duration_us=1,
+                )
+            )
+            now[0] += timedelta(seconds=1)
+            failed = journal.append(
+                RequestEvent(
+                    context=context,
+                    phase=RequestPhase.TERMINAL,
+                    operation="page.snapshot",
+                    outcome=EventOutcome.FAILED,
+                    queue_duration_us=2,
+                    execution_duration_us=3,
+                )
+            )
+            now[0] += timedelta(seconds=1)
+            journal.append(
+                RequestEvent(
+                    context=context,
+                    phase=RequestPhase.TERMINAL,
+                    operation="page.read",
+                    outcome=EventOutcome.FAILED,
+                )
+            )
+            page = journal.query(
+                QueryScope.workspace(WORKSPACE_ID),
+                JournalQuery(
+                    before_sequence=failed.sequence + 1,
+                    since=NOW + timedelta(milliseconds=500),
+                    operation="page.snapshot",
+                    failed_only=True,
+                    trace_id=TRACE_ID,
+                ),
+            )
+            journal.close()
+
+        self.assertEqual((failed,), page.records)
+
+    def test_event_vocabulary_covers_the_settled_operational_history(self) -> None:
+        self.assertEqual(
+            {"started", "clean_stopped", "journal_failed"},
+            {item.value for item in BrokerPhase},
+        )
+        self.assertEqual(
+            {
+                "starting",
+                "started",
+                "stopping",
+                "stopped",
+                "failed",
+                "recovery_started",
+                "recovered",
+            },
+            {item.value for item in BrowserPhase},
+        )
+        self.assertEqual(
+            {"started", "released"}, {item.value for item in TakeoverPhase}
+        )
+        self.assertEqual(
+            {
+                "workspace_created",
+                "workspace_closed",
+                "tab_opened",
+                "tab_selected",
+                "tab_closed",
+                "tab_claimed",
+            },
+            {item.value for item in OwnershipKind},
+        )
+        self.assertEqual(
+            {"created", "rotated", "closed"},
+            {item.value for item in CredentialAction},
+        )
+        self.assertEqual(
+            {"popup_limit", "output_bound", "output_truncated"},
+            {item.value for item in WarningKind},
+        )
+        self.assertEqual(
+            {"armed", "stopped", "completed", "expired", "purged", "failed"},
+            {item.value for item in CapturePhase},
+        )
+
+        recovered = BrowserEvent(
+            EventContext(broker_instance_id=BROKER_ID, scope=EventScope.system()),
+            BrowserPhase.RECOVERED,
+        )
+        self.assertEqual(
+            StateTransition(
+                StateDomain.BROWSER, StateValue.RECOVERING, StateValue.RUNNING
+            ),
+            recovered.transition,
+        )
+
+    def test_retention_prunes_oldest_complete_records_by_age_and_size(self) -> None:
+        event = RequestEvent(
+            context=EventContext(
+                broker_instance_id=BROKER_ID,
+                trace_id=TRACE_ID,
+                scope=EventScope.workspace(WORKSPACE_ID),
+            ),
+            phase=RequestPhase.ACCEPTED,
+            operation="page.snapshot",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            now = [NOW]
+            age_journal = SQLiteJournal.open(
+                Path(temporary) / "age",
+                clock=lambda: now[0],
+                retention=RetentionPolicy(max_age=timedelta(days=30), max_bytes=10_000),
+            )
+            age_journal.append(event)
+            now[0] += timedelta(days=31)
+            age_journal.append(event)
+            age_page = age_journal.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=10)
+            )
+            age_health = age_journal.health()
+            age_journal.close()
+
+            size_journal = SQLiteJournal.open(
+                Path(temporary) / "size",
+                clock=lambda: NOW,
+                retention=RetentionPolicy(max_age=timedelta(days=30), max_bytes=300),
+            )
+            for _ in range(3):
+                size_journal.append(event)
+            size_page = size_journal.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=10)
+            )
+            size_health = size_journal.health()
+            size_journal.close()
+
+        self.assertEqual((2,), tuple(item.sequence for item in age_page.records))
+        self.assertEqual(
+            (2, 2),
+            (
+                age_health.retained_range.oldest_sequence,
+                age_health.retained_range.newest_sequence,
+            ),
+        )
+        self.assertTrue(age_health.pruning_occurred)
+        self.assertEqual((3,), tuple(item.sequence for item in size_page.records))
+        self.assertLessEqual(size_health.approximate_size_bytes, 300)
+        self.assertTrue(size_health.pruning_occurred)
+
+    def test_failure_adapter_fails_open_append_commit_and_query_deterministically(
+        self,
+    ) -> None:
+        event = RequestEvent(
+            context=EventContext(
+                broker_instance_id=BROKER_ID,
+                trace_id=TRACE_ID,
+                scope=EventScope.workspace(WORKSPACE_ID),
+            ),
+            phase=RequestPhase.ACCEPTED,
+            operation="page.snapshot",
+        )
+        with self.assertRaisesRegex(JournalError, "open"):
+            _FailureInjectionJournal.open(FailurePlan(open_on=frozenset({1})))
+
+        append_failure = _FailureInjectionJournal.open(
+            FailurePlan(append_on=frozenset({2})), clock=lambda: NOW
+        )
+        self.assertEqual(1, append_failure.append(event).sequence)
+        with self.assertRaisesRegex(JournalError, "append"):
+            append_failure.append(event)
+        self.assertEqual(
+            (1,),
+            tuple(
+                item.sequence
+                for item in append_failure.query(
+                    QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+                ).records
+            ),
+        )
+
+        commit_failure = _FailureInjectionJournal.open(
+            FailurePlan(commit_on=frozenset({1})), clock=lambda: NOW
+        )
+        with self.assertRaisesRegex(JournalError, "commit"):
+            commit_failure.append(event)
+        self.assertEqual(
+            (),
+            commit_failure.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+            ).records,
+        )
+
+        query_failure = _FailureInjectionJournal.open(
+            FailurePlan(query_on=frozenset({1})), clock=lambda: NOW
+        )
+        with self.assertRaisesRegex(JournalError, "query"):
+            query_failure.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
+        self.assertEqual(
+            (),
+            query_failure.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+            ).records,
+        )
+
+    def test_storage_is_private_and_unsafe_paths_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+
+            paths = (
+                directory,
+                directory / "operational-journal.sqlite3",
+                directory / "operational-journal.sqlite3-wal",
+                directory / "operational-journal.sqlite3-shm",
+            )
+            self.assertEqual(0o700, stat.S_IMODE(paths[0].lstat().st_mode))
+            for path in paths[1:]:
+                with self.subTest(path=path.name):
+                    self.assertTrue(path.exists())
+                    self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
+            journal.close()
+
+            directory.chmod(0o755)
+            with self.assertRaises(JournalError):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+            self.assertEqual(0o755, stat.S_IMODE(directory.lstat().st_mode))
+
+            directory.chmod(0o700)
+            database = directory / "operational-journal.sqlite3"
+            database.chmod(0o644)
+            with self.assertRaises(JournalError):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+            database.chmod(0o600)
+
+            unsafe_wal = directory / "operational-journal.sqlite3-wal"
+            unsafe_wal.write_bytes(b"unsafe")
+            unsafe_wal.chmod(0o644)
+            with self.assertRaises(JournalError):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+            unsafe_wal.unlink()
+
+            with (
+                mock.patch(
+                    "live_web.journal.os.geteuid", return_value=os.geteuid() + 1
+                ),
+                self.assertRaises(JournalError),
+            ):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+
+            database.unlink()
+            target = root / "target.sqlite3"
+            target.write_bytes(b"not a database")
+            database.symlink_to(target)
+            with self.assertRaises(JournalError):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+
+    def test_corruption_and_unsupported_schema_fail_before_use(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            unsupported = root / "unsupported"
+            journal = SQLiteJournal.open(unsupported, clock=lambda: NOW)
+            journal.close()
+            database = unsupported / "operational-journal.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute("UPDATE journal_metadata SET schema_version = 99")
+            connection.commit()
+            connection.close()
+            with self.assertRaisesRegex(JournalError, "schema version"):
+                SQLiteJournal.open(unsupported, clock=lambda: NOW)
+
+            malformed = root / "malformed"
+            malformed.mkdir(mode=0o700)
+            malformed_database = malformed / "operational-journal.sqlite3"
+            malformed_database.write_bytes(b"")
+            malformed_database.chmod(0o600)
+            with self.assertRaisesRegex(JournalError, "schema"):
+                SQLiteJournal.open(malformed, clock=lambda: NOW)
+
+            corrupt = root / "corrupt"
+            corrupt.mkdir(mode=0o700)
+            corrupt_database = corrupt / "operational-journal.sqlite3"
+            corrupt_database.write_bytes(b"SQLite format 3\x00" + b"broken" * 20)
+            corrupt_database.chmod(0o600)
+            with self.assertRaises(JournalError):
+                SQLiteJournal.open(corrupt, clock=lambda: NOW)
+
+    def test_records_are_immutable_and_malformed_rows_fail_on_open(self) -> None:
+        event = RequestEvent(
+            context=EventContext(
+                broker_instance_id=BROKER_ID,
+                trace_id=TRACE_ID,
+                scope=EventScope.workspace(WORKSPACE_ID),
+            ),
+            phase=RequestPhase.ACCEPTED,
+            operation="page.snapshot",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            journal.append(event)
+            journal.close()
+            database = directory / "operational-journal.sqlite3"
+
+            connection = sqlite3.connect(database)
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "immutable"):
+                connection.execute(
+                    "UPDATE journal_events SET event_type = 'request.queued'"
+                )
+            connection.rollback()
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(JournalError, "schema"):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+
+            malformed_directory = Path(temporary) / "malformed-row"
+            journal = SQLiteJournal.open(malformed_directory, clock=lambda: NOW)
+            journal.append(event)
+            journal.close()
+            malformed_database = malformed_directory / "operational-journal.sqlite3"
+            connection = sqlite3.connect(malformed_database)
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            connection.execute("UPDATE journal_events SET event_type = 'unknown'")
+            connection.execute(
+                """
+                CREATE TRIGGER journal_events_immutable
+                BEFORE UPDATE ON journal_events
+                BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END
+                """
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(JournalError, "malformed"):
+                SQLiteJournal.open(malformed_directory, clock=lambda: NOW)
+
+    def test_sqlite_uses_wal_and_full_synchronous_durability(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            journal.close()
+
+            connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+            journal_mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+            synchronous = connection.execute("PRAGMA synchronous").fetchone()[0]
+            connection.close()
+
+        self.assertEqual("wal", journal_mode)
+        self.assertEqual(2, synchronous)
+
+
+if __name__ == "__main__":
+    unittest.main()

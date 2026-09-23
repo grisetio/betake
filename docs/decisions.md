@@ -80,7 +80,9 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Pi uses the same public client contract instead of a second control plane.
 - Workspace creation, rotation, and closure remain single requests. Rotation returns the replacement credential once and immediately invalidates the old credential.
 - V1 does not implement prepare-and-confirm nonces. Reevaluate confirmation only when an independent authority, rather than the initiating agent, makes the second decision.
-- Durable audit projections, destructive identity reset, advanced recovery controls, and cookie administration are post-v1 candidates.
+- Durable sanitized operational history is part of v1. The broker uses a typed SQLite journal with WAL and full synchronous durability. Records are immutable, exclude caller and page data, and remain for 30 days or 100 MiB. The journal and its sidecars are private runtime data.
+- Journal storage must validate before the broker serves work. Unsafe storage or a journal write failure stops browser work rather than leaving an unrecorded gap.
+- Destructive identity reset, advanced recovery controls, and cookie administration are post-v1 candidates.
 - A hostile process with unrestricted access as the same macOS user remains outside the threat model.
 
 ## Protocol and recovery
@@ -90,7 +92,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Keep requests, typed terminal results, bounded output, stable errors, and request-ID deduplication.
 - Browser-dependent operations return `not_running` without invoking the page driver unless browser state is running. Request status and workspace credential administration remain available while stopped.
 - Never silently replay an action after visible input may have started. Return `unknown_outcome` when the result cannot be known safely.
-- General cancellation, event delivery, durable replay, and global request history are deferred.
+- General cancellation, event delivery, and durable replay are deferred. The v1 journal retains sanitized operational history but does not replay requests or reconstruct broker state.
 - The existing event connection role is reserved. V1 MVP has no event subscriptions.
 - Make at most one automatic browser recovery attempt during each browser lifetime started by an administrator. Reuse the same profile and identity, but create fresh workspace tabs and invalidate every old ref. Do not preserve or replay live tabs, failed requests, or in-flight work across a crash. Failed recovery leaves the browser in `failed` until an administrator explicitly starts it again.
 - One broker authority record and Firefox's native profile lock protect the profile. A live, foreign, malformed, or otherwise unsafe lock returns `profile_in_use`. The broker may reclaim its own valid stale authority record, but it never removes a Firefox lock or adopts a browser started by another process.
@@ -104,7 +106,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Target results are evidence, not universal release promises. A target blocks release only when it is required for the MVP and a controlled comparison identifies a regression in the shipped stack.
 - Ship and inspect the Python wheel. `nix-hosts` owns managed installation and deployment wiring.
 - Homebrew packaging, broad repeated lifecycle matrices, recurring multi-target gates, and exhaustive hand-maintained traceability matrices are deferred.
-- Keep runtime profiles, credentials, sockets, journals, browser artifacts, screenshots, downloads, and captured page data outside Git and release artifacts.
+- Keep runtime profiles, credentials, sockets, journal databases and sidecars, browser artifacts, screenshots, downloads, and captured page data outside Git and release artifacts.
 
 ## Post-v1 reevaluation
 

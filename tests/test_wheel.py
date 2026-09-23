@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import fnmatch
 import os
 import subprocess
 import sys
@@ -121,6 +122,25 @@ class WheelContractTests(unittest.TestCase):
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
         self.assertEqual("152.0.4-beta.30", self.wheel.pinned_browser_build())
+
+    def test_wheel_contains_no_journal_runtime_artifacts(self) -> None:
+        patterns = ("*.db", "*.sqlite", "*.sqlite3", "*-wal", "*-shm", "*-journal")
+        for member in self.wheel.packaged_files:
+            with self.subTest(member=member):
+                self.assertFalse(
+                    any(
+                        fnmatch.fnmatch(Path(member).name, pattern)
+                        for pattern in patterns
+                    )
+                )
+                payload = self.wheel.read(member)
+                self.assertNotIn(b"SQLite format 3\x00", payload)
+                self.assertFalse(
+                    payload.startswith((b"\x37\x7f\x06\x82", b"\x37\x7f\x06\x83"))
+                )
+                self.assertFalse(
+                    payload.startswith(b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7")
+                )
 
     def test_wheel_contains_only_source_distribution_metadata_and_attribution(
         self,

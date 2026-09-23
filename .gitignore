@@ -14,3 +14,11 @@ devenv.local.yaml
 # Python
 .venv/
 __pycache__/
+
+# SQLite and journal runtime data
+*.db
+*.sqlite
+*.sqlite3
+*-wal
+*-shm
+*-journal

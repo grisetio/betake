@@ -792,7 +792,9 @@ class Broker:
                 await self._capture_retention_changed.wait()
                 continue
 
-            deadline = self._clock.time() + delay
+            # Recheck wall time periodically so a forward clock change cannot
+            # leave an idle artifact on its old elapsed-time schedule.
+            deadline = self._clock.time() + min(delay, 60)
             changed = asyncio.create_task(self._capture_retention_changed.wait())
             timer = asyncio.create_task(self._clock.sleep_until(deadline))
             try:
@@ -839,10 +841,18 @@ class Broker:
             ):
 
                 async def snapshot_fallback() -> tuple[DriverPageSnapshot, str]:
+                    if self._takeover_active:
+                        raise ProtocolError(
+                            BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
+                        )
                     async with self._browser_request_turn(command):
                         _, tab = await self._workspace_tab(
                             credential, arguments.get("tab_id")
                         )
+                        if self._takeover_active:
+                            raise ProtocolError(
+                                BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
+                            )
                         return await self._driver.snapshot(
                             tab.tab_id, interactive_only=False
                         ), tab.tab_id

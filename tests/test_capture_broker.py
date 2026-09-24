@@ -93,6 +93,12 @@ class _BlockingTitleDriver(FakeDriver):
         return await super().get_title(tab_id)
 
 
+class _BlockingFailingTitleDriver(_BlockingTitleDriver):
+    async def get_title(self, tab_id: str) -> str:
+        await super().get_title(tab_id)
+        raise RuntimeError("private failure text")
+
+
 class CaptureBrokerTests(unittest.TestCase):
     credential = "e5" * 32
     request_number = 0
@@ -293,6 +299,59 @@ class CaptureBrokerTests(unittest.TestCase):
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
                 self.assertFalse(status["result"]["active"])  # type: ignore[index]
                 self.assertEqual(1, len(list((root / "capture").iterdir())))
+
+    def test_fallback_does_not_read_browser_during_takeover(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _BlockingFailingTitleDriver()
+            with RunningBroker(
+                self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
+            ):
+                socket = root / "broker.sock"
+                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
+                self.assertEqual(
+                    "succeeded",
+                    self.request(
+                        socket,
+                        admin,
+                        "admin.diagnostics.capture.start",
+                        {
+                            "operation": "page.get_title",
+                            "duration_ms": 60000,
+                            "next_failure": True,
+                        },
+                    )["status"],
+                )
+                with open_command_request(
+                    socket,
+                    self.credential,
+                    request_id="capture-during-takeover",
+                    operation="page.get_title",
+                    arguments={},
+                ) as failed_request:
+                    self.assertEqual(
+                        "accepted", receive_message(failed_request)["type"]
+                    )
+                    self.assertTrue(driver.title_entered.wait(2))
+                    self.assertEqual(
+                        "succeeded",
+                        self.request(socket, admin, "admin.takeover.begin")["status"],
+                    )
+                    driver.title_gate.set()
+                    failed_request.settimeout(2)
+                    terminal = receive_message(failed_request)
+                    self.assertEqual("failed", terminal["status"])
+                    self.assertEqual(
+                        "browser_crashed",
+                        terminal["error"]["code"],  # type: ignore[index]
+                    )
+                self.assertEqual([], driver.snapshot_calls)
+                self.assertEqual([], list((root / "capture").iterdir()))
+                status = self.request(socket, admin, "admin.diagnostics.capture.status")
+                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                export = self.request(socket, admin, "admin.logs.export")
+                self.assertIn("capture.failed", str(export))
+                self.assertNotIn("private failure text", str(export))
 
     def test_fallback_snapshot_cannot_outlive_execution_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -607,6 +666,28 @@ class CaptureBrokerTests(unittest.TestCase):
                 ).result(2)
                 self.assert_artifact_removed(artifact)
 
+    def test_forward_wall_clock_jump_expires_idle_artifact_at_next_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            created_at = datetime(2026, 1, 1, tzinfo=UTC)
+            capture_path = root / "capture"
+            artifact_id = CaptureStore.open(
+                capture_path, wall_clock=lambda: created_at
+            ).write(b"private artifact")
+            wall_now = [created_at]
+            elapsed = _ManualClock()
+            next_check = elapsed.watch(60)
+            with RunningBroker(
+                self.broker(root, FakeDriver(), lambda: wall_now[0], clock=elapsed)
+            ) as running:
+                self.assertTrue(next_check.wait(2))
+                artifact = capture_path / artifact_id
+                wall_now[0] = created_at + timedelta(days=1)
+                asyncio.run_coroutine_threadsafe(
+                    elapsed.advance_to(60), running.loop
+                ).result(2)
+                self.assert_artifact_removed(artifact)
+
     def test_startup_schedules_existing_artifact_expiry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -616,7 +697,7 @@ class CaptureBrokerTests(unittest.TestCase):
             artifact_id = store.write(b"existing private artifact")
             wall_now = [created_at + timedelta(hours=23)]
             elapsed = _ManualClock()
-            expiry_wait = elapsed.watch(60 * 60)
+            expiry_wait = elapsed.watch(60)
 
             with RunningBroker(
                 self.broker(
@@ -650,7 +731,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 b"existing private artifact"
             )
             elapsed = _ManualClock()
-            expiry_wait = elapsed.watch(24 * 60 * 60)
+            expiry_wait = elapsed.watch(60)
             broker = self.broker(
                 root,
                 FakeDriver(),

@@ -23,6 +23,7 @@ DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
 MAX_EVENT_BYTES: Final[int] = 4_096
 MAX_SQLITE_INTEGER: Final[int] = (1 << 63) - 1
+UNRECOGNIZED_OPERATION: Final[str] = "<unrecognized>"
 
 
 class JournalError(RuntimeError):
@@ -345,12 +346,12 @@ class RequestEvent:
             raise JournalValidationError("request events require a trace ID")
         if type(self.phase) is not RequestPhase:
             raise JournalValidationError("request phase must be a declared value")
-        if (
-            not isinstance(self.operation, str)
-            or command_for_operation(self.operation) is None
+        if not isinstance(self.operation, str) or (
+            self.operation != UNRECOGNIZED_OPERATION
+            and command_for_operation(self.operation) is None
         ):
             raise JournalValidationError(
-                "operation must be declared by the command registry"
+                "operation must be declared or use the sanitized unknown value"
             )
         if self.outcome is not None and type(self.outcome) is not EventOutcome:
             raise JournalValidationError("outcome must be a declared value")
@@ -1246,14 +1247,14 @@ class SQLiteJournal:
     @staticmethod
     def _create_schema(connection: sqlite3.Connection) -> None:
         connection.executescript(
-            """
+            f"""
             BEGIN IMMEDIATE;
             CREATE TABLE journal_metadata (
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                 schema_version INTEGER NOT NULL,
                 pruning_occurred INTEGER NOT NULL CHECK (pruning_occurred IN (0, 1))
             );
-            INSERT INTO journal_metadata VALUES (1, 2, 0);
+            INSERT INTO journal_metadata VALUES (1, {SCHEMA_VERSION}, 0);
             CREATE TABLE journal_events (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 timestamp_us INTEGER NOT NULL,

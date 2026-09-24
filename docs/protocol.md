@@ -26,7 +26,7 @@ The receiver rejects a frame that is any of:
 - a message that is not a JSON object
 - a declared payload length above the 64 MiB limit, rejected before the body is read
 
-On rejection the connection sends one typed error frame and closes. The connection-level code is `protocol_violation`, which is deliberately not one of the stable operation error codes:
+When the receiver rejects one of these malformed frames, it sends one typed error frame and closes. The connection-level code is `protocol_violation`, which is deliberately not one of the stable operation error codes:
 
 ```json
 {"type":"error","error":{"code":"protocol_violation","detail":"invalid_utf8: payload is not valid UTF-8"}}
@@ -105,7 +105,7 @@ While the journal is healthy, `broker_state` is `running`. A journal write or qu
 
 Browser-dependent workspace and administrator operations require `running`. Otherwise they return `not_running` without invoking a page driver operation. `request.status`, administrator status, and workspace credential administration remain available while stopped. Stop and automatic recovery first reject new browser-dependent work, then wait for active browser requests to leave the driver before clearing state. An observation that spans the transition fails with `browser_state_changed` and does not publish refs from the old context. A successful stop closes the driver context, invalidates refs, and removes all tab records. Workspace principals and credentials remain. A later successful start creates one fresh blank owned tab for every open workspace. If the driver starts or recovery replaces its context but tab-state initialization or workspace tab seeding fails, the broker clears the partial tab and ref state and closes that context before allowing another start from `failed`. If driver recovery itself fails, the broker does not close the context because it cannot know that replacement succeeded.
 
-The production broker validates and opens its operational journal before binding the socket. A journal failure latches `journal_failed`. The broker rejects queued and new browser or authority-changing work with the stable `journal_failed` code, suppresses automatic recovery, waits for active driver calls, and closes the browser. An action whose outcome is already known keeps that outcome. An action with no safe known outcome returns `unknown_outcome`. Only `admin.status`, `admin.broker.shutdown`, `logs`, and `logs export` remain available until restart. Repairing storage does not clear the latch in the running process.
+The production broker validates and opens its operational journal before binding the socket. A journal failure latches `journal_failed`. The broker rejects all queued and new requests except `admin.status`, `admin.broker.shutdown`, `logs`, and `logs export`. This also blocks `request.status` and every other browser or authority-changing operation. The broker suppresses automatic recovery, wakes workspace requests parked for takeover, waits for active driver calls, and closes the browser. An action whose outcome is already known keeps that outcome. An action with no safe known outcome returns `unknown_outcome`. The four listed operations remain available until restart. Repairing storage does not clear the latch in the running process.
 
 `admin.workspace.create` returns a broker-generated principal, workspace ID, and random 256-bit credential. `admin.workspace.rotate` preserves the principal and workspace ID but returns a new random 256-bit credential. Both results use this shape:
 
@@ -138,9 +138,11 @@ After `welcome`, a command connection submits exactly one request. The shipped C
 }
 ```
 
-`request_id` is a non-empty opaque string whose UTF-8 encoding is at most 4,096 bytes. The limit guarantees that the broker can return a correlated terminal result within the frame limit. Clients must generate enough randomness to avoid collisions. `operation` names a registry operation. `arguments` is an object containing JSON values with the types declared by that operation. Clients do not send shell text or CLI argument arrays.
+`request_id` is a non-empty opaque string whose UTF-8 encoding is at most 4,096 bytes. The limit guarantees that the broker can return a correlated terminal result within the frame limit. Clients must generate enough randomness to avoid collisions. `operation` is a non-empty operation name; clients should use names from the registry. `arguments` is an object. For a known operation, its JSON values use the types declared by that operation. Clients do not send shell text or CLI argument arrays.
 
-The broker validates the request envelope before accepting it. For a recognized operation allowed by the authenticated authority, it also validates the arguments against the registry. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
+The broker validates the request envelope before accepting it. For a recognized operation allowed by the authenticated authority, it also validates the arguments against the registry. A well-formed request with an unknown or unavailable operation is still accepted, then fails with `unsupported_operation`. A malformed request gets a `protocol_violation` error whose detail starts with `invalid_request`; the broker then closes the connection without sending `accepted`.
+
+Before sending an `accepted` frame, if the broker cannot append the request's `accepted` or `queued` journal record, it sends an `error` frame with code `journal_failed` and closes without sending `accepted` or a terminal result. The request never executes. This is the pre-acceptance admission error for a command request; errors for accepted operations arrive in failed terminal results.
 
 For a valid request, the broker confirms ownership before execution:
 
@@ -176,11 +178,11 @@ After the client has sent a request, transport diagnostics include its request I
 
 ## Operational logs
 
-The broker records start and clean stop plus the accepted, queued, execution-started, and terminal phases of each accepted request. Request records use broker-generated trace IDs. They contain the operation, authenticated scope, browser generation, queue and execution durations, terminal outcome, and stable error code when present. They never contain request arguments, response content, public error detail, credentials, or caller request IDs.
+The broker records start and clean stop. For each accepted request, it records acceptance, queueing, and the terminal outcome. It records execution-started when the operation begins work. An accepted operation outside the negotiated registry is recorded with operation `"<unrecognized>"`; the broker never stores its submitted name. Request records use broker-generated trace IDs. They contain the operation, authenticated scope, browser generation, queue and execution durations, terminal outcome, and stable error code when present. They never contain request arguments, response content, public error detail, credentials, or caller request IDs.
 
-`logs` returns the authenticated workspace's records newest first. `--failed`, `--since DURATION`, and `--operation OPERATION` combine as filters. `--before SEQUENCE` requests records with smaller stable sequence numbers. The default page contains at most 100 records, and `--full` raises that page limit to 1,000. A non-final page returns `next_before` and a valid continuation command. Plain output prints sequence, UTC timestamp, event type, operation, outcome, and error code as tab-separated fields. `--json` uses the normal JSON result envelope.
+`logs` returns the authenticated workspace's records newest first. `--failed`, `--since DURATION`, and `--operation OPERATION` combine as filters. `--before SEQUENCE` requests records with smaller stable sequence numbers. Sequence values are broker-global so the cursor stays stable across pages. A gap can reveal how many hidden journal records fell between visible sequence values, but it does not reveal their scope or contents. Workspace scope is applied before filtering and pagination, and results contain no record fields from another workspace. The default page contains at most 100 records, and `--full` raises that page limit to 1,000. A non-final page returns `next_before` and a valid continuation command. Plain output prints sequence, UTC timestamp, event type, operation, outcome, and error code as tab-separated fields. `--json` uses the normal JSON result envelope.
 
-`logs export` applies the same filters and emits one complete compact JSON object per line. The default output bound is 16,384 UTF-8 bytes. `--full` raises it to 16 MiB. The broker stops only between records and returns `next_before` plus a continuation command when more records remain. Exported records contain only the typed sanitized journal fields. Workspace scope applies before filtering and pagination, so one workspace cannot infer another workspace's records, sequence range, trace IDs, timings, or ownership history.
+`logs export` applies the same filters and emits one complete compact JSON object per line. The default output bound is 16,384 UTF-8 bytes. `--full` raises it to 16 MiB. The broker stops only between records and returns `next_before` plus a continuation command when more records remain. Exported records contain only the typed sanitized journal fields. A positive `--since` value whose duration or cutoff is outside the representable time range, or a `--before` value above SQLite's signed 64-bit integer range, is treated as if that filter were omitted. These values do not fail the journal or trigger browser recovery.
 
 ## Snapshot output
 
@@ -292,7 +294,7 @@ These codes are stable across v1.x and every one has a retained fixture:
 | `profile_in_use` | Another process owns the profile, or a native or broker authority lock cannot be classified safely. |
 | `import_recovery_required` | Cookie-import rollback could not be verified. |
 
-Operation errors are delivered in a failed terminal result. The error fixtures also pin the typed connection-error shape `{"type":"error","error":{"code":...,"detail":...}}`.
+Errors for accepted operations are delivered in a failed terminal result. A `journal_failed` admission error may appear in a pre-acceptance connection error frame as described under Command request lifecycle. The error fixtures pin the typed connection-error shape `{"type":"error","error":{"code":...,"detail":...}}`.
 
 ## Fixtures
 

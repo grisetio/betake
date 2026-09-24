@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import shlex
 import tempfile
@@ -229,6 +230,19 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "workspace-two-title",
                     "page.get_title",
                 )
+                for index in range(26):
+                    self.request(
+                        root / "broker.sock",
+                        self.credential,
+                        f"workspace-one-page-{index}",
+                        "page.get_title",
+                    )
+                    self.request(
+                        root / "broker.sock",
+                        other_credential,
+                        f"workspace-two-page-{index}",
+                        "page.get_title",
+                    )
                 missing = self.request(
                     root / "broker.sock",
                     self.credential,
@@ -242,6 +256,16 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "list-logs",
                     "logs.list",
                     {"operation": "page.get_title"},
+                )
+                next_page = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "list-next-logs-page",
+                    "logs.list",
+                    {
+                        "operation": "page.get_title",
+                        "before_sequence": listed["result"]["next_before"],
+                    },
                 )
                 failed = self.request(
                     root / "broker.sock",
@@ -267,9 +291,18 @@ class BrokerJournalContractTests(unittest.TestCase):
 
         self.assertEqual("not_found", missing["error"]["code"])
         records = listed["result"]["records"]
-        self.assertTrue(records)
+        next_page_records = next_page["result"]["records"]
+        self.assertEqual(100, len(records))
+        self.assertTrue(next_page_records)
+        sequences = [int(record["sequence"]) for record in records]
+        self.assertTrue(
+            any(newer - older > 1 for newer, older in itertools.pairwise(sequences))
+        )
         self.assertTrue(
             all(record["workspace_id"] == "workspace-1" for record in records)
+        )
+        self.assertTrue(
+            all(record["workspace_id"] == "workspace-1" for record in next_page_records)
         )
         self.assertTrue(
             all(record["operation"] == "page.get_title" for record in records)
@@ -291,12 +324,21 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(
             all(record["workspace_id"] == "workspace-1" for record in exported_records)
         )
-        visible = repr(records) + repr(exported_records) + repr(projections)
-        self.assertNotIn("workspace-two-title", repr(records) + repr(exported_records))
+        visible = (
+            repr(records)
+            + repr(next_page_records)
+            + repr(exported_records)
+            + repr(projections)
+        )
+        self.assertNotIn(
+            "workspace-two-title",
+            repr(records) + repr(next_page_records) + repr(exported_records),
+        )
         for prohibited in (
             "secret-navigation-request-id",
             "workspace-one-title",
             "workspace-two-title",
+            "workspace-two-page-0",
             "missing-request-status",
             secret_url,
             secret_title,
@@ -366,6 +408,183 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertIn("--before", recovery)
 
+    def test_accepted_unknown_operations_have_sanitized_journal_records(self) -> None:
+        unknown_operation = "unknown.https://secret.example/private"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            factory = lambda: SQLiteJournal.open(journal_directory)
+            with RunningBroker(self.broker(root, FakeDriver(), factory)):
+                terminal = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "unknown-operation",
+                    unknown_operation,
+                )
+            with RunningBroker(self.broker(root, FakeDriver(), factory)):
+                logs = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "unknown-operation-logs",
+                    "logs.list",
+                )
+
+            stored = b"".join(
+                path.read_bytes()
+                for path in journal_directory.glob("operational-journal.sqlite3*")
+            )
+
+        self.assertEqual("unsupported_operation", terminal["error"]["code"])
+        request_records = [
+            record
+            for record in logs["result"]["records"]
+            if record.get("operation") == "<unrecognized>"
+        ]
+        self.assertEqual(3, len(request_records))
+        self.assertEqual(
+            {
+                "request.accepted",
+                "request.queued",
+                "request.terminal",
+            },
+            {record["event_type"] for record in request_records},
+        )
+        terminal_record = next(
+            record
+            for record in request_records
+            if record["event_type"] == "request.terminal"
+        )
+        self.assertEqual("rejected", terminal_record["outcome"])
+        self.assertEqual("unsupported_operation", terminal_record["error_code"])
+        self.assertNotIn(unknown_operation, repr(logs["result"]))
+        self.assertNotIn(unknown_operation.encode(), stored)
+
+    def test_out_of_range_log_filters_do_not_trigger_browser_recovery(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(
+                    root,
+                    driver,
+                    lambda: SQLiteJournal.open(root / "journal"),
+                )
+            ):
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "before-large-filter",
+                    "page.get_title",
+                )
+                since_underflow = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "large-since-underflow",
+                    "logs.list",
+                    {"since_ms": 10**15},
+                )
+                since_overflow = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "large-since-overflow",
+                    "logs.list",
+                    {"since_ms": 10**18},
+                )
+                before = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "large-before",
+                    "logs.list",
+                    {"before_sequence": 10**19},
+                )
+                for index in range(101):
+                    self.request(
+                        root / "broker.sock",
+                        self.credential,
+                        f"oversized-since-click-{index}",
+                        "page.click",
+                        {"ref": "@e999"},
+                    )
+                oversized_continuation = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "oversized-since-continuation",
+                    "logs.list",
+                    {
+                        "failed": True,
+                        "since_ms": 10**1_000,
+                        "operation": "page.click",
+                    },
+                )
+
+        self.assertEqual("succeeded", since_underflow["status"])
+        self.assertTrue(since_underflow["result"]["records"])
+        self.assertEqual("succeeded", since_overflow["status"])
+        self.assertTrue(since_overflow["result"]["records"])
+        self.assertEqual("succeeded", before["status"])
+        self.assertTrue(before["result"]["records"])
+        self.assertEqual("succeeded", oversized_continuation["status"])
+        recovery = oversized_continuation["result"]["recovery"][0]
+        command = parse_command(shlex.split(recovery)[1:])
+        self.assertEqual("logs.list", command.operation)
+        self.assertNotIn("--since", recovery)
+        self.assertEqual([], driver.recover_calls)
+
+    def test_filtered_log_continuation_parses_through_the_cli_registry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(
+                    root,
+                    FakeDriver(),
+                    lambda: _FailureInjectionJournal.open(FailurePlan()),
+                )
+            ):
+                for index in range(1_001):
+                    self.request(
+                        root / "broker.sock",
+                        self.credential,
+                        f"stale-click-{index}",
+                        "page.click",
+                        {"ref": "@e999"},
+                    )
+                filters = {
+                    "failed": True,
+                    "since_ms": 86_400_000,
+                    "operation": "page.click",
+                    "full": True,
+                }
+                page = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "filtered-log-page",
+                    "logs.list",
+                    filters,
+                )
+                export = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "filtered-log-export",
+                    "logs.export",
+                    filters,
+                )
+
+        for operation, response in (
+            ("logs.list", page),
+            ("logs.export", export),
+        ):
+            result = response["result"]
+            recovery = result["recovery"][0]
+            command = parse_command(shlex.split(recovery)[1:])
+            self.assertEqual(operation, command.operation)
+            self.assertIs(command.arguments["failed"], True)
+            self.assertEqual(86_400_000, command.arguments["since_ms"])
+            self.assertEqual("page.click", command.arguments["operation"])
+            self.assertIs(command.arguments["full"], True)
+            self.assertEqual(
+                result["next_before"], command.arguments["before_sequence"]
+            )
+
     def test_cli_reads_persisted_history_after_clean_broker_restart(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -400,7 +619,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertNotIn("before-restart", before_restart.stdout)
         self.assertNotIn("before-restart", after_restart.stdout)
 
-    def test_query_failure_latches_but_status_logs_and_shutdown_remain_available(
+    def test_query_failure_latches_and_enforces_the_availability_allowlist(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -425,6 +644,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "status-after-query-failure",
                     "admin.status",
                 )
+                request_status = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "request-status-after-query-failure",
+                    "request.status",
+                    {"request_id": "failed-query"},
+                )
                 logs = self.request(
                     root / "broker.sock",
                     self.credential,
@@ -440,8 +666,51 @@ class BrokerJournalContractTests(unittest.TestCase):
 
         self.assertEqual("journal_failed", failed["error"]["code"])
         self.assertEqual("journal_failed", status["result"]["broker_state"])
+        self.assertEqual("journal_failed", request_status["error"]["code"])
         self.assertEqual("succeeded", logs["status"])
         self.assertEqual("succeeded", shutdown["status"])
+
+    def test_acceptance_journal_failure_is_a_pre_acceptance_error_frame(self) -> None:
+        for failure_ordinal in (2, 3):
+            with self.subTest(failure_ordinal=failure_ordinal):
+                driver = FakeDriver()
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    broker = self.broker(
+                        root,
+                        driver,
+                        lambda failure_ordinal=failure_ordinal: (
+                            _FailureInjectionJournal.open(
+                                FailurePlan(append_on=frozenset({failure_ordinal}))
+                            )
+                        ),
+                    )
+                    with RunningBroker(broker, start_browser=False):
+                        connection = open_command_request(
+                            root / "broker.sock",
+                            self.credential,
+                            request_id="acceptance-journal-failure",
+                            operation="page.get_title",
+                            arguments={},
+                        )
+                        try:
+                            error = receive_message(connection)
+                            self.assertEqual("error", error["type"])
+                            self.assertEqual("journal_failed", error["error"]["code"])
+                            with self.assertRaises(RuntimeError):
+                                receive_message(connection)
+                        finally:
+                            connection.close()
+                        status = self.request(
+                            root / "broker.sock",
+                            DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                            "status-after-admission-failure",
+                            "admin.status",
+                        )
+
+                self.assertEqual("journal_failed", status["result"]["broker_state"])
+                self.assertEqual([], driver.get_title_calls)
+                self.assertEqual([], driver.recover_calls)
 
     def test_journal_failure_before_execution_latches_and_prevents_driver_work(
         self,
@@ -551,6 +820,54 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual(["tab-1"], driver.get_title_calls)
         self.assertEqual([], driver.recover_calls)
         self.assertGreaterEqual(len(driver.stop_calls), 1)
+
+    def test_journal_failure_wakes_workspace_work_parked_for_takeover(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broker = self.broker(
+                root,
+                driver,
+                lambda: _FailureInjectionJournal.open(
+                    FailurePlan(append_on=frozenset({13}))
+                ),
+            )
+            with RunningBroker(broker):
+                takeover = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "begin-takeover",
+                    "admin.takeover.begin",
+                )
+                parked = open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="parked-observation",
+                    operation="page.get_title",
+                    arguments={},
+                )
+                self.assertEqual("accepted", receive_message(parked)["type"])
+                failure = open_command_request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    request_id="fail-journal-during-takeover",
+                    operation="admin.status",
+                    arguments={},
+                )
+                try:
+                    failure_frame = receive_message(failure)
+                    parked_terminal = receive_message(parked)
+                finally:
+                    failure.close()
+                    parked.close()
+
+        self.assertEqual("succeeded", takeover["status"])
+        self.assertEqual("error", failure_frame["type"])
+        self.assertEqual("journal_failed", failure_frame["error"]["code"])
+        self.assertEqual("failed", parked_terminal["status"])
+        self.assertEqual("journal_failed", parked_terminal["error"]["code"])
+        self.assertEqual([], driver.get_title_calls)
+        self.assertEqual([], driver.recover_calls)
 
     def test_journal_failure_during_lifecycle_completion_closes_started_browser(
         self,

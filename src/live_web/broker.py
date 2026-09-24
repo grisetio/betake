@@ -6,6 +6,7 @@ import asyncio
 import ctypes
 import json
 import os
+import shlex
 import socket
 import uuid
 from collections import deque
@@ -42,6 +43,8 @@ from .driver import (
 )
 from .journal import (
     MAX_QUERY_RECORDS,
+    MAX_SQLITE_INTEGER,
+    UNRECOGNIZED_OPERATION,
     BrokerEvent,
     BrokerPhase,
     EventContext,
@@ -100,9 +103,12 @@ from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .reference import bounded_output_recovery
 from .registry import (
+    COMMON_ARGUMENTS,
+    ArgumentType,
     Authority,
     Command,
     CommandKind,
+    CommonOption,
     CoordinationTurn,
     Gate,
     InputLane,
@@ -213,6 +219,7 @@ class _JournalRequest:
     operation: str
     accepted_at: float
     execution_started_at: float | None = None
+    queue_duration_us: int | None = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +236,10 @@ def _action_may_have_started(
     return command.kind is CommandKind.ACTION and (
         command.input_lane is not InputLane.REQUIRED or visible_input.started
     )
+
+
+def _duration_us(started: float, finished: float) -> int:
+    return max(0, int((finished - started) * 1_000_000))
 
 
 @dataclass(frozen=True)
@@ -254,8 +265,8 @@ _RequestStart = _RequestExecution | _TerminalRequest
 
 
 @dataclass(frozen=True)
-class _RecordedTerminal:
-    """A terminal result and its retained protocol frame."""
+class _EncodedTerminal:
+    """A normalized terminal result and its retained protocol frame."""
 
     terminal: TerminalResult
     frame: bytes
@@ -338,7 +349,7 @@ class Broker:
         self._journal_failure_task: asyncio.Task[None] | None = None
         self._shutdown_requested = asyncio.Event()
         self._request_statuses: dict[tuple[str, str], str] = {}
-        self._requests: dict[tuple[str, str], asyncio.Task[_RecordedTerminal]] = {}
+        self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
         # Injectable so tests can inspect ref state through SnapshotState's
         # explicit test seam instead of this private attribute.
@@ -592,6 +603,11 @@ class Broker:
         if self._journal_failed:
             return
         self._journal_failed = True
+        if self._takeover_active:
+            self._takeover_active = False
+            self._takeover_released.set()
+            for deadline in self._queue_deadlines:
+                deadline.resume()
         self._journal_failure_task = asyncio.create_task(
             self._close_browser_after_journal_failure()
         )
@@ -609,7 +625,7 @@ class Broker:
         command: Command | None,
     ) -> _JournalRequest | None:
         journal = self._journal
-        if journal is None or command is None or self._journal_failed:
+        if journal is None or self._journal_failed:
             return None
         key = self._request_key(credential, request)
         existing = self._request_journals.get(key)
@@ -622,14 +638,11 @@ class Broker:
             scope=self._event_scope(credential),
             browser_generation=self._browser_generation,
         )
-        journal_request = _JournalRequest(context, command.operation, started)
+        operation = command.operation if command is not None else UNRECOGNIZED_OPERATION
+        journal_request = _JournalRequest(context, operation, started)
         try:
-            journal.append(
-                RequestEvent(context, RequestPhase.ACCEPTED, command.operation)
-            )
-            journal.append(
-                RequestEvent(context, RequestPhase.QUEUED, command.operation)
-            )
+            journal.append(RequestEvent(context, RequestPhase.ACCEPTED, operation))
+            journal.append(RequestEvent(context, RequestPhase.QUEUED, operation))
         except JournalError:
             self._latch_journal_failure()
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
@@ -644,9 +657,7 @@ class Broker:
         if self._journal_failed or self._journal is None:
             return False
         started = self._clock.time()
-        queue_duration_us = max(
-            0, int((started - journal_request.accepted_at) * 1_000_000)
-        )
+        queue_duration_us = _duration_us(journal_request.accepted_at, started)
         try:
             self._journal.append(
                 RequestEvent(
@@ -660,6 +671,7 @@ class Broker:
             self._latch_journal_failure()
             return False
         journal_request.execution_started_at = started
+        journal_request.queue_duration_us = queue_duration_us
         return True
 
     def _finish_request_journal(
@@ -670,24 +682,14 @@ class Broker:
         if journal_request is None or self._journal is None or self._journal_failed:
             return
         finished = self._clock.time()
-        queue_duration_us: int | None = None
-        execution_duration_us: int | None = None
-        if journal_request.execution_started_at is None:
-            queue_duration_us = max(
-                0, int((finished - journal_request.accepted_at) * 1_000_000)
-            )
-        else:
-            queue_duration_us = max(
-                0,
-                int(
-                    (journal_request.execution_started_at - journal_request.accepted_at)
-                    * 1_000_000
-                ),
-            )
-            execution_duration_us = max(
-                0,
-                int((finished - journal_request.execution_started_at) * 1_000_000),
-            )
+        queue_duration_us = journal_request.queue_duration_us
+        if queue_duration_us is None:
+            queue_duration_us = _duration_us(journal_request.accepted_at, finished)
+        execution_duration_us = (
+            None
+            if journal_request.execution_started_at is None
+            else _duration_us(journal_request.execution_started_at, finished)
+        )
         error_code = terminal.error.code if terminal.error is not None else None
         outcome = (
             EventOutcome.SUCCEEDED
@@ -938,6 +940,8 @@ class Broker:
             finally:
                 if execution_deadline is not None:
                     execution_deadline.resume()
+        if self._journal_failed and command.operation not in _JOURNAL_FAILURE_ALLOWED:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
         if (
             command.kind is CommandKind.ACTION
             and accepted_epoch != self._takeover_epoch
@@ -1003,7 +1007,7 @@ class Broker:
         credential: _AuthenticatedCredential,
         request: Request,
         start: _RequestStart,
-    ) -> asyncio.Task[_RecordedTerminal]:
+    ) -> asyncio.Task[_EncodedTerminal]:
         key = self._request_key(credential, request)
         existing = self._requests.get(key)
         if existing is not None:
@@ -1026,7 +1030,7 @@ class Broker:
         credential: _AuthenticatedCredential,
         request: Request,
         execution: _RequestExecution,
-    ) -> _RecordedTerminal:
+    ) -> _EncodedTerminal:
         try:
             terminal = await self._run_request(
                 credential,
@@ -1048,42 +1052,41 @@ class Broker:
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
         journal_request: _JournalRequest | None = None,
-    ) -> _RecordedTerminal:
-        terminal = self._normalize_terminal(credential, terminal)
-        self._finish_request_journal(journal_request, terminal)
-        return self._record_terminal(credential, terminal)
+    ) -> _EncodedTerminal:
+        prepared = self._normalize_terminal(credential, terminal)
+        self._finish_request_journal(journal_request, prepared.terminal)
+        return self._record_terminal(credential, prepared)
 
     def _normalize_terminal(
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
-    ) -> TerminalResult:
+    ) -> _EncodedTerminal:
         try:
-            encode_frame(terminal.to_message())
+            frame = encode_frame(terminal.to_message())
         except FrameTooLargeError:
             if isinstance(credential, WorkspaceCredential) and terminal.warnings:
                 self._requeue_warnings(credential.workspace_id, terminal.warnings)
-            return TerminalResult(
+            terminal = TerminalResult(
                 terminal.request_id,
                 error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
             )
-        return terminal
+            frame = encode_frame(terminal.to_message())
+        return _EncodedTerminal(terminal, frame)
 
     def _record_terminal(
         self,
         credential: _AuthenticatedCredential,
-        terminal: TerminalResult,
-    ) -> _RecordedTerminal:
-        terminal = self._normalize_terminal(credential, terminal)
-        frame = encode_frame(terminal.to_message())
+        terminal: _EncodedTerminal,
+    ) -> _EncodedTerminal:
         if isinstance(credential, WorkspaceCredential):
-            self._request_statuses[(credential.workspace_id, terminal.request_id)] = (
-                "succeeded" if terminal.succeeded else "failed"
-            )
-        return _RecordedTerminal(terminal, frame)
+            self._request_statuses[
+                (credential.workspace_id, terminal.terminal.request_id)
+            ] = "succeeded" if terminal.terminal.succeeded else "failed"
+        return terminal
 
     async def _send_terminal(
-        self, writer: asyncio.StreamWriter, recorded: _RecordedTerminal
+        self, writer: asyncio.StreamWriter, recorded: _EncodedTerminal
     ) -> None:
         writer.write(recorded.frame)
         await writer.drain()
@@ -1154,7 +1157,7 @@ class Broker:
         queue_deadline: Deadline | None,
         accepted_takeover_epoch: int | None,
         journal_request: _JournalRequest | None,
-    ) -> TerminalResult:
+    ) -> _EncodedTerminal:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
         attempt_automatic_recovery = False
@@ -1286,7 +1289,7 @@ class Broker:
                 warnings=warnings,
             ),
         )
-        self._finish_request_journal(journal_request, terminal)
+        self._finish_request_journal(journal_request, terminal.terminal)
         if attempt_automatic_recovery:
             await self._attempt_automatic_recovery()
         return terminal
@@ -1609,18 +1612,24 @@ class Broker:
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
         since_ms = cast("int | None", arguments.get("since_ms"))
-        since = (
-            None
-            if since_ms is None
-            else self._wall_clock() - timedelta(milliseconds=since_ms)
+        try:
+            since = (
+                None
+                if since_ms is None
+                else self._wall_clock() - timedelta(milliseconds=since_ms)
+            )
+        except OverflowError:
+            since = None
+        selected_before = (
+            before_sequence
+            if before_sequence is not None
+            else cast("int | None", arguments.get("before_sequence"))
         )
+        if selected_before is not None and selected_before > MAX_SQLITE_INTEGER:
+            selected_before = None
         query = JournalQuery(
             limit=limit,
-            before_sequence=(
-                before_sequence
-                if before_sequence is not None
-                else cast("int | None", arguments.get("before_sequence"))
-            ),
+            before_sequence=selected_before,
             since=since,
             operation=operation,
             failed_only=arguments.get("failed") is True,
@@ -1650,21 +1659,33 @@ class Broker:
     def _log_recovery(
         operation: str, arguments: Mapping[str, object], before_sequence: int
     ) -> str:
-        parts = ["live-web", "logs"]
-        if operation == "logs.export":
-            parts.append("export")
-        if arguments.get("failed") is True:
-            parts.append("--failed")
-        since_ms = arguments.get("since_ms")
-        if isinstance(since_ms, int) and not isinstance(since_ms, bool):
-            parts.extend(("--since", f"{since_ms}ms"))
-        selected_operation = arguments.get("operation")
-        if isinstance(selected_operation, str):
-            parts.extend(("--operation", selected_operation))
-        parts.extend(("--before", str(before_sequence)))
-        if arguments.get("full") is True:
-            parts.append("--full")
-        return " ".join(parts)
+        command = command_for_operation(operation)
+        if command is None:
+            return ""
+        parts = ["live-web", *command.path]
+        declarations = {argument.name: argument for argument in command.arguments}
+        if CommonOption.FULL in command.accepted_common_options:
+            declarations["full"] = COMMON_ARGUMENTS[CommonOption.FULL]
+        values = dict(arguments)
+        values["before_sequence"] = before_sequence
+        for name in ("failed", "since_ms", "operation", "before_sequence", "full"):
+            argument = declarations.get(name)
+            value = values.get(name)
+            if argument is None or value is None:
+                continue
+            if argument.kind is ArgumentType.BOOLEAN:
+                if value is True:
+                    parts.append(argument.flags[0])
+                continue
+            rendered = (
+                f"{value}ms" if argument.kind is ArgumentType.DURATION else str(value)
+            )
+            try:
+                argument.parse_cli_value(rendered)
+            except (OverflowError, ValueError):
+                continue
+            parts.extend((argument.flags[0], rendered))
+        return shlex.join(parts)
 
     def _list_logs(
         self,

@@ -134,7 +134,7 @@ from .registry import (
     command_for_operation,
 )
 from .snapshot import PreparedFind, PreparedSnapshot, SnapshotState
-from .tab_state import TabState, WorkspaceTabKey
+from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
@@ -864,6 +864,26 @@ class Broker:
             browser_generation=browser_generation,
         )
         self._record_event(OwnershipEvent(context, kind))
+
+    def _record_tab_close_transitions(
+        self, base: EventContext | None, closed: TabCloseResult
+    ) -> None:
+        workspace_id = closed.workspace_id
+        self._record_ownership(
+            OwnershipKind.TAB_CLOSED
+            if workspace_id is not None
+            else OwnershipKind.UNOWNED_TAB_CLOSED,
+            base,
+            workspace_id=workspace_id,
+        )
+        if closed.replacement_created:
+            self._record_ownership(
+                OwnershipKind.TAB_OPENED, base, workspace_id=workspace_id
+            )
+        elif closed.current_tab_changed:
+            self._record_ownership(
+                OwnershipKind.TAB_SELECTED, base, workspace_id=workspace_id
+            )
 
     def _record_warning(
         self,
@@ -2474,17 +2494,7 @@ class Broker:
                 workspace_id,
                 workspace_action_target.key.tab_id,
             )
-            self._record_ownership(
-                OwnershipKind.TAB_CLOSED, event_context, workspace_id=workspace_id
-            )
-            if closed.replacement_created:
-                self._record_ownership(
-                    OwnershipKind.TAB_OPENED, event_context, workspace_id=workspace_id
-                )
-            elif closed.current_tab_changed:
-                self._record_ownership(
-                    OwnershipKind.TAB_SELECTED, event_context, workspace_id=workspace_id
-                )
+            self._record_tab_close_transitions(event_context, closed)
             return {
                 "closed_tab_id": closed.tab_id,
                 "current_tab_id": closed.current_tab_id,
@@ -2568,25 +2578,7 @@ class Broker:
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
             closed = await self._tabs.close_admin_tab(tab_id)
-            self._record_ownership(
-                OwnershipKind.TAB_CLOSED
-                if closed.workspace_id is not None
-                else OwnershipKind.UNOWNED_TAB_CLOSED,
-                event_context,
-                workspace_id=closed.workspace_id,
-            )
-            if closed.replacement_created:
-                self._record_ownership(
-                    OwnershipKind.TAB_OPENED,
-                    event_context,
-                    workspace_id=closed.workspace_id,
-                )
-            elif closed.current_tab_changed:
-                self._record_ownership(
-                    OwnershipKind.TAB_SELECTED,
-                    event_context,
-                    workspace_id=closed.workspace_id,
-                )
+            self._record_tab_close_transitions(event_context, closed)
             return {"tab_id": closed.tab_id}
         if operation == "admin.login":
             self._begin_takeover(event_context)

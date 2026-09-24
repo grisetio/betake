@@ -92,9 +92,7 @@ class TabState:
             )
             if disposition == "close":
                 close_page = True
-            elif disposition == "release":
-                self._records[event.tab.tab_id] = _TabRecord(None, event.tab)
-            elif owner is None:
+            elif disposition == "release" or owner is None:
                 self._records[event.tab.tab_id] = _TabRecord(None, event.tab)
             elif self._owned_count(owner) >= self._workspace_limit:
                 # An overflow popup is never registered, so it cannot own refs.
@@ -212,7 +210,10 @@ class TabState:
         self, workspace_id: str, tab_id: object
     ) -> tuple[str, str]:
         tab = await self.resolve(workspace_id, tab_id)
-        current_id = await self._close(tab.tab_id, expected_owner=workspace_id)
+        closed_owner, current_id = await self._close(
+            tab.tab_id, expected_owner=workspace_id
+        )
+        assert closed_owner == workspace_id
         assert current_id is not None
         return tab.tab_id, current_id
 
@@ -266,8 +267,9 @@ class TabState:
         self._on_tab_invalidated(owner, tab_id)
         return owner
 
-    async def close_admin_tab(self, tab_id: str) -> None:
-        await self._close(tab_id)
+    async def close_admin_tab(self, tab_id: str) -> str | None:
+        closed_owner, _ = await self._close(tab_id)
+        return closed_owner
 
     async def dispose_workspace(self, workspace_id: str, disposition: str) -> None:
         async with self._lock:
@@ -301,7 +303,7 @@ class TabState:
 
     async def _close(
         self, tab_id: str, *, expected_owner: str | None = None
-    ) -> str | None:
+    ) -> tuple[str | None, str | None]:
         async with self._lock:
             record = self._records.get(tab_id)
             if record is None or (
@@ -318,7 +320,7 @@ class TabState:
                 raise ProtocolError(NOT_FOUND, "tab was not found")
             self._records.pop(tab_id)
             if owner is None:
-                return None
+                return None, None
             self._remove_owned_id(owner, tab_id)
             needs_replacement = not self._workspace_tab_ids.get(owner)
             current_id = self._current_tabs.get(owner)
@@ -326,9 +328,9 @@ class TabState:
         self._on_tab_invalidated(owner, tab_id)
         if not needs_replacement:
             assert current_id is not None
-            return current_id
+            return owner, current_id
         replacement = await self.create(owner)
-        return replacement.tab_id
+        return owner, replacement.tab_id
 
     def _owned_count(self, workspace_id: str) -> int:
         return len(

@@ -396,9 +396,23 @@ LOG_ARGUMENTS = (
         required=False,
     ),
 )
+ADMIN_LOG_ARGUMENTS = (
+    OPTION(
+        "workspace_id",
+        "--workspace",
+        ArgumentType.IDENTIFIER,
+        "WORKSPACE_ID",
+        required=False,
+    ),
+    *LOG_ARGUMENTS,
+)
 ADMIN_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
+ADMIN_LOG_LIST_OPTIONS = frozenset(
+    {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
+)
+ADMIN_LOG_EXPORT_OPTIONS = frozenset({CommonOption.FULL, CommonOption.QUEUE_TIMEOUT})
 ADMIN_GATES = frozenset({Gate.CONTROLLING_TERMINAL})
 ADMIN_BROWSER_GATES = frozenset({Gate.BROWSER_RUNNING, Gate.CONTROLLING_TERMINAL})
 
@@ -459,10 +473,12 @@ def _admin(
     *,
     coordination_turn: CoordinationTurn,
     arguments: tuple[Argument, ...] = (),
+    declared_common_options: frozenset[CommonOption] = ADMIN_OPTIONS,
     gates: frozenset[Gate] = ADMIN_GATES,
     output_bound: OutputBound = OutputBound.NONE,
     output_bound_field: str | None = None,
     plain_result: PlainResult = PlainResult.NONE,
+    plain_result_field: str | None = None,
     timeout_default_ms: int | None = None,
 ) -> Command:
     return Command(
@@ -476,10 +492,11 @@ def _admin(
         coordination_turn=coordination_turn,
         gates=gates,
         arguments=arguments,
-        declared_common_options=ADMIN_OPTIONS,
+        declared_common_options=declared_common_options,
         output_bound=output_bound,
         output_bound_field=output_bound_field,
         plain_result=plain_result,
+        plain_result_field=plain_result_field,
         timeout_default_ms=(
             timeout_default_ms
             if timeout_default_ms is not None
@@ -833,6 +850,27 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         coordination_turn=CoordinationTurn.NONE,
         plain_result=PlainResult.STATUS,
+    ),
+    _admin(
+        ("admin", "logs"),
+        "admin.logs.list",
+        "List sanitized operational records newest first.",
+        OBS,
+        coordination_turn=CoordinationTurn.NONE,
+        arguments=ADMIN_LOG_ARGUMENTS,
+        declared_common_options=ADMIN_LOG_LIST_OPTIONS,
+        plain_result=PlainResult.LOG_LIST,
+    ),
+    _admin(
+        ("admin", "logs", "export"),
+        "admin.logs.export",
+        "Export sanitized operational records as JSON Lines.",
+        OBS,
+        coordination_turn=CoordinationTurn.NONE,
+        arguments=ADMIN_LOG_ARGUMENTS,
+        declared_common_options=ADMIN_LOG_EXPORT_OPTIONS,
+        plain_result=PlainResult.LOG_EXPORT,
+        plain_result_field="content",
     ),
     _admin(
         ("admin", "browser", "start"),

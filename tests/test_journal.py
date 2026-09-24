@@ -112,6 +112,99 @@ class JournalContractTests(unittest.TestCase):
             self.assertEqual(NOW, page.records[0].timestamp)
             self.assertEqual(event, page.records[0].event)
 
+    def test_v2_event_rows_migrate_to_the_current_closed_event_shapes(self) -> None:
+        context = EventContext(
+            broker_instance_id=BROKER_ID,
+            scope=EventScope.system(),
+            browser_generation=3,
+        )
+        browser = BrowserEvent(
+            context,
+            BrowserPhase.FAILED,
+            EventOutcome.FAILED,
+            error_code="browser_crashed",
+        )
+        credential = CredentialEvent(
+            EventContext(BROKER_ID, EventScope.administrator()),
+            CredentialAction.ROTATED,
+            EventOutcome.FAILED,
+        )
+
+        def legacy_record_bytes(event: JournalEvent, payload: tuple[str, ...]) -> int:
+            return 64 + sum(
+                len(value.encode("utf-8"))
+                for value in (
+                    event.event_type,
+                    str(event.context.broker_instance_id),
+                    ""
+                    if event.context.trace_id is None
+                    else str(event.context.trace_id),
+                    event.context.scope.kind.value,
+                    event.context.scope.workspace_id or "",
+                    *payload,
+                )
+            )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            browser_record = journal.append(browser)
+            credential_record = journal.append(credential)
+            journal.close()
+
+            connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            connection.execute(
+                "UPDATE journal_events SET outcome = NULL, error_code = NULL, "
+                "record_bytes = ? WHERE sequence = ?",
+                (
+                    legacy_record_bytes(browser, (browser.phase.value,)),
+                    browser_record.sequence,
+                ),
+            )
+            connection.execute(
+                "UPDATE journal_events SET operation = NULL, error_code = NULL, "
+                "record_bytes = ? WHERE sequence = ?",
+                (
+                    legacy_record_bytes(
+                        credential,
+                        (credential.action.value, credential.outcome.value),
+                    ),
+                    credential_record.sequence,
+                ),
+            )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = 2 WHERE singleton = 1"
+            )
+            connection.execute(
+                "CREATE TRIGGER journal_events_immutable "
+                "BEFORE UPDATE ON journal_events "
+                "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+            )
+            connection.commit()
+            connection.close()
+
+            migrated = SQLiteJournal.open(directory, clock=lambda: NOW)
+            records = migrated.query(
+                QueryScope.administrator(), JournalQuery(limit=10)
+            ).records
+            version = migrated._connection.execute(
+                "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
+            ).fetchone()[0]
+            migrated.close()
+
+        self.assertEqual(3, version)
+        self.assertEqual(
+            (
+                credential,
+                BrowserEvent(context, BrowserPhase.FAILED, EventOutcome.FAILED),
+            ),
+            tuple(record.event for record in records),
+        )
+        self.assertEqual(
+            "admin.workspace.rotate", _encoded_fields(records[0].event)["operation"]
+        )
+
     def test_terminal_request_error_codes_are_typed_and_phase_scoped(self) -> None:
         context = EventContext(
             broker_instance_id=BROKER_ID,
@@ -141,6 +234,48 @@ class JournalContractTests(unittest.TestCase):
                 outcome=EventOutcome.SUCCEEDED,
                 error_code="wait_timeout",
             )
+
+    def test_browser_and_credential_events_reject_invalid_failure_shapes(self) -> None:
+        context = EventContext(BROKER_ID, EventScope.system())
+        invalid_events = (
+            lambda: BrowserEvent(context, BrowserPhase.STARTED, EventOutcome.FAILED),
+            lambda: BrowserEvent(context, BrowserPhase.FAILED),
+            lambda: BrowserEvent(
+                context,
+                BrowserPhase.STARTED,
+                EventOutcome.SUCCEEDED,
+                error_code="wait_timeout",
+            ),
+            lambda: BrowserEvent(
+                context,
+                BrowserPhase.FAILED,
+                EventOutcome.FAILED,
+                error_code="raw_exception",
+            ),
+            lambda: BrowserEvent(
+                context,
+                BrowserPhase.STARTED,
+                previous_state=StateValue.RUNNING,
+            ),
+            lambda: CredentialEvent(
+                context,
+                CredentialAction.CLOSED,
+                EventOutcome.SUCCEEDED,
+                error_code="not_found",
+            ),
+            lambda: CredentialEvent(
+                context,
+                CredentialAction.CLOSED,
+                EventOutcome.FAILED,
+                error_code="raw_exception",
+            ),
+        )
+        for constructor in invalid_events:
+            with (
+                self.subTest(constructor=constructor),
+                self.assertRaises(JournalValidationError),
+            ):
+                constructor()
 
     def test_journal_rejects_untyped_or_undeclared_event_data(self) -> None:
         context = EventContext(
@@ -682,6 +817,9 @@ class JournalContractTests(unittest.TestCase):
                 "tab_selected",
                 "tab_closed",
                 "tab_claimed",
+                "tab_released",
+                "unowned_tab_opened",
+                "unowned_tab_closed",
             },
             {item.value for item in OwnershipKind},
         )
@@ -738,7 +876,7 @@ class JournalContractTests(unittest.TestCase):
             size_journal = SQLiteJournal.open(
                 Path(temporary) / "size",
                 clock=lambda: NOW,
-                retention=RetentionPolicy(max_age=timedelta(days=30), max_bytes=300),
+                retention=RetentionPolicy(max_age=timedelta(days=30), max_bytes=500),
             )
             for _ in range(3):
                 size_journal.append(event)
@@ -750,7 +888,7 @@ class JournalContractTests(unittest.TestCase):
 
         self.assertEqual((2,), tuple(item.sequence for item in age_page.records))
         self.assertEqual(
-            (2, 2),
+            (2, 3),
             (
                 age_health.retained_range.oldest_sequence,
                 age_health.retained_range.newest_sequence,
@@ -758,7 +896,7 @@ class JournalContractTests(unittest.TestCase):
         )
         self.assertTrue(age_health.pruning_occurred)
         self.assertEqual((3,), tuple(item.sequence for item in size_page.records))
-        self.assertLessEqual(size_health.approximate_size_bytes, 300)
+        self.assertLessEqual(size_health.approximate_size_bytes, 500)
         self.assertTrue(size_health.pruning_occurred)
 
     def test_failure_adapter_fails_open_append_commit_and_query_deterministically(

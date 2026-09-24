@@ -56,6 +56,8 @@ WORKSPACE_SYNTAXES = {
 ADMIN_SYNTAXES = {
     "live-web admin setup",
     "live-web admin status",
+    "live-web admin logs [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "live-web admin logs export [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "live-web admin browser start",
     "live-web admin browser stop",
     "live-web admin takeover begin",
@@ -76,6 +78,8 @@ ADMIN_SYNTAXES = {
 ADMIN_PATHS = {
     ("admin", "setup"),
     ("admin", "status"),
+    ("admin", "logs"),
+    ("admin", "logs", "export"),
     ("admin", "browser", "start"),
     ("admin", "browser", "stop"),
     ("admin", "takeover", "begin"),
@@ -135,6 +139,8 @@ class RegistryContractTests(unittest.TestCase):
             "admin.setup": CoordinationTurn.NONE,
             "admin.broker.serve": CoordinationTurn.NONE,
             "admin.status": CoordinationTurn.NONE,
+            "admin.logs.list": CoordinationTurn.NONE,
+            "admin.logs.export": CoordinationTurn.NONE,
             "admin.browser.start": CoordinationTurn.NONE,
             "admin.browser.stop": CoordinationTurn.NONE,
             "admin.takeover.begin": CoordinationTurn.NONE,
@@ -302,6 +308,8 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.select": (PlainResult.FIELD, "tab_id"),
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
+                "admin.logs.list": (PlainResult.LOG_LIST, None),
+                "admin.logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "admin.status": (PlainResult.STATUS, None),
                 "admin.workspace.create": (
                     PlainResult.WORKSPACE_CREDENTIAL,
@@ -347,9 +355,15 @@ class RegistryContractTests(unittest.TestCase):
             for command in REGISTRY
             if CommonOption.FULL in command.accepted_common_options
         }
-        self.assertEqual(bounded | {"logs.list", "logs.export"}, full)
+        log_commands = {
+            "logs.list",
+            "logs.export",
+            "admin.logs.list",
+            "admin.logs.export",
+        }
+        self.assertEqual(bounded | log_commands, full)
         self.assertEqual(
-            {"logs.list", "logs.export"},
+            log_commands,
             {
                 command.operation
                 for command in REGISTRY
@@ -376,6 +390,8 @@ class RegistryContractTests(unittest.TestCase):
             "request.status",
             "logs.list",
             "logs.export",
+            "admin.logs.list",
+            "admin.logs.export",
             "admin.setup",
             "admin.broker.serve",
             "admin.status",

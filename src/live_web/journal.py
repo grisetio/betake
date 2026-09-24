@@ -17,7 +17,7 @@ from .authority import _is_workspace_identifier
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import command_for_operation
 
-SCHEMA_VERSION: Final[int] = 2
+SCHEMA_VERSION: Final[int] = 3
 DEFAULT_MAX_AGE: Final[timedelta] = timedelta(days=30)
 DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
@@ -103,6 +103,9 @@ class OwnershipKind(StrEnum):
     TAB_SELECTED = "tab_selected"
     TAB_CLOSED = "tab_closed"
     TAB_CLAIMED = "tab_claimed"
+    TAB_RELEASED = "tab_released"
+    UNOWNED_TAB_OPENED = "unowned_tab_opened"
+    UNOWNED_TAB_CLOSED = "unowned_tab_closed"
 
 
 class CredentialAction(StrEnum):
@@ -229,6 +232,15 @@ _OWNERSHIP_TRANSITIONS: Final[dict[OwnershipKind, StateTransition]] = {
     ),
     OwnershipKind.TAB_CLAIMED: StateTransition(
         StateDomain.TAB, StateValue.UNOWNED, StateValue.OWNED
+    ),
+    OwnershipKind.TAB_RELEASED: StateTransition(
+        StateDomain.TAB, StateValue.OWNED, StateValue.UNOWNED
+    ),
+    OwnershipKind.UNOWNED_TAB_OPENED: StateTransition(
+        StateDomain.TAB, StateValue.ABSENT, StateValue.UNOWNED
+    ),
+    OwnershipKind.UNOWNED_TAB_CLOSED: StateTransition(
+        StateDomain.TAB, StateValue.UNOWNED, StateValue.CLOSED
     ),
 }
 _CAPTURE_TRANSITIONS: Final[dict[CapturePhase, StateTransition]] = {
@@ -452,12 +464,46 @@ class BrokerEvent:
 class BrowserEvent:
     context: EventContext
     phase: BrowserPhase
+    outcome: EventOutcome = EventOutcome.SUCCEEDED
+    error_code: str | None = None
+    previous_state: StateValue | None = None
 
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
             raise JournalValidationError("event context must be typed")
         if type(self.phase) is not BrowserPhase:
             raise JournalValidationError("browser phase must be a declared value")
+        if type(self.outcome) is not EventOutcome:
+            raise JournalValidationError("browser outcome must be declared")
+        if self.error_code is not None and self.error_code not in STABLE_ERROR_CODES:
+            raise JournalValidationError("error code must be a stable operation code")
+        if self.outcome is EventOutcome.SUCCEEDED and self.error_code is not None:
+            raise JournalValidationError(
+                "successful browser events cannot carry errors"
+            )
+        if self.phase is BrowserPhase.FAILED:
+            if self.outcome is EventOutcome.SUCCEEDED:
+                raise JournalValidationError("failed browser events require a failure")
+        elif self.outcome is not EventOutcome.SUCCEEDED or self.error_code is not None:
+            raise JournalValidationError("only failed browser events carry failures")
+        if self.previous_state is not None:
+            if type(self.previous_state) is not StateValue:
+                raise JournalValidationError("browser state must be declared")
+            allowed_previous = {
+                BrowserPhase.STARTING: {StateValue.STOPPED, StateValue.FAILED},
+                BrowserPhase.FAILED: {
+                    StateValue.RUNNING,
+                    StateValue.STARTING,
+                    StateValue.STOPPING,
+                    StateValue.RECOVERING,
+                },
+            }.get(self.phase, {_BROWSER_TRANSITIONS[self.phase].previous})
+            if self.previous_state not in allowed_previous:
+                raise JournalValidationError(
+                    "browser transition has an invalid previous state"
+                )
+            if self.previous_state is _BROWSER_TRANSITIONS[self.phase].previous:
+                object.__setattr__(self, "previous_state", None)
 
     @property
     def event_type(self) -> str:
@@ -465,7 +511,12 @@ class BrowserEvent:
 
     @property
     def transition(self) -> StateTransition:
-        return _BROWSER_TRANSITIONS[self.phase]
+        transition = _BROWSER_TRANSITIONS[self.phase]
+        return StateTransition(
+            transition.domain,
+            transition.previous if self.previous_state is None else self.previous_state,
+            transition.current,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +564,7 @@ class CredentialEvent:
     context: EventContext
     action: CredentialAction
     outcome: EventOutcome
+    error_code: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
@@ -521,10 +573,24 @@ class CredentialEvent:
             raise JournalValidationError("credential action must be a declared value")
         if type(self.outcome) is not EventOutcome:
             raise JournalValidationError("outcome must be a declared value")
+        if self.error_code is not None and self.error_code not in STABLE_ERROR_CODES:
+            raise JournalValidationError("error code must be a stable operation code")
+        if self.outcome is EventOutcome.SUCCEEDED and self.error_code is not None:
+            raise JournalValidationError(
+                "successful credential events cannot carry errors"
+            )
 
     @property
     def event_type(self) -> str:
         return f"credential.{self.action.value}"
+
+    @property
+    def operation(self) -> str:
+        return {
+            CredentialAction.CREATED: "admin.workspace.create",
+            CredentialAction.ROTATED: "admin.workspace.rotate",
+            CredentialAction.CLOSED: "admin.workspace.close",
+        }[self.action]
 
 
 @dataclass(frozen=True, slots=True)
@@ -728,13 +794,26 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         prefix="broker.",
     ),
     BrowserEvent: _EventCodec[BrowserEvent](
-        fields=_transition_fields,
-        payload=lambda event: (event.phase.value,),
+        fields=lambda event: {
+            **_transition_fields(event),
+            "outcome": event.outcome.value,
+            "error_code": event.error_code,
+        },
+        payload=lambda event: (
+            event.phase.value,
+            event.outcome.value,
+            event.error_code or "",
+            event.transition.previous.value,
+        ),
         decode=lambda context, row, discriminator: BrowserEvent(
-            context=context, phase=BrowserPhase(discriminator)
+            context=context,
+            phase=BrowserPhase(discriminator),
+            outcome=EventOutcome(row["outcome"]),
+            error_code=row["error_code"],
+            previous_state=StateValue(row["state_from"]),
         ),
         operation=lambda event: None,
-        outcome=lambda event: None,
+        outcome=lambda event: event.outcome,
         prefix="browser.",
     ),
     TakeoverEvent: _EventCodec[TakeoverEvent](
@@ -758,14 +837,24 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         prefix="ownership.",
     ),
     CredentialEvent: _EventCodec[CredentialEvent](
-        fields=lambda event: {"outcome": event.outcome.value},
-        payload=lambda event: (event.action.value, event.outcome.value),
+        fields=lambda event: {
+            "operation": event.operation,
+            "outcome": event.outcome.value,
+            "error_code": event.error_code,
+        },
+        payload=lambda event: (
+            event.operation,
+            event.action.value,
+            event.outcome.value,
+            event.error_code or "",
+        ),
         decode=lambda context, row, discriminator: CredentialEvent(
             context=context,
             action=CredentialAction(discriminator),
             outcome=EventOutcome(row["outcome"]),
+            error_code=row["error_code"],
         ),
-        operation=lambda event: None,
+        operation=lambda event: event.operation,
         outcome=lambda event: event.outcome,
         prefix="credential.",
     ),
@@ -806,10 +895,10 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
     ),
 }
 
-_CODEC_BY_NAME: Final[dict[str, _EventCodec]] = {
+_CODEC_BY_NAME: Final[dict[str, _EventCodec[Any]]] = {
     codec.name: codec for codec in _EVENT_CODECS.values() if codec.name
 }
-_CODEC_BY_PREFIX: Final[dict[str, _EventCodec]] = {
+_CODEC_BY_PREFIX: Final[dict[str, _EventCodec[Any]]] = {
     codec.prefix: codec for codec in _EVENT_CODECS.values() if codec.prefix
 }
 
@@ -821,7 +910,9 @@ def _codec_for(event: JournalEvent) -> _EventCodec[Any]:
     return codec
 
 
-def _codec_for_stored_name(event_type: object) -> tuple[_EventCodec, str] | None:
+def _codec_for_stored_name(
+    event_type: object,
+) -> tuple[_EventCodec[Any], str] | None:
     if not isinstance(event_type, str):
         return None
     named = _CODEC_BY_NAME.get(event_type)
@@ -1203,6 +1294,7 @@ class SQLiteJournal:
             connection.execute("PRAGMA synchronous = FULL")
             if created:
                 cls._create_schema(connection)
+            cls._migrate_schema(connection)
             cls._validate_schema(connection)
             try:
                 for row in connection.execute("SELECT * FROM journal_events"):
@@ -1289,7 +1381,97 @@ class SQLiteJournal:
         )
 
     @staticmethod
-    def _validate_schema(connection: sqlite3.Connection) -> None:
+    def _migrate_schema(connection: sqlite3.Connection) -> None:
+        try:
+            row = connection.execute(
+                "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
+            ).fetchone()
+        except sqlite3.Error as error:
+            raise JournalError("journal schema is missing or malformed") from error
+        if row is None:
+            raise JournalError("journal schema is missing or malformed")
+        version = row[0]
+        if version == SCHEMA_VERSION:
+            return
+        if version != 2:
+            raise JournalError("journal schema version is unsupported")
+
+        SQLiteJournal._validate_schema(connection, expected_version=2)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            rows = connection.execute("SELECT * FROM journal_events").fetchall()
+            for row in rows:
+                event_type = row["event_type"]
+                if not isinstance(event_type, str):
+                    raise JournalError("journal event type is malformed")
+                if event_type.startswith("browser."):
+                    phase = BrowserPhase(event_type.removeprefix("browser."))
+                    outcome = (
+                        EventOutcome.FAILED
+                        if phase is BrowserPhase.FAILED
+                        else EventOutcome.SUCCEEDED
+                    )
+                    event = BrowserEvent(
+                        context=SQLiteJournal._event_context_from_row(row),
+                        phase=phase,
+                        outcome=outcome,
+                        previous_state=StateValue(row["state_from"]),
+                    )
+                    connection.execute(
+                        "UPDATE journal_events SET outcome = ?, error_code = NULL, "
+                        "record_bytes = ? WHERE sequence = ?",
+                        (outcome.value, _event_size(event), row["sequence"]),
+                    )
+                elif event_type.startswith("credential."):
+                    action = CredentialAction(event_type.removeprefix("credential."))
+                    event = CredentialEvent(
+                        context=SQLiteJournal._event_context_from_row(row),
+                        action=action,
+                        outcome=EventOutcome(row["outcome"]),
+                    )
+                    connection.execute(
+                        "UPDATE journal_events SET operation = ?, error_code = NULL, "
+                        "record_bytes = ? WHERE sequence = ?",
+                        (event.operation, _event_size(event), row["sequence"]),
+                    )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (SCHEMA_VERSION,),
+            )
+            connection.execute(
+                "CREATE TRIGGER journal_events_immutable "
+                "BEFORE UPDATE ON journal_events "
+                "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+            )
+            connection.execute("COMMIT")
+        except (
+            sqlite3.Error,
+            JournalError,
+            JournalValidationError,
+            ValueError,
+        ) as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            if isinstance(error, JournalError):
+                raise
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _event_context_from_row(row: sqlite3.Row) -> EventContext:
+        return EventContext(
+            broker_instance_id=UUID(row["broker_instance_id"]),
+            trace_id=None if row["trace_id"] is None else UUID(row["trace_id"]),
+            scope=EventScope(ScopeKind(row["scope_kind"]), row["workspace_id"]),
+            browser_generation=row["browser_generation"],
+        )
+
+    @staticmethod
+    def _validate_schema(
+        connection: sqlite3.Connection, *, expected_version: int = SCHEMA_VERSION
+    ) -> None:
         check = connection.execute("PRAGMA quick_check").fetchone()
         if check is None or check[0] != "ok":
             raise JournalError("journal integrity check failed")
@@ -1299,7 +1481,7 @@ class SQLiteJournal:
             ).fetchone()
         except sqlite3.Error as error:
             raise JournalError("journal schema is missing or malformed") from error
-        if row is None or row[0] != SCHEMA_VERSION:
+        if row is None or row[0] != expected_version:
             raise JournalError("journal schema version is unsupported")
         columns = tuple(
             row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
@@ -1368,13 +1550,25 @@ class SQLiteJournal:
             sequence = cursor.lastrowid
             if sequence is None:
                 raise sqlite3.DatabaseError("sequence was not assigned")
-            self._prune(in_transaction=True, now=timestamp)
+            pruned_records = self._prune(in_transaction=True, now=timestamp)
             self._connection.execute("COMMIT")
         except (sqlite3.Error, JournalError, OverflowError) as error:
             self._rollback()
             self._failed = True
             raise JournalError("journal append failed") from error
-        return CommittedEvent(sequence, timestamp, event)
+        committed = CommittedEvent(sequence, timestamp, event)
+        if pruned_records and not isinstance(event, RetentionEvent):
+            self.append(
+                RetentionEvent(
+                    EventContext(
+                        broker_instance_id=context.broker_instance_id,
+                        scope=EventScope.system(),
+                        browser_generation=context.browser_generation,
+                    ),
+                    pruned_records,
+                )
+            )
+        return committed
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage:
         if type(scope) is not QueryScope or type(query) is not JournalQuery:
@@ -1457,7 +1651,7 @@ class SQLiteJournal:
 
     def _prune(
         self, *, in_transaction: bool = False, now: datetime | None = None
-    ) -> None:
+    ) -> int:
         current = self._clock() if now is None else now
         cutoff = _timestamp_to_us(current - self._retention.max_age)
         started = in_transaction
@@ -1489,6 +1683,7 @@ class SQLiteJournal:
                 )
             if not started:
                 self._connection.execute("COMMIT")
+            return removed
         except sqlite3.Error as error:
             if not started:
                 self._rollback()

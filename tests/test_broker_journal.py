@@ -6,6 +6,7 @@ import json
 import shlex
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
@@ -15,7 +16,9 @@ from live_web.cli import parse_command
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverRenderedText,
     DriverSnapshotDocument,
+    DriverTextChunk,
     VisibleInputMarker,
 )
 from live_web.journal import (
@@ -25,6 +28,7 @@ from live_web.journal import (
     QueryScope,
     RequestEvent,
     RequestPhase,
+    RetentionPolicy,
     SQLiteJournal,
 )
 from tests.broker_test_support import (
@@ -48,6 +52,18 @@ class _BlockingTitleDriver(FakeDriver):
         self.get_title_calls.append(tab_id)
         await self.title_gate.wait()
         return "Finished title"
+
+
+class _CrashOnceTitleDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail_next_title = False
+
+    async def get_title(self, tab_id: str) -> str:
+        if self.fail_next_title:
+            self.fail_next_title = False
+            raise RuntimeError("private driver failure")
+        return await super().get_title(tab_id)
 
 
 class _UncertainClickDriver(FakeDriver):
@@ -346,6 +362,637 @@ class BrokerJournalContractTests(unittest.TestCase):
             self.assertNotIn(prohibited, visible)
             self.assertNotIn(prohibited.encode(), stored)
 
+    def test_administrator_logs_record_retention_pruning(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            admin_path = seed_credential_file(
+                root / "administrator.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
+            clock = [datetime(2025, 1, 1, tzinfo=UTC)]
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(
+                    journal_directory,
+                    clock=lambda: clock[0],
+                    retention=RetentionPolicy(
+                        max_age=timedelta(days=30), max_bytes=1_000_000
+                    ),
+                ),
+            )
+            with RunningBroker(broker):
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "before-retention-window",
+                    "page.get_title",
+                )
+                clock[0] += timedelta(days=31)
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "after-retention-window",
+                    "page.get_title",
+                )
+                history = run_cli(
+                    root,
+                    ("admin", "logs", "--json"),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+
+        self.assertEqual(0, history.returncode, history.stderr)
+        records = json.loads(history.stdout)["result"]["records"]
+        retention = [
+            record for record in records if record["event_type"] == "retention"
+        ]
+        self.assertTrue(retention)
+        self.assertTrue(all(record["event_count"] > 0 for record in retention))
+        self.assertNotIn("before-retention-window", history.stdout)
+
+    def test_operational_transitions_are_sanitized_and_workspace_scoped(self) -> None:
+        other_credential = "f8" * 32
+        login_url = "https://login.example/private"
+        secret_text = "private-page-data" * 2_000
+        oversized_text = "private-page-data" * 1_000_000
+        driver = _CrashOnceTitleDriver()
+        other_workspace_id = "workspace-2"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = Broker(
+                root / "broker.sock",
+                credentials=(
+                    WorkspaceCredential.create(
+                        principal="researcher",
+                        workspace_id="workspace-1",
+                        credential=self.credential,
+                    ),
+                    WorkspaceCredential.create(
+                        principal="other",
+                        workspace_id=other_workspace_id,
+                        credential=other_credential,
+                    ),
+                ),
+                driver=driver,
+                administrator_credentials=(
+                    AdministratorCredential.create(
+                        principal="test-administrator",
+                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    ),
+                ),
+                journal_factory=lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker) as running:
+                created = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "create-workspace",
+                    "admin.workspace.create",
+                )["result"]
+                workspace_id = created["workspace_id"]
+                rotated = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "rotate-workspace",
+                    "admin.workspace.rotate",
+                    {"workspace_id": workspace_id},
+                )["result"]
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "close-workspace",
+                    "admin.workspace.close",
+                    {"workspace_id": workspace_id, "tabs": "close"},
+                )
+                opened = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "open-workspace-tab",
+                    "tab.new",
+                )["result"]
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "select-workspace-tab",
+                    "tab.select",
+                    {"tab_id": "tab-1"},
+                )
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "close-workspace-tab",
+                    "tab.close",
+                    {"tab_id": opened["tab_id"]},
+                )
+                login_tab = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "manual-login",
+                    "admin.login",
+                    {"url": login_url},
+                )["result"]["tab_id"]
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "claim-login-tab",
+                    "admin.tab.claim",
+                    {"tab_id": login_tab, "workspace_id": "workspace-1"},
+                )
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "release-login-tab",
+                    "admin.tab.release",
+                    {"tab_id": login_tab},
+                )
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "release-takeover",
+                    "admin.takeover.release",
+                )
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "close-login-tab",
+                    "admin.tab.close",
+                    {"tab_id": login_tab},
+                )
+                for index in range(7):
+                    self.request(
+                        root / "broker.sock",
+                        self.credential,
+                        f"fill-tab-limit-{index}",
+                        "tab.new",
+                    )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page("tab-1"), running.loop
+                ).result(5)
+                driver.rendered_text = DriverRenderedText(
+                    (DriverTextChunk(secret_text),)
+                )
+                truncated = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "truncated-read",
+                    "page.read",
+                )
+                self.assertEqual("succeeded", truncated["status"])
+                driver.rendered_text = DriverRenderedText(
+                    (DriverTextChunk(oversized_text),)
+                )
+                oversized = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "oversized-read",
+                    "page.read",
+                    {"full": True},
+                )
+                self.assertEqual("output_too_large", oversized["error"]["code"])
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "stop-browser",
+                    "admin.browser.stop",
+                )
+                driver.start_failures = 1
+                start_failure = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-browser-start",
+                    "admin.browser.start",
+                )
+                self.assertEqual("failed", start_failure["status"])
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "restart-browser",
+                    "admin.browser.start",
+                )
+                driver.fail_next_title = True
+                recovery_failure = self.request(
+                    root / "broker.sock",
+                    other_credential,
+                    "trigger-browser-recovery",
+                    "page.get_title",
+                )
+                self.assertEqual("browser_crashed", recovery_failure["error"]["code"])
+                admin_history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "all-operational-events",
+                    "admin.logs.list",
+                    {"full": True},
+                )["result"]["records"]
+                workspace_one_history = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "workspace-one-events",
+                    "logs.list",
+                    {"full": True},
+                )["result"]["records"]
+                workspace_two_history = self.request(
+                    root / "broker.sock",
+                    other_credential,
+                    "workspace-two-events",
+                    "logs.list",
+                    {"full": True},
+                )["result"]["records"]
+            stored = b"".join(path.read_bytes() for path in journal_directory.iterdir())
+
+        event_types = {record["event_type"] for record in admin_history}
+        self.assertTrue(
+            {
+                "browser.starting",
+                "browser.started",
+                "browser.stopping",
+                "browser.stopped",
+                "browser.failed",
+                "browser.recovery_started",
+                "browser.recovered",
+                "takeover.started",
+                "takeover.released",
+                "ownership.workspace_created",
+                "ownership.workspace_closed",
+                "ownership.tab_opened",
+                "ownership.tab_selected",
+                "ownership.tab_closed",
+                "ownership.tab_claimed",
+                "ownership.tab_released",
+                "ownership.unowned_tab_opened",
+                "ownership.unowned_tab_closed",
+                "credential.created",
+                "credential.rotated",
+                "credential.closed",
+                "warning.popup_limit",
+                "warning.output_truncated",
+                "warning.output_bound",
+            }
+            <= event_types
+        )
+        browser_records = [
+            record
+            for record in admin_history
+            if record["event_type"].startswith("browser.")
+        ]
+        self.assertTrue(
+            all(
+                isinstance(record.get("browser_generation"), int)
+                and record["browser_generation"] > 0
+                for record in browser_records
+            )
+        )
+        failures = [
+            record
+            for record in browser_records
+            if record["event_type"] == "browser.failed"
+        ]
+        self.assertTrue(failures)
+        self.assertTrue(
+            all(
+                record["outcome"] == "failed"
+                and record["error_code"] == "browser_crashed"
+                for record in failures
+            )
+        )
+        self.assertTrue(
+            all(
+                record["workspace_id"] == "workspace-1"
+                for record in workspace_one_history
+            )
+        )
+        self.assertTrue(
+            all(
+                record["workspace_id"] == other_workspace_id
+                for record in workspace_two_history
+            )
+        )
+        for history in (workspace_one_history, workspace_two_history):
+            history_types = {record["event_type"] for record in history}
+            self.assertIn("browser.started", history_types)
+            self.assertIn("takeover.started", history_types)
+        active_generations = {
+            record["browser_generation"]
+            for record in admin_history
+            if record["event_type"] in {"browser.started", "browser.recovered"}
+        }
+        self.assertTrue(active_generations)
+        opened_records = [
+            record
+            for record in admin_history
+            if record["event_type"] == "ownership.tab_opened"
+        ]
+        self.assertTrue(
+            all(
+                record["browser_generation"] in active_generations
+                for record in opened_records
+            ),
+            repr(opened_records),
+        )
+        closed_events = [
+            record
+            for record in admin_history
+            if record["event_type"] == "ownership.tab_closed"
+            and record.get("workspace_id") == "workspace-1"
+        ]
+        self.assertEqual(1, len(closed_events))
+        close_trace = closed_events[0].get("trace_id")
+        close_trace_events = [
+            record
+            for record in admin_history
+            if record.get("trace_id") == close_trace
+            and record.get("workspace_id") == "workspace-1"
+            and record["event_type"].startswith("ownership.")
+        ]
+        self.assertEqual(
+            ["ownership.tab_closed"],
+            [record["event_type"] for record in close_trace_events],
+        )
+        recovery_trace = next(
+            record["trace_id"]
+            for record in workspace_two_history
+            if record.get("operation") == "page.get_title"
+            and record.get("outcome") == "failed"
+        )
+        self.assertFalse(
+            any(
+                record.get("trace_id") == recovery_trace
+                for record in workspace_one_history
+            )
+        )
+        visible = (
+            repr(admin_history)
+            + repr(workspace_one_history)
+            + repr(workspace_two_history)
+        )
+        for prohibited in (
+            self.credential,
+            other_credential,
+            str(created["credential"]),
+            str(rotated["credential"]),
+            login_url,
+            login_tab,
+            secret_text,
+            "@e1",
+        ):
+            self.assertNotIn(prohibited, visible)
+            self.assertNotIn(prohibited.encode(), stored)
+
+    def test_administrator_logs_filter_global_history_and_export_json_lines(
+        self,
+    ) -> None:
+        other_credential = "f7" * 32
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            admin_path = seed_credential_file(
+                root / "administrator.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
+            broker = Broker(
+                root / "broker.sock",
+                credentials=(
+                    WorkspaceCredential.create(
+                        principal="researcher",
+                        workspace_id="workspace-1",
+                        credential=self.credential,
+                    ),
+                    WorkspaceCredential.create(
+                        principal="other",
+                        workspace_id="workspace-2",
+                        credential=other_credential,
+                    ),
+                ),
+                driver=FakeDriver(),
+                administrator_credentials=(
+                    AdministratorCredential.create(
+                        principal="test-administrator",
+                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    ),
+                ),
+                journal_factory=lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "workspace-one-history-secret",
+                    "page.get_title",
+                )
+                self.request(
+                    root / "broker.sock",
+                    other_credential,
+                    "workspace-two-history-secret",
+                    "page.get_title",
+                )
+                for index in range(60):
+                    self.request(
+                        root / "broker.sock",
+                        self.credential,
+                        f"workspace-one-page-{index}",
+                        "page.get_title",
+                    )
+                    self.request(
+                        root / "broker.sock",
+                        other_credential,
+                        f"workspace-two-page-{index}",
+                        "page.get_title",
+                    )
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "failed-request-status",
+                    "request.status",
+                    {"request_id": "not-present"},
+                )
+                failed_credential = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-workspace-close",
+                    "admin.workspace.close",
+                    {"workspace_id": "workspace-missing", "tabs": "close"},
+                )
+                failed_credential_history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-credential-history",
+                    "admin.logs.list",
+                    {
+                        "failed": True,
+                        "full": True,
+                        "operation": "admin.workspace.close",
+                    },
+                )
+                scoped = run_cli(
+                    root,
+                    (
+                        "admin",
+                        "logs",
+                        "--workspace",
+                        "workspace-1",
+                        "--operation",
+                        "page.get_title",
+                        "--json",
+                    ),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                global_history = run_cli(
+                    root,
+                    ("admin", "logs", "--json"),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                next_before = json.loads(global_history.stdout)["result"]["next_before"]
+                next_page = run_cli(
+                    root,
+                    ("admin", "logs", "--before", str(next_before), "--json"),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                filtered = run_cli(
+                    root,
+                    (
+                        "admin",
+                        "logs",
+                        "--workspace",
+                        "workspace-1",
+                        "--failed",
+                        "--since",
+                        "24h",
+                        "--operation",
+                        "request.status",
+                        "--json",
+                    ),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                empty = run_cli(
+                    root,
+                    (
+                        "admin",
+                        "logs",
+                        "--workspace",
+                        "workspace-1",
+                        "--before",
+                        "1",
+                        "--json",
+                    ),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+                bounded_export = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "bounded-admin-export",
+                    "admin.logs.export",
+                    {
+                        "workspace_id": "workspace-1",
+                        "operation": "page.get_title",
+                    },
+                )
+                exported = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "full-admin-export",
+                    "admin.logs.export",
+                    {
+                        "workspace_id": "workspace-1",
+                        "operation": "page.get_title",
+                        "full": True,
+                    },
+                )
+
+        self.assertEqual(0, scoped.returncode, scoped.stderr)
+        self.assertEqual(0, global_history.returncode, global_history.stderr)
+        self.assertEqual(0, next_page.returncode, next_page.stderr)
+        self.assertEqual(0, filtered.returncode, filtered.stderr)
+        self.assertEqual(0, empty.returncode, empty.stderr)
+        self.assertEqual("succeeded", bounded_export["status"])
+        self.assertEqual("succeeded", exported["status"])
+        self.assertEqual("not_found", failed_credential["error"]["code"])
+        failed_credential_records = failed_credential_history["result"]["records"]
+        self.assertTrue(
+            any(
+                record["event_type"] == "credential.closed"
+                and record["operation"] == "admin.workspace.close"
+                and record["outcome"] == "rejected"
+                and record["error_code"] == "not_found"
+                for record in failed_credential_records
+            )
+        )
+        scoped_records = json.loads(scoped.stdout)["result"]["records"]
+        global_result = json.loads(global_history.stdout)["result"]
+        global_records = global_result["records"]
+        next_records = json.loads(next_page.stdout)["result"]["records"]
+        filtered_records = json.loads(filtered.stdout)["result"]["records"]
+        self.assertEqual([], json.loads(empty.stdout)["result"]["records"])
+        bounded_export_result = bounded_export["result"]
+        exported_content = exported["result"]["content"]
+        exported_records = [json.loads(line) for line in exported_content.splitlines()]
+        self.assertTrue(scoped_records)
+        self.assertTrue(
+            all(
+                record["workspace_id"] == "workspace-1"
+                and record["operation"] == "page.get_title"
+                for record in scoped_records
+            )
+        )
+        self.assertTrue(
+            {record.get("workspace_id") for record in global_records}
+            >= {"workspace-1", "workspace-2"}
+        )
+        self.assertEqual(100, len(global_records))
+        self.assertTrue(next_records)
+        self.assertTrue(
+            all(record["sequence"] < next_before for record in next_records)
+        )
+        self.assertTrue(
+            all(
+                record["workspace_id"] == "workspace-1"
+                and record["operation"] == "request.status"
+                and record["outcome"] == "failed"
+                for record in filtered_records
+            )
+        )
+        self.assertIn("next_before", bounded_export_result)
+        continuation = bounded_export_result["recovery"][0]
+        self.assertEqual(
+            "admin.logs.export", parse_command(shlex.split(continuation)[1:]).operation
+        )
+        self.assertIn("--workspace workspace-1", continuation)
+        self.assertIn("--before", continuation)
+        self.assertEqual(
+            [
+                record["sequence"]
+                for record in sorted(
+                    exported_records,
+                    key=lambda record: record["sequence"],
+                    reverse=True,
+                )
+            ],
+            [record["sequence"] for record in exported_records],
+        )
+        self.assertTrue(
+            all(record["workspace_id"] == "workspace-1" for record in exported_records)
+        )
+        for secret in (
+            "workspace-one-history-secret",
+            "workspace-two-history-secret",
+            other_credential,
+            DEFAULT_ADMINISTRATOR_CREDENTIAL,
+        ):
+            self.assertNotIn(
+                secret,
+                scoped.stdout
+                + global_history.stdout
+                + next_page.stdout
+                + filtered.stdout
+                + repr(bounded_export_result)
+                + exported_content,
+            )
+
     def test_log_pagination_and_export_stop_between_complete_records(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -591,6 +1238,9 @@ class BrokerJournalContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
+            admin_path = seed_credential_file(
+                root / "administrator.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
             journal_directory = root / "journal"
             factory = lambda: SQLiteJournal.open(journal_directory)
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
@@ -605,17 +1255,61 @@ class BrokerJournalContractTests(unittest.TestCase):
                     ("logs", "--operation", "page.get_title"),
                     credential_path=credential_path,
                 )
+                before_admin_history = run_cli(
+                    root,
+                    (
+                        "admin",
+                        "logs",
+                        "--workspace",
+                        "workspace-1",
+                        "--operation",
+                        "page.get_title",
+                        "--json",
+                    ),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 after_restart = run_cli(
                     root,
                     ("logs", "--operation", "page.get_title"),
                     credential_path=credential_path,
                 )
+                after_admin_history = run_cli(
+                    root,
+                    (
+                        "admin",
+                        "logs",
+                        "--workspace",
+                        "workspace-1",
+                        "--operation",
+                        "page.get_title",
+                        "--json",
+                    ),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
 
         self.assertEqual(0, before_restart.returncode)
         self.assertEqual(0, after_restart.returncode)
+        self.assertEqual(
+            0, before_admin_history.returncode, before_admin_history.stderr
+        )
+        self.assertEqual(0, after_admin_history.returncode, after_admin_history.stderr)
         self.assertIn("page.get_title", before_restart.stdout)
         self.assertIn("page.get_title", after_restart.stdout)
+        before_admin_records = json.loads(before_admin_history.stdout)["result"][
+            "records"
+        ]
+        after_admin_records = json.loads(after_admin_history.stdout)["result"][
+            "records"
+        ]
+        self.assertTrue(before_admin_records)
+        self.assertTrue(after_admin_records)
+        self.assertEqual(
+            [record["event_type"] for record in before_admin_records],
+            [record["event_type"] for record in after_admin_records],
+        )
         self.assertNotIn("before-restart", before_restart.stdout)
         self.assertNotIn("before-restart", after_restart.stdout)
 
@@ -657,6 +1351,18 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "logs-after-query-failure",
                     "logs.list",
                 )
+                admin_logs = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-logs-after-query-failure",
+                    "admin.logs.list",
+                )
+                admin_export = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-export-after-query-failure",
+                    "admin.logs.export",
+                )
                 shutdown = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -668,6 +1374,18 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual("journal_failed", status["result"]["broker_state"])
         self.assertEqual("journal_failed", request_status["error"]["code"])
         self.assertEqual("succeeded", logs["status"])
+        self.assertIn(
+            "broker.journal_failed",
+            [record["event_type"] for record in admin_logs["result"]["records"]],
+        )
+        self.assertEqual("succeeded", admin_export["status"])
+        exported_records = [
+            json.loads(line) for line in admin_export["result"]["content"].splitlines()
+        ]
+        self.assertIn(
+            "broker.journal_failed",
+            [record["event_type"] for record in exported_records],
+        )
         self.assertEqual("succeeded", shutdown["status"])
 
     def test_acceptance_journal_failure_is_a_pre_acceptance_error_frame(self) -> None:
@@ -780,7 +1498,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     ),
                 ),
                 journal_factory=lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({12}))
+                    FailurePlan(append_on=frozenset({20}))
                 ),
             )
             with RunningBroker(broker):
@@ -829,7 +1547,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 root,
                 driver,
                 lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({13}))
+                    FailurePlan(append_on=frozenset({21}))
                 ),
             )
             with RunningBroker(broker):
@@ -911,7 +1629,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 root,
                 driver,
                 lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({13}))
+                    FailurePlan(append_on=frozenset({18}))
                 ),
             )
             with RunningBroker(broker):
@@ -955,7 +1673,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 root,
                 driver,
                 lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({13}))
+                    FailurePlan(append_on=frozenset({18}))
                 ),
             )
             with RunningBroker(broker):

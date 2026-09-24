@@ -20,6 +20,7 @@ from typing import TypedDict, TypeVar, cast
 
 from .authority import (
     AdministratorCredential,
+    IssuedWorkspaceCredential,
     WorkspaceAuthorityStore,
     WorkspaceCredential,
     load_administrator_authority,
@@ -47,16 +48,29 @@ from .journal import (
     UNRECOGNIZED_OPERATION,
     BrokerEvent,
     BrokerPhase,
+    BrowserEvent,
+    BrowserPhase,
+    CredentialAction,
+    CredentialEvent,
     EventContext,
     EventOutcome,
     EventScope,
     JournalError,
+    JournalEvent,
     JournalQuery,
     OperationalJournal,
+    OwnershipEvent,
+    OwnershipKind,
     QueryPage,
     QueryScope,
     RequestEvent,
     RequestPhase,
+    ScopeKind,
+    StateValue,
+    TakeoverEvent,
+    TakeoverPhase,
+    WarningEvent,
+    WarningKind,
     project_record,
 )
 from .output_bounds import (
@@ -144,7 +158,14 @@ _LOG_LIST_DEFAULT_RECORDS = 100
 _LOG_EXPORT_DEFAULT_BYTES = 16_384
 _LOG_EXPORT_FULL_BYTES = HARD_OUTPUT_BYTES
 _JOURNAL_FAILURE_ALLOWED = frozenset(
-    {"admin.status", "admin.broker.shutdown", "logs.list", "logs.export"}
+    {
+        "admin.status",
+        "admin.broker.shutdown",
+        "logs.list",
+        "logs.export",
+        "admin.logs.list",
+        "admin.logs.export",
+    }
 )
 _FAILED_LOGIN_TAKEOVER_DETAIL = (
     "manual login tab creation failed; takeover remains active; run admin status, "
@@ -381,9 +402,17 @@ class Broker:
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
 
-    async def _seed_workspace_tabs(self) -> None:
+    async def _seed_workspace_tabs(
+        self, event_context: EventContext | None = None
+    ) -> None:
         for workspace in self._workspace_authority.list():
             await self._tabs.create(workspace.workspace_id)
+            self._record_ownership(
+                OwnershipKind.TAB_OPENED,
+                event_context,
+                workspace_id=workspace.workspace_id,
+                browser_generation=self._browser_generation,
+            )
 
     def _require_idle_lifecycle(self) -> None:
         if self._browser_lifecycle_lock.locked():
@@ -398,6 +427,10 @@ class Broker:
         transition_state: BrowserState,
         completed_state: BrowserState,
         body: Callable[[], Awaitable[None]],
+        event_context: EventContext | None,
+        starting_phase: BrowserPhase,
+        completed_phase: BrowserPhase,
+        failure_from: StateValue,
         stopped_error: ProtocolError | None = None,
     ) -> None:
         self._require_idle_lifecycle()
@@ -411,14 +444,40 @@ class Broker:
                 BROWSER_STATE_CHANGED, _BROWSER_TRANSITION_CONFLICT_DETAIL
             )
         async with self._browser_lifecycle_lock:
+            previous_state = StateValue(self._browser_state.value)
             self._browser_generation += 1
+            generation = self._browser_generation
             self._browser_state = transition_state
+            self._record_browser_transition(
+                starting_phase,
+                event_context,
+                generation=generation,
+                previous_state=(
+                    previous_state if starting_phase is BrowserPhase.STARTING else None
+                ),
+            )
             try:
                 await body()
-            except BaseException:
+            except BaseException as error:
                 self._browser_state = BrowserState.FAILED
+                error_code = (
+                    error.code if isinstance(error, ProtocolError) else BROWSER_CRASHED
+                )
+                self._record_browser_transition(
+                    BrowserPhase.FAILED,
+                    event_context,
+                    generation=generation,
+                    outcome=EventOutcome.FAILED,
+                    error_code=error_code,
+                    previous_state=failure_from,
+                )
                 raise
             self._browser_state = completed_state
+            self._record_browser_transition(
+                completed_phase,
+                event_context,
+                generation=generation,
+            )
 
     def _clear_browser_tab_state(self) -> None:
         self._snapshots.invalidate_all()
@@ -434,14 +493,14 @@ class Broker:
             if context_known_open:
                 await self._driver.stop()
 
-    async def _start_browser(self) -> None:
+    async def _start_browser(self, event_context: EventContext | None) -> None:
         async def start() -> None:
             context_known_open = False
             try:
                 await self._driver.start()
                 context_known_open = True
                 await self._tabs.open()
-                await self._seed_workspace_tabs()
+                await self._seed_workspace_tabs(event_context)
                 self._recovery_attempted = False
             except BaseException:
                 await self._cleanup_failed_browser_transition(
@@ -454,9 +513,13 @@ class Broker:
             transition_state=BrowserState.STARTING,
             completed_state=BrowserState.RUNNING,
             body=start,
+            event_context=event_context,
+            starting_phase=BrowserPhase.STARTING,
+            completed_phase=BrowserPhase.STARTED,
+            failure_from=StateValue.STARTING,
         )
 
-    async def _stop_browser(self) -> None:
+    async def _stop_browser(self, event_context: EventContext | None) -> None:
         async def stop() -> None:
             await self._browser_requests_idle.wait()
             self._clear_browser_tab_state()
@@ -468,13 +531,17 @@ class Broker:
             transition_state=BrowserState.STOPPED,
             completed_state=BrowserState.STOPPED,
             body=stop,
+            event_context=event_context,
+            starting_phase=BrowserPhase.STOPPING,
+            completed_phase=BrowserPhase.STOPPED,
+            failure_from=StateValue.STOPPING,
             stopped_error=ProtocolError(
                 NOT_RUNNING,
                 "the browser is stopped; ask the administrator to start it",
             ),
         )
 
-    async def _recover_browser(self) -> None:
+    async def _recover_browser(self, event_context: EventContext | None = None) -> None:
         """Run the serialized recovery transition used by crash handling."""
 
         async def recover() -> None:
@@ -486,7 +553,7 @@ class Broker:
                 await self._driver.recover()
                 context_known_open = True
                 await self._tabs.open()
-                await self._seed_workspace_tabs()
+                await self._seed_workspace_tabs(event_context)
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -498,9 +565,17 @@ class Broker:
             transition_state=BrowserState.RECOVERING,
             completed_state=BrowserState.RUNNING,
             body=recover,
+            event_context=event_context,
+            starting_phase=BrowserPhase.RECOVERY_STARTED,
+            completed_phase=BrowserPhase.RECOVERED,
+            failure_from=StateValue.RECOVERING,
         )
 
-    async def _attempt_automatic_recovery(self) -> None:
+    async def _attempt_automatic_recovery(
+        self,
+        event_context: EventContext | None,
+        cause_code: str,
+    ) -> None:
         if (
             self._journal_failed
             or self._browser_state is not BrowserState.RUNNING
@@ -508,11 +583,19 @@ class Broker:
         ):
             return
         self._recovery_attempted = True
+        self._record_browser_transition(
+            BrowserPhase.FAILED,
+            event_context,
+            generation=self._browser_generation,
+            outcome=EventOutcome.FAILED,
+            error_code=cause_code,
+            previous_state=StateValue.RUNNING,
+        )
         try:
-            await self._recover_browser()
+            await self._recover_browser(event_context)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - failure leaves the browser failed
             pass
 
     async def wait_for_shutdown(self) -> None:
@@ -603,6 +686,17 @@ class Broker:
         if self._journal_failed:
             return
         self._journal_failed = True
+        journal = self._journal
+        if journal is not None:
+            try:
+                journal.append(
+                    BrokerEvent(
+                        EventContext(self._instance_uuid, EventScope.system()),
+                        BrokerPhase.JOURNAL_FAILED,
+                    )
+                )
+            except JournalError:
+                pass
         if self._takeover_active:
             self._takeover_active = False
             self._takeover_released.set()
@@ -611,6 +705,178 @@ class Broker:
         self._journal_failure_task = asyncio.create_task(
             self._close_browser_after_journal_failure()
         )
+
+    def _record_event(self, event: JournalEvent) -> None:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            return
+        try:
+            journal.append(event)
+        except JournalError:
+            self._latch_journal_failure()
+
+    def _event_context(
+        self,
+        scope: EventScope,
+        base: EventContext | None = None,
+        *,
+        browser_generation: int | None = None,
+    ) -> EventContext:
+        trace_id = (
+            base.trace_id
+            if base is not None and base.trace_id is not None and base.scope == scope
+            else None
+        )
+        generation = (
+            browser_generation
+            if browser_generation is not None
+            else base.browser_generation
+            if base is not None
+            else self._browser_generation
+        )
+        return EventContext(
+            broker_instance_id=self._instance_uuid,
+            scope=scope,
+            trace_id=trace_id,
+            browser_generation=generation,
+        )
+
+    def _workspace_event_context(
+        self,
+        workspace_id: str,
+        base: EventContext | None = None,
+        *,
+        browser_generation: int | None = None,
+    ) -> EventContext:
+        return self._event_context(
+            EventScope.workspace(workspace_id),
+            base,
+            browser_generation=browser_generation,
+        )
+
+    def _record_browser_transition(
+        self,
+        phase: BrowserPhase,
+        base: EventContext | None,
+        *,
+        generation: int,
+        outcome: EventOutcome = EventOutcome.SUCCEEDED,
+        error_code: str | None = None,
+        previous_state: StateValue | None = None,
+    ) -> None:
+        if self._journal is None or self._journal_failed:
+            return
+        global_scope = (
+            base.scope
+            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
+            else EventScope.system()
+        )
+        contexts = [
+            self._event_context(global_scope, base, browser_generation=generation)
+        ]
+        contexts.extend(
+            self._workspace_event_context(
+                workspace.workspace_id,
+                base,
+                browser_generation=generation,
+            )
+            for workspace in self._workspace_authority.list()
+        )
+        for context in contexts:
+            self._record_event(
+                BrowserEvent(
+                    context,
+                    phase,
+                    outcome=outcome,
+                    error_code=error_code,
+                    previous_state=previous_state,
+                )
+            )
+
+    def _record_takeover_transition(
+        self,
+        phase: TakeoverPhase,
+        base: EventContext | None,
+    ) -> None:
+        global_scope = (
+            base.scope
+            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
+            else EventScope.system()
+        )
+        contexts = [self._event_context(global_scope, base)]
+        contexts.extend(
+            self._workspace_event_context(workspace.workspace_id, base)
+            for workspace in self._workspace_authority.list()
+        )
+        for context in contexts:
+            self._record_event(TakeoverEvent(context, phase))
+
+    def _record_ownership(
+        self,
+        kind: OwnershipKind,
+        base: EventContext | None,
+        *,
+        workspace_id: str | None = None,
+        browser_generation: int | None = None,
+    ) -> None:
+        if workspace_id is not None:
+            context = self._workspace_event_context(
+                workspace_id, base, browser_generation=browser_generation
+            )
+        elif base is not None:
+            context = self._event_context(
+                base.scope, base, browser_generation=browser_generation
+            )
+        else:
+            context = self._event_context(
+                EventScope.system(), browser_generation=browser_generation
+            )
+        self._record_event(OwnershipEvent(context, kind))
+
+    def _record_warning(
+        self,
+        kind: WarningKind,
+        base: EventContext | None,
+        *,
+        workspace_id: str | None = None,
+    ) -> None:
+        if workspace_id is not None:
+            context = self._workspace_event_context(workspace_id, base)
+        elif base is not None:
+            context = self._event_context(base.scope, base)
+        else:
+            context = self._event_context(EventScope.system())
+        self._record_event(WarningEvent(context, kind))
+
+    def _record_credential(
+        self,
+        action: CredentialAction,
+        outcome: EventOutcome,
+        base: EventContext | None,
+        *,
+        workspace_id: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        if workspace_id is not None:
+            context = self._workspace_event_context(workspace_id, base)
+        elif base is not None:
+            context = self._event_context(base.scope, base)
+        else:
+            context = self._event_context(EventScope.system())
+        self._record_event(
+            CredentialEvent(context, action, outcome, error_code=error_code)
+        )
+
+    @staticmethod
+    def _event_outcome_for_error(error: Exception) -> tuple[EventOutcome, str | None]:
+        if isinstance(error, ProtocolError):
+            outcome = (
+                EventOutcome.REJECTED
+                if error.code in {NOT_FOUND, UNSUPPORTED_OPERATION}
+                else EventOutcome.FAILED
+            )
+            return outcome, error.code
+        return EventOutcome.FAILED, BROWSER_CRASHED
 
     @staticmethod
     def _event_scope(credential: _AuthenticatedCredential) -> EventScope:
@@ -900,15 +1166,16 @@ class Broker:
         if self._takeover_active:
             deadline.pause()
 
-    def _begin_takeover(self) -> None:
+    def _begin_takeover(self, event_context: EventContext | None) -> None:
         if self._takeover_active:
             return
         self._takeover_active = True
         self._takeover_released.clear()
+        self._record_takeover_transition(TakeoverPhase.STARTED, event_context)
         for deadline in self._queue_deadlines:
             deadline.pause()
 
-    async def _release_takeover(self) -> None:
+    async def _release_takeover(self, event_context: EventContext | None) -> None:
         if not self._takeover_active:
             return
         affected_tabs = await self._tabs.snapshots()
@@ -923,6 +1190,7 @@ class Broker:
         for deadline in self._queue_deadlines:
             deadline.resume()
         self._takeover_released.set()
+        self._record_takeover_transition(TakeoverPhase.RELEASED, event_context)
 
     async def _await_takeover_release(
         self,
@@ -976,12 +1244,17 @@ class Broker:
         execution_deadline: Deadline | None,
         visible_input: _VisibleInputState,
         progress: _RequestProgress,
+        event_context: EventContext | None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
         progress.takeover_epoch = self._takeover_epoch
         async with self._browser_request_turn(command):
             return await self._execute(
-                credential, command.operation, arguments, visible_input=visible_input
+                credential,
+                command.operation,
+                arguments,
+                visible_input=visible_input,
+                event_context=event_context,
             )
 
     async def _acquire_before_deadline(
@@ -1164,6 +1437,7 @@ class Broker:
         command: Command | None = None
         visible_input = _VisibleInputState()
         progress = _RequestProgress()
+        event_context = None if journal_request is None else journal_request.context
         browser_generation: int | None = None
         try:
             ensure_operation_available(request.operation, protocol_minor)
@@ -1179,7 +1453,10 @@ class Broker:
                 if not self._mark_request_execution_started(journal_request):
                     raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
                 execution = await self._execute(
-                    credential, request.operation, request.arguments
+                    credential,
+                    request.operation,
+                    request.arguments,
+                    event_context=event_context,
                 )
             else:
                 if queue_deadline is None or accepted_takeover_epoch is None:
@@ -1210,6 +1487,7 @@ class Broker:
                         execution_deadline,
                         visible_input,
                         progress,
+                        event_context,
                     )
                     if execution_deadline is None:
                         execution = await execution_call
@@ -1238,7 +1516,9 @@ class Broker:
             else:
                 prepared_observation = None
                 result = execution
-            result = self._apply_output_bound(command, request.arguments, result)
+            result = self._apply_output_bound(
+                command, request.arguments, result, event_context
+            )
             if isinstance(prepared_observation, PreparedFind):
                 bounded_matches = cast("list[Mapping[str, object]]", result["matches"])
                 prepared_observation = prepared_observation.narrow_matches_and_refs_to(
@@ -1291,7 +1571,10 @@ class Broker:
         )
         self._finish_request_journal(journal_request, terminal.terminal)
         if attempt_automatic_recovery:
-            await self._attempt_automatic_recovery()
+            await self._attempt_automatic_recovery(
+                event_context,
+                BROWSER_CRASHED if operation_error is None else operation_error.code,
+            )
         return terminal
 
     @asynccontextmanager
@@ -1339,6 +1622,20 @@ class Broker:
     async def _page_opened(self, event: DriverPageOpened) -> None:
         overflow = await self._tabs.page_opened(event)
         if overflow is None:
+            snapshots = await self._tabs.snapshots()
+            opened = next(
+                (item for item in snapshots if item.tab.tab_id == event.tab.tab_id),
+                None,
+            )
+            if opened is not None:
+                if opened.owner is None:
+                    self._record_ownership(OwnershipKind.UNOWNED_TAB_OPENED, None)
+                else:
+                    self._record_ownership(
+                        OwnershipKind.TAB_OPENED,
+                        None,
+                        workspace_id=opened.owner,
+                    )
             return
         detail = (
             f"popup {overflow.tab_id} from {overflow.opener_tab_id} was closed "
@@ -1354,6 +1651,11 @@ class Broker:
         }
         self._workspace_warnings.setdefault(overflow.workspace_id, deque()).append(
             warning
+        )
+        self._record_warning(
+            WarningKind.POPUP_LIMIT,
+            None,
+            workspace_id=overflow.workspace_id,
         )
 
     async def _workspace_tab(
@@ -1539,6 +1841,7 @@ class Broker:
         command: Command,
         arguments: Mapping[str, object],
         result: Mapping[str, object],
+        event_context: EventContext | None = None,
     ) -> Mapping[str, object]:
         if command.output_bound is OutputBound.NONE:
             return result
@@ -1555,6 +1858,7 @@ class Broker:
                 content, HARD_OUTPUT_BYTES if full else DEFAULT_CONTENT_BYTES
             )
             if full and bounded.truncated:
+                self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
                 raise self._output_too_large()
             bounded_result[field] = bounded.content
             truncated = bounded.truncated
@@ -1574,6 +1878,7 @@ class Broker:
                 items, len(items) if full else DEFAULT_LIST_ITEMS
             )
             if full and bounded_items.total_bytes > HARD_OUTPUT_BYTES:
+                self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
                 raise self._output_too_large()
             bounded_result[field] = list(bounded_items.items)
             truncated = bounded_items.truncated
@@ -1588,6 +1893,7 @@ class Broker:
                     }
                 )
         if truncated:
+            self._record_warning(WarningKind.OUTPUT_TRUNCATED, event_context)
             bounded_result["recovery"] = list(
                 bounded_output_recovery(command.operation, arguments)
             )
@@ -1604,8 +1910,12 @@ class Broker:
         journal = self._journal
         if journal is None:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-        if not isinstance(credential, WorkspaceCredential):
-            raise ProtocolError(UNSUPPORTED_OPERATION, "workspace logs are unavailable")
+        if isinstance(credential, WorkspaceCredential):
+            scope = QueryScope.workspace(credential.workspace_id)
+        else:
+            scope = QueryScope.administrator(
+                cast("str | None", arguments.get("workspace_id"))
+            )
         operation = cast("str | None", arguments.get("operation"))
         if operation is not None and command_for_operation(operation) is None:
             raise ProtocolError(
@@ -1635,7 +1945,7 @@ class Broker:
             failed_only=arguments.get("failed") is True,
         )
         try:
-            return journal.query(QueryScope.workspace(credential.workspace_id), query)
+            return journal.query(scope, query)
         except JournalError:
             self._latch_journal_failure()
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
@@ -1668,7 +1978,14 @@ class Broker:
             declarations["full"] = COMMON_ARGUMENTS[CommonOption.FULL]
         values = dict(arguments)
         values["before_sequence"] = before_sequence
-        for name in ("failed", "since_ms", "operation", "before_sequence", "full"):
+        for name in (
+            "workspace_id",
+            "failed",
+            "since_ms",
+            "operation",
+            "before_sequence",
+            "full",
+        ):
             argument = declarations.get(name)
             value = values.get(name)
             if argument is None or value is None:
@@ -1706,12 +2023,15 @@ class Broker:
             and self._logs_have_more(credential, arguments, page.records[-1].sequence)
         ):
             next_before = page.records[-1].sequence
+            operation = (
+                "admin.logs.list"
+                if isinstance(credential, AdministratorCredential)
+                else "logs.list"
+            )
             result.update(
                 {
                     "next_before": next_before,
-                    "recovery": [
-                        self._log_recovery("logs.list", arguments, next_before)
-                    ],
+                    "recovery": [self._log_recovery(operation, arguments, next_before)],
                 }
             )
         return result
@@ -1758,7 +2078,11 @@ class Broker:
                         "next_before": oldest_sequence,
                         "recovery": [
                             self._log_recovery(
-                                "logs.export", arguments, oldest_sequence
+                                "admin.logs.export"
+                                if isinstance(credential, AdministratorCredential)
+                                else "logs.export",
+                                arguments,
+                                oldest_sequence,
                             )
                         ],
                     }
@@ -1772,6 +2096,7 @@ class Broker:
         arguments: Mapping[str, object],
         *,
         visible_input: _VisibleInputState | None = None,
+        event_context: EventContext | None = None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(credential):
@@ -1793,9 +2118,9 @@ class Broker:
             )
             if command.input_lane is not InputLane.REQUIRED:
                 self._require_post_takeover_observation(workspace_action_target.key)
-        if operation == "logs.list":
+        if operation in {"logs.list", "admin.logs.list"}:
             return self._list_logs(credential, arguments)
-        if operation == "logs.export":
+        if operation in {"logs.export", "admin.logs.export"}:
             return self._export_logs(credential, arguments)
         if operation == "page.open":
             assert workspace_action_target is not None
@@ -2018,6 +2343,11 @@ class Broker:
         if operation == "tab.new":
             workspace = cast("WorkspaceCredential", credential)
             tab = await self._tabs.create(workspace.workspace_id)
+            self._record_ownership(
+                OwnershipKind.TAB_OPENED,
+                event_context,
+                workspace_id=workspace.workspace_id,
+            )
             url = arguments.get("url")
             if url is not None:
                 tab = await self._driver.navigate(
@@ -2033,13 +2363,36 @@ class Broker:
                 workspace_action_target.key.workspace_id,
                 workspace_action_target.key.tab_id,
             )
+            self._record_ownership(
+                OwnershipKind.TAB_SELECTED,
+                event_context,
+                workspace_id=workspace_action_target.key.workspace_id,
+            )
             return {"tab_id": workspace_action_target.key.tab_id}
         if operation == "tab.close":
             assert workspace_action_target is not None
+            workspace_id = workspace_action_target.key.workspace_id
+            tabs_before = await self._tabs.list_workspace(workspace_id)
+            closed_was_current = any(
+                tab.tab_id == workspace_action_target.key.tab_id and current
+                for tab, current in tabs_before
+            )
+            closed_was_last = len(tabs_before) == 1
             closed_id, current_id = await self._tabs.close_workspace_tab(
-                workspace_action_target.key.workspace_id,
+                workspace_id,
                 workspace_action_target.key.tab_id,
             )
+            self._record_ownership(
+                OwnershipKind.TAB_CLOSED, event_context, workspace_id=workspace_id
+            )
+            if closed_was_last:
+                self._record_ownership(
+                    OwnershipKind.TAB_OPENED, event_context, workspace_id=workspace_id
+                )
+            elif closed_was_current and current_id != closed_id:
+                self._record_ownership(
+                    OwnershipKind.TAB_SELECTED, event_context, workspace_id=workspace_id
+                )
             return {"closed_tab_id": closed_id, "current_tab_id": current_id}
         if operation == "request.status":
             workspace = cast("WorkspaceCredential", credential)
@@ -2059,16 +2412,16 @@ class Broker:
             self._shutdown_requested.set()
             return {}
         if operation == "admin.browser.start":
-            await self._start_browser()
+            await self._start_browser(event_context)
             return {}
         if operation == "admin.browser.stop":
-            await self._stop_browser()
+            await self._stop_browser(event_context)
             return {}
         if operation == "admin.takeover.begin":
-            self._begin_takeover()
+            self._begin_takeover(event_context)
             return {}
         if operation == "admin.takeover.release":
-            await self._release_takeover()
+            await self._release_takeover(event_context)
             return {}
         if operation == "admin.tab.list":
             tab_snapshots = await self._tabs.snapshots()
@@ -2102,26 +2455,66 @@ class Broker:
             ):
                 raise ProtocolError(NOT_FOUND, "workspace was not found")
             await self._tabs.claim(tab_id, workspace_id)
+            self._record_ownership(
+                OwnershipKind.TAB_CLAIMED,
+                event_context,
+                workspace_id=workspace_id,
+            )
             return {"tab_id": tab_id, "workspace_id": workspace_id}
         if operation == "admin.tab.release":
             tab_id = cast("str", arguments["tab_id"])
-            await self._tabs.release(tab_id)
+            workspace_id = await self._tabs.release(tab_id)
+            self._record_ownership(
+                OwnershipKind.TAB_RELEASED,
+                event_context,
+                workspace_id=workspace_id,
+            )
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            await self._tabs.close_admin_tab(tab_id)
+            workspace_id = await self._tabs.close_admin_tab(tab_id)
+            self._record_ownership(
+                OwnershipKind.TAB_CLOSED
+                if workspace_id is not None
+                else OwnershipKind.UNOWNED_TAB_CLOSED,
+                event_context,
+                workspace_id=workspace_id,
+            )
             return {"tab_id": tab_id}
         if operation == "admin.login":
-            self._begin_takeover()
+            self._begin_takeover(event_context)
             try:
                 tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
             except Exception as error:
                 raise _AutomaticRecoveryOperationError(
                     BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL
                 ) from error
+            self._record_ownership(OwnershipKind.UNOWNED_TAB_OPENED, event_context)
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "admin.workspace.create":
-            return self._workspace_authority.create().to_result()
+            try:
+                issued = self._workspace_authority.create()
+            except Exception as error:
+                outcome, error_code = self._event_outcome_for_error(error)
+                self._record_credential(
+                    CredentialAction.CREATED,
+                    outcome,
+                    event_context,
+                    error_code=error_code,
+                )
+                raise
+            self._record_credential(
+                CredentialAction.CREATED,
+                EventOutcome.SUCCEEDED,
+                event_context,
+                workspace_id=issued.workspace_id,
+            )
+            self._record_ownership(
+                OwnershipKind.WORKSPACE_CREATED,
+                event_context,
+                workspace_id=issued.workspace_id,
+            )
+            return issued.to_result()
         if operation == "admin.workspace.list":
             return {
                 "workspaces": [
@@ -2134,9 +2527,28 @@ class Broker:
             }
         if operation == "admin.workspace.rotate":
             workspace_id = cast("str", arguments["workspace_id"])
-            issued = self._workspace_authority.rotate(workspace_id)
-            if issued is None:
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
+            issued: IssuedWorkspaceCredential | None = None
+            try:
+                issued = self._workspace_authority.rotate(workspace_id)
+                if issued is None:
+                    raise ProtocolError(NOT_FOUND, "workspace was not found")
+            except Exception as error:
+                outcome, error_code = self._event_outcome_for_error(error)
+                self._record_credential(
+                    CredentialAction.ROTATED,
+                    outcome,
+                    event_context,
+                    workspace_id=(workspace_id if issued is not None else None),
+                    error_code=error_code,
+                )
+                raise
+            assert issued is not None
+            self._record_credential(
+                CredentialAction.ROTATED,
+                EventOutcome.SUCCEEDED,
+                event_context,
+                workspace_id=issued.workspace_id,
+            )
             return issued.to_result()
         if operation == "admin.workspace.close":
             workspace_id = cast("str", arguments["workspace_id"])
@@ -2145,11 +2557,40 @@ class Broker:
                 item.workspace_id == workspace_id
                 for item in self._workspace_authority.list()
             ):
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
-            await self._tabs.dispose_workspace(workspace_id, disposition)
-            self._workspace_warnings.pop(workspace_id, None)
-            if self._workspace_authority.close(workspace_id) is None:
-                raise ProtocolError(NOT_FOUND, "workspace was not found")
+                error = ProtocolError(NOT_FOUND, "workspace was not found")
+                self._record_credential(
+                    CredentialAction.CLOSED,
+                    EventOutcome.REJECTED,
+                    event_context,
+                    error_code=error.code,
+                )
+                raise error
+            try:
+                await self._tabs.dispose_workspace(workspace_id, disposition)
+                self._workspace_warnings.pop(workspace_id, None)
+                if self._workspace_authority.close(workspace_id) is None:
+                    raise ProtocolError(NOT_FOUND, "workspace was not found")
+            except Exception as error:
+                outcome, error_code = self._event_outcome_for_error(error)
+                self._record_credential(
+                    CredentialAction.CLOSED,
+                    outcome,
+                    event_context,
+                    workspace_id=workspace_id,
+                    error_code=error_code,
+                )
+                raise
+            self._record_credential(
+                CredentialAction.CLOSED,
+                EventOutcome.SUCCEEDED,
+                event_context,
+                workspace_id=workspace_id,
+            )
+            self._record_ownership(
+                OwnershipKind.WORKSPACE_CLOSED,
+                event_context,
+                workspace_id=workspace_id,
+            )
             return {"workspace_id": workspace_id}
         raise ProtocolError(
             UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"

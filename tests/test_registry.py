@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from live_web import registry
+from live_web.cli import parse_command
 from live_web.driver import ScrollDirection
 from live_web.registry import (
     REGISTRY,
@@ -56,6 +57,10 @@ WORKSPACE_SYNTAXES = {
 ADMIN_SYNTAXES = {
     "live-web admin setup",
     "live-web admin status",
+    "live-web admin diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
+    "live-web admin diagnostics capture status",
+    "live-web admin diagnostics capture stop",
+    "live-web admin diagnostics capture purge",
     "live-web admin logs [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "live-web admin logs export [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "live-web admin browser start",
@@ -78,6 +83,10 @@ ADMIN_SYNTAXES = {
 ADMIN_PATHS = {
     ("admin", "setup"),
     ("admin", "status"),
+    ("admin", "diagnostics", "capture", "start"),
+    ("admin", "diagnostics", "capture", "status"),
+    ("admin", "diagnostics", "capture", "stop"),
+    ("admin", "diagnostics", "capture", "purge"),
     ("admin", "logs"),
     ("admin", "logs", "export"),
     ("admin", "browser", "start"),
@@ -139,6 +148,10 @@ class RegistryContractTests(unittest.TestCase):
             "admin.setup": CoordinationTurn.NONE,
             "admin.broker.serve": CoordinationTurn.NONE,
             "admin.status": CoordinationTurn.NONE,
+            "admin.diagnostics.capture.start": CoordinationTurn.NONE,
+            "admin.diagnostics.capture.status": CoordinationTurn.NONE,
+            "admin.diagnostics.capture.stop": CoordinationTurn.NONE,
+            "admin.diagnostics.capture.purge": CoordinationTurn.NONE,
             "admin.logs.list": CoordinationTurn.NONE,
             "admin.logs.export": CoordinationTurn.NONE,
             "admin.browser.start": CoordinationTurn.NONE,
@@ -247,6 +260,85 @@ class RegistryContractTests(unittest.TestCase):
             tuple(member.value for member in ScrollDirection), direction.choices
         )
 
+    def test_diagnostics_capture_requires_next_failure_and_caps_duration(self) -> None:
+        command = registry.command_for_operation("admin.diagnostics.capture.start")
+        assert command is not None
+        self.assertEqual(
+            "live-web admin diagnostics capture start --operation OPERATION "
+            "--duration DURATION --next-failure",
+            command.syntax,
+        )
+
+        duration = next(
+            argument for argument in command.arguments if argument.name == "duration_ms"
+        )
+        self.assertEqual(3_600_000, duration.parse_cli_value("1h"))
+        with self.assertRaisesRegex(ValueError, "must not exceed"):
+            duration.parse_cli_value("3601s")
+
+        parsed = parse_command(
+            [
+                "admin",
+                "diagnostics",
+                "capture",
+                "start",
+                "--operation",
+                "page.snapshot",
+                "--duration",
+                "1h",
+                "--next-failure",
+            ]
+        )
+        self.assertEqual("admin.diagnostics.capture.start", parsed.operation)
+        self.assertEqual(3_600_000, parsed.arguments["duration_ms"])
+        self.assertTrue(parsed.arguments["next_failure"])
+        with self.assertRaisesRegex(
+            ValueError, "required option missing: --next-failure"
+        ):
+            parse_command(
+                [
+                    "admin",
+                    "diagnostics",
+                    "capture",
+                    "start",
+                    "--operation",
+                    "page.snapshot",
+                    "--duration",
+                    "1h",
+                ]
+            )
+        with self.assertRaisesRegex(ValueError, "must not exceed"):
+            parse_command(
+                [
+                    "admin",
+                    "diagnostics",
+                    "capture",
+                    "start",
+                    "--operation",
+                    "page.snapshot",
+                    "--duration",
+                    "3601s",
+                    "--next-failure",
+                ]
+            )
+
+        valid_arguments = {
+            "operation": "page.snapshot",
+            "duration_ms": 3_600_000,
+            "next_failure": True,
+        }
+        command.validate_wire_arguments(valid_arguments)
+        with self.assertRaises(ValueError):
+            command.validate_wire_arguments(
+                {**valid_arguments, "duration_ms": 3_600_001}
+            )
+        with self.assertRaisesRegex(
+            ValueError, "missing required arguments: next_failure"
+        ):
+            command.validate_wire_arguments(
+                {"operation": "page.snapshot", "duration_ms": 1}
+            )
+
     def test_registry_declares_fixed_execution_timeout_defaults(self) -> None:
         navigation = {
             "page.open",
@@ -310,6 +402,8 @@ class RegistryContractTests(unittest.TestCase):
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "admin.logs.list": (PlainResult.LOG_LIST, None),
                 "admin.logs.export": (PlainResult.LOG_EXPORT, "content"),
+                "admin.diagnostics.capture.start": (PlainResult.FIELD, "warning"),
+                "admin.diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
                 "admin.status": (PlainResult.STATUS, None),
                 "admin.workspace.create": (
                     PlainResult.WORKSPACE_CREDENTIAL,
@@ -416,6 +510,10 @@ class RegistryContractTests(unittest.TestCase):
             "admin.setup",
             "admin.broker.serve",
             "admin.status",
+            "admin.diagnostics.capture.start",
+            "admin.diagnostics.capture.status",
+            "admin.diagnostics.capture.stop",
+            "admin.diagnostics.capture.purge",
             "admin.browser.start",
             "admin.browser.stop",
             "admin.workspace.create",

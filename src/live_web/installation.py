@@ -83,6 +83,10 @@ class InstallationPaths:
         return self.data_dir / "journal"
 
     @property
+    def capture_dir(self) -> Path:
+        return self.data_dir / "capture"
+
+    @property
     def profile_authority_path(self) -> Path:
         return self.runtime_dir / "profile-authority.json"
 
@@ -265,4 +269,5 @@ def create_production_broker(
         workspace_authority_path=paths.workspace_authority_path,
         driver=driver,
         journal_factory=lambda: SQLiteJournal.open(paths.journal_dir),
+        capture_dir=paths.capture_dir,
     )

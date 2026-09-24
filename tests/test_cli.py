@@ -625,6 +625,25 @@ class CliContractTests(unittest.TestCase):
         )
         self.assertEqual("", stderr.getvalue())
 
+    def test_plain_capture_status_shows_state_and_operation(self) -> None:
+        for result, expected in (
+            ({"active": False, "operation": None}, "inactive\n"),
+            ({"active": True, "operation": "page.read"}, "active page.read\n"),
+        ):
+            with self.subTest(result=result):
+                stdout = io.StringIO()
+                status = main(
+                    ["admin", "diagnostics", "capture", "status"],
+                    dispatch=lambda _command, value=result: ClientResult(
+                        "request-1", value
+                    ),
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                    is_tty=lambda: True,
+                )
+                self.assertEqual(0, status)
+                self.assertEqual(expected, stdout.getvalue())
+
     def test_broker_serve_dispatches_locally_without_a_terminal(self) -> None:
         stdout = io.StringIO()
         stderr = io.StringIO()

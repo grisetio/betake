@@ -33,6 +33,6 @@ fi
 
 The lock file fixes the complete Python dependency graph. The wheel metadata also pins `camoufox==0.5.6` and `playwright==1.62.0`. The installed broker checks those versions and Camoufox browser build `152.0.4-beta.30` before launch. The final commands verify both installed entry points, protocol fixtures, generated command reference, dependency pins, upstream license, and every wheel member.
 
-`tests.test_wheel` rejects any member other than package source, wheel metadata, entry points, and the recorded upstream license. Profiles, credentials, browser caches, journals, sockets, browser downloads, screenshots, and captured page data therefore fail the artifact check instead of shipping.
+`tests.test_wheel` rejects any member other than package source, wheel metadata, entry points, and the recorded upstream license. Profiles, credentials, browser caches, journals, sockets, browser downloads, screenshots, and capture artifacts therefore fail the artifact check instead of shipping.
 
 The commands leave all build and installation files under `.work/distribution` for inspection. Managed deployment remains in `nix-hosts`.

@@ -506,6 +506,15 @@ def _render_success(
             suffix = f"\t{title}" if title else ""
             out.write(f"{marker}{tab_id}\t{url}{suffix}\n")
         return
+    if parsed.command.plain_result is PlainResult.CAPTURE_STATUS:
+        active = response.result.get("active")
+        operation = response.result.get("operation")
+        if not isinstance(active, bool) or (active and not isinstance(operation, str)):
+            raise RuntimeError(  # noqa: TRY004 - malformed broker result
+                "broker returned an invalid capture status"
+            )
+        out.write(f"active {operation}\n" if active else "inactive\n")
+        return
     if parsed.command.plain_result is PlainResult.STATUS:
         fields = ("broker_state", "browser_state")
         values = [response.result.get(field) for field in fields]

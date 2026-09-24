@@ -18,7 +18,7 @@ from .diagnostics import DiagnosticStage, SanitizedCause
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import REGISTRY, command_for_operation
 
-SCHEMA_VERSION: Final[int] = 3
+SCHEMA_VERSION: Final[int] = 4
 DEFAULT_MAX_AGE: Final[timedelta] = timedelta(days=30)
 DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
@@ -616,6 +616,8 @@ class CaptureEvent:
     context: EventContext
     phase: CapturePhase
     operation: str
+    # Version 3 completed events have no artifact identifier.
+    artifact_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
@@ -628,6 +630,12 @@ class CaptureEvent:
         ):
             raise JournalValidationError(
                 "operation must be declared by the command registry"
+            )
+        if self.artifact_id is not None and type(self.artifact_id) is not UUID:
+            raise JournalValidationError("capture artifact ID must be a UUID")
+        if self.phase is not CapturePhase.COMPLETED and self.artifact_id is not None:
+            raise JournalValidationError(
+                "only completed capture events carry an artifact ID"
             )
 
     @property
@@ -676,6 +684,7 @@ _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "sanitized_cause",
     "event_count",
     "record_bytes",
+    "artifact_id",
 )
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
@@ -689,6 +698,7 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "diagnostic_stage",
     "sanitized_cause",
     "event_count",
+    "artifact_id",
 )
 
 
@@ -869,12 +879,22 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         fields=lambda event: {
             **_transition_fields(event),
             "operation": event.operation,
+            "artifact_id": (
+                None if event.artifact_id is None else str(event.artifact_id)
+            ),
         },
-        payload=lambda event: (event.operation, event.phase.value),
+        payload=lambda event: (
+            event.operation,
+            event.phase.value,
+            "" if event.artifact_id is None else str(event.artifact_id),
+        ),
         decode=lambda context, row, discriminator: CaptureEvent(
             context=context,
             phase=CapturePhase(discriminator),
             operation=row["operation"],
+            artifact_id=(
+                None if row["artifact_id"] is None else UUID(row["artifact_id"])
+            ),
         ),
         operation=lambda event: event.operation,
         outcome=lambda event: None,
@@ -1353,7 +1373,8 @@ class SQLiteJournal:
                 diagnostic_stage TEXT,
                 sanitized_cause TEXT,
                 event_count INTEGER,
-                record_bytes INTEGER NOT NULL
+                record_bytes INTEGER NOT NULL,
+                artifact_id TEXT
             );
             CREATE INDEX journal_events_scope_sequence
                 ON journal_events(workspace_id, sequence DESC);
@@ -1465,8 +1486,9 @@ class SQLiteJournal:
                 scope_kind, workspace_id, operation, browser_generation,
                 outcome, error_code, queue_duration_us, execution_duration_us,
                 state_domain, state_from, state_to,
-                diagnostic_stage, sanitized_cause, event_count, record_bytes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                diagnostic_stage, sanitized_cause, event_count, record_bytes,
+                artifact_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 timestamp_us,
@@ -1488,6 +1510,7 @@ class SQLiteJournal:
                 fields["sanitized_cause"],
                 fields["event_count"],
                 record_bytes,
+                fields["artifact_id"],
             ),
         )
         sequence = cursor.lastrowid

@@ -22,3 +22,6 @@ __pycache__/
 *-wal
 *-shm
 *-journal
+
+# Forensic capture runtime data
+capture/

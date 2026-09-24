@@ -77,6 +77,7 @@ class PlainResult(Enum):
     LOG_LIST = "log_list"
     LOG_EXPORT = "log_export"
     STATUS = "status"
+    CAPTURE_STATUS = "capture_status"
     TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
     WORKSPACE_LIST = "workspace_list"
@@ -100,6 +101,7 @@ class Argument:
     required: bool = True
     choices: tuple[str, ...] = ()
     default: object | None = None
+    max_duration_ms: int | None = None
 
     @property
     def is_option(self) -> bool:
@@ -154,6 +156,10 @@ class Argument:
             milliseconds = number * multiplier
             if milliseconds < 1 or not milliseconds.is_integer():
                 raise ValueError(f"{label} must resolve to whole positive milliseconds")
+            if self.max_duration_ms is not None and milliseconds > self.max_duration_ms:
+                raise ValueError(
+                    f"{label} must not exceed {self.max_duration_ms} milliseconds"
+                )
             return int(milliseconds)
         if self.kind is ArgumentType.CHOICE:
             if value not in self.choices:
@@ -183,6 +189,10 @@ class Argument:
             valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
         elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
             valid = not isinstance(value, bool) and isinstance(value, int) and value > 0
+            if self.kind is ArgumentType.DURATION and self.max_duration_ms is not None:
+                valid = (
+                    valid and isinstance(value, int) and value <= self.max_duration_ms
+                )
         elif self.kind is ArgumentType.CHOICE:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:
@@ -891,6 +901,53 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=ADMIN_LOG_EXPORT_OPTIONS,
         plain_result=PlainResult.LOG_EXPORT,
         plain_result_field="content",
+    ),
+    _admin(
+        ("admin", "diagnostics", "capture", "start"),
+        "admin.diagnostics.capture.start",
+        "Start a one-failure capture for at most one hour. Artifacts may contain authenticated page data.",
+        ACT,
+        coordination_turn=CoordinationTurn.NONE,
+        arguments=(
+            OPTION("operation", "--operation", ArgumentType.IDENTIFIER, "OPERATION"),
+            OPTION(
+                "duration_ms",
+                "--duration",
+                ArgumentType.DURATION,
+                "DURATION",
+                max_duration_ms=3_600_000,
+            ),
+            Argument(
+                "next_failure",
+                ArgumentType.BOOLEAN,
+                flags=("--next-failure",),
+                required=True,
+            ),
+        ),
+        plain_result=PlainResult.FIELD,
+        plain_result_field="warning",
+    ),
+    _admin(
+        ("admin", "diagnostics", "capture", "status"),
+        "admin.diagnostics.capture.status",
+        "Show whether a diagnostics capture is active.",
+        OBS,
+        coordination_turn=CoordinationTurn.NONE,
+        plain_result=PlainResult.CAPTURE_STATUS,
+    ),
+    _admin(
+        ("admin", "diagnostics", "capture", "stop"),
+        "admin.diagnostics.capture.stop",
+        "Stop the active diagnostics capture.",
+        ACT,
+        coordination_turn=CoordinationTurn.NONE,
+    ),
+    _admin(
+        ("admin", "diagnostics", "capture", "purge"),
+        "admin.diagnostics.capture.purge",
+        "Purge stored diagnostics artifacts.",
+        ACT,
+        coordination_turn=CoordinationTurn.NONE,
     ),
     _admin(
         ("admin", "browser", "start"),

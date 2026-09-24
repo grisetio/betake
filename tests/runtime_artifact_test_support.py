@@ -21,8 +21,11 @@ ROLLBACK_JOURNAL_MAGIC = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
 
 
 def is_runtime_artifact(path: str | Path) -> bool:
-    name = Path(path).name
-    return any(fnmatch.fnmatch(name, pattern) for pattern in RUNTIME_ARTIFACT_PATTERNS)
+    artifact = Path(path)
+    name = artifact.name
+    return "capture" in artifact.parts or any(
+        fnmatch.fnmatch(name, pattern) for pattern in RUNTIME_ARTIFACT_PATTERNS
+    )
 
 
 def contains_runtime_artifact_signature(payload: bytes) -> bool:

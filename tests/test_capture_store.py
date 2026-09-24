@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import os
+import re
+import stat
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from live_web.capture_store import CaptureStore, CaptureStoreError
+
+_NOW = datetime(2026, 9, 24, 12, tzinfo=UTC)
+
+
+class CaptureStoreTests(unittest.TestCase):
+    def test_write_returns_opaque_id_for_private_regular_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+
+            artifact_id = store.write(b"sensitive artifact")
+
+            self.assertRegex(artifact_id, re.compile(r"\A[0-9a-f]{32}\Z"))
+            self.assertEqual(b"sensitive artifact", (path / artifact_id).read_bytes())
+            self.assertEqual(0o700, stat.S_IMODE(path.lstat().st_mode))
+            artifact = path / artifact_id
+            self.assertTrue(stat.S_ISREG(artifact.lstat().st_mode))
+            self.assertEqual(0o600, stat.S_IMODE(artifact.lstat().st_mode))
+
+    def test_open_expires_only_artifacts_at_least_24_hours_old(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            now = [_NOW]
+            store = CaptureStore.open(path, wall_clock=lambda: now[0])
+            artifact_id = store.write(b"sensitive artifact")
+
+            now[0] = _NOW.replace(day=23)  # wall clock moved backwards
+            CaptureStore.open(path, wall_clock=lambda: now[0])
+            self.assertTrue((path / artifact_id).exists())
+
+            now[0] = _NOW.replace(hour=11)  # 23 hours later
+            CaptureStore.open(path, wall_clock=lambda: now[0])
+            self.assertTrue((path / artifact_id).exists())
+
+            now[0] = _NOW.replace(day=25)  # exactly 24 hours later
+            CaptureStore.open(path, wall_clock=lambda: now[0])
+            self.assertFalse((path / artifact_id).exists())
+
+    def test_open_expires_abandoned_temporary_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            now = [_NOW]
+            CaptureStore.open(path, wall_clock=lambda: now[0])
+            orphan = path / ("." + "b" * 32 + ".tmp")
+            orphan.write_bytes(b"partial sensitive artifact")
+            orphan.chmod(0o600)
+            old_ns = int((_NOW - timedelta(hours=25)).timestamp() * 1_000_000_000)
+            os.utime(orphan, ns=(old_ns, old_ns))
+
+            CaptureStore.open(path, wall_clock=lambda: now[0])
+
+            self.assertFalse(orphan.exists())
+
+    def test_purge_removes_artifacts_and_returns_the_count(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+            artifact_ids = {
+                store.write(b"first"),
+                store.write(b"second"),
+            }
+            abandoned_temporary = path / ("." + "c" * 32 + ".tmp")
+            abandoned_temporary.write_bytes(b"partial")
+            abandoned_temporary.chmod(0o600)
+            unrelated = path / "unrelated"
+            unrelated.write_bytes(b"leave alone")
+
+            self.assertEqual(2, store.purge())
+            self.assertEqual(
+                [], [name for name in artifact_ids if (path / name).exists()]
+            )
+            self.assertFalse(abandoned_temporary.exists())
+            self.assertEqual(b"leave alone", unrelated.read_bytes())
+
+    def test_write_accepts_25_mib_and_rejects_larger_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+            limit = 25 * 1024 * 1024
+
+            artifact_id = store.write(b"x" * limit)
+
+            self.assertEqual(limit, (path / artifact_id).stat().st_size)
+            with self.assertRaisesRegex(ValueError, "25 MiB"):
+                store.write(b"x" * (limit + 1))
+            self.assertEqual([artifact_id], [p.name for p in path.iterdir()])
+
+    def test_open_rejects_a_symlinked_store_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "actual"
+            target.mkdir(mode=0o700)
+            link = root / "captures"
+            link.symlink_to(target, target_is_directory=True)
+
+            with self.assertRaises(CaptureStoreError):
+                CaptureStore.open(link, wall_clock=lambda: _NOW)
+
+            self.assertTrue(link.is_symlink())
+            self.assertEqual([], list(target.iterdir()))
+
+    def test_purge_rejects_symlink_artifact_without_touching_its_target(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+            target = root / "outside"
+            target.write_bytes(b"keep")
+            target.chmod(0o600)
+            artifact_link = path / ("a" * 32)
+            artifact_link.symlink_to(target)
+
+            with self.assertRaises(CaptureStoreError):
+                store.purge()
+
+            self.assertEqual(b"keep", target.read_bytes())
+            self.assertTrue(artifact_link.is_symlink())
+
+    def test_write_signals_storage_failure_and_removes_temporary_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            store = CaptureStore.open(path, wall_clock=lambda: _NOW)
+
+            for operation in ("write", "link"):
+                with (
+                    self.subTest(operation=operation),
+                    mock.patch(
+                        f"live_web.capture_store.os.{operation}",
+                        side_effect=OSError("disk full"),
+                    ),
+                    self.assertRaises(CaptureStoreError),
+                ):
+                    store.write(b"sensitive artifact")
+
+                self.assertEqual([], list(path.iterdir()))
+
+
+if __name__ == "__main__":
+    unittest.main()

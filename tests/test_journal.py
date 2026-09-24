@@ -15,6 +15,7 @@ from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
 from live_web.authority import WorkspaceAuthorityStore, WorkspaceCredential
 from live_web.journal import (
     _EVENT_CODECS,
+    _JOURNAL_COLUMNS,
     MAX_SQLITE_INTEGER,
     BrokerEvent,
     BrokerPhase,
@@ -52,10 +53,12 @@ from live_web.journal import (
     _decode,
     _encoded_fields,
     _event_size,
+    project_record,
 )
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
+ARTIFACT_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 WORKSPACE_ID = "workspace-33333333-3333-4333-8333-333333333333"
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
@@ -505,6 +508,103 @@ class JournalContractTests(unittest.TestCase):
         )
         self.assertEqual(workspace_records, filtered_records)
 
+    def test_capture_completion_projects_only_opaque_artifact_metadata(self) -> None:
+        context = EventContext(BROKER_ID, EventScope.administrator())
+        completed = CaptureEvent(
+            context,
+            CapturePhase.COMPLETED,
+            "page.snapshot",
+            artifact_id=ARTIFACT_ID,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            committed = journal.append(completed)
+            page = journal.query(QueryScope.administrator(), JournalQuery())
+            journal.close()
+            stored = b"".join(path.read_bytes() for path in directory.iterdir())
+
+        projected = project_record(committed)
+        queried_event = page.records[0].event
+        self.assertEqual(completed, queried_event)
+        self.assertEqual(str(ARTIFACT_ID), projected["artifact_id"])
+        self.assertEqual("capture.completed", projected["event_type"])
+        self.assertEqual("page.snapshot", projected["operation"])
+        self.assertEqual("capture", projected["state_domain"])
+        self.assertEqual("armed", projected["state_from"])
+        self.assertEqual("completed", projected["state_to"])
+        self.assertIsInstance(queried_event, CaptureEvent)
+        if not isinstance(queried_event, CaptureEvent):
+            self.fail("capture query returned a non-capture event")
+        self.assertEqual(ARTIFACT_ID, queried_event.artifact_id)
+        self.assertNotIn(b"captured page content", stored)
+
+        with self.assertRaises(JournalValidationError):
+            CaptureEvent(
+                context,
+                CapturePhase.ARMED,
+                "page.snapshot",
+                artifact_id=ARTIFACT_ID,
+            )
+        with self.assertRaises(JournalValidationError):
+            CaptureEvent(
+                context,
+                CapturePhase.COMPLETED,
+                "page.snapshot",
+                artifact_id="capture-content-secret",  # type: ignore[arg-type]
+            )
+        with self.assertRaises(TypeError):
+            CaptureEvent(
+                context,
+                CapturePhase.COMPLETED,
+                "page.snapshot",
+                artifact_id=ARTIFACT_ID,
+                content="captured page content",  # type: ignore[call-arg]
+            )
+
+    def test_v3_journal_fails_closed_without_migration(self) -> None:
+        event = CaptureEvent(
+            EventContext(BROKER_ID, EventScope.administrator()),
+            CapturePhase.COMPLETED,
+            "page.snapshot",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            original = journal.append(event)
+            journal.close()
+
+            database = directory / "operational-journal.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            connection.execute("ALTER TABLE journal_events DROP COLUMN artifact_id")
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = 3 WHERE singleton = 1"
+            )
+            connection.execute(
+                "CREATE TRIGGER journal_events_immutable "
+                "BEFORE UPDATE ON journal_events "
+                "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(JournalError, "schema version is unsupported"):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+            connection = sqlite3.connect(database)
+            schema_version = connection.execute(
+                "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
+            ).fetchone()[0]
+            columns = tuple(
+                row[1]
+                for row in connection.execute("PRAGMA table_info(journal_events)")
+            )
+            connection.close()
+
+        self.assertEqual(3, schema_version)
+        self.assertEqual(_JOURNAL_COLUMNS[:-1], columns)
+        self.assertIsNotNone(original)
+
     def test_persisted_authority_workspace_id_is_accepted_by_journal_scopes(
         self,
     ) -> None:
@@ -652,9 +752,16 @@ class JournalContractTests(unittest.TestCase):
         )
         journal.close()
 
+        actual_outcomes: set[EventOutcome] = set()
+        for record in page.records:
+            if not isinstance(record.event, RequestEvent):
+                self.fail("failed-only query returned a non-request event")
+            if record.event.outcome is None:
+                self.fail("terminal request event has no outcome")
+            actual_outcomes.add(record.event.outcome)
         self.assertEqual(
             {EventOutcome.FAILED, EventOutcome.REJECTED, EventOutcome.UNKNOWN},
-            {record.event.outcome for record in page.records},
+            actual_outcomes,
         )
 
     def test_sqlite_and_failure_adapter_agree_on_every_query_filter(self) -> None:

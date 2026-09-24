@@ -15,7 +15,7 @@ The implementation has six conceptual parts. Their package boundaries may change
 3. The local transport accepts authenticated clients through a private Unix socket.
 4. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output.
 5. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
-6. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state.
+6. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state. A separate private capture directory holds short-lived failed-operation artifacts; the journal records only capture metadata and opaque IDs.
 
 The repository also owns tests for these contracts and attribution for adapted upstream code.
 

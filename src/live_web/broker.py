@@ -25,6 +25,7 @@ from .authority import (
     WorkspaceCredential,
     load_administrator_authority,
 )
+from .capture_store import CaptureStore, CaptureStoreError
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
@@ -61,6 +62,8 @@ from .journal import (
     BrokerPhase,
     BrowserEvent,
     BrowserPhase,
+    CaptureEvent,
+    CapturePhase,
     CredentialAction,
     CredentialEvent,
     DriverFailureEvent,
@@ -370,6 +373,7 @@ class Broker:
             Callable[[str, str], Awaitable[None]] | None
         ) = None,
         journal_factory: Callable[[], OperationalJournal] | None = None,
+        capture_dir: Path | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -397,6 +401,14 @@ class Broker:
         self._instance_uuid = uuid.uuid4()
         self._instance_id = str(self._instance_uuid)
         self._journal_factory = journal_factory
+        self._capture_dir = (
+            Path(capture_dir)
+            if capture_dir is not None
+            else self.socket_path.parent / "capture"
+        )
+        self._capture_store: CaptureStore | None = None
+        self._capture_operation: str | None = None
+        self._capture_deadline: datetime | None = None
         self._journal: OperationalJournal | None = None
         self._journal_failed = False
         self._journal_failure_task: asyncio.Task[None] | None = None
@@ -660,6 +672,12 @@ class Broker:
                 raise
         self._journal = journal
         try:
+            try:
+                self._capture_store = CaptureStore.open(
+                    self._capture_dir, self._wall_clock
+                )
+            except CaptureStoreError:
+                self._capture_store = None
             self._server = await asyncio.start_unix_server(
                 self._handle_connection, path=self.socket_path
             )
@@ -675,6 +693,7 @@ class Broker:
     async def close(self) -> None:
         if self._server is None:
             return
+        self._stop_capture(CapturePhase.STOPPED)
         self._server.close()
         await self._server.wait_closed()
         self._server = None
@@ -708,6 +727,82 @@ class Broker:
             if self._socket_identity == (metadata.st_dev, metadata.st_ino):
                 self.socket_path.unlink()
         self._socket_identity = None
+        self._capture_store = None
+
+    def _capture_event(
+        self, operation: str, phase: CapturePhase, artifact_id: str | None = None
+    ) -> None:
+        self._record_event(
+            CaptureEvent(
+                self._event_context(EventScope.administrator()),
+                phase,
+                operation,
+                artifact_id=None if artifact_id is None else uuid.UUID(hex=artifact_id),
+            )
+        )
+
+    def _stop_capture(self, phase: CapturePhase) -> None:
+        operation = self._capture_operation
+        self._capture_operation = None
+        self._capture_deadline = None
+        if operation is not None:
+            self._capture_event(operation, phase)
+
+    def _expire_capture(self) -> None:
+        if (
+            self._capture_deadline is not None
+            and self._wall_clock() >= self._capture_deadline
+        ):
+            self._stop_capture(CapturePhase.EXPIRED)
+        if self._capture_store is not None:
+            try:
+                self._capture_store.expire()
+            except CaptureStoreError:
+                self._capture_store = None
+                self._stop_capture(CapturePhase.FAILED)
+
+    async def _capture_failure(
+        self,
+        credential: _AuthenticatedCredential,
+        operation: str,
+        arguments: Mapping[str, object],
+        candidate: bytes | None,
+    ) -> None:
+        self._expire_capture()
+        if self._capture_operation != operation:
+            return
+        # Disarm before awaiting the driver. A concurrent request cannot capture twice.
+        self._capture_operation = None
+        self._capture_deadline = None
+        store = self._capture_store
+        try:
+            if (
+                candidate is None
+                and isinstance(credential, WorkspaceCredential)
+                and self._browser_state is BrowserState.RUNNING
+            ):
+                _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
+                snapshot = await self._driver.snapshot(
+                    tab.tab_id, interactive_only=False
+                )
+                candidate = (
+                    SnapshotState()
+                    .prepare(
+                        credential.workspace_id,
+                        tab.tab_id,
+                        snapshot,
+                        interactive_only=False,
+                    )
+                    .content.encode("utf-8")
+                )
+            if candidate is None or len(candidate) > 25 * 1024 * 1024 or store is None:
+                self._capture_event(operation, CapturePhase.FAILED)
+                return
+            artifact_id = store.write(candidate)
+        except (Exception, asyncio.CancelledError):  # noqa: BLE001 - capture must not change the operation result
+            self._capture_event(operation, CapturePhase.FAILED)
+        else:
+            self._capture_event(operation, CapturePhase.COMPLETED, artifact_id)
 
     async def _close_browser_after_journal_failure(self) -> None:
         await self._browser_requests_idle.wait()
@@ -1658,6 +1753,8 @@ class Broker:
         progress = _RequestProgress()
         event_context = None if journal_request is None else journal_request.context
         browser_generation: int | None = None
+        capture_candidate: bytes | None = None
+        self._expire_capture()
         try:
             ensure_operation_available(request.operation, protocol_minor)
             command = command_for_operation(request.operation)
@@ -1735,6 +1832,10 @@ class Broker:
             else:
                 prepared_observation = None
                 result = execution
+            if self._capture_operation == request.operation and isinstance(
+                prepared_observation, PreparedSnapshot
+            ):
+                capture_candidate = prepared_observation.content.encode("utf-8")
             result = self._apply_output_bound(
                 command, request.arguments, result, event_context
             )
@@ -1794,6 +1895,10 @@ class Broker:
                 else BROWSER_CRASHED
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
+        if operation_error is not None:
+            await self._capture_failure(
+                credential, request.operation, request.arguments, capture_candidate
+            )
         warnings = (
             self._drain_warnings(credential.workspace_id)
             if isinstance(credential, WorkspaceCredential)
@@ -2414,6 +2519,55 @@ class Broker:
             )
             if command.input_lane is not InputLane.REQUIRED:
                 self._require_post_takeover_observation(workspace_action_target.key)
+        if operation == "admin.diagnostics.capture.start":
+            selected = cast("str", arguments["operation"])
+            duration = cast("int", arguments["duration_ms"])
+            if command_for_operation(selected) is None or selected.startswith("admin."):
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION,
+                    "capture operation must be a declared workspace operation",
+                )
+            if duration > 3_600_000 or arguments.get("next_failure") is not True:
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION,
+                    "capture requires --next-failure and a duration no greater than one hour",
+                )
+            if self._capture_store is None:
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION, "capture storage is unavailable"
+                )
+            self._stop_capture(CapturePhase.STOPPED)
+            self._capture_operation = selected
+            self._capture_deadline = self._wall_clock() + timedelta(
+                milliseconds=duration
+            )
+            self._capture_event(selected, CapturePhase.ARMED)
+            return {
+                "warning": "Artifacts may contain authenticated page data. Keep them out of Git and ordinary agent context."
+            }
+        if operation == "admin.diagnostics.capture.status":
+            self._expire_capture()
+            return {
+                "active": self._capture_operation is not None,
+                "operation": self._capture_operation,
+            }
+        if operation == "admin.diagnostics.capture.stop":
+            self._stop_capture(CapturePhase.STOPPED)
+            return {"active": False}
+        if operation == "admin.diagnostics.capture.purge":
+            self._stop_capture(CapturePhase.STOPPED)
+            if self._capture_store is None:
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION, "capture storage is unavailable"
+                )
+            try:
+                removed = self._capture_store.purge()
+            except CaptureStoreError as error:
+                raise ProtocolError(
+                    UNSUPPORTED_OPERATION, "capture storage is unavailable"
+                ) from error
+            self._capture_event("admin.diagnostics.capture.purge", CapturePhase.PURGED)
+            return {"purged": removed}
         if operation in {"logs.list", "admin.logs.list"}:
             return self._list_logs(credential, arguments)
         if operation in {"logs.export", "admin.logs.export"}:

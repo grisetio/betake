@@ -151,6 +151,11 @@ class GeneratedReferenceContractTests(unittest.TestCase):
             "model command synopses must not repeat the common --debug option",
         )
         self.assertEqual(1, reference.count("`--debug`"))
+        self.assertIn(
+            "`--debug` is accepted by every command above except "
+            "`live-web logs` and `live-web logs export`.",
+            reference,
+        )
 
     def test_committed_reference_is_fresh(self) -> None:
         self.assertEqual(render_command_reference(), DEFAULT_REFERENCE.read_text())

@@ -29,6 +29,17 @@ class PopupLimitWarning:
     limit: int
 
 
+@dataclass(frozen=True, slots=True)
+class TabCloseResult:
+    """Facts from a close transition, including replacement policy."""
+
+    tab_id: str
+    workspace_id: str | None
+    current_tab_id: str | None
+    replacement_created: bool
+    current_tab_changed: bool
+
+
 @dataclass(frozen=True)
 class TabSnapshot:
     """Named tab ownership state for broker result rendering."""
@@ -208,14 +219,12 @@ class TabState:
 
     async def close_workspace_tab(
         self, workspace_id: str, tab_id: object
-    ) -> tuple[str, str]:
+    ) -> TabCloseResult:
         tab = await self.resolve(workspace_id, tab_id)
-        closed_owner, current_id = await self._close(
-            tab.tab_id, expected_owner=workspace_id
-        )
-        assert closed_owner == workspace_id
-        assert current_id is not None
-        return tab.tab_id, current_id
+        result = await self._close(tab.tab_id, expected_owner=workspace_id)
+        assert result.workspace_id == workspace_id
+        assert result.current_tab_id is not None
+        return result
 
     async def snapshots(self) -> tuple[TabSnapshot, ...]:
         async with self._lock:
@@ -267,9 +276,8 @@ class TabState:
         self._on_tab_invalidated(owner, tab_id)
         return owner
 
-    async def close_admin_tab(self, tab_id: str) -> str | None:
-        closed_owner, _ = await self._close(tab_id)
-        return closed_owner
+    async def close_admin_tab(self, tab_id: str) -> TabCloseResult:
+        return await self._close(tab_id)
 
     async def dispose_workspace(self, workspace_id: str, disposition: str) -> None:
         async with self._lock:
@@ -303,7 +311,7 @@ class TabState:
 
     async def _close(
         self, tab_id: str, *, expected_owner: str | None = None
-    ) -> tuple[str | None, str | None]:
+    ) -> TabCloseResult:
         async with self._lock:
             record = self._records.get(tab_id)
             if record is None or (
@@ -320,7 +328,8 @@ class TabState:
                 raise ProtocolError(NOT_FOUND, "tab was not found")
             self._records.pop(tab_id)
             if owner is None:
-                return None, None
+                return TabCloseResult(tab_id, None, None, False, False)
+            previous_current_id = self._current_tabs.get(owner)
             self._remove_owned_id(owner, tab_id)
             needs_replacement = not self._workspace_tab_ids.get(owner)
             current_id = self._current_tabs.get(owner)
@@ -328,9 +337,15 @@ class TabState:
         self._on_tab_invalidated(owner, tab_id)
         if not needs_replacement:
             assert current_id is not None
-            return owner, current_id
+            return TabCloseResult(
+                tab_id,
+                owner,
+                current_id,
+                False,
+                current_id != previous_current_id,
+            )
         replacement = await self.create(owner)
-        return owner, replacement.tab_id
+        return TabCloseResult(tab_id, owner, replacement.tab_id, True, False)
 
     def _owned_count(self, workspace_id: str) -> int:
         return len(

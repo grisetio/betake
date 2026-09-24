@@ -112,7 +112,7 @@ class JournalContractTests(unittest.TestCase):
             self.assertEqual(NOW, page.records[0].timestamp)
             self.assertEqual(event, page.records[0].event)
 
-    def test_v2_event_rows_migrate_to_the_current_closed_event_shapes(self) -> None:
+    def test_v2_journal_is_refused_without_rewriting_committed_rows(self) -> None:
         context = EventContext(
             broker_instance_id=BROKER_ID,
             scope=EventScope.system(),
@@ -184,26 +184,46 @@ class JournalContractTests(unittest.TestCase):
             connection.commit()
             connection.close()
 
-            migrated = SQLiteJournal.open(directory, clock=lambda: NOW)
-            records = migrated.query(
-                QueryScope.administrator(), JournalQuery(limit=10)
-            ).records
-            version = migrated._connection.execute(
+            with self.assertRaisesRegex(JournalError, "schema version"):
+                SQLiteJournal.open(directory, clock=lambda: NOW)
+            connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+            version = connection.execute(
                 "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
             ).fetchone()[0]
-            migrated.close()
+            rows = connection.execute(
+                "SELECT sequence, operation, outcome, error_code, record_bytes "
+                "FROM journal_events ORDER BY sequence"
+            ).fetchall()
+            trigger = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'trigger' "
+                "AND name = 'journal_events_immutable'"
+            ).fetchone()
+            connection.close()
 
-        self.assertEqual(3, version)
+        self.assertEqual(2, version)
         self.assertEqual(
-            (
-                credential,
-                BrowserEvent(context, BrowserPhase.FAILED, EventOutcome.FAILED),
-            ),
-            tuple(record.event for record in records),
+            [
+                (
+                    browser_record.sequence,
+                    None,
+                    None,
+                    None,
+                    legacy_record_bytes(browser, (browser.phase.value,)),
+                ),
+                (
+                    credential_record.sequence,
+                    None,
+                    EventOutcome.FAILED.value,
+                    None,
+                    legacy_record_bytes(
+                        credential,
+                        (credential.action.value, credential.outcome.value),
+                    ),
+                ),
+            ],
+            rows,
         )
-        self.assertEqual(
-            "admin.workspace.rotate", _encoded_fields(records[0].event)["operation"]
-        )
+        self.assertIsNotNone(trigger)
 
     def test_terminal_request_error_codes_are_typed_and_phase_scoped(self) -> None:
         context = EventContext(
@@ -898,6 +918,37 @@ class JournalContractTests(unittest.TestCase):
         self.assertEqual((3,), tuple(item.sequence for item in size_page.records))
         self.assertLessEqual(size_health.approximate_size_bytes, 500)
         self.assertTrue(size_health.pruning_occurred)
+
+    def test_retention_summary_counts_pruning_caused_by_its_own_bytes(self) -> None:
+        event = RequestEvent(
+            context=EventContext(
+                broker_instance_id=BROKER_ID,
+                trace_id=TRACE_ID,
+                scope=EventScope.workspace(WORKSPACE_ID),
+            ),
+            phase=RequestPhase.ACCEPTED,
+            operation="page.snapshot",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = SQLiteJournal.open(
+                Path(temporary) / "journal",
+                clock=lambda: NOW,
+                retention=RetentionPolicy(max_age=timedelta(days=30), max_bytes=350),
+            )
+            for _ in range(3):
+                journal.append(event)
+            records = journal.query(
+                QueryScope.administrator(), JournalQuery(limit=10)
+            ).records
+            journal.close()
+
+        summaries = [
+            record.event
+            for record in records
+            if isinstance(record.event, RetentionEvent)
+        ]
+        self.assertEqual(1, len(summaries))
+        self.assertEqual(2, summaries[0].pruned_records)
 
     def test_failure_adapter_fails_open_append_commit_and_query_deterministically(
         self,

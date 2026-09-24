@@ -64,6 +64,7 @@ from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 
 from .driver import (
     NAMED_REF_ROLES,
+    DiagnosticStage,
     DriverAccessibilityNode,
     DriverChildFrame,
     DriverChildFrameSnapshot,
@@ -73,6 +74,7 @@ from .driver import (
     DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverFailureError,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -84,6 +86,7 @@ from .driver import (
     HistoryDirection,
     LoadState,
     PageOpenedHandler,
+    SanitizedCause,
     ScrollDirection,
     VisibleInputMarker,
 )
@@ -833,9 +836,13 @@ _AI_YAML_ESCAPES = {
 }
 
 
-def _invalid_snapshot() -> ProtocolError:
-    return ProtocolError(
-        BROWSER_CRASHED, "the browser returned an invalid accessibility snapshot"
+def _invalid_snapshot(
+    cause: SanitizedCause = SanitizedCause.INVALID_LINE_SHAPE,
+) -> DriverFailureError:
+    return DriverFailureError(
+        DiagnosticStage.PARSING,
+        cause,
+        "the browser returned an invalid accessibility snapshot",
     )
 
 
@@ -883,7 +890,7 @@ def _decode_snapshot_string(value: str) -> str:
             or len(digits) != width
             or re.fullmatch(r"[0-9a-fA-F]+", digits) is None
         ):
-            raise _invalid_snapshot()
+            raise _invalid_snapshot(SanitizedCause.INVALID_STRING_ESCAPE)
         out.append(chr(int(digits, 16)))
         index += width + 2
     return "".join(out)
@@ -972,7 +979,7 @@ def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
             stack[-1][1].children.append(entry)
         else:
             if depth != 0:
-                raise _invalid_snapshot()
+                raise _invalid_snapshot(SanitizedCause.ORPHAN_INDENTATION)
             roots.append(entry)
         stack.append((depth, entry))
     return roots
@@ -989,6 +996,17 @@ def _unwrap_anonymous_generic(
 
 
 _AriaRefScope = CamoufoxPage | CamoufoxFrame
+
+
+async def _capture_accessibility_snapshot(scope: CamoufoxPage) -> str:
+    try:
+        return await scope.aria_snapshot(mode="ai")
+    except Exception as error:
+        raise DriverFailureError(
+            DiagnosticStage.SNAPSHOT_CAPTURE,
+            SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+            "accessibility snapshot could not be read",
+        ) from error
 
 
 async def _resolve_aria_ref(scope: _AriaRefScope, ref: str) -> CamoufoxElement | None:
@@ -1073,7 +1091,11 @@ async def _raise_observation_error(
         raise error
     if target is not None and await _target_is_detached(page, target):
         raise ProtocolError(STALE_REF, "element is detached") from error
-    raise ProtocolError(BROWSER_CRASHED, failure_detail) from error
+    raise DriverFailureError(
+        DiagnosticStage.TRANSPORT,
+        SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+        failure_detail,
+    ) from error
 
 
 async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> NoReturn:
@@ -1406,7 +1428,7 @@ class _AiSnapshotConverter:
         changed identity: the stored target is detached.
         """
 
-        text = await self._page.aria_snapshot(mode="ai")
+        text = await _capture_accessibility_snapshot(self._page)
         found = await self._find_scoped_root(
             _parse_ai_snapshot(text), target.ref, self._page
         )
@@ -1446,11 +1468,19 @@ class _AiSnapshotConverter:
         self, entry: _AriaEntry, scope: _AriaRefScope
     ) -> DriverChildFrameSnapshot:
         if entry.ref is None:
-            raise _invalid_snapshot()
+            raise DriverFailureError(
+                DiagnosticStage.FRAME_RESOLUTION,
+                SanitizedCause.MISSING_FRAME_REF,
+                "the browser returned an invalid frame reference",
+            )
         if entry.children:
             frame = await _attached_frame(entry.ref, scope)
             if frame is None:
-                raise _invalid_snapshot()
+                raise DriverFailureError(
+                    DiagnosticStage.FRAME_RESOLUTION,
+                    SanitizedCause.UNRESOLVED_FRAME,
+                    "the browser frame could not be resolved",
+                )
             document = DriverSnapshotDocument(
                 await self.document_parts(
                     _unwrap_anonymous_generic(entry.children), frame
@@ -1472,7 +1502,11 @@ class _AiSnapshotConverter:
                 if element is not None:
                     target = _CamoufoxTarget(element, entry.ref)
             if target is None:
-                raise _invalid_snapshot()
+                raise DriverFailureError(
+                    DiagnosticStage.ELEMENT_REF_RESOLUTION,
+                    SanitizedCause.UNRESOLVED_TARGET,
+                    "the browser accessibility target could not be resolved",
+                )
         children = list(self._filtered(node.children))
         if entry.value is not None and not self._interactive_only:
             # The engine renders one text run as an inline value; keep it as
@@ -1914,7 +1948,7 @@ class CamoufoxDriver:
                 )
         converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
         try:
-            text = await page.aria_snapshot(mode="ai")
+            text = await _capture_accessibility_snapshot(page)
             roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
             parts = await converter.document_parts(roots, page)
             document = DriverSnapshotDocument(
@@ -2167,7 +2201,7 @@ class CamoufoxDriver:
 
         page = self._page(tab_id)
         try:
-            text = await page.aria_snapshot(mode="ai")
+            text = await _capture_accessibility_snapshot(page)
             roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
             scoped_entries, scopes, ordered_entries = await self._collect_entries(
                 roots, page, matches

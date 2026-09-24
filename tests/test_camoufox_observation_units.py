@@ -14,12 +14,15 @@ from live_web import snapshot as snapshot_module
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import (
     NAMED_REF_ROLES,
+    DiagnosticStage,
     DriverAccessibilityNode,
     DriverChildFrame,
+    DriverFailureError,
     DriverRenderedText,
     DriverTextChunk,
     ElementInspectionKind,
     ElementWaitState,
+    SanitizedCause,
 )
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED, STALE_REF, WAIT_TIMEOUT
@@ -146,9 +149,13 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
             '- text: "bad\\u000"',
         ):
             with self.subTest(line=line):
-                with self.assertRaises(ProtocolError) as caught:
+                with self.assertRaises(DriverFailureError) as caught:
                     camoufox_driver._parse_ai_snapshot(line)
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+                self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
+                self.assertEqual(
+                    SanitizedCause.INVALID_STRING_ESCAPE, caught.exception.cause
+                )
 
     def test_parser_preserves_structure_and_rejects_invalid_indentation(self) -> None:
         roots = camoufox_driver._parse_ai_snapshot(
@@ -161,9 +168,11 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
         self.assertEqual(["navigation", "heading"], [entry.role for entry in roots])
         self.assertEqual(("expanded",), roots[0].states)
         self.assertEqual("body", roots[1].children[0].value)
-        with self.assertRaises(ProtocolError) as caught:
+        with self.assertRaises(DriverFailureError) as caught:
             camoufox_driver._parse_ai_snapshot('  - text: "orphan"')
         self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+        self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
+        self.assertEqual(SanitizedCause.ORPHAN_INDENTATION, caught.exception.cause)
 
     def test_named_ref_roles_have_one_shared_policy_source(self) -> None:
         self.assertIs(NAMED_REF_ROLES, camoufox_driver.NAMED_REF_ROLES)
@@ -279,11 +288,51 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 driver, tab_id = self.driver_with_page(page)
                 target = camoufox_driver._CamoufoxTarget(element, "target")
 
-                with self.assertRaises(ProtocolError) as caught:
+                with self.assertRaises(DriverFailureError) as caught:
                     await self.run_scoped_observation(driver, tab_id, target, operation)
 
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)
+                if operation == "snapshot":
+                    self.assertEqual(
+                        DiagnosticStage.SNAPSHOT_CAPTURE, caught.exception.stage
+                    )
+                    self.assertEqual(
+                        SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                        caught.exception.cause,
+                    )
+
+    async def test_frame_and_target_resolution_report_typed_diagnostics(self) -> None:
+        cases = (
+            (
+                '- button "Save" [ref=missing]',
+                DiagnosticStage.ELEMENT_REF_RESOLUTION,
+                SanitizedCause.UNRESOLVED_TARGET,
+            ),
+            (
+                '- iframe [ref=missing]:\n  - button "Child" [ref=child]',
+                DiagnosticStage.FRAME_RESOLUTION,
+                SanitizedCause.UNRESOLVED_FRAME,
+            ),
+            (
+                '- iframe:\n  - button "Child" [ref=child]',
+                DiagnosticStage.FRAME_RESOLUTION,
+                SanitizedCause.MISSING_FRAME_REF,
+            ),
+        )
+        for text, expected_stage, expected_cause in cases:
+            with self.subTest(expected_cause=expected_cause):
+                page = FakePage(text)
+                converter = camoufox_driver._AiSnapshotConverter(
+                    page, interactive_only=False
+                )
+                with self.assertRaises(DriverFailureError) as caught:
+                    await converter.document_parts(
+                        camoufox_driver._parse_ai_snapshot(text), page
+                    )
+                self.assertEqual(expected_stage, caught.exception.stage)
+                self.assertEqual(expected_cause, caught.exception.cause)
+                self.assertEqual(BROWSER_CRASHED, caught.exception.code)
 
     async def test_converter_filters_to_interactive_descendants(self) -> None:
         page = FakePage("")

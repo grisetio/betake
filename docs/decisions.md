@@ -81,7 +81,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Workspace creation, rotation, and closure remain single requests. Rotation returns the replacement credential once and immediately invalidates the old credential.
 - V1 does not implement prepare-and-confirm nonces. Reevaluate confirmation only when an independent authority, rather than the initiating agent, makes the second decision.
 - Durable sanitized operational history is part of v1. The broker uses a typed SQLite journal with WAL and full synchronous durability. Records are immutable, exclude caller and page data, and remain for 30 days or 100 MiB. The journal and its sidecars are private runtime data.
-- Journal storage must validate before the broker serves work. Unsafe storage or a journal write failure stops browser work rather than leaving an unrecorded gap.
+- Journal storage must validate before the broker serves work. Unsupported schema versions fail closed. Startup never migrates, replaces, resets, or silently discards journal history. Unsafe storage or a journal write failure stops browser work rather than leaving an unrecorded gap.
 - Destructive identity reset, advanced recovery controls, and cookie administration are post-v1 candidates.
 - A hostile process with unrestricted access as the same macOS user remains outside the threat model.
 

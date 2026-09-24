@@ -324,6 +324,16 @@ def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
 
 
 def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
+    if result.get("cursor_expired") is True:
+        retained_range = result.get("retained_range")
+        oldest = (
+            retained_range.get("oldest_sequence")
+            if isinstance(retained_range, Mapping)
+            else None
+        )
+        if not isinstance(oldest, int) or isinstance(oldest, bool):
+            raise RuntimeError("broker returned invalid expired-cursor metadata")
+        err.write(f"cursor_expired: oldest retained sequence is {oldest}\n")
     next_before = result.get("next_before")
     recovery = result.get("recovery")
     if next_before is None and recovery is None:

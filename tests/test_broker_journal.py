@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
 from live_web.authority import AdministratorCredential, WorkspaceCredential
@@ -24,6 +25,8 @@ from live_web.driver import (
 from live_web.journal import (
     BrokerEvent,
     BrokerPhase,
+    EventContext,
+    EventScope,
     JournalQuery,
     QueryScope,
     RequestEvent,
@@ -362,6 +365,236 @@ class BrokerJournalContractTests(unittest.TestCase):
             self.assertNotIn(prohibited, visible)
             self.assertNotIn(prohibited.encode(), stored)
 
+    def test_admin_close_records_last_tab_replacement(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                tabs_before = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tabs-before-close",
+                    "admin.tab.list",
+                )["result"]["tabs"]
+                closed_tab_id = tabs_before[0]["tab_id"]
+                history_before = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tab-close-baseline",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in history_before)
+                closed = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-close-last-tab",
+                    "admin.tab.close",
+                    {"tab_id": closed_tab_id},
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tab-close-history",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                tabs_after = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tabs-after-close",
+                    "admin.tab.list",
+                )["result"]["tabs"]
+
+        self.assertEqual("succeeded", closed["status"])
+        self.assertNotEqual(closed_tab_id, tabs_after[0]["tab_id"])
+        tab_events = [
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+            and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
+        ]
+        self.assertIn("ownership.tab_closed", tab_events)
+        self.assertIn("ownership.tab_opened", tab_events)
+
+    def test_admin_close_records_current_tab_reselection(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                opened = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "workspace-open-second-tab",
+                    "tab.new",
+                )["result"]
+                opened_tab_id = opened["tab_id"]
+                baseline = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tab-select-baseline",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in baseline)
+                closed = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-close-current-tab",
+                    "admin.tab.close",
+                    {"tab_id": opened_tab_id},
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tab-reselection-history",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                tabs_after = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "admin-tabs-after-current-close",
+                    "admin.tab.list",
+                )["result"]["tabs"]
+
+        self.assertEqual("succeeded", closed["status"])
+        self.assertNotIn(opened_tab_id, [tab["tab_id"] for tab in tabs_after])
+        self.assertTrue(any(tab["current"] for tab in tabs_after))
+        transition_kinds = {
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+        }
+        self.assertIn("ownership.tab_closed", transition_kinds)
+        self.assertIn("ownership.tab_selected", transition_kinds)
+
+    def test_admin_logs_report_byte_cap_retention_totals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            context = EventContext(
+                UUID("11111111-1111-4111-8111-111111111111"),
+                EventScope.system(),
+            )
+
+            def journal_factory() -> SQLiteJournal:
+                journal = SQLiteJournal.open(
+                    journal_directory,
+                    retention=RetentionPolicy(
+                        max_age=timedelta(days=30), max_bytes=350
+                    ),
+                )
+                for _ in range(3):
+                    journal.append(BrokerEvent(context, BrokerPhase.STARTED))
+                return journal
+
+            broker = self.broker(root, FakeDriver(), journal_factory)
+            with RunningBroker(broker, start_browser=False):
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "byte-cap-retention-history",
+                    "admin.logs.list",
+                    {"full": True},
+                )["result"]["records"]
+
+        summaries = [
+            record for record in history if record["event_type"] == "retention"
+        ]
+        self.assertTrue(summaries)
+        self.assertTrue(any(record["event_count"] >= 2 for record in summaries))
+
+    def test_driver_failure_is_recorded_with_sanitized_trace_diagnostics(self) -> None:
+        driver = _CrashOnceTitleDriver()
+        driver.fail_next_title = True
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                failed = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "diagnostic-failure",
+                    "page.get_title",
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "diagnostic-history",
+                    "logs.list",
+                    {
+                        "failed": True,
+                        "full": True,
+                        "operation": "page.get_title",
+                    },
+                )
+
+        self.assertEqual("browser_crashed", failed["error"]["code"])
+        records = history["result"]["records"]
+        diagnostic = next(
+            record for record in records if record["event_type"] == "driver.failure"
+        )
+        self.assertEqual("page.get_title", diagnostic["operation"])
+        self.assertEqual("transport", diagnostic["diagnostic_stage"])
+        self.assertEqual("engine_transport_failure", diagnostic["sanitized_cause"])
+        self.assertTrue(diagnostic["trace_id"])
+        self.assertNotIn("private driver failure", repr(records))
+
+    def test_failed_browser_recovery_records_a_sanitized_diagnostic(self) -> None:
+        driver = _CrashOnceTitleDriver()
+        driver.fail_next_title = True
+        driver.recover_failures = 1
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                failed = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "failed-recovery-trigger",
+                    "page.get_title",
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-recovery-history",
+                    "admin.logs.list",
+                    {"full": True, "operation": "page.get_title"},
+                )["result"]["records"]
+            stored = (journal_directory / "operational-journal.sqlite3").read_bytes()
+
+        self.assertEqual("browser_crashed", failed["error"]["code"])
+        recovery_failures = [
+            record
+            for record in history
+            if record["event_type"] == "driver.failure"
+            and record["diagnostic_stage"] == "browser_recovery"
+        ]
+        self.assertEqual(1, len(recovery_failures))
+        self.assertEqual("recovery_failure", recovery_failures[0]["sanitized_cause"])
+        self.assertNotIn(b"fake browser recovery failed", stored)
+
     def test_administrator_logs_record_retention_pruning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -401,8 +634,17 @@ class BrokerJournalContractTests(unittest.TestCase):
                     credential_path=admin_path,
                     administrator_tty=True,
                 )
+                plain_history = run_cli(
+                    root,
+                    ("admin", "logs"),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
 
         self.assertEqual(0, history.returncode, history.stderr)
+        self.assertEqual(0, plain_history.returncode, plain_history.stderr)
+        self.assertIn("request.accepted", plain_history.stdout)
+        self.assertIn("\trequest.accepted\t", plain_history.stdout)
         records = json.loads(history.stdout)["result"]["records"]
         retention = [
             record for record in records if record["event_type"] == "retention"
@@ -410,6 +652,79 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(retention)
         self.assertTrue(all(record["event_count"] > 0 for record in retention))
         self.assertNotIn("before-retention-window", history.stdout)
+
+    def test_expired_log_cursor_returns_retained_page_and_sequence_metadata(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            admin_path = seed_credential_file(
+                root / "administrator.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
+            clock = [datetime(2025, 1, 1, tzinfo=UTC)]
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(
+                    journal_directory,
+                    clock=lambda: clock[0],
+                    retention=RetentionPolicy(
+                        max_age=timedelta(days=1), max_bytes=1_000_000
+                    ),
+                ),
+            )
+            with RunningBroker(broker, start_browser=False):
+                initial = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "initial-history",
+                    "admin.logs.list",
+                )
+                old_cursor = min(
+                    record["sequence"] for record in initial["result"]["records"]
+                )
+                clock[0] += timedelta(days=2)
+                expired = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "expired-history-cursor",
+                    "admin.logs.list",
+                    {"before_sequence": old_cursor},
+                )
+                expired_export = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "expired-history-export",
+                    "admin.logs.export",
+                    {"before_sequence": old_cursor},
+                )
+                plain = run_cli(
+                    root,
+                    ("admin", "logs", "--before", str(old_cursor)),
+                    credential_path=admin_path,
+                    administrator_tty=True,
+                )
+
+        result = expired["result"]
+        exported = expired_export["result"]
+        self.assertTrue(result.get("cursor_expired"))
+        self.assertTrue(result["records"])
+        self.assertGreater(result["retained_range"]["oldest_sequence"], old_cursor)
+        self.assertEqual(
+            result["retained_range"]["oldest_sequence"],
+            exported["retained_range"]["oldest_sequence"],
+        )
+        self.assertGreaterEqual(
+            exported["retained_range"]["newest_sequence"],
+            result["retained_range"]["newest_sequence"],
+        )
+        self.assertTrue(exported.get("cursor_expired"))
+        self.assertTrue(exported["content"])
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertIn("cursor_expired", plain.stdout)
+        self.assertIn("oldest retained sequence", plain.stdout)
+        self.assertTrue(plain.stdout)
 
     def test_operational_transitions_are_sanitized_and_workspace_scoped(self) -> None:
         other_credential = "f8" * 32
@@ -603,6 +918,19 @@ class BrokerJournalContractTests(unittest.TestCase):
             stored = b"".join(path.read_bytes() for path in journal_directory.iterdir())
 
         event_types = {record["event_type"] for record in admin_history}
+        diagnostics = [
+            (record["diagnostic_stage"], record["sanitized_cause"])
+            for record in admin_history
+            if record["event_type"] == "driver.failure"
+        ]
+        self.assertIn(
+            ("request_output_bounding", "output_limit_exceeded"),
+            diagnostics,
+            repr(diagnostics),
+        )
+        self.assertIn(
+            ("transport", "engine_transport_failure"), diagnostics, repr(diagnostics)
+        )
         self.assertTrue(
             {
                 "browser.starting",
@@ -735,6 +1063,8 @@ class BrokerJournalContractTests(unittest.TestCase):
             login_url,
             login_tab,
             secret_text,
+            "private driver failure",
+            "fake browser recovery failed",
             "@e1",
         ):
             self.assertNotIn(prohibited, visible)
@@ -868,7 +1198,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     credential_path=admin_path,
                     administrator_tty=True,
                 )
-                empty = run_cli(
+                expired = run_cli(
                     root,
                     (
                         "admin",
@@ -908,7 +1238,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual(0, global_history.returncode, global_history.stderr)
         self.assertEqual(0, next_page.returncode, next_page.stderr)
         self.assertEqual(0, filtered.returncode, filtered.stderr)
-        self.assertEqual(0, empty.returncode, empty.stderr)
+        self.assertEqual(0, expired.returncode, expired.stderr)
         self.assertEqual("succeeded", bounded_export["status"])
         self.assertEqual("succeeded", exported["status"])
         self.assertEqual("not_found", failed_credential["error"]["code"])
@@ -927,7 +1257,9 @@ class BrokerJournalContractTests(unittest.TestCase):
         global_records = global_result["records"]
         next_records = json.loads(next_page.stdout)["result"]["records"]
         filtered_records = json.loads(filtered.stdout)["result"]["records"]
-        self.assertEqual([], json.loads(empty.stdout)["result"]["records"])
+        expired_result = json.loads(expired.stdout)["result"]
+        self.assertTrue(expired_result["records"])
+        self.assertTrue(expired_result["cursor_expired"])
         bounded_export_result = bounded_export["result"]
         exported_content = exported["result"]["content"]
         exported_records = [json.loads(line) for line in exported_content.splitlines()]
@@ -1326,6 +1658,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 ),
             )
             with RunningBroker(broker, start_browser=False):
+                self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "seed-filterable-journal-failure",
+                    "admin.workspace.close",
+                    {"workspace_id": "workspace-missing", "tabs": "close"},
+                )
                 failed = self.request(
                     root / "broker.sock",
                     self.credential,
@@ -1351,17 +1690,24 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "logs-after-query-failure",
                     "logs.list",
                 )
+                admin_filters: dict[str, object] = {
+                    "failed": True,
+                    "full": True,
+                    "operation": "admin.workspace.close",
+                }
                 admin_logs = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-logs-after-query-failure",
                     "admin.logs.list",
+                    admin_filters,
                 )
                 admin_export = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-export-after-query-failure",
                     "admin.logs.export",
+                    admin_filters,
                 )
                 shutdown = self.request(
                     root / "broker.sock",
@@ -1374,17 +1720,26 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual("journal_failed", status["result"]["broker_state"])
         self.assertEqual("journal_failed", request_status["error"]["code"])
         self.assertEqual("succeeded", logs["status"])
-        self.assertIn(
-            "broker.journal_failed",
-            [record["event_type"] for record in admin_logs["result"]["records"]],
+        admin_records = admin_logs["result"]["records"]
+        self.assertTrue(admin_records)
+        self.assertTrue(
+            all(
+                record["operation"] == "admin.workspace.close"
+                and record["outcome"] in {"failed", "rejected", "unknown"}
+                for record in admin_records
+            )
         )
         self.assertEqual("succeeded", admin_export["status"])
         exported_records = [
             json.loads(line) for line in admin_export["result"]["content"].splitlines()
         ]
-        self.assertIn(
-            "broker.journal_failed",
-            [record["event_type"] for record in exported_records],
+        self.assertTrue(exported_records)
+        self.assertTrue(
+            all(
+                record["operation"] == "admin.workspace.close"
+                and record["outcome"] in {"failed", "rejected", "unknown"}
+                for record in exported_records
+            )
         )
         self.assertEqual("succeeded", shutdown["status"])
 

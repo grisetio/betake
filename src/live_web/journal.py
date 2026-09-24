@@ -14,8 +14,9 @@ from typing import Any, Final, Protocol
 from uuid import UUID
 
 from .authority import _is_workspace_identifier
+from .driver import DiagnosticStage, SanitizedCause
 from .protocol.errors import STABLE_ERROR_CODES
-from .registry import command_for_operation
+from .registry import REGISTRY, command_for_operation
 
 SCHEMA_VERSION: Final[int] = 3
 DEFAULT_MAX_AGE: Final[timedelta] = timedelta(days=30)
@@ -52,27 +53,6 @@ class RequestPhase(StrEnum):
     QUEUED = "queued"
     EXECUTION_STARTED = "execution_started"
     TERMINAL = "terminal"
-
-
-class DiagnosticStage(StrEnum):
-    SNAPSHOT_CAPTURE = "snapshot_capture"
-    PARSING = "parsing"
-    FRAME_RESOLUTION = "frame_resolution"
-    ELEMENT_REF_RESOLUTION = "element_ref_resolution"
-    TRANSPORT = "transport"
-    REQUEST_OUTPUT_BOUNDING = "request_output_bounding"
-    BROWSER_RECOVERY = "browser_recovery"
-
-
-class SanitizedCause(StrEnum):
-    INVALID_LINE_SHAPE = "invalid_line_shape"
-    INVALID_STRING_ESCAPE = "invalid_string_escape"
-    ORPHAN_INDENTATION = "orphan_indentation"
-    MISSING_FRAME_REF = "missing_frame_ref"
-    UNRESOLVED_FRAME = "unresolved_frame"
-    UNRESOLVED_TARGET = "unresolved_target"
-    ENGINE_TRANSPORT_FAILURE = "engine_transport_failure"
-    RECOVERY_FAILURE = "recovery_failure"
 
 
 class BrokerPhase(StrEnum):
@@ -586,11 +566,18 @@ class CredentialEvent:
 
     @property
     def operation(self) -> str:
-        return {
-            CredentialAction.CREATED: "admin.workspace.create",
-            CredentialAction.ROTATED: "admin.workspace.rotate",
-            CredentialAction.CLOSED: "admin.workspace.close",
+        action_path = {
+            CredentialAction.CREATED: "create",
+            CredentialAction.ROTATED: "rotate",
+            CredentialAction.CLOSED: "close",
         }[self.action]
+        path = ("admin", "workspace", action_path)
+        command = next((item for item in REGISTRY if item.path == path), None)
+        if command is None:
+            raise JournalValidationError(
+                "credential action has no registered workspace command"
+            )
+        return command.operation
 
 
 @dataclass(frozen=True, slots=True)
@@ -1294,7 +1281,6 @@ class SQLiteJournal:
             connection.execute("PRAGMA synchronous = FULL")
             if created:
                 cls._create_schema(connection)
-            cls._migrate_schema(connection)
             cls._validate_schema(connection)
             try:
                 for row in connection.execute("SELECT * FROM journal_events"):
@@ -1381,97 +1367,7 @@ class SQLiteJournal:
         )
 
     @staticmethod
-    def _migrate_schema(connection: sqlite3.Connection) -> None:
-        try:
-            row = connection.execute(
-                "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
-            ).fetchone()
-        except sqlite3.Error as error:
-            raise JournalError("journal schema is missing or malformed") from error
-        if row is None:
-            raise JournalError("journal schema is missing or malformed")
-        version = row[0]
-        if version == SCHEMA_VERSION:
-            return
-        if version != 2:
-            raise JournalError("journal schema version is unsupported")
-
-        SQLiteJournal._validate_schema(connection, expected_version=2)
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            connection.execute("DROP TRIGGER journal_events_immutable")
-            rows = connection.execute("SELECT * FROM journal_events").fetchall()
-            for row in rows:
-                event_type = row["event_type"]
-                if not isinstance(event_type, str):
-                    raise JournalError("journal event type is malformed")
-                if event_type.startswith("browser."):
-                    phase = BrowserPhase(event_type.removeprefix("browser."))
-                    outcome = (
-                        EventOutcome.FAILED
-                        if phase is BrowserPhase.FAILED
-                        else EventOutcome.SUCCEEDED
-                    )
-                    event = BrowserEvent(
-                        context=SQLiteJournal._event_context_from_row(row),
-                        phase=phase,
-                        outcome=outcome,
-                        previous_state=StateValue(row["state_from"]),
-                    )
-                    connection.execute(
-                        "UPDATE journal_events SET outcome = ?, error_code = NULL, "
-                        "record_bytes = ? WHERE sequence = ?",
-                        (outcome.value, _event_size(event), row["sequence"]),
-                    )
-                elif event_type.startswith("credential."):
-                    action = CredentialAction(event_type.removeprefix("credential."))
-                    event = CredentialEvent(
-                        context=SQLiteJournal._event_context_from_row(row),
-                        action=action,
-                        outcome=EventOutcome(row["outcome"]),
-                    )
-                    connection.execute(
-                        "UPDATE journal_events SET operation = ?, error_code = NULL, "
-                        "record_bytes = ? WHERE sequence = ?",
-                        (event.operation, _event_size(event), row["sequence"]),
-                    )
-            connection.execute(
-                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
-                (SCHEMA_VERSION,),
-            )
-            connection.execute(
-                "CREATE TRIGGER journal_events_immutable "
-                "BEFORE UPDATE ON journal_events "
-                "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
-            )
-            connection.execute("COMMIT")
-        except (
-            sqlite3.Error,
-            JournalError,
-            JournalValidationError,
-            ValueError,
-        ) as error:
-            try:
-                connection.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            if isinstance(error, JournalError):
-                raise
-            raise JournalError("journal schema migration failed") from error
-
-    @staticmethod
-    def _event_context_from_row(row: sqlite3.Row) -> EventContext:
-        return EventContext(
-            broker_instance_id=UUID(row["broker_instance_id"]),
-            trace_id=None if row["trace_id"] is None else UUID(row["trace_id"]),
-            scope=EventScope(ScopeKind(row["scope_kind"]), row["workspace_id"]),
-            browser_generation=row["browser_generation"],
-        )
-
-    @staticmethod
-    def _validate_schema(
-        connection: sqlite3.Connection, *, expected_version: int = SCHEMA_VERSION
-    ) -> None:
+    def _validate_schema(connection: sqlite3.Connection) -> None:
         check = connection.execute("PRAGMA quick_check").fetchone()
         if check is None or check[0] != "ok":
             raise JournalError("journal integrity check failed")
@@ -1481,7 +1377,7 @@ class SQLiteJournal:
             ).fetchone()
         except sqlite3.Error as error:
             raise JournalError("journal schema is missing or malformed") from error
-        if row is None or row[0] != expected_version:
+        if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
         columns = tuple(
             row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
@@ -1504,8 +1400,57 @@ class SQLiteJournal:
 
     def append(self, event: JournalEvent) -> CommittedEvent:
         _codec_for(event)
+        record_bytes = _event_size(event)
+        if record_bytes > MAX_EVENT_BYTES:
+            raise JournalValidationError(
+                f"journal event exceeds the {MAX_EVENT_BYTES}-byte limit"
+            )
         timestamp = self._clock()
         timestamp_us = _timestamp_to_us(timestamp)
+        try:
+            self._connection.execute("BEGIN IMMEDIATE")
+            sequence = self._insert_event(event, timestamp_us)
+            pruned_records = self._prune(in_transaction=True, now=timestamp)
+            if pruned_records and not isinstance(event, RetentionEvent):
+                context = event.context
+                total_pruned = pruned_records
+                while True:
+                    summary = RetentionEvent(
+                        EventContext(
+                            broker_instance_id=context.broker_instance_id,
+                            scope=EventScope.system(),
+                            browser_generation=context.browser_generation,
+                        ),
+                        total_pruned,
+                    )
+                    summary_sequence = self._insert_event(summary, timestamp_us)
+                    additionally_pruned = self._prune(
+                        in_transaction=True, now=timestamp
+                    )
+                    summary_remains = self._connection.execute(
+                        "SELECT 1 FROM journal_events WHERE sequence = ?",
+                        (summary_sequence,),
+                    ).fetchone()
+                    if summary_remains is None:
+                        raise JournalError(
+                            "retention summary cannot fit under the byte limit"
+                        )
+                    if not additionally_pruned:
+                        break
+                    total_pruned += additionally_pruned
+                    self._connection.execute(
+                        "DELETE FROM journal_events WHERE sequence = ?",
+                        (summary_sequence,),
+                    )
+            self._connection.execute("COMMIT")
+        except (sqlite3.Error, JournalError, OverflowError) as error:
+            self._rollback()
+            self._failed = True
+            raise JournalError("journal append failed") from error
+        return CommittedEvent(sequence, timestamp, event)
+
+    def _insert_event(self, event: JournalEvent, timestamp_us: int) -> int:
+        _codec_for(event)
         context = event.context
         record_bytes = _event_size(event)
         if record_bytes > MAX_EVENT_BYTES:
@@ -1513,62 +1458,42 @@ class SQLiteJournal:
                 f"journal event exceeds the {MAX_EVENT_BYTES}-byte limit"
             )
         fields = _encoded_fields(event)
-        try:
-            self._connection.execute("BEGIN IMMEDIATE")
-            cursor = self._connection.execute(
-                """
-                INSERT INTO journal_events (
-                    timestamp_us, event_type, broker_instance_id, trace_id,
-                    scope_kind, workspace_id, operation, browser_generation,
-                    outcome, error_code, queue_duration_us, execution_duration_us,
-                    state_domain, state_from, state_to,
-                    diagnostic_stage, sanitized_cause, event_count, record_bytes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    timestamp_us,
-                    event.event_type,
-                    str(context.broker_instance_id),
-                    None if context.trace_id is None else str(context.trace_id),
-                    context.scope.kind.value,
-                    context.scope.workspace_id,
-                    fields["operation"],
-                    context.browser_generation,
-                    fields["outcome"],
-                    fields["error_code"],
-                    fields["queue_duration_us"],
-                    fields["execution_duration_us"],
-                    fields["state_domain"],
-                    fields["state_from"],
-                    fields["state_to"],
-                    fields["diagnostic_stage"],
-                    fields["sanitized_cause"],
-                    fields["event_count"],
-                    record_bytes,
-                ),
-            )
-            sequence = cursor.lastrowid
-            if sequence is None:
-                raise sqlite3.DatabaseError("sequence was not assigned")
-            pruned_records = self._prune(in_transaction=True, now=timestamp)
-            self._connection.execute("COMMIT")
-        except (sqlite3.Error, JournalError, OverflowError) as error:
-            self._rollback()
-            self._failed = True
-            raise JournalError("journal append failed") from error
-        committed = CommittedEvent(sequence, timestamp, event)
-        if pruned_records and not isinstance(event, RetentionEvent):
-            self.append(
-                RetentionEvent(
-                    EventContext(
-                        broker_instance_id=context.broker_instance_id,
-                        scope=EventScope.system(),
-                        browser_generation=context.browser_generation,
-                    ),
-                    pruned_records,
-                )
-            )
-        return committed
+        cursor = self._connection.execute(
+            """
+            INSERT INTO journal_events (
+                timestamp_us, event_type, broker_instance_id, trace_id,
+                scope_kind, workspace_id, operation, browser_generation,
+                outcome, error_code, queue_duration_us, execution_duration_us,
+                state_domain, state_from, state_to,
+                diagnostic_stage, sanitized_cause, event_count, record_bytes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                timestamp_us,
+                event.event_type,
+                str(context.broker_instance_id),
+                None if context.trace_id is None else str(context.trace_id),
+                context.scope.kind.value,
+                context.scope.workspace_id,
+                fields["operation"],
+                context.browser_generation,
+                fields["outcome"],
+                fields["error_code"],
+                fields["queue_duration_us"],
+                fields["execution_duration_us"],
+                fields["state_domain"],
+                fields["state_from"],
+                fields["state_to"],
+                fields["diagnostic_stage"],
+                fields["sanitized_cause"],
+                fields["event_count"],
+                record_bytes,
+            ),
+        )
+        sequence = cursor.lastrowid
+        if sequence is None:
+            raise sqlite3.DatabaseError("sequence was not assigned")
+        return sequence
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage:
         if type(scope) is not QueryScope or type(query) is not JournalQuery:

@@ -27,17 +27,20 @@ from .authority import (
 )
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .driver import (
+    DiagnosticStage,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverFailureError,
     DriverPageOpened,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
     LoadState,
+    SanitizedCause,
     ScrollDirection,
     SemanticDriver,
     VisibleInputMarker,
@@ -52,6 +55,7 @@ from .journal import (
     BrowserPhase,
     CredentialAction,
     CredentialEvent,
+    DriverFailureEvent,
     EventContext,
     EventOutcome,
     EventScope,
@@ -575,6 +579,7 @@ class Broker:
         self,
         event_context: EventContext | None,
         cause_code: str,
+        operation: str,
     ) -> None:
         if (
             self._journal_failed
@@ -595,8 +600,13 @@ class Broker:
             await self._recover_browser(event_context)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001, S110 - failure leaves the browser failed
-            pass
+        except Exception:  # noqa: BLE001 - failure leaves the browser failed
+            self._record_driver_failure(
+                event_context,
+                operation,
+                DiagnosticStage.BROWSER_RECOVERY,
+                SanitizedCause.RECOVERY_FAILURE,
+            )
 
     async def wait_for_shutdown(self) -> None:
         await self._shutdown_requested.wait()
@@ -706,6 +716,17 @@ class Broker:
             self._close_browser_after_journal_failure()
         )
 
+    def _record_driver_failure(
+        self,
+        event_context: EventContext | None,
+        operation: str,
+        stage: DiagnosticStage,
+        cause: SanitizedCause,
+    ) -> None:
+        if event_context is None or event_context.trace_id is None:
+            return
+        self._record_event(DriverFailureEvent(event_context, operation, stage, cause))
+
     def _record_event(self, event: JournalEvent) -> None:
         journal = self._journal
         if journal is None or self._journal_failed:
@@ -754,6 +775,52 @@ class Broker:
             browser_generation=browser_generation,
         )
 
+    def _event_context_for_scope(
+        self,
+        base: EventContext | None,
+        *,
+        workspace_id: str | None = None,
+        browser_generation: int | None = None,
+    ) -> EventContext:
+        scope = (
+            EventScope.workspace(workspace_id)
+            if workspace_id is not None
+            else base.scope
+            if base is not None
+            else EventScope.system()
+        )
+        return self._event_context(scope, base, browser_generation=browser_generation)
+
+    def _record_shared_events(
+        self,
+        base: EventContext | None,
+        event_for_context: Callable[[EventContext], JournalEvent],
+        *,
+        browser_generation: int | None = None,
+    ) -> None:
+        if self._journal is None or self._journal_failed:
+            return
+        global_scope = (
+            base.scope
+            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
+            else EventScope.system()
+        )
+        contexts = [
+            self._event_context(
+                global_scope, base, browser_generation=browser_generation
+            )
+        ]
+        contexts.extend(
+            self._workspace_event_context(
+                workspace.workspace_id,
+                base,
+                browser_generation=browser_generation,
+            )
+            for workspace in self._workspace_authority.list()
+        )
+        for context in contexts:
+            self._record_event(event_for_context(context))
+
     def _record_browser_transition(
         self,
         phase: BrowserPhase,
@@ -764,52 +831,24 @@ class Broker:
         error_code: str | None = None,
         previous_state: StateValue | None = None,
     ) -> None:
-        if self._journal is None or self._journal_failed:
-            return
-        global_scope = (
-            base.scope
-            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
-            else EventScope.system()
+        self._record_shared_events(
+            base,
+            lambda context: BrowserEvent(
+                context,
+                phase,
+                outcome=outcome,
+                error_code=error_code,
+                previous_state=previous_state,
+            ),
+            browser_generation=generation,
         )
-        contexts = [
-            self._event_context(global_scope, base, browser_generation=generation)
-        ]
-        contexts.extend(
-            self._workspace_event_context(
-                workspace.workspace_id,
-                base,
-                browser_generation=generation,
-            )
-            for workspace in self._workspace_authority.list()
-        )
-        for context in contexts:
-            self._record_event(
-                BrowserEvent(
-                    context,
-                    phase,
-                    outcome=outcome,
-                    error_code=error_code,
-                    previous_state=previous_state,
-                )
-            )
 
     def _record_takeover_transition(
         self,
         phase: TakeoverPhase,
         base: EventContext | None,
     ) -> None:
-        global_scope = (
-            base.scope
-            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
-            else EventScope.system()
-        )
-        contexts = [self._event_context(global_scope, base)]
-        contexts.extend(
-            self._workspace_event_context(workspace.workspace_id, base)
-            for workspace in self._workspace_authority.list()
-        )
-        for context in contexts:
-            self._record_event(TakeoverEvent(context, phase))
+        self._record_shared_events(base, lambda context: TakeoverEvent(context, phase))
 
     def _record_ownership(
         self,
@@ -819,18 +858,11 @@ class Broker:
         workspace_id: str | None = None,
         browser_generation: int | None = None,
     ) -> None:
-        if workspace_id is not None:
-            context = self._workspace_event_context(
-                workspace_id, base, browser_generation=browser_generation
-            )
-        elif base is not None:
-            context = self._event_context(
-                base.scope, base, browser_generation=browser_generation
-            )
-        else:
-            context = self._event_context(
-                EventScope.system(), browser_generation=browser_generation
-            )
+        context = self._event_context_for_scope(
+            base,
+            workspace_id=workspace_id,
+            browser_generation=browser_generation,
+        )
         self._record_event(OwnershipEvent(context, kind))
 
     def _record_warning(
@@ -840,12 +872,7 @@ class Broker:
         *,
         workspace_id: str | None = None,
     ) -> None:
-        if workspace_id is not None:
-            context = self._workspace_event_context(workspace_id, base)
-        elif base is not None:
-            context = self._event_context(base.scope, base)
-        else:
-            context = self._event_context(EventScope.system())
+        context = self._event_context_for_scope(base, workspace_id=workspace_id)
         self._record_event(WarningEvent(context, kind))
 
     def _record_credential(
@@ -857,12 +884,7 @@ class Broker:
         workspace_id: str | None = None,
         error_code: str | None = None,
     ) -> None:
-        if workspace_id is not None:
-            context = self._workspace_event_context(workspace_id, base)
-        elif base is not None:
-            context = self._event_context(base.scope, base)
-        else:
-            context = self._event_context(EventScope.system())
+        context = self._event_context_for_scope(base, workspace_id=workspace_id)
         self._record_event(
             CredentialEvent(context, action, outcome, error_code=error_code)
         )
@@ -1543,10 +1565,30 @@ class Broker:
                     )
         except ProtocolError as error:
             operation_error = error
+            if isinstance(error, DriverFailureError):
+                self._record_driver_failure(
+                    event_context, request.operation, error.stage, error.cause
+                )
+            elif error.code == BROWSER_CRASHED or isinstance(
+                error, _AutomaticRecoveryOperationError
+            ):
+                self._record_driver_failure(
+                    event_context,
+                    request.operation,
+                    DiagnosticStage.TRANSPORT,
+                    SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                )
             attempt_automatic_recovery = error.code == BROWSER_CRASHED or isinstance(
                 error, _AutomaticRecoveryOperationError
             )
         except Exception:  # noqa: BLE001 - every accepted request needs a terminal
+            if command is not None and Gate.BROWSER_RUNNING in command.gates:
+                self._record_driver_failure(
+                    event_context,
+                    request.operation,
+                    DiagnosticStage.TRANSPORT,
+                    SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                )
             attempt_automatic_recovery = True
             code = (
                 UNKNOWN_OUTCOME
@@ -1574,6 +1616,7 @@ class Broker:
             await self._attempt_automatic_recovery(
                 event_context,
                 BROWSER_CRASHED if operation_error is None else operation_error.code,
+                request.operation,
             )
         return terminal
 
@@ -1858,6 +1901,12 @@ class Broker:
                 content, HARD_OUTPUT_BYTES if full else DEFAULT_CONTENT_BYTES
             )
             if full and bounded.truncated:
+                self._record_driver_failure(
+                    event_context,
+                    command.operation,
+                    DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                    SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                )
                 self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
                 raise self._output_too_large()
             bounded_result[field] = bounded.content
@@ -1878,6 +1927,12 @@ class Broker:
                 items, len(items) if full else DEFAULT_LIST_ITEMS
             )
             if full and bounded_items.total_bytes > HARD_OUTPUT_BYTES:
+                self._record_driver_failure(
+                    event_context,
+                    command.operation,
+                    DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                    SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                )
                 self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
                 raise self._output_too_large()
             bounded_result[field] = list(bounded_items.items)
@@ -1906,6 +1961,7 @@ class Broker:
         *,
         limit: int,
         before_sequence: int | None = None,
+        ignore_before: bool = False,
     ) -> QueryPage:
         journal = self._journal
         if journal is None:
@@ -1931,9 +1987,13 @@ class Broker:
         except OverflowError:
             since = None
         selected_before = (
-            before_sequence
-            if before_sequence is not None
-            else cast("int | None", arguments.get("before_sequence"))
+            None
+            if ignore_before
+            else (
+                before_sequence
+                if before_sequence is not None
+                else cast("int | None", arguments.get("before_sequence"))
+            )
         )
         if selected_before is not None and selected_before > MAX_SQLITE_INTEGER:
             selected_before = None
@@ -1964,6 +2024,12 @@ class Broker:
                 before_sequence=oldest_sequence,
             ).records
         )
+
+    @staticmethod
+    def _log_operation(credential: _AuthenticatedCredential, *, export: bool) -> str:
+        verb = "export" if export else "list"
+        prefix = "admin." if isinstance(credential, AdministratorCredential) else ""
+        return f"{prefix}logs.{verb}"
 
     @staticmethod
     def _log_recovery(
@@ -2004,6 +2070,30 @@ class Broker:
             parts.extend((argument.flags[0], rendered))
         return shlex.join(parts)
 
+    def _query_log_projection(
+        self,
+        credential: _AuthenticatedCredential,
+        arguments: Mapping[str, object],
+        *,
+        limit: int,
+    ) -> tuple[QueryPage, bool]:
+        page = self._query_logs(credential, arguments, limit=limit)
+        before = cast("int | None", arguments.get("before_sequence"))
+        oldest = page.retained_range.oldest_sequence
+        cursor_expired = before is not None and oldest is not None and before < oldest
+        if cursor_expired:
+            page = self._query_logs(
+                credential, arguments, limit=limit, ignore_before=True
+            )
+        return page, cursor_expired
+
+    @staticmethod
+    def _retained_range_projection(page: QueryPage) -> dict[str, int | None]:
+        return {
+            "oldest_sequence": page.retained_range.oldest_sequence,
+            "newest_sequence": page.retained_range.newest_sequence,
+        }
+
     def _list_logs(
         self,
         credential: _AuthenticatedCredential,
@@ -2014,20 +2104,23 @@ class Broker:
             if arguments.get("full") is True
             else _LOG_LIST_DEFAULT_RECORDS
         )
-        page = self._query_logs(credential, arguments, limit=limit)
+        page, cursor_expired = self._query_log_projection(
+            credential, arguments, limit=limit
+        )
         records = [project_record(record) for record in page.records]
-        result: dict[str, object] = {"records": records}
+        result: dict[str, object] = {
+            "records": records,
+            "retained_range": self._retained_range_projection(page),
+        }
+        if cursor_expired:
+            result["cursor_expired"] = True
         if (
             page.records
             and len(page.records) == limit
             and self._logs_have_more(credential, arguments, page.records[-1].sequence)
         ):
             next_before = page.records[-1].sequence
-            operation = (
-                "admin.logs.list"
-                if isinstance(credential, AdministratorCredential)
-                else "logs.list"
-            )
+            operation = self._log_operation(credential, export=False)
             result.update(
                 {
                     "next_before": next_before,
@@ -2041,7 +2134,9 @@ class Broker:
         credential: _AuthenticatedCredential,
         arguments: Mapping[str, object],
     ) -> Mapping[str, object]:
-        page = self._query_logs(credential, arguments, limit=MAX_QUERY_RECORDS)
+        page, cursor_expired = self._query_log_projection(
+            credential, arguments, limit=MAX_QUERY_RECORDS
+        )
         byte_limit = (
             _LOG_EXPORT_FULL_BYTES
             if arguments.get("full") is True
@@ -2065,7 +2160,12 @@ class Broker:
             lines.append(line)
             returned_bytes += line_bytes
             selected_count += 1
-        result: dict[str, object] = {"content": "".join(lines)}
+        result: dict[str, object] = {
+            "content": "".join(lines),
+            "retained_range": self._retained_range_projection(page),
+        }
+        if cursor_expired:
+            result["cursor_expired"] = True
         if selected_count:
             oldest_sequence = page.records[selected_count - 1].sequence
             has_more = selected_count < len(page.records) or (
@@ -2078,9 +2178,7 @@ class Broker:
                         "next_before": oldest_sequence,
                         "recovery": [
                             self._log_recovery(
-                                "admin.logs.export"
-                                if isinstance(credential, AdministratorCredential)
-                                else "logs.export",
+                                self._log_operation(credential, export=True),
                                 arguments,
                                 oldest_sequence,
                             )
@@ -2372,28 +2470,25 @@ class Broker:
         if operation == "tab.close":
             assert workspace_action_target is not None
             workspace_id = workspace_action_target.key.workspace_id
-            tabs_before = await self._tabs.list_workspace(workspace_id)
-            closed_was_current = any(
-                tab.tab_id == workspace_action_target.key.tab_id and current
-                for tab, current in tabs_before
-            )
-            closed_was_last = len(tabs_before) == 1
-            closed_id, current_id = await self._tabs.close_workspace_tab(
+            closed = await self._tabs.close_workspace_tab(
                 workspace_id,
                 workspace_action_target.key.tab_id,
             )
             self._record_ownership(
                 OwnershipKind.TAB_CLOSED, event_context, workspace_id=workspace_id
             )
-            if closed_was_last:
+            if closed.replacement_created:
                 self._record_ownership(
                     OwnershipKind.TAB_OPENED, event_context, workspace_id=workspace_id
                 )
-            elif closed_was_current and current_id != closed_id:
+            elif closed.current_tab_changed:
                 self._record_ownership(
                     OwnershipKind.TAB_SELECTED, event_context, workspace_id=workspace_id
                 )
-            return {"closed_tab_id": closed_id, "current_tab_id": current_id}
+            return {
+                "closed_tab_id": closed.tab_id,
+                "current_tab_id": closed.current_tab_id,
+            }
         if operation == "request.status":
             workspace = cast("WorkspaceCredential", credential)
             request_id = cast("str", arguments["request_id"])
@@ -2472,15 +2567,27 @@ class Broker:
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            workspace_id = await self._tabs.close_admin_tab(tab_id)
+            closed = await self._tabs.close_admin_tab(tab_id)
             self._record_ownership(
                 OwnershipKind.TAB_CLOSED
-                if workspace_id is not None
+                if closed.workspace_id is not None
                 else OwnershipKind.UNOWNED_TAB_CLOSED,
                 event_context,
-                workspace_id=workspace_id,
+                workspace_id=closed.workspace_id,
             )
-            return {"tab_id": tab_id}
+            if closed.replacement_created:
+                self._record_ownership(
+                    OwnershipKind.TAB_OPENED,
+                    event_context,
+                    workspace_id=closed.workspace_id,
+                )
+            elif closed.current_tab_changed:
+                self._record_ownership(
+                    OwnershipKind.TAB_SELECTED,
+                    event_context,
+                    workspace_id=closed.workspace_id,
+                )
+            return {"tab_id": closed.tab_id}
         if operation == "admin.login":
             self._begin_takeover(event_context)
             try:
@@ -2538,7 +2645,6 @@ class Broker:
                     CredentialAction.ROTATED,
                     outcome,
                     event_context,
-                    workspace_id=(workspace_id if issued is not None else None),
                     error_code=error_code,
                 )
                 raise

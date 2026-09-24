@@ -48,6 +48,21 @@ class CaptureStoreTests(unittest.TestCase):
             CaptureStore.open(path, wall_clock=lambda: now[0])
             self.assertFalse((path / artifact_id).exists())
 
+    def test_seconds_until_next_expiry_returns_earliest_artifact_delay(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "captures"
+            now = [_NOW]
+            store = CaptureStore.open(path, wall_clock=lambda: now[0])
+
+            self.assertIsNone(store.seconds_until_next_expiry())
+            first_id = store.write(b"first")
+            first_mtime_ns = (path / first_id).stat().st_mtime_ns
+            now[0] += timedelta(hours=1)
+            second_id = store.write(b"second")
+
+            self.assertLess(first_mtime_ns, (path / second_id).stat().st_mtime_ns)
+            self.assertEqual(23 * 60 * 60, store.seconds_until_next_expiry())
+
     def test_open_expires_abandoned_temporary_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "captures"

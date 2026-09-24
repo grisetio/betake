@@ -45,6 +45,7 @@ from .driver import (
     DriverElementValueInspection,
     DriverFailureError,
     DriverPageOpened,
+    DriverPageSnapshot,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
@@ -407,8 +408,10 @@ class Broker:
             else self.socket_path.parent / "capture"
         )
         self._capture_store: CaptureStore | None = None
+        self._capture_retention_task: asyncio.Task[None] | None = None
+        self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
-        self._capture_deadline: datetime | None = None
+        self._capture_deadline: float | None = None
         self._journal: OperationalJournal | None = None
         self._journal_failed = False
         self._journal_failure_task: asyncio.Task[None] | None = None
@@ -684,6 +687,10 @@ class Broker:
             self.socket_path.chmod(0o600)
             metadata = self.socket_path.stat()
             self._socket_identity = (metadata.st_dev, metadata.st_ino)
+            if self._capture_store is not None:
+                self._capture_retention_task = asyncio.create_task(
+                    self._capture_retention_loop(), name="capture-retention"
+                )
         except BaseException:
             self._journal = None
             if journal is not None:
@@ -694,6 +701,11 @@ class Broker:
         if self._server is None:
             return
         self._stop_capture(CapturePhase.STOPPED)
+        retention_task = self._capture_retention_task
+        self._capture_retention_task = None
+        if retention_task is not None:
+            retention_task.cancel()
+            await asyncio.gather(retention_task, return_exceptions=True)
         self._server.close()
         await self._server.wait_closed()
         self._server = None
@@ -748,18 +760,55 @@ class Broker:
         if operation is not None:
             self._capture_event(operation, phase)
 
+    def _capture_storage_failed(self) -> None:
+        self._capture_store = None
+        self._stop_capture(CapturePhase.FAILED)
+
     def _expire_capture(self) -> None:
         if (
             self._capture_deadline is not None
-            and self._wall_clock() >= self._capture_deadline
+            and self._clock.time() >= self._capture_deadline
         ):
             self._stop_capture(CapturePhase.EXPIRED)
-        if self._capture_store is not None:
+        store = self._capture_store
+        if store is not None:
             try:
-                self._capture_store.expire()
+                store.expire()
             except CaptureStoreError:
-                self._capture_store = None
-                self._stop_capture(CapturePhase.FAILED)
+                self._capture_storage_failed()
+
+    async def _capture_retention_loop(self) -> None:
+        while True:
+            self._capture_retention_changed.clear()
+            store = self._capture_store
+            if store is None:
+                return
+            try:
+                delay = store.seconds_until_next_expiry()
+            except CaptureStoreError:
+                self._capture_storage_failed()
+                return
+            if delay is None:
+                await self._capture_retention_changed.wait()
+                continue
+
+            deadline = self._clock.time() + delay
+            changed = asyncio.create_task(self._capture_retention_changed.wait())
+            timer = asyncio.create_task(self._clock.sleep_until(deadline))
+            try:
+                done, _ = await asyncio.wait(
+                    (changed, timer), return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                for task in (changed, timer):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(changed, timer, return_exceptions=True)
+            if changed in done:
+                continue
+            if self._server is None:
+                return
+            self._expire_capture()
 
     async def _capture_failure(
         self,
@@ -767,9 +816,14 @@ class Broker:
         operation: str,
         arguments: Mapping[str, object],
         candidate: bytes | None,
+        command: Command | None,
+        execution_deadline: Deadline | None,
     ) -> None:
         self._expire_capture()
-        if self._capture_operation != operation:
+        if (
+            not isinstance(credential, WorkspaceCredential)
+            or self._capture_operation != operation
+        ):
             return
         # Disarm before awaiting the driver. A concurrent request cannot capture twice.
         self._capture_operation = None
@@ -778,18 +832,31 @@ class Broker:
         try:
             if (
                 candidate is None
+                and command is not None
+                and Gate.BROWSER_RUNNING in command.gates
                 and isinstance(credential, WorkspaceCredential)
                 and self._browser_state is BrowserState.RUNNING
             ):
-                _, tab = await self._workspace_tab(credential, arguments.get("tab_id"))
-                snapshot = await self._driver.snapshot(
-                    tab.tab_id, interactive_only=False
-                )
+
+                async def snapshot_fallback() -> tuple[DriverPageSnapshot, str]:
+                    async with self._browser_request_turn(command):
+                        _, tab = await self._workspace_tab(
+                            credential, arguments.get("tab_id")
+                        )
+                        return await self._driver.snapshot(
+                            tab.tab_id, interactive_only=False
+                        ), tab.tab_id
+
+                snapshot_call = snapshot_fallback()
+                if execution_deadline is None:
+                    snapshot, tab_id = await snapshot_call
+                else:
+                    snapshot, tab_id = await execution_deadline.run(snapshot_call)
                 candidate = (
                     SnapshotState()
                     .prepare(
                         credential.workspace_id,
-                        tab.tab_id,
+                        tab_id,
                         snapshot,
                         interactive_only=False,
                     )
@@ -799,6 +866,7 @@ class Broker:
                 self._capture_event(operation, CapturePhase.FAILED)
                 return
             artifact_id = store.write(candidate)
+            self._capture_retention_changed.set()
         except (Exception, asyncio.CancelledError):  # noqa: BLE001 - capture must not change the operation result
             self._capture_event(operation, CapturePhase.FAILED)
         else:
@@ -1754,6 +1822,7 @@ class Broker:
         event_context = None if journal_request is None else journal_request.context
         browser_generation: int | None = None
         capture_candidate: bytes | None = None
+        execution_deadline: Deadline | None = None
         self._expire_capture()
         try:
             ensure_operation_available(request.operation, protocol_minor)
@@ -1897,7 +1966,12 @@ class Broker:
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
         if operation_error is not None:
             await self._capture_failure(
-                credential, request.operation, request.arguments, capture_candidate
+                credential,
+                request.operation,
+                request.arguments,
+                capture_candidate,
+                command,
+                execution_deadline,
             )
         warnings = (
             self._drain_warnings(credential.workspace_id)
@@ -2538,9 +2612,7 @@ class Broker:
                 )
             self._stop_capture(CapturePhase.STOPPED)
             self._capture_operation = selected
-            self._capture_deadline = self._wall_clock() + timedelta(
-                milliseconds=duration
-            )
+            self._capture_deadline = self._clock.time() + duration / 1000
             self._capture_event(selected, CapturePhase.ARMED)
             return {
                 "warning": "Artifacts may contain authenticated page data. Keep them out of Git and ordinary agent context."

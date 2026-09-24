@@ -4,7 +4,7 @@
 
 Use one local, headed, authenticated Camoufox browser for live research. Frontier agents interact through a compact CLI, accessibility snapshots, rendered text, and ordinary shell tools such as `rg`.
 
-V1 is the smallest complete agent workflow. A requirement belongs in v1 only when it unblocks that workflow or addresses a reproduced correctness, safety, latency, or target-compatibility failure. Other capabilities remain post-v1 candidates until usage provides evidence for them.
+V1 is the smallest complete agent workflow. A requirement belongs in v1 only when it unblocks that workflow or addresses a reproduced correctness, safety, latency, or target-compatibility failure. Other capabilities remain post-v1 candidates until usage provides evidence for them. Administrator-controlled, one-failure forensic capture is an explicit exception under issue #66. The product decision is that proper logging and debugging help improve this software; capture provides failure evidence that the sanitized operational journal cannot retain safely.
 
 Camoufox may reduce some automation signals, but no browser can promise universal bot-detection bypass. Report observed results by target.
 

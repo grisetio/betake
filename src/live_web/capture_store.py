@@ -127,6 +127,24 @@ class CaptureStore:
         except OSError as error:
             raise CaptureStoreError("capture storage is unavailable") from error
 
+    def seconds_until_next_expiry(self) -> float | None:
+        """Return the wall-clock delay until the oldest artifact expires."""
+
+        now_ns = _datetime_to_ns(self._wall_clock())
+        try:
+            directory_fd = self._open_directory(create=False)
+            try:
+                expiry_ns = self._next_expiry_ns(directory_fd, now_ns)
+            finally:
+                os.close(directory_fd)
+        except CaptureStoreError:
+            raise
+        except OSError as error:
+            raise CaptureStoreError("capture storage is unavailable") from error
+        if expiry_ns is None:
+            return None
+        return max(0, expiry_ns - now_ns) / 1_000_000_000
+
     def expire(self) -> int:
         """Remove artifacts at least 24 hours old."""
 
@@ -192,6 +210,27 @@ class CaptureStore:
             except OSError:
                 pass
             raise
+
+    @staticmethod
+    def _next_expiry_ns(directory_fd: int, now_ns: int) -> int | None:
+        cutoff_ns = now_ns - _RETENTION_NS
+        next_expiry_ns: int | None = None
+        for name in os.listdir(directory_fd):
+            if not _is_capture_name(name):
+                continue
+            metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise CaptureStoreError("capture store contains an unsafe artifact")
+            if metadata.st_mtime_ns > cutoff_ns and (
+                stat.S_IMODE(metadata.st_mode) != _FILE_MODE
+                or metadata.st_uid != os.geteuid()
+                or metadata.st_size > _MAX_CAPTURE_BYTES
+            ):
+                raise CaptureStoreError("capture store contains an unsafe artifact")
+            expiry_ns = metadata.st_mtime_ns + _RETENTION_NS
+            if next_expiry_ns is None or expiry_ns < next_expiry_ns:
+                next_expiry_ns = expiry_ns
+        return next_expiry_ns
 
     @staticmethod
     def _expire(directory_fd: int, now_ns: int) -> int:

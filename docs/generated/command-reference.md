@@ -8,123 +8,123 @@ Each workspace owns at most eight tabs. Reuse or close tabs before opening more.
 
 ## Commands
 
-`live-web open URL [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web open URL [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Open an HTTP or HTTPS URL.
 
-`live-web back [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web back [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Go back in the current tab.
 
-`live-web forward [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web forward [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Go forward in the current tab.
 
-`live-web reload [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web reload [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Reload the current tab.
 
-`live-web read [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web read [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Read rendered text from the page or an observed element.
 
-`live-web snapshot [-i] [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web snapshot [-i] [@REF] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Take an accessibility snapshot of the page or an observed element.
 
-`live-web find role ROLE [--name NAME] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web find role ROLE [--name NAME] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by accessibility role.
 
-`live-web find label LABEL [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web find label LABEL [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by label.
 
-`live-web find text TEXT [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web find text TEXT [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by literal text.
 
-`live-web click @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web click @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Click an observed element.
 
-`live-web hover @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web hover @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Hover over an observed element.
 
-`live-web check @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web check @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Check an observed control.
 
-`live-web uncheck @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web uncheck @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Uncheck an observed control.
 
-`live-web fill @REF TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web fill @REF TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Replace an observed control's value.
 
-`live-web type @REF TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web type @REF TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Append text to an observed control.
 
-`live-web press @REF KEY [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web press @REF KEY [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Press a key on an observed element.
 
-`live-web select @REF VALUE [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web select @REF VALUE [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Select a value in an observed control.
 
-`live-web scroll [@REF] DIRECTION PIXELS [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web scroll [@REF] DIRECTION PIXELS [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Scroll the page or an observed element.
 
-`live-web wait @REF [--state visible|hidden] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web wait @REF [--state visible|hidden] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Wait for an observed element.
 
-`live-web wait --url GLOB [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web wait --url GLOB [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Wait for a URL glob.
 
-`live-web wait --text TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web wait --text TEXT [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Wait for literal text.
 
-`live-web get url [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web get url [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Get the current URL.
 
-`live-web get title [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web get title [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Get the current title.
 
-`live-web get text @REF [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web get text @REF [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Get rendered text from an observed element.
 
-`live-web get value @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web get value @REF [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Get the current value of an observed element.
 
-`live-web get attribute @REF NAME [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web get attribute @REF NAME [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Get a named attribute from an observed element.
 
-`live-web tab list [--full] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web tab list [--full] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 List up to eight owned tabs and show the current tab.
 
-`live-web tab new [URL] [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web tab new [URL] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Create and select an owned tab; each workspace can own eight.
 
-`live-web tab select TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web tab select TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Select the workspace's current tab.
 
-`live-web tab close TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json] [--debug]`
+`live-web tab close TAB_ID [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Close an owned tab; closing the last creates a blank current tab.
 
@@ -136,7 +136,7 @@ List sanitized operational records newest first.
 
 Export sanitized operational records as JSON Lines.
 
-`live-web request status REQUEST_ID [--queue-timeout DURATION] [--json] [--debug]`
+`live-web request status REQUEST_ID [--queue-timeout DURATION] [--json]`
 
 Get one request's terminal state.
 

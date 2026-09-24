@@ -306,14 +306,22 @@ class Command:
         command = "live-web " + " ".join(self.path)
         return f"{command} {suffix}" if suffix else command
 
-    def accepted_syntax(self) -> str:
+    def _syntax_with_common_options(self, options: frozenset[CommonOption]) -> str:
         common = " ".join(
             COMMON_ARGUMENTS[option].usage()
             for option in CommonOption
-            if option in self.accepted_common_options
-            and option is not CommonOption.FULL
+            if option in options and option is not CommonOption.FULL
         )
         return f"{self.syntax} {common}" if common else self.syntax
+
+    @property
+    def model_reference_syntax(self) -> str:
+        return self._syntax_with_common_options(
+            self.accepted_common_options - {CommonOption.DEBUG}
+        )
+
+    def accepted_syntax(self) -> str:
+        return self._syntax_with_common_options(self.accepted_common_options)
 
     def _semantic_arguments(self) -> tuple[Argument, ...]:
         return self.arguments + tuple(

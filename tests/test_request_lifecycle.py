@@ -402,6 +402,40 @@ class RequestLifecycleContractTests(unittest.TestCase):
         )
         self.assertNotIn("engine socket disconnected", str(terminal))
 
+    def test_failed_cli_debug_renders_sanitized_recovery_trace(self) -> None:
+        driver = _CrashingTitleDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(
+                    root,
+                    ("get", "title", "--debug"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual("", completed.stdout)
+        self.assertEqual([None], driver.recover_calls)
+        trace_lines = completed.stderr.splitlines()[-8:]
+        self.assertRegex(trace_lines[0], r"^debug\t[0-9a-f-]{36}$")
+        self.assertEqual(
+            [
+                "debug\trequest\taccepted",
+                "debug\trequest\tqueued",
+                "debug\trequest\texecution_started",
+                "debug\tdiagnostic\ttransport\tengine_transport_failure",
+                "debug\trequest\tterminal\tfailed\tbrowser_crashed",
+                "debug\trecovery\tstarted",
+                "debug\trecovery\tsucceeded",
+            ],
+            trace_lines[1:],
+        )
+        self.assertNotIn("engine socket disconnected", completed.stdout)
+        self.assertNotIn("engine socket disconnected", completed.stderr)
+
     def test_disconnected_observation_finishes_and_duplicate_replays_its_result(
         self,
     ) -> None:

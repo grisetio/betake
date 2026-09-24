@@ -113,7 +113,7 @@ def render_command_reference() -> str:
     for command in commands:
         lines.extend(
             [
-                f"`{command.accepted_syntax()}`",
+                f"`{command.model_reference_syntax}`",
                 "",
                 command.summary,
                 "",

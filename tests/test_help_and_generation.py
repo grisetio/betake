@@ -16,7 +16,7 @@ from live_web.output_bounds import (
 )
 from live_web.protocol import MAX_FRAME_BYTES
 from live_web.reference import format_recovery, render_command_reference
-from live_web.registry import REGISTRY, Audience
+from live_web.registry import REGISTRY, Audience, CommonOption
 
 
 class HelpContractTests(unittest.TestCase):
@@ -126,6 +126,32 @@ class RecoveryContractTests(unittest.TestCase):
 
 
 class GeneratedReferenceContractTests(unittest.TestCase):
+    def test_model_synopses_omit_debug_while_cli_help_keeps_accepted_syntax(
+        self,
+    ) -> None:
+        help_text = render_help()
+        debug_commands = [
+            command
+            for command in REGISTRY
+            if command.audience is Audience.MODEL
+            and CommonOption.DEBUG in command.accepted_common_options
+        ]
+        self.assertTrue(debug_commands)
+        for command in debug_commands:
+            with self.subTest(command=command.path):
+                self.assertIn(command.accepted_syntax(), help_text)
+
+        reference = render_command_reference()
+        synopses = [
+            line for line in reference.splitlines() if line.startswith("`live-web ")
+        ]
+        self.assertTrue(synopses)
+        self.assertFalse(
+            [synopsis for synopsis in synopses if "--debug" in synopsis],
+            "model command synopses must not repeat the common --debug option",
+        )
+        self.assertEqual(1, reference.count("`--debug`"))
+
     def test_committed_reference_is_fresh(self) -> None:
         self.assertEqual(render_command_reference(), DEFAULT_REFERENCE.read_text())
 

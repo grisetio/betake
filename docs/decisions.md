@@ -27,7 +27,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Use a CLI plus an on-demand skill instead of MCP or a large model-tool schema.
 - Keep common navigation, snapshot, ref, read, action, wait, inspection, and tab commands concise.
 - Redirect large output to temporary files and inspect narrow ranges with `rg`.
-- Keep broker, ownership, and process details out of model context.
+- Keep broker, ownership, and process details out of model context by default. Broker-backed commands other than log and service operations may opt into a bounded per-command `--debug` trace. The trace uses closed request, diagnostic, and recovery values and never includes page data or engine exception text.
 - Generate CLI help and the model command reference from the command registry.
 - Put the complete common workflow in the skill. Do not require a startup `--help` call.
 - Keep common options in one compact reference section instead of repeating them for every command.

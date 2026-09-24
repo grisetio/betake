@@ -59,6 +59,10 @@ class HelpContractTests(unittest.TestCase):
         self.assertIn("--queue-timeout DURATION", tab_list_help)
         self.assertIn("--full", tab_list_help)
         self.assertIn("--full", admin_list_help)
+        self.assertIn("--debug", read_help)
+        self.assertIn("--debug", admin_list_help)
+        self.assertNotIn("--debug", render_help(("logs",)))
+        self.assertNotIn("--debug", render_help(("admin", "broker", "shutdown")))
 
 
 class RecoveryContractTests(unittest.TestCase):

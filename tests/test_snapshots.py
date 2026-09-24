@@ -265,7 +265,7 @@ class SnapshotContractTests(unittest.TestCase):
                 )
                 interactive = run_cli(
                     root,
-                    ("snapshot", "-i", "--json"),
+                    ("snapshot", "-i", "--json", "--debug"),
                     credential_path=credential_path,
                 )
                 driver.page_snapshot = DriverPageSnapshot(
@@ -276,7 +276,7 @@ class SnapshotContractTests(unittest.TestCase):
                 )
                 named = run_cli(
                     root,
-                    ("snapshot", "--json"),
+                    ("snapshot", "--json", "--debug"),
                     credential_path=credential_path,
                 )
                 outside = run_cli(
@@ -286,14 +286,28 @@ class SnapshotContractTests(unittest.TestCase):
                 )
 
         self.assertEqual(1, interactive.returncode)
-        self.assertEqual(
-            "browser_crashed",
-            json.loads(interactive.stdout)["error"]["code"],
+        interactive_document = json.loads(interactive.stdout)
+        self.assertEqual("browser_crashed", interactive_document["error"]["code"])
+        self.assertIn(
+            {
+                "type": "diagnostic",
+                "stage": "element_ref_resolution",
+                "cause": "unresolved_target",
+            },
+            interactive_document["debug"]["events"],
         )
+        self.assertNotIn("Broken", repr(interactive_document["debug"]))
+        self.assertNotIn("https://example.test/", repr(interactive_document["debug"]))
         self.assertEqual(1, named.returncode)
-        self.assertEqual(
-            "browser_crashed",
-            json.loads(named.stdout)["error"]["code"],
+        named_document = json.loads(named.stdout)
+        self.assertEqual("browser_crashed", named_document["error"]["code"])
+        self.assertIn(
+            {
+                "type": "diagnostic",
+                "stage": "element_ref_resolution",
+                "cause": "unresolved_target",
+            },
+            named_document["debug"]["events"],
         )
         self.assertEqual(0, outside.returncode)
         self.assertNotIn("[ref=", json.loads(outside.stdout)["result"]["content"])

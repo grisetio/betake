@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
 
+from ..diagnostics import DebugTrace
 from .errors import ProtocolError, ProtocolViolation
 
 INVALID_REQUEST = "invalid_request"
@@ -39,6 +40,7 @@ class Request:
     request_id: str
     operation: str
     arguments: Mapping[str, object]
+    debug: bool = False
 
     @classmethod
     def parse(cls, message: object) -> Request:
@@ -47,21 +49,28 @@ class Request:
         arguments = message.get("arguments")
         if not isinstance(arguments, Mapping):
             raise ProtocolViolation(INVALID_REQUEST, "arguments must be an object")
+        debug = message.get("debug", False)
+        if type(debug) is not bool:
+            raise ProtocolViolation(INVALID_REQUEST, "debug must be a boolean")
         return cls(
             request_id=_request_id(message),
             operation=_non_empty_text(
                 message, "operation", "operation must be a non-empty string"
             ),
             arguments=MappingProxyType(dict(arguments)),
+            debug=debug,
         )
 
     def to_message(self) -> dict[str, object]:
-        return {
+        message: dict[str, object] = {
             "type": "request",
             "request_id": self.request_id,
             "operation": self.operation,
             "arguments": dict(self.arguments),
         }
+        if self.debug:
+            message["debug"] = True
+        return message
 
 
 @dataclass(frozen=True)
@@ -88,6 +97,7 @@ class TerminalResult:
     result: Mapping[str, object] | None = None
     error: ProtocolError | None = None
     warnings: tuple[Mapping[str, object], ...] = ()
+    debug: DebugTrace | None = None
 
     @property
     def succeeded(self) -> bool:
@@ -110,6 +120,11 @@ class TerminalResult:
             _non_empty_text(warning, "code", "warning code must be non-empty")
             _non_empty_text(warning, "detail", "warning detail must be non-empty")
             warnings.append(MappingProxyType(dict(warning)))
+        raw_debug = message.get("debug")
+        try:
+            debug = None if raw_debug is None else DebugTrace.parse(raw_debug)
+        except (TypeError, ValueError) as error:
+            raise ProtocolViolation(INVALID_REQUEST, str(error)) from error
         status = message.get("status")
         if status == "succeeded":
             result = message.get("result")
@@ -121,6 +136,7 @@ class TerminalResult:
                 request_id,
                 result=MappingProxyType(dict(result)),
                 warnings=tuple(warnings),
+                debug=debug,
             )
         if status == "failed":
             error = message.get("error")
@@ -134,6 +150,7 @@ class TerminalResult:
                 request_id,
                 error=ProtocolError(code, detail),
                 warnings=tuple(warnings),
+                debug=debug,
             )
         raise ProtocolViolation(
             INVALID_REQUEST, "result status must be 'succeeded' or 'failed'"
@@ -159,4 +176,6 @@ class TerminalResult:
             }
         if self.warnings:
             message["warnings"] = [dict(warning) for warning in self.warnings]
+        if self.debug is not None:
+            message["debug"] = self.debug.to_message()
         return message

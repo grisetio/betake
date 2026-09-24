@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 import tempfile
 import threading
@@ -274,6 +275,132 @@ class RequestLifecycleContractTests(unittest.TestCase):
         )
         self.assertEqual(terminal, replayed)
         self.assertEqual(["tab-1"], driver.get_title_calls)
+
+    def test_broker_rejects_debug_for_registry_excluded_operations(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            RunningBroker(self.broker(Path(directory), FakeDriver())),
+        ):
+            root = Path(directory)
+            with open_command_request(
+                root / "broker.sock",
+                self.credential,
+                request_id="debugged-log-query",
+                operation="logs.list",
+                arguments={},
+                debug=True,
+            ) as connection:
+                rejected = receive_message(connection)
+
+        self.assertEqual("error", rejected["type"])
+        self.assertEqual("protocol_violation", rejected["error"]["code"])
+        self.assertIn("invalid_request", rejected["error"]["detail"])
+
+    def test_successful_cli_debug_returns_only_the_current_request_trace(self) -> None:
+        driver = FakeDriver()
+        driver.title = "Ready"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(
+                    root,
+                    ("get", "title", "--json", "--debug"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual("", completed.stderr)
+        document = json.loads(completed.stdout)
+        self.assertEqual(
+            [
+                {"type": "request", "phase": "accepted"},
+                {"type": "request", "phase": "queued"},
+                {"type": "request", "phase": "execution_started"},
+                {
+                    "type": "request",
+                    "phase": "terminal",
+                    "outcome": "succeeded",
+                },
+            ],
+            document["debug"]["events"],
+        )
+        self.assertNotIn("debug", document["result"])
+
+    def test_debug_presentation_does_not_change_request_replay(self) -> None:
+        driver = FakeDriver()
+        driver.title = "Ready"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="debug-replay",
+                    operation="page.get_title",
+                    arguments={},
+                    debug=True,
+                ) as first:
+                    self.assertEqual("accepted", receive_message(first)["type"])
+                    debugged = receive_message(first)
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="debug-replay",
+                    operation="page.get_title",
+                    arguments={},
+                ) as replay:
+                    self.assertEqual("accepted", receive_message(replay)["type"])
+                    ordinary = receive_message(replay)
+
+        self.assertIn("debug", debugged)
+        self.assertNotIn("debug", ordinary)
+        self.assertEqual(debugged["result"], ordinary["result"])
+        self.assertEqual(["tab-1"], driver.get_title_calls)
+
+    def test_failed_request_debug_includes_sanitized_recovery_trace(self) -> None:
+        driver = _CrashingTitleDriver()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            RunningBroker(self.broker(Path(directory), driver)),
+        ):
+            root = Path(directory)
+            with open_command_request(
+                root / "broker.sock",
+                self.credential,
+                request_id="debugged-crash",
+                operation="page.get_title",
+                arguments={},
+                debug=True,
+            ) as connection:
+                self.assertEqual("accepted", receive_message(connection)["type"])
+                terminal = receive_message(connection)
+
+        self.assertEqual("failed", terminal["status"])
+        self.assertEqual(
+            [
+                {"type": "request", "phase": "accepted"},
+                {"type": "request", "phase": "queued"},
+                {"type": "request", "phase": "execution_started"},
+                {
+                    "type": "diagnostic",
+                    "stage": "transport",
+                    "cause": "engine_transport_failure",
+                },
+                {
+                    "type": "request",
+                    "phase": "terminal",
+                    "outcome": "failed",
+                    "error_code": "browser_crashed",
+                },
+                {"type": "recovery", "phase": "started"},
+                {"type": "recovery", "phase": "succeeded"},
+            ],
+            terminal["debug"]["events"],
+        )
+        self.assertNotIn("engine socket disconnected", str(terminal))
 
     def test_disconnected_observation_finishes_and_duplicate_replays_its_result(
         self,

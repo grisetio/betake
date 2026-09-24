@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
+from .diagnostics import DebugTrace
 from .protected_fs import ProtectedPathError, verify_private_file
 from .protocol import (
     Acceptance,
@@ -32,12 +33,16 @@ class SemanticCommand(Protocol):
     @property
     def arguments(self) -> Mapping[str, object]: ...
 
+    @property
+    def debug(self) -> bool: ...
+
 
 @dataclass(frozen=True)
 class ClientResult:
     request_id: str
     result: Mapping[str, object]
     warnings: tuple[Mapping[str, object], ...] = ()
+    debug: DebugTrace | None = None
 
 
 class MalformedBrokerResponse(RuntimeError):
@@ -51,12 +56,14 @@ class ClientOperationError(Exception):
         detail: str,
         request_id: str | None = None,
         warnings: tuple[Mapping[str, object], ...] = (),
+        debug: DebugTrace | None = None,
     ) -> None:
         super().__init__(detail)
         self.code = code
         self.detail = detail
         self.request_id = request_id
         self.warnings = warnings
+        self.debug = debug
 
 
 class _MessageReceiver:
@@ -140,7 +147,12 @@ def dispatch(command: SemanticCommand) -> ClientResult:
 
             _send_message(
                 connection,
-                Request(request_id, command.operation, command.arguments).to_message(),
+                Request(
+                    request_id,
+                    command.operation,
+                    command.arguments,
+                    debug=command.debug,
+                ).to_message(),
             )
             request_sent = True
             accepted_message = receiver.receive()
@@ -164,11 +176,13 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                     terminal.error.detail,
                     request_id,
                     terminal.warnings,
+                    terminal.debug,
                 )
             return ClientResult(
                 request_id,
                 cast("Mapping[str, object]", terminal.result),
                 terminal.warnings,
+                terminal.debug,
             )
         except ProtocolViolation as error:
             detail = f"broker sent an invalid protocol message: {error}"

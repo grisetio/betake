@@ -13,6 +13,7 @@ from typing import TextIO
 
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
+from .diagnostics import DebugEventType, DebugTrace
 from .protocol import ProtocolError
 from .reference import format_recovery
 from .registry import (
@@ -36,12 +37,14 @@ class OperationError(Exception):
         failure: str,
         request_id: str | None = None,
         warnings: tuple[Mapping[str, object], ...] = (),
+        debug: DebugTrace | None = None,
     ) -> None:
         super().__init__(failure)
         self.code = code
         self.failure = failure
         self.request_id = request_id
         self.warnings = warnings
+        self.debug = debug
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class ParsedCommand:
     command: Command
     arguments: Mapping[str, object]
     json: bool = False
+    debug: bool = False
 
     @property
     def operation(self) -> str:
@@ -151,10 +155,12 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
             raise ValueError(f"required option missing: {argument.flags[0]}")
 
     json_mode = bool(values.pop("json", False))
+    debug_mode = bool(values.pop("debug", False))
     return ParsedCommand(
         command,
         MappingProxyType(command.arguments_with_defaults(values)),
         json_mode,
+        debug_mode,
     )
 
 
@@ -272,7 +278,11 @@ def _default_dispatch(command: ParsedCommand) -> ClientResult:
         return dispatch_client(command)
     except ClientOperationError as error:
         raise OperationError(
-            error.code, error.detail, error.request_id, error.warnings
+            error.code,
+            error.detail,
+            error.request_id,
+            error.warnings,
+            error.debug,
         ) from error
 
 
@@ -298,6 +308,27 @@ def _warning_message(warning: Mapping[str, object]) -> str:
     if not isinstance(code, str) or not isinstance(detail, str):
         raise RuntimeError("broker returned an invalid warning")
     return f"{code}: {detail}\n"
+
+
+def _render_debug(trace: DebugTrace, err: TextIO) -> None:
+    err.write(f"debug\t{trace.trace_id}\n")
+    for event in trace.events:
+        if event.type is DebugEventType.REQUEST:
+            assert event.phase is not None
+            fields = ["debug", event.type.value, event.phase.value]
+            if event.outcome is not None:
+                fields.append(event.outcome.value)
+            if event.error_code is not None:
+                fields.append(event.error_code)
+        elif event.type is DebugEventType.DIAGNOSTIC:
+            assert event.stage is not None and event.cause is not None
+            fields = ["debug", event.type.value, event.stage.value, event.cause.value]
+        else:
+            assert event.phase is not None
+            fields = ["debug", event.type.value, event.phase.value]
+        err.write("\t".join(fields) + "\n")
+    if trace.truncated:
+        err.write("debug\ttruncated\n")
 
 
 def _render_truncation(result: Mapping[str, object], err: TextIO) -> None:
@@ -361,11 +392,15 @@ def _render_success(
         }
         if response.warnings:
             document["warnings"] = [dict(warning) for warning in response.warnings]
+        if parsed.debug and response.debug is not None:
+            document["debug"] = response.debug.to_message()
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
     for warning in response.warnings:
         err.write(_warning_message(warning))
     _render_truncation(response.result, err)
+    if parsed.debug and response.debug is not None:
+        _render_debug(response.debug, err)
     if parsed.command.plain_result is PlainResult.CONTENT:
         field = parsed.command.plain_result_field
         content = response.result.get(field) if field is not None else None
@@ -519,11 +554,15 @@ def _render_failure(
         }
         if error.warnings:
             document["warnings"] = [dict(warning) for warning in error.warnings]
+        if parsed.debug and error.debug is not None:
+            document["debug"] = error.debug.to_message()
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
     for warning in error.warnings:
         err.write(_warning_message(warning))
     err.write(format_recovery(error.code, error.failure, parsed.operation))
+    if parsed.debug and error.debug is not None:
+        _render_debug(error.debug, err)
 
 
 def main(

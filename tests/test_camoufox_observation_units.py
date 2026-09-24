@@ -174,6 +174,11 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
         self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
         self.assertEqual(SanitizedCause.ORPHAN_INDENTATION, caught.exception.cause)
 
+        with self.assertRaises(DriverFailureError) as caught:
+            camoufox_driver._parse_ai_snapshot("not an accessibility node")
+        self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
+        self.assertEqual(SanitizedCause.INVALID_LINE_SHAPE, caught.exception.cause)
+
     def test_named_ref_roles_have_one_shared_policy_source(self) -> None:
         self.assertIs(NAMED_REF_ROLES, camoufox_driver.NAMED_REF_ROLES)
         self.assertIs(NAMED_REF_ROLES, snapshot_module.NAMED_REF_ROLES)
@@ -293,14 +298,16 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)
-                if operation == "snapshot":
-                    self.assertEqual(
-                        DiagnosticStage.SNAPSHOT_CAPTURE, caught.exception.stage
-                    )
-                    self.assertEqual(
-                        SanitizedCause.ENGINE_TRANSPORT_FAILURE,
-                        caught.exception.cause,
-                    )
+                expected_stage = (
+                    DiagnosticStage.SNAPSHOT_CAPTURE
+                    if operation == "snapshot"
+                    else DiagnosticStage.TRANSPORT
+                )
+                self.assertEqual(expected_stage, caught.exception.stage)
+                self.assertEqual(
+                    SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                    caught.exception.cause,
+                )
 
     async def test_frame_and_target_resolution_report_typed_diagnostics(self) -> None:
         cases = (

@@ -26,8 +26,17 @@ from .authority import (
     load_administrator_authority,
 )
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
-from .driver import (
+from .diagnostics import (
+    MAX_DEBUG_EVENTS,
+    DebugEvent,
+    DebugEventType,
+    DebugOutcome,
+    DebugPhase,
+    DebugTrace,
     DiagnosticStage,
+    SanitizedCause,
+)
+from .driver import (
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
@@ -40,7 +49,6 @@ from .driver import (
     ElementWaitState,
     HistoryDirection,
     LoadState,
-    SanitizedCause,
     ScrollDirection,
     SemanticDriver,
     VisibleInputMarker,
@@ -243,8 +251,27 @@ class _JournalRequest:
     context: EventContext
     operation: str
     accepted_at: float
+    journaled: bool
     execution_started_at: float | None = None
     queue_duration_us: int | None = None
+
+
+@dataclass
+class _DebugCollector:
+    """Bounded in-memory diagnostic projection for one opted-in request."""
+
+    trace_id: uuid.UUID
+    events: list[DebugEvent]
+    truncated: bool = False
+
+    def append(self, event: DebugEvent) -> None:
+        if len(self.events) == MAX_DEBUG_EVENTS:
+            self.truncated = True
+            return
+        self.events.append(event)
+
+    def trace(self) -> DebugTrace:
+        return DebugTrace(str(self.trace_id), tuple(self.events), self.truncated)
 
 
 @dataclass(frozen=True)
@@ -291,10 +318,11 @@ _RequestStart = _RequestExecution | _TerminalRequest
 
 @dataclass(frozen=True)
 class _EncodedTerminal:
-    """A normalized terminal result and its retained protocol frame."""
+    """A normalized terminal result with an optional causal trace."""
 
     terminal: TerminalResult
     frame: bytes
+    debug: DebugTrace | None = None
 
 
 class _AsyncMessageReader:
@@ -376,6 +404,7 @@ class Broker:
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
+        self._debug_collectors: dict[uuid.UUID, _DebugCollector] = {}
         # Injectable so tests can inspect ref state through SnapshotState's
         # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
@@ -727,7 +756,47 @@ class Broker:
             return
         self._record_event(DriverFailureEvent(event_context, operation, stage, cause))
 
+    def _collect_debug_event(self, event: JournalEvent) -> None:
+        trace_id = event.context.trace_id
+        collector = None if trace_id is None else self._debug_collectors.get(trace_id)
+        if collector is None:
+            return
+        debug_event: DebugEvent | None = None
+        if isinstance(event, RequestEvent):
+            phase = DebugPhase(event.phase.value)
+            outcome = (
+                None if event.outcome is None else DebugOutcome(event.outcome.value)
+            )
+            debug_event = DebugEvent(
+                DebugEventType.REQUEST,
+                phase=phase,
+                outcome=outcome,
+                error_code=event.error_code,
+            )
+        elif isinstance(event, DriverFailureEvent):
+            debug_event = DebugEvent(
+                DebugEventType.DIAGNOSTIC,
+                stage=event.stage,
+                cause=event.cause,
+            )
+        elif isinstance(event, BrowserEvent):
+            if event.phase is BrowserPhase.RECOVERY_STARTED:
+                phase = DebugPhase.STARTED
+            elif event.phase is BrowserPhase.RECOVERED:
+                phase = DebugPhase.SUCCEEDED
+            elif (
+                event.phase is BrowserPhase.FAILED
+                and event.previous_state is StateValue.RECOVERING
+            ):
+                phase = DebugPhase.FAILED
+            else:
+                return
+            debug_event = DebugEvent(DebugEventType.RECOVERY, phase=phase)
+        if debug_event is not None:
+            collector.append(debug_event)
+
     def _record_event(self, event: JournalEvent) -> None:
+        self._collect_debug_event(event)
         journal = self._journal
         if journal is None or self._journal_failed:
             return
@@ -799,6 +868,16 @@ class Broker:
         browser_generation: int | None = None,
     ) -> None:
         if self._journal is None or self._journal_failed:
+            if base is not None and base.trace_id is not None:
+                self._collect_debug_event(
+                    event_for_context(
+                        self._event_context(
+                            base.scope,
+                            base,
+                            browser_generation=browser_generation,
+                        )
+                    )
+                )
             return
         global_scope = (
             base.scope
@@ -933,8 +1012,7 @@ class Broker:
         command: Command | None,
     ) -> _JournalRequest | None:
         journal = self._journal
-        if journal is None or self._journal_failed:
-            return None
+        journaled = journal is not None and not self._journal_failed
         key = self._request_key(credential, request)
         existing = self._request_journals.get(key)
         if existing is not None:
@@ -947,13 +1025,23 @@ class Broker:
             browser_generation=self._browser_generation,
         )
         operation = command.operation if command is not None else UNRECOGNIZED_OPERATION
-        journal_request = _JournalRequest(context, operation, started)
-        try:
-            journal.append(RequestEvent(context, RequestPhase.ACCEPTED, operation))
-            journal.append(RequestEvent(context, RequestPhase.QUEUED, operation))
-        except JournalError:
-            self._latch_journal_failure()
-            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+        journal_request = _JournalRequest(context, operation, started, journaled)
+        assert context.trace_id is not None
+        self._debug_collectors[context.trace_id] = _DebugCollector(context.trace_id, [])
+        accepted = RequestEvent(context, RequestPhase.ACCEPTED, operation)
+        queued = RequestEvent(context, RequestPhase.QUEUED, operation)
+        self._collect_debug_event(accepted)
+        self._collect_debug_event(queued)
+        if journaled:
+            assert journal is not None
+            try:
+                journal.append(accepted)
+                journal.append(queued)
+            except JournalError:
+                if context.trace_id is not None:
+                    self._debug_collectors.pop(context.trace_id, None)
+                self._latch_journal_failure()
+                raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
         self._request_journals[key] = journal_request
         return journal_request
 
@@ -962,22 +1050,23 @@ class Broker:
     ) -> bool:
         if journal_request is None:
             return True
-        if self._journal_failed or self._journal is None:
-            return False
         started = self._clock.time()
         queue_duration_us = _duration_us(journal_request.accepted_at, started)
-        try:
-            self._journal.append(
-                RequestEvent(
-                    journal_request.context,
-                    RequestPhase.EXECUTION_STARTED,
-                    journal_request.operation,
-                    queue_duration_us=queue_duration_us,
-                )
-            )
-        except JournalError:
-            self._latch_journal_failure()
-            return False
+        event = RequestEvent(
+            journal_request.context,
+            RequestPhase.EXECUTION_STARTED,
+            journal_request.operation,
+            queue_duration_us=queue_duration_us,
+        )
+        if journal_request.journaled:
+            if self._journal_failed or self._journal is None:
+                return False
+            try:
+                self._journal.append(event)
+            except JournalError:
+                self._latch_journal_failure()
+                return False
+        self._collect_debug_event(event)
         journal_request.execution_started_at = started
         journal_request.queue_duration_us = queue_duration_us
         return True
@@ -987,7 +1076,7 @@ class Broker:
         journal_request: _JournalRequest | None,
         terminal: TerminalResult,
     ) -> None:
-        if journal_request is None or self._journal is None or self._journal_failed:
+        if journal_request is None:
             return
         finished = self._clock.time()
         queue_duration_us = journal_request.queue_duration_us
@@ -1008,18 +1097,24 @@ class Broker:
             if journal_request.execution_started_at is None
             else EventOutcome.FAILED
         )
+        event = RequestEvent(
+            journal_request.context,
+            RequestPhase.TERMINAL,
+            journal_request.operation,
+            outcome=outcome,
+            error_code=error_code,
+            queue_duration_us=queue_duration_us,
+            execution_duration_us=execution_duration_us,
+        )
+        self._collect_debug_event(event)
+        if (
+            not journal_request.journaled
+            or self._journal is None
+            or self._journal_failed
+        ):
+            return
         try:
-            self._journal.append(
-                RequestEvent(
-                    journal_request.context,
-                    RequestPhase.TERMINAL,
-                    journal_request.operation,
-                    outcome=outcome,
-                    error_code=error_code,
-                    queue_duration_us=queue_duration_us,
-                    execution_duration_us=execution_duration_us,
-                )
-            )
+            self._journal.append(event)
         except JournalError:
             self._latch_journal_failure()
 
@@ -1094,6 +1189,14 @@ class Broker:
             ):
                 return
             command = command_for_operation(request.operation)
+            if request.debug and (
+                command is None
+                or CommonOption.DEBUG not in command.accepted_common_options
+            ):
+                raise ProtocolViolation(
+                    INVALID_REQUEST,
+                    "debug is not available for this operation",
+                )
             accepted_takeover_epoch: int | None = None
             journal_request: _JournalRequest | None = None
             if command is not None and command.authority is authority:
@@ -1105,6 +1208,7 @@ class Broker:
                     request.request_id,
                     request.operation,
                     command.arguments_with_defaults(request.arguments),
+                    debug=request.debug,
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
@@ -1136,7 +1240,11 @@ class Broker:
                     await _send_message(
                         writer, Acceptance(request.request_id).to_message()
                     )
-                    await self._send_terminal(writer, await asyncio.shield(task))
+                    await self._send_terminal(
+                        writer,
+                        await asyncio.shield(task),
+                        include_debug=request.debug,
+                    )
                     return
                 if not await self._reauthenticate_workspace(
                     credential, handshake.credential, writer
@@ -1160,7 +1268,11 @@ class Broker:
                 else:
                     workspace_lock.release()
                 await _send_message(writer, Acceptance(request.request_id).to_message())
-                await self._send_terminal(writer, await asyncio.shield(task))
+                await self._send_terminal(
+                    writer,
+                    await asyncio.shield(task),
+                    include_debug=request.debug,
+                )
             else:
                 task = self._request_task(
                     credential,
@@ -1175,7 +1287,11 @@ class Broker:
                 )
                 discard_queue_deadline_on_exit = False
                 await _send_message(writer, Acceptance(request.request_id).to_message())
-                await self._send_terminal(writer, await asyncio.shield(task))
+                await self._send_terminal(
+                    writer,
+                    await asyncio.shield(task),
+                    include_debug=request.debug,
+                )
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
         except ProtocolError as error:
@@ -1368,26 +1484,59 @@ class Broker:
         terminal: TerminalResult,
         journal_request: _JournalRequest | None = None,
     ) -> _EncodedTerminal:
-        prepared = self._normalize_terminal(credential, terminal)
+        prepared = self._normalize_terminal(
+            credential, terminal, journal_request=journal_request
+        )
         self._finish_request_journal(journal_request, prepared.terminal)
+        prepared = self._attach_debug_trace(prepared, journal_request)
         return self._record_terminal(credential, prepared)
 
     def _normalize_terminal(
         self,
         credential: _AuthenticatedCredential,
         terminal: TerminalResult,
+        *,
+        journal_request: _JournalRequest | None = None,
     ) -> _EncodedTerminal:
         try:
             frame = encode_frame(terminal.to_message())
         except FrameTooLargeError:
+            if (
+                journal_request is not None
+                and journal_request.operation != UNRECOGNIZED_OPERATION
+            ):
+                self._record_driver_failure(
+                    journal_request.context,
+                    journal_request.operation,
+                    DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                    SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                )
             if isinstance(credential, WorkspaceCredential) and terminal.warnings:
                 self._requeue_warnings(credential.workspace_id, terminal.warnings)
             terminal = TerminalResult(
                 terminal.request_id,
                 error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+                debug=terminal.debug,
             )
             frame = encode_frame(terminal.to_message())
         return _EncodedTerminal(terminal, frame)
+
+    def _attach_debug_trace(
+        self,
+        prepared: _EncodedTerminal,
+        journal_request: _JournalRequest | None,
+    ) -> _EncodedTerminal:
+        trace_id = None if journal_request is None else journal_request.context.trace_id
+        collector = (
+            None if trace_id is None else self._debug_collectors.pop(trace_id, None)
+        )
+        if collector is None:
+            return prepared
+        return _EncodedTerminal(
+            prepared.terminal,
+            prepared.frame,
+            collector.trace(),
+        )
 
     def _record_terminal(
         self,
@@ -1401,9 +1550,37 @@ class Broker:
         return terminal
 
     async def _send_terminal(
-        self, writer: asyncio.StreamWriter, recorded: _EncodedTerminal
+        self,
+        writer: asyncio.StreamWriter,
+        recorded: _EncodedTerminal,
+        *,
+        include_debug: bool,
     ) -> None:
-        writer.write(recorded.frame)
+        frame = recorded.frame
+        if include_debug and recorded.debug is not None:
+            terminal = recorded.terminal
+            debugged = TerminalResult(
+                terminal.request_id,
+                result=terminal.result,
+                error=terminal.error,
+                warnings=terminal.warnings,
+                debug=recorded.debug,
+            )
+            try:
+                frame = encode_frame(debugged.to_message())
+            except FrameTooLargeError:
+                minimal = TerminalResult(
+                    terminal.request_id,
+                    result=terminal.result,
+                    error=terminal.error,
+                    warnings=terminal.warnings,
+                    debug=DebugTrace(recorded.debug.trace_id, (), truncated=True),
+                )
+                try:
+                    frame = encode_frame(minimal.to_message())
+                except FrameTooLargeError:
+                    pass
+        writer.write(frame)
         await writer.drain()
 
     @asynccontextmanager
@@ -1630,6 +1807,7 @@ class Broker:
                 error=operation_error,
                 warnings=warnings,
             ),
+            journal_request=journal_request,
         )
         self._finish_request_journal(journal_request, terminal.terminal)
         if attempt_automatic_recovery:
@@ -1638,7 +1816,7 @@ class Broker:
                 BROWSER_CRASHED if operation_error is None else operation_error.code,
                 request.operation,
             )
-        return terminal
+        return self._attach_debug_trace(terminal, journal_request)
 
     @asynccontextmanager
     async def _queue_turn(

@@ -130,6 +130,8 @@ class BrokerJournalContractTests(unittest.TestCase):
         request_id: str,
         operation: str,
         arguments: dict[str, object] | None = None,
+        *,
+        debug: bool = False,
     ) -> dict[str, object]:
         with open_command_request(
             socket_path,
@@ -137,6 +139,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             request_id=request_id,
             operation=operation,
             arguments={} if arguments is None else arguments,
+            debug=debug,
         ) as connection:
             self.assertEqual("accepted", receive_message(connection)["type"])
             return receive_message(connection)
@@ -515,6 +518,55 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(summaries)
         self.assertTrue(any(record["event_count"] >= 2 for record in summaries))
 
+    def test_debug_presentation_does_not_change_journal_records(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broker = self.broker(
+                root,
+                FakeDriver(),
+                lambda: SQLiteJournal.open(root / "journal"),
+            )
+            with RunningBroker(broker):
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "ordinary-title",
+                    "page.get_title",
+                )
+                self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "debugged-title",
+                    "page.get_title",
+                    debug=True,
+                )
+                records = self.request(
+                    root / "broker.sock",
+                    self.credential,
+                    "title-history",
+                    "logs.list",
+                    {"full": True, "operation": "page.get_title"},
+                )["result"]["records"]
+
+        traces: dict[str, set[str]] = {}
+        for record in records:
+            traces.setdefault(record["trace_id"], set()).add(record["event_type"])
+        self.assertEqual(2, len(traces))
+        self.assertEqual(
+            {
+                frozenset(
+                    {
+                        "request.accepted",
+                        "request.queued",
+                        "request.execution_started",
+                        "request.terminal",
+                    }
+                )
+            },
+            {frozenset(event_types) for event_types in traces.values()},
+        )
+        self.assertNotIn("debug", repr(records))
+
     def test_driver_failure_is_recorded_with_sanitized_trace_diagnostics(self) -> None:
         driver = _CrashOnceTitleDriver()
         driver.fail_next_title = True
@@ -574,6 +626,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     self.credential,
                     "failed-recovery-trigger",
                     "page.get_title",
+                    debug=True,
                 )
                 history = self.request(
                     root / "broker.sock",
@@ -585,6 +638,19 @@ class BrokerJournalContractTests(unittest.TestCase):
             stored = (journal_directory / "operational-journal.sqlite3").read_bytes()
 
         self.assertEqual("browser_crashed", failed["error"]["code"])
+        self.assertEqual(
+            [
+                {"type": "recovery", "phase": "started"},
+                {"type": "recovery", "phase": "failed"},
+                {
+                    "type": "diagnostic",
+                    "stage": "browser_recovery",
+                    "cause": "recovery_failure",
+                },
+            ],
+            failed["debug"]["events"][-3:],
+        )
+        self.assertNotIn("fake browser recovery failed", repr(failed))
         recovery_failures = [
             record
             for record in history

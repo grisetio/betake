@@ -6,11 +6,13 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from .diagnostics import DiagnosticStage, SanitizedCause
 from .driver import (
     NAMED_REF_ROLES,
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
     DriverElementMatch,
+    DriverFailureError,
     DriverPageSnapshot,
 )
 from .frames import FrameMarkers
@@ -88,11 +90,13 @@ class SnapshotState:
         workspace_id: str,
         target: object | None,
         refs: dict[str, object],
-        *,
-        missing_target_detail: str,
     ) -> str:
         if target is None:
-            raise ProtocolError("browser_crashed", missing_target_detail)
+            raise DriverFailureError(
+                DiagnosticStage.ELEMENT_REF_RESOLUTION,
+                SanitizedCause.UNRESOLVED_TARGET,
+                "driver returned a ref-eligible node without an element target",
+            )
         number = self._next_ref.get(workspace_id, 1)
         self._next_ref[workspace_id] = number + 1
         public_ref = f"@e{number}"
@@ -111,13 +115,8 @@ class SnapshotState:
         lines = [f"[tab={tab_id} url={_json_string(snapshot.url)}]"]
         frames = FrameMarkers()
 
-        def mint(target: object | None, *, missing_target_detail: str) -> str:
-            return self._mint_ref(
-                workspace_id,
-                target,
-                refs,
-                missing_target_detail=missing_target_detail,
-            ).removeprefix("@")
+        def mint(target: object | None) -> str:
+            return self._mint_ref(workspace_id, target, refs).removeprefix("@")
 
         stack: list[
             tuple[
@@ -140,13 +139,7 @@ class SnapshotState:
                         and bool(part.name)
                         and part.role in NAMED_REF_ROLES
                     ):
-                        public_ref = mint(
-                            part.target,
-                            missing_target_detail=(
-                                "driver returned a ref-eligible "
-                                f"{part.role!r} node without an element target"
-                            ),
-                        )
+                        public_ref = mint(part.target)
                         metadata.append(f"ref={public_ref}")
                     metadata.extend(part.states)
                     name = "" if not part.name else f" {_json_string(part.name)}"
@@ -180,14 +173,7 @@ class SnapshotState:
         refs: dict[str, object] = {}
         public_matches: list[Mapping[str, object]] = []
         for match in matches:
-            public_ref = self._mint_ref(
-                workspace_id,
-                match.target,
-                refs,
-                missing_target_detail=(
-                    "driver returned a semantic match without an element target"
-                ),
-            )
+            public_ref = self._mint_ref(workspace_id, match.target, refs)
             public_matches.append(
                 {"ref": public_ref, "role": match.role, "name": match.name}
             )

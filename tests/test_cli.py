@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,15 @@ from unittest import mock
 
 from live_web.cli import OperationError, ParsedCommand, main, parse_command
 from live_web.client import ClientResult
+from live_web.diagnostics import (
+    DebugEvent,
+    DebugEventType,
+    DebugOutcome,
+    DebugPhase,
+    DebugTrace,
+    DiagnosticStage,
+    SanitizedCause,
+)
 
 
 class ParserContractTests(unittest.TestCase):
@@ -128,6 +138,23 @@ class ParserContractTests(unittest.TestCase):
         )
         self.assertTrue(parsed.json)
         self.assertNotIn("click", parsed.arguments.values())
+
+    def test_debug_is_presentation_only_and_registry_scoped(self) -> None:
+        parsed = parse_command(["get", "url", "--debug"])
+
+        self.assertTrue(parsed.debug)
+        self.assertNotIn("debug", parsed.arguments)
+        for argv in (
+            ["logs", "--debug"],
+            ["logs", "export", "--debug"],
+            ["admin", "logs", "--debug"],
+            ["admin", "logs", "export", "--debug"],
+            ["admin", "setup", "--debug"],
+            ["admin", "broker", "serve", "--debug"],
+            ["admin", "broker", "shutdown", "--debug"],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                parse_command(argv)
 
     def test_registry_defaults_are_applied(self) -> None:
         self.assertEqual(
@@ -376,6 +403,114 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(1, len(sent))
         self.assertEqual("page.read", sent[0].operation)
         self.assertEqual(False, sent[0].arguments["full"])
+
+    def test_redirected_read_writes_opted_in_debug_trace_only_to_stderr(self) -> None:
+        trace = DebugTrace(
+            "22222222-2222-4222-8222-222222222222",
+            (
+                DebugEvent(DebugEventType.REQUEST, DebugPhase.ACCEPTED),
+                DebugEvent(
+                    DebugEventType.DIAGNOSTIC,
+                    stage=DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                    cause=SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                ),
+                DebugEvent(
+                    DebugEventType.REQUEST,
+                    DebugPhase.TERMINAL,
+                    DebugOutcome.SUCCEEDED,
+                ),
+            ),
+        )
+        result = ClientResult(
+            "request-1",
+            {"content": "first line\n"},
+            debug=trace,
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["read", "--debug"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: False,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual("first line\n", stdout.getvalue())
+        self.assertEqual(
+            "debug\t22222222-2222-4222-8222-222222222222\n"
+            "debug\trequest\taccepted\n"
+            "debug\tdiagnostic\trequest_output_bounding\toutput_limit_exceeded\n"
+            "debug\trequest\tterminal\tsucceeded\n",
+            stderr.getvalue(),
+        )
+
+    def test_json_debug_projection_is_explicit_on_success_and_failure(self) -> None:
+        trace = DebugTrace(
+            "22222222-2222-4222-8222-222222222222",
+            (
+                DebugEvent(DebugEventType.REQUEST, DebugPhase.ACCEPTED),
+                DebugEvent(
+                    DebugEventType.REQUEST,
+                    DebugPhase.TERMINAL,
+                    DebugOutcome.FAILED,
+                    "wait_timeout",
+                ),
+            ),
+        )
+
+        def succeed(_command: ParsedCommand) -> ClientResult:
+            return ClientResult("request-1", {"title": "Ready"}, debug=trace)
+
+        plain_json = io.StringIO()
+        explicit_json = io.StringIO()
+        failed_json = io.StringIO()
+        self.assertEqual(
+            0,
+            main(
+                ["get", "title", "--json"],
+                dispatch=succeed,
+                stdout=plain_json,
+                stderr=io.StringIO(),
+                is_tty=lambda: False,
+            ),
+        )
+        self.assertEqual(
+            0,
+            main(
+                ["get", "title", "--json", "--debug"],
+                dispatch=succeed,
+                stdout=explicit_json,
+                stderr=io.StringIO(),
+                is_tty=lambda: False,
+            ),
+        )
+
+        def fail(_command: ParsedCommand) -> ClientResult:
+            raise OperationError(
+                "wait_timeout", "operation timed out", "request-2", debug=trace
+            )
+
+        self.assertEqual(
+            1,
+            main(
+                ["get", "title", "--json", "--debug"],
+                dispatch=fail,
+                stdout=failed_json,
+                stderr=io.StringIO(),
+                is_tty=lambda: False,
+            ),
+        )
+
+        self.assertNotIn("debug", json.loads(plain_json.getvalue()))
+        self.assertEqual(
+            trace.to_message(), json.loads(explicit_json.getvalue())["debug"]
+        )
+        self.assertEqual(
+            trace.to_message(), json.loads(failed_json.getvalue())["debug"]
+        )
 
     def test_plain_log_listing_is_newest_first_sanitized_projection(self) -> None:
         result = ClientResult(

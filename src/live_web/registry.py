@@ -88,6 +88,7 @@ class CommonOption(Enum):
     TIMEOUT = "timeout"
     QUEUE_TIMEOUT = "queue_timeout"
     JSON = "json"
+    DEBUG = "debug"
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,9 @@ COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
     CommonOption.JSON: Argument(
         "json", ArgumentType.BOOLEAN, flags=("--json",), required=False, default=False
     ),
+    CommonOption.DEBUG: Argument(
+        "debug", ArgumentType.BOOLEAN, flags=("--debug",), required=False, default=False
+    ),
     CommonOption.FULL: Argument(
         "full", ArgumentType.BOOLEAN, flags=("--full",), required=False, default=False
     ),
@@ -315,7 +319,7 @@ class Command:
         return self.arguments + tuple(
             COMMON_ARGUMENTS[option]
             for option in self.accepted_common_options
-            if option is not CommonOption.JSON
+            if option not in {CommonOption.JSON, CommonOption.DEBUG}
         )
 
     def arguments_with_defaults(
@@ -372,12 +376,20 @@ ALL_WORKSPACE_OPTIONS = frozenset(
         CommonOption.TIMEOUT,
         CommonOption.QUEUE_TIMEOUT,
         CommonOption.JSON,
+        CommonOption.DEBUG,
     }
 )
 NO_TAB_OPTIONS = frozenset(
-    {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
+    {
+        CommonOption.TIMEOUT,
+        CommonOption.QUEUE_TIMEOUT,
+        CommonOption.JSON,
+        CommonOption.DEBUG,
+    }
 )
-STATUS_OPTIONS = frozenset({CommonOption.QUEUE_TIMEOUT, CommonOption.JSON})
+STATUS_OPTIONS = frozenset(
+    {CommonOption.QUEUE_TIMEOUT, CommonOption.JSON, CommonOption.DEBUG}
+)
 LOG_LIST_OPTIONS = frozenset(
     {CommonOption.FULL, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
@@ -406,9 +418,10 @@ ADMIN_LOG_ARGUMENTS = (
     ),
     *LOG_ARGUMENTS,
 )
-ADMIN_OPTIONS = frozenset(
+ADMIN_SERVICE_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
+ADMIN_OPTIONS = ADMIN_SERVICE_OPTIONS | {CommonOption.DEBUG}
 ADMIN_LOG_LIST_OPTIONS = LOG_LIST_OPTIONS
 ADMIN_LOG_EXPORT_OPTIONS = LOG_EXPORT_OPTIONS
 ADMIN_GATES = frozenset({Gate.CONTROLLING_TERMINAL})
@@ -840,6 +853,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Set up or resume this installation.",
         ACT,
         coordination_turn=CoordinationTurn.NONE,
+        declared_common_options=ADMIN_SERVICE_OPTIONS,
     ),
     _admin(
         ("admin", "status"),
@@ -1000,6 +1014,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Run the resident broker until terminated.",
         ACT,
         coordination_turn=CoordinationTurn.NONE,
+        declared_common_options=ADMIN_SERVICE_OPTIONS,
         gates=frozenset(),
     ),
     _admin(
@@ -1008,6 +1023,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Shut down the resident broker.",
         ACT,
         coordination_turn=CoordinationTurn.NONE,
+        declared_common_options=ADMIN_SERVICE_OPTIONS,
     ),
 )
 

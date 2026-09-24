@@ -544,17 +544,17 @@ def send_command_request(
     request_id: str,
     operation: str,
     arguments: Mapping[str, object],
+    debug: bool = False,
 ) -> None:
-    connection.sendall(
-        encode_frame(
-            {
-                "type": "request",
-                "request_id": request_id,
-                "operation": operation,
-                "arguments": arguments,
-            }
-        )
-    )
+    message: dict[str, object] = {
+        "type": "request",
+        "request_id": request_id,
+        "operation": operation,
+        "arguments": arguments,
+    }
+    if debug:
+        message["debug"] = True
+    connection.sendall(encode_frame(message))
 
 
 def open_command_request(
@@ -565,6 +565,7 @@ def open_command_request(
     operation: str,
     arguments: Mapping[str, object],
     timeout: float = 2,
+    debug: bool = False,
 ) -> socket.socket:
     connection = connect_command(socket_path, credential, timeout=timeout)
     try:
@@ -573,6 +574,7 @@ def open_command_request(
             request_id=request_id,
             operation=operation,
             arguments=arguments,
+            debug=debug,
         )
         return connection
     except BaseException:

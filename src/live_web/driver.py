@@ -7,29 +7,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from .diagnostics import DiagnosticStage, SanitizedCause
 from .protocol.errors import BROWSER_CRASHED, ProtocolError
-
-
-class DiagnosticStage(StrEnum):
-    SNAPSHOT_CAPTURE = "snapshot_capture"
-    PARSING = "parsing"
-    FRAME_RESOLUTION = "frame_resolution"
-    ELEMENT_REF_RESOLUTION = "element_ref_resolution"
-    TRANSPORT = "transport"
-    REQUEST_OUTPUT_BOUNDING = "request_output_bounding"
-    BROWSER_RECOVERY = "browser_recovery"
-
-
-class SanitizedCause(StrEnum):
-    INVALID_LINE_SHAPE = "invalid_line_shape"
-    INVALID_STRING_ESCAPE = "invalid_string_escape"
-    ORPHAN_INDENTATION = "orphan_indentation"
-    MISSING_FRAME_REF = "missing_frame_ref"
-    UNRESOLVED_FRAME = "unresolved_frame"
-    UNRESOLVED_TARGET = "unresolved_target"
-    ENGINE_TRANSPORT_FAILURE = "engine_transport_failure"
-    OUTPUT_LIMIT_EXCEEDED = "output_limit_exceeded"
-    RECOVERY_FAILURE = "recovery_failure"
 
 
 class DriverFailureError(ProtocolError):

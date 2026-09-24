@@ -371,6 +371,27 @@ class RegistryContractTests(unittest.TestCase):
             },
         )
 
+    def test_debug_is_declared_for_broker_operations_except_logs_and_services(
+        self,
+    ) -> None:
+        excluded = {
+            "logs.list",
+            "logs.export",
+            "admin.logs.list",
+            "admin.logs.export",
+            "admin.setup",
+            "admin.broker.serve",
+            "admin.broker.shutdown",
+        }
+        self.assertEqual(
+            {command.operation for command in REGISTRY} - excluded,
+            {
+                command.operation
+                for command in REGISTRY
+                if CommonOption.DEBUG in command.accepted_common_options
+            },
+        )
+
     def test_every_recovery_rule_uses_declared_registry_tags(self) -> None:
         target_tags = {tag for command in REGISTRY for tag in command.recovery_tags}
         rule_tags = {tag for tags in registry.RECOVERY_RULES.values() for tag in tags}

@@ -14,7 +14,7 @@ from typing import Any, Final, Protocol
 from uuid import UUID
 
 from .authority import _is_workspace_identifier
-from .driver import DiagnosticStage, SanitizedCause
+from .diagnostics import DiagnosticStage, SanitizedCause
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import REGISTRY, command_for_operation
 

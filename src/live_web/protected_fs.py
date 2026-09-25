@@ -1,5 +1,3 @@
-"""Filesystem rules for private directories and protected records."""
-
 from __future__ import annotations
 
 import os
@@ -9,11 +7,10 @@ from pathlib import Path
 
 
 class ProtectedPathError(Exception):
-    """A protected path has an unsafe type or mode."""
+    pass
 
 
 def verify_private_directory(path: Path) -> os.stat_result:
-    """Require an existing mode-0700 directory without following symlinks."""
 
     metadata = path.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o700:
@@ -22,7 +19,6 @@ def verify_private_directory(path: Path) -> os.stat_result:
 
 
 def verify_private_file(path: Path) -> os.stat_result:
-    """Require an existing mode-0600 regular file without following symlinks."""
 
     metadata = path.lstat()
     if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) != 0o600:
@@ -31,7 +27,6 @@ def verify_private_file(path: Path) -> os.stat_result:
 
 
 def ensure_private_directory(path: Path) -> None:
-    """Create or converge a mode-0700 directory without following symlinks."""
 
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     metadata = path.lstat()
@@ -42,7 +37,6 @@ def ensure_private_directory(path: Path) -> None:
 
 
 def write_once(path: Path, payload: bytes) -> bool:
-    """Atomically install one mode-0600 record without replacing a target."""
 
     ensure_private_directory(path.parent)
     descriptor = -1

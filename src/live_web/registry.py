@@ -1,9 +1,3 @@
-"""Declarative v1 command contract.
-
-The command registry is the only place that defines public CLI grammar and the
-policy metadata attached to each semantic operation.
-"""
-
 from __future__ import annotations
 
 import re
@@ -119,7 +113,6 @@ class Argument:
         return value if self.required else f"[{value}]"
 
     def parse_cli_value(self, value: str) -> object:
-        """Parse one shell argument according to this declaration."""
 
         label = self.metavar or self.name.upper()
         if self.kind is ArgumentType.TEXT:
@@ -168,7 +161,6 @@ class Argument:
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
     def validate_wire_value(self, value: object) -> None:
-        """Validate one decoded JSON value against this declaration."""
 
         label = self.name
         if self.kind is ArgumentType.TEXT:
@@ -343,7 +335,6 @@ class Command:
     def arguments_with_defaults(
         self, values: Mapping[str, object]
     ) -> dict[str, object]:
-        """Copy semantic arguments and apply this command's declared defaults."""
 
         defaulted = dict(values)
         for argument in self._semantic_arguments():
@@ -354,7 +345,6 @@ class Command:
         return defaulted
 
     def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
-        """Validate decoded protocol arguments from this registry declaration."""
 
         declared = self._semantic_arguments()
         by_name = {argument.name: argument for argument in declared}
@@ -1098,7 +1088,6 @@ _COMMANDS_BY_OPERATION: Final[dict[str, Command]] = {
 
 
 def command_for_operation(operation: str) -> Command | None:
-    """Return the command declaration for a semantic operation."""
 
     return _COMMANDS_BY_OPERATION.get(operation)
 

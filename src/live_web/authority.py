@@ -1,5 +1,3 @@
-"""Credential verification and persisted workspace authority."""
-
 from __future__ import annotations
 
 import hashlib
@@ -24,7 +22,6 @@ from .protected_fs import (
 
 
 def _is_workspace_identifier(value: object) -> TypeGuard[str]:
-    """Return whether the authority can persist and authenticate a workspace ID."""
 
     return isinstance(value, str) and bool(value)
 
@@ -41,8 +38,6 @@ def _administrator_digest(principal: str, credential: str) -> bytes:
 
 @dataclass(frozen=True)
 class WorkspaceCredential:
-    """Stored verifier and immutable workspace scope."""
-
     principal: str
     workspace_id: str
     verifier: bytes = field(repr=False)
@@ -70,8 +65,6 @@ class WorkspaceCredential:
 
 @dataclass(frozen=True)
 class AdministratorCredential:
-    """Stored verifier for one installation administrator."""
-
     principal: str
     verifier: bytes = field(repr=False)
 
@@ -101,7 +94,6 @@ class IssuedWorkspaceCredential:
 
 
 def load_administrator_authority(path: Path) -> tuple[AdministratorCredential, ...]:
-    """Load one protected administrator verifier from installation storage."""
 
     try:
         verify_private_directory(path.parent)
@@ -150,7 +142,6 @@ def ensure_administrator_authority(
     *,
     principal: str = "local-administrator",
 ) -> AdministratorCredential:
-    """Persist one administrator verifier once and verify it on resume."""
 
     authority = AdministratorCredential.create(
         principal=principal,
@@ -197,8 +188,6 @@ def ensure_administrator_authority(
 
 
 class WorkspaceAuthorityStore:
-    """Own workspace credential generation, verification, and atomic persistence."""
-
     def __init__(
         self, path: Path | None, initial: Iterable[WorkspaceCredential] = ()
     ) -> None:

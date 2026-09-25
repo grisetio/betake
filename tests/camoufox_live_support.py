@@ -1,12 +1,3 @@
-"""Shared harness for the opt-in live Camoufox suites.
-
-Holds the local fixture-page server, the opt-in environment constants, and
-the broker and CLI setup methods shared by the live Camoufox suites so their
-setup cannot drift apart. The suites stay browser-free unless
-``LIVE_WEB_CAMOUFOX_SMOKE`` is set to ``1``; each suite keeps its own skip
-decorator.
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +30,6 @@ PROCESS_TIMEOUT = 180.0
 
 
 def snapshot_ref(snapshot_content: str, needle: str) -> str:
-    """Return the public ref of the first snapshot line containing needle."""
 
     for line in snapshot_content.splitlines():
         if needle in line:
@@ -67,17 +57,6 @@ class QuietLoginHandler(QuietHandler):
 
 
 class FixturePages:
-    """One local HTTP server serving static fixture pages for navigation.
-
-    ``rich.html`` carries the semantic structures exercised by the
-    observation suite: landmarks, headings, labeled controls, lists,
-    article, table, an attached child frame, and a frameset frame whose
-    nested frame stays empty. ``actions.html`` records input effects and
-    provides page and element scroll ranges. ``markers.html`` is a minimal
-    page used to prove observations leave no DOM state behind. ``delayed.html``
-    flips its text shortly after load for wait tests.
-    """
-
     def __init__(self, root: Path) -> None:
         self._input_event_condition = threading.Condition()
         self._input_event_log: list[str] = []
@@ -321,8 +300,6 @@ class FixturePages:
             '<a href="#after">After</a></body></html>',
             encoding="utf-8",
         )
-        # A frameset child document never gains a body. The engine still
-        # renders the attached document, including its nested empty frame.
         (pages / "frameset-frame.html").write_text(
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
@@ -461,8 +438,6 @@ class FixturePages:
 
 
 class HttpsLoginFixture:
-    """Local TLS page used only by the opt-in manual-login acceptance test."""
-
     def __init__(self, root: Path) -> None:
         pages = root / "https-login-fixture"
         pages.mkdir()
@@ -526,12 +501,6 @@ class HttpsLoginFixture:
 
 
 class CamoufoxLiveHarness:
-    """Mixin holding the broker and CLI setup shared by the live suites.
-
-    Subclasses must also inherit ``unittest.TestCase`` and keep their own
-    ``skipUnless`` guard on ``SMOKE_ENV``.
-    """
-
     admin_credential = ADMIN_CREDENTIAL
     ignore_https_errors = False
 

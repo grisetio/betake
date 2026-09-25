@@ -1,13 +1,3 @@
-"""Framing for protocol v1.
-
-Every frame is one strict UTF-8 JSON object prefixed by a four-byte
-unsigned big-endian payload length. Payloads are capped at 64 MiB.
-
-Rejected frames follow the protocol closing rules: the caller sends a
-typed protocol error and closes the connection. Every rejection is a
-:class:`~live_web.protocol.errors.ProtocolViolation` carrying a reason.
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +23,7 @@ _LENGTH_PREFIX = struct.Struct(">I")
 
 
 class FrameTooLargeError(ValueError):
-    """Signal that an encoded message cannot fit in one protocol frame."""
+    pass
 
 
 def encode_frame(message: Mapping[str, object]) -> bytes:
@@ -76,7 +66,6 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 
 def decode_payload(payload: bytes) -> dict[str, object]:
-    """Decode one frame payload as one strict UTF-8 JSON object."""
 
     try:
         text = payload.decode("utf-8")
@@ -105,7 +94,6 @@ def decode_payload(payload: bytes) -> dict[str, object]:
 
 
 def decode_frame(frame: bytes) -> dict[str, object]:
-    """Decode exactly one complete frame; trailing bytes are an error."""
 
     if len(frame) < _LENGTH_PREFIX.size:
         raise ProtocolViolation(
@@ -126,8 +114,6 @@ def decode_frame(frame: bytes) -> dict[str, object]:
 
 
 class FrameDecoder:
-    """Streaming frame decoder for one connection direction."""
-
     def __init__(self, max_frame_bytes: int = MAX_FRAME_BYTES) -> None:
         self._max_frame_bytes = max_frame_bytes
         self._buffer = bytearray()
@@ -135,11 +121,6 @@ class FrameDecoder:
         self._violation: ProtocolViolation | None = None
 
     def feed(self, data: bytes) -> list[dict[str, object]]:
-        """Consume bytes and return every message that became complete.
-
-        The connection closes after a violation, so the decoder refuses
-        all further input once one is raised.
-        """
 
         if self._violation is not None:
             raise ProtocolViolation(self._violation.reason, self._violation.detail)

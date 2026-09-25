@@ -1,5 +1,3 @@
-"""Broker-owned accessibility snapshot formatting and observation refs."""
-
 from __future__ import annotations
 
 import json
@@ -37,8 +35,6 @@ class _FrameEnd:
 
 @dataclass(frozen=True)
 class PreparedSnapshot:
-    """Rendered observation whose refs become active only after success."""
-
     workspace_id: str
     tab_id: str
     content: str
@@ -47,8 +43,6 @@ class PreparedSnapshot:
 
 @dataclass(frozen=True)
 class PreparedFind:
-    """Semantic matches whose refs become active only after success."""
-
     workspace_id: str
     tab_id: str
     matches: tuple[Mapping[str, object], ...]
@@ -57,7 +51,6 @@ class PreparedFind:
     def narrow_matches_and_refs_to(
         self, matches: list[Mapping[str, object]]
     ) -> PreparedFind:
-        """Narrow the matches and refs activated by a bounded result."""
 
         bounded_public_refs = {match["ref"] for match in matches}
         bounded_refs = {
@@ -74,12 +67,6 @@ class PreparedFind:
 
 
 class SnapshotState:
-    """Mint, format, and atomically activate observation-bound refs.
-
-    Ref counters and active sets last for the owning broker's lifetime and
-    are not preserved across broker restart.
-    """
-
     def __init__(self) -> None:
         self._next_ref: dict[str, int] = {}
         self._active: dict[WorkspaceTabKey, dict[str, object]] = {}
@@ -192,7 +179,6 @@ class SnapshotState:
         self._active[key] = dict(prepared.refs)
 
     def invalidate_tab(self, workspace_id: str, tab_id: str) -> None:
-        """Expire every active ref for one owned tab."""
 
         key = WorkspaceTabKey(workspace_id, tab_id)
         active = self._active.pop(key, {})
@@ -200,7 +186,6 @@ class SnapshotState:
             self._stale.setdefault(key, set()).update(active)
 
     def invalidate_all(self) -> None:
-        """Expire every active ref after explicit browser takeover."""
 
         for key, active in self._active.items():
             if active:
@@ -208,7 +193,6 @@ class SnapshotState:
         self._active.clear()
 
     def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
-        """Expire one ref after the driver reports its target detached."""
 
         key = WorkspaceTabKey(workspace_id, tab_id)
         target = self._active.get(key, {}).pop(public_ref, None)
@@ -216,7 +200,6 @@ class SnapshotState:
             self._stale.setdefault(key, set()).add(public_ref)
 
     def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object:
-        """Resolve one active ref without searching another tab or workspace."""
 
         key = WorkspaceTabKey(workspace_id, tab_id)
         target = self._active.get(key, {}).get(public_ref)
@@ -227,6 +210,5 @@ class SnapshotState:
         raise ProtocolError(NOT_FOUND, "ref was not found")
 
     def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
-        """Test-only seam returning a copy of one tab's active refs."""
 
         return dict(self._active.get(WorkspaceTabKey(workspace_id, tab_id), {}))

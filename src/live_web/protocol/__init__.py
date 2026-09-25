@@ -1,5 +1,3 @@
-"""Protocol v1: framing, handshake, negotiation, and compatibility."""
-
 from __future__ import annotations
 
 from .compatibility import OPERATION_INTRODUCED_MINOR, ensure_operation_available

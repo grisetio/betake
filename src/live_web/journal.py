@@ -1,5 +1,3 @@
-"""Typed, sanitized, durable operational journal."""
-
 from __future__ import annotations
 
 import os
@@ -28,11 +26,11 @@ UNRECOGNIZED_OPERATION: Final[str] = "<unrecognized>"
 
 
 class JournalError(RuntimeError):
-    """The journal cannot safely serve an operation."""
+    pass
 
 
 class JournalValidationError(ValueError):
-    """An event or query is outside the closed journal contract."""
+    pass
 
 
 class ScopeKind(StrEnum):
@@ -616,7 +614,6 @@ class CaptureEvent:
     context: EventContext
     phase: CapturePhase
     operation: str
-    # Version 3 completed events have no artifact identifier.
     artifact_id: UUID | None = None
 
     def __post_init__(self) -> None:
@@ -704,15 +701,6 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
 
 @dataclass(frozen=True, slots=True)
 class _EventCodec[E: JournalEvent]:
-    """The single storage owner of one journal event type.
-
-    Encoding, byte accounting, decoding, and query-visible metadata live in
-    one registry entry, and unsupported event types fail through the
-    journal's documented error contract. SQLiteJournal and the
-    failure-injection adapter share this registry and the query plan built
-    from it; nothing here is public API.
-    """
-
     fields: Callable[[E], dict[str, object | None]]
     payload: Callable[[E], tuple[str, ...]]
     decode: Callable[[EventContext, sqlite3.Row, str], JournalEvent]
@@ -986,7 +974,6 @@ class CommittedEvent:
 
 
 def project_record(record: CommittedEvent) -> dict[str, object]:
-    """Return one complete sanitized record for public history output."""
 
     event = record.event
     context = event.context
@@ -1076,8 +1063,6 @@ class QueryPage:
 
 @dataclass(frozen=True, slots=True)
 class _QueryFilter:
-    """One query selector defined once for SQL and in-memory evaluation."""
-
     sql: str
     parameters: tuple[object, ...]
     matches: Callable[[CommittedEvent], bool]
@@ -1085,8 +1070,6 @@ class _QueryFilter:
 
 @dataclass(frozen=True, slots=True)
 class _QueryPlan:
-    """Scope-visible and page filters shared by every journal adapter."""
-
     scope: tuple[_QueryFilter, ...]
     records: tuple[_QueryFilter, ...]
 
@@ -1229,8 +1212,6 @@ def _existing_path(path: Path) -> bool:
 
 
 class OperationalJournal(Protocol):
-    """Storage contract owned by the broker."""
-
     def append(self, event: JournalEvent) -> CommittedEvent: ...
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage: ...
@@ -1241,8 +1222,6 @@ class OperationalJournal(Protocol):
 
 
 class SQLiteJournal:
-    """SQLite-backed journal with durable append and scoped projection queries."""
-
     def __init__(
         self,
         directory: Path,

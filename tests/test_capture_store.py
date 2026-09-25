@@ -36,15 +36,15 @@ class CaptureStoreTests(unittest.TestCase):
             store = CaptureStore.open(path, wall_clock=lambda: now[0])
             artifact_id = store.write(b"sensitive artifact")
 
-            now[0] = _NOW.replace(day=23)  # wall clock moved backwards
+            now[0] = _NOW.replace(day=23)
             CaptureStore.open(path, wall_clock=lambda: now[0])
             self.assertTrue((path / artifact_id).exists())
 
-            now[0] = _NOW.replace(hour=11)  # 23 hours later
+            now[0] = _NOW.replace(hour=11)
             CaptureStore.open(path, wall_clock=lambda: now[0])
             self.assertTrue((path / artifact_id).exists())
 
-            now[0] = _NOW.replace(day=25)  # exactly 24 hours later
+            now[0] = _NOW.replace(day=25)
             CaptureStore.open(path, wall_clock=lambda: now[0])
             self.assertFalse((path / artifact_id).exists())
 

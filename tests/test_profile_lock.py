@@ -1,5 +1,3 @@
-"""Stale and unsafe profile-authority records over the public lock seam."""
-
 from __future__ import annotations
 
 import json

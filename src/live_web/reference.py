@@ -1,5 +1,3 @@
-"""Registry-derived model reference and typed recovery text."""
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -54,7 +52,6 @@ def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...
 def bounded_output_recovery(
     operation: str, request_arguments: Mapping[str, object] | None = None
 ) -> tuple[str, ...]:
-    """Return registry-valid commands that preserve active output filters."""
 
     command = command_for_operation(operation)
     if command is None:
@@ -82,7 +79,6 @@ def bounded_output_recovery(
 
 
 def format_recovery(error_code: str, failure: str, operation: str | None = None) -> str:
-    """Format a typed failure with only registry-valid continuation forms."""
 
     concrete_failure = " ".join(failure.split())
     lines = [f"{error_code}: {concrete_failure}"]
@@ -94,7 +90,6 @@ def format_recovery(error_code: str, failure: str, operation: str | None = None)
 
 
 def render_command_reference() -> str:
-    """Render the committed model-facing command reference."""
 
     commands = [command for command in REGISTRY if command.audience is Audience.MODEL]
     hard_output_mib = HARD_OUTPUT_BYTES // (1024 * 1024)

@@ -42,8 +42,6 @@ DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
 
 
 class _DriverGate:
-    """Release an async fake-driver wait from the test thread."""
-
     def __init__(self) -> None:
         self.entered = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -62,8 +60,6 @@ class _DriverGate:
 
 
 class FakeDriver:
-    """Shared semantic-driver fake with per-test failure and timing controls."""
-
     def __init__(
         self,
         url: str | None = None,

@@ -15,9 +15,6 @@ class CompatibilityTests(unittest.TestCase):
         ensure_operation_available("page.open", 0)
 
     def test_unknown_operation_is_unsupported(self) -> None:
-        # An operation a newer same-major broker knows but this v1.0
-        # contract does not is typed as unsupported, never inferred from
-        # malformed output.
         with self.assertRaises(ProtocolError) as caught:
             ensure_operation_available("page.export_session", 0)
 

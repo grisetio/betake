@@ -1,5 +1,3 @@
-"""Browser-free tests for Camoufox observation parsing and runtime policy."""
-
 from __future__ import annotations
 
 import asyncio

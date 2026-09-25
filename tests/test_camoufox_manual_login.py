@@ -1,15 +1,3 @@
-"""Opt-in headed acceptance for administrator manual login.
-
-Run with ``LIVE_WEB_MANUAL_LOGIN_CHECK=1`` to pause after the local HTTPS login
-page opens. During the pause:
-
-1. Confirm the browser shows "Local HTTPS Login" without a certificate warning.
-2. Focus the password, address, and card fields. Confirm Firefox offers no saved
-   passwords, form history, addresses, or payment data.
-3. Enter dummy values, select "Sign in", and confirm Firefox offers no
-   password-save prompt. Return to the terminal and press Enter.
-"""
-
 from __future__ import annotations
 
 import json

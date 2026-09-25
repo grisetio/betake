@@ -1,5 +1,3 @@
-"""Closed, sanitized diagnostic values shared across internal and wire seams."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -58,8 +56,6 @@ class DebugOutcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class DebugEvent:
-    """One causal event containing only closed values and stable error codes."""
-
     type: DebugEventType
     phase: DebugPhase | None = None
     outcome: DebugOutcome | None = None
@@ -163,8 +159,6 @@ class DebugEvent:
 
 @dataclass(frozen=True, slots=True)
 class DebugTrace:
-    """A bounded causal trace for one explicitly opted-in command."""
-
     trace_id: str
     events: tuple[DebugEvent, ...]
     truncated: bool = False

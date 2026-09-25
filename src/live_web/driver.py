@@ -1,5 +1,3 @@
-"""Private semantic browser-driver interface."""
-
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
@@ -12,8 +10,6 @@ from .protocol.errors import BROWSER_CRASHED, ProtocolError
 
 
 class DriverFailureError(ProtocolError):
-    """A safe driver failure carrying typed internal diagnostic metadata."""
-
     stage: DiagnosticStage
     cause: SanitizedCause
 
@@ -42,8 +38,6 @@ NAMED_REF_ROLES = frozenset(
 
 @dataclass(frozen=True)
 class DriverTab:
-    """Browser page metadata returned after a DOM-content-loaded operation."""
-
     tab_id: str
     url: str
     title: str
@@ -51,54 +45,40 @@ class DriverTab:
 
 @dataclass(frozen=True)
 class DriverPageOpened:
-    """A page created outside an explicit broker create-tab request."""
-
     tab: DriverTab
     opener_tab_id: str | None
 
 
 @dataclass(frozen=True)
 class DriverTextChunk:
-    """Rendered text at one position in a document."""
-
     text: str
 
 
 @dataclass(frozen=True)
 class DriverRenderedText:
-    """Rendered text and attached child frames in document order."""
-
     parts: tuple[DriverTextChunk | DriverChildFrame, ...]
 
 
 @dataclass(frozen=True)
 class DriverElementTextInspection:
-    """Rendered text and input type read in one element inspection."""
-
     input_type: str | None
     rendered_text: DriverRenderedText
 
 
 @dataclass(frozen=True)
 class DriverElementValueInspection:
-    """Current value and input type read in one element inspection."""
-
     input_type: str | None
     value: str
 
 
 @dataclass(frozen=True)
 class DriverElementAttributeInspection:
-    """Named attribute and input type read in one element inspection."""
-
     input_type: str | None
     value: str
 
 
 @dataclass(frozen=True)
 class DriverElementAttributeMissing:
-    """An absent named attribute and the input type read with it."""
-
     input_type: str | None
 
 
@@ -112,15 +92,11 @@ type DriverElementInspection = (
 
 @dataclass(frozen=True)
 class DriverChildFrame:
-    """An attached child frame, or an unavailable frame at that position."""
-
     document: DriverRenderedText | None
 
 
 @dataclass(frozen=True)
 class DriverAccessibilityNode:
-    """One accessibility node and its broker-private element target."""
-
     role: str
     name: str | None = None
     states: tuple[str, ...] = ()
@@ -131,30 +107,22 @@ class DriverAccessibilityNode:
 
 @dataclass(frozen=True)
 class DriverSnapshotDocument:
-    """Accessibility nodes and attached child frames in document order."""
-
     parts: tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]
 
 
 @dataclass(frozen=True)
 class DriverChildFrameSnapshot:
-    """An attached child-frame snapshot, or an unavailable frame."""
-
     document: DriverSnapshotDocument | None
 
 
 @dataclass(frozen=True)
 class DriverPageSnapshot:
-    """An accessibility document paired with its observed current URL."""
-
     url: str
     document: DriverSnapshotDocument
 
 
 @dataclass(frozen=True)
 class DriverElementMatch:
-    """One semantic lookup match and its broker-private element target."""
-
     role: str
     name: str | None
     target: object
@@ -165,21 +133,15 @@ VisibleInputMarker = Callable[[], None]
 
 
 class LoadState(StrEnum):
-    """Browser load states accepted by the semantic driver."""
-
     DOM_CONTENT_LOADED = "domcontentloaded"
 
 
 class HistoryDirection(StrEnum):
-    """History traversal directions accepted by the semantic driver."""
-
     BACK = "back"
     FORWARD = "forward"
 
 
 class ScrollDirection(StrEnum):
-    """Page and element scroll directions accepted by the semantic driver."""
-
     UP = "up"
     DOWN = "down"
     LEFT = "left"
@@ -187,54 +149,30 @@ class ScrollDirection(StrEnum):
 
 
 class ElementInspectionKind(StrEnum):
-    """Element values available through the semantic inspection interface."""
-
     TEXT = "text"
     VALUE = "value"
     ATTRIBUTE = "attribute"
 
 
 class ElementWaitState(StrEnum):
-    """Element states accepted by semantic waits."""
-
     VISIBLE = "visible"
     HIDDEN = "hidden"
 
 
 class SemanticDriver(Protocol):
-    """Browser operations used by broker policy.
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None: ...
 
-    Input methods wait for actionability, call ``mark_visible_input`` exactly
-    once immediately before input may begin, and then send input. They raise
-    ``stale_ref`` for a detached target and never expose engine diagnostics in
-    a ``ProtocolError`` detail.
-    """
+    async def start(self) -> None: ...
 
-    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
-        """Register the broker callback for popups and unmatched pages."""
-        ...
+    async def stop(self) -> None: ...
 
-    async def start(self) -> None:
-        """Launch one browser context without creating pages."""
-        ...
+    async def recover(self) -> None: ...
 
-    async def stop(self) -> None:
-        """Close the browser context and all of its pages."""
-        ...
-
-    async def recover(self) -> None:
-        """Replace a failed browser context while preserving its profile."""
-        ...
-
-    async def create_tab(self, url: str | None = None) -> DriverTab:
-        """Create a browser tab, optionally navigating before returning."""
-        ...
+    async def create_tab(self, url: str | None = None) -> DriverTab: ...
 
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState
-    ) -> DriverTab:
-        """Navigate a tab and return after the requested load state."""
-        ...
+    ) -> DriverTab: ...
 
     async def traverse_history(
         self,
@@ -242,21 +180,13 @@ class SemanticDriver(Protocol):
         direction: HistoryDirection,
         *,
         wait_until: LoadState,
-    ) -> DriverTab:
-        """Move through navigation history and wait for the requested load state."""
-        ...
+    ) -> DriverTab: ...
 
-    async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
-        """Reload a tab and wait for the requested load state."""
-        ...
+    async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab: ...
 
-    async def get_url(self, tab_id: str) -> str:
-        """Return the current URL for a browser tab."""
-        ...
+    async def get_url(self, tab_id: str) -> str: ...
 
-    async def get_title(self, tab_id: str) -> str:
-        """Return the current title for a browser tab."""
-        ...
+    async def get_title(self, tab_id: str) -> str: ...
 
     async def wait_for_element(
         self,
@@ -265,28 +195,19 @@ class SemanticDriver(Protocol):
         target: object,
         state: ElementWaitState,
         timeout_ms: int,
-    ) -> None:
-        """Wait until an exact connected target reaches the requested state."""
-        ...
+    ) -> None: ...
 
     async def wait_for_url(
         self, tab_id: str, url_glob: str, *, timeout_ms: int
-    ) -> None:
-        """Wait until the complete current URL matches a case-sensitive glob."""
-        ...
+    ) -> None: ...
 
-    async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
-        """Wait until rendered page text contains the literal substring."""
-        ...
+    async def wait_for_text(
+        self, tab_id: str, text: str, *, timeout_ms: int
+    ) -> None: ...
 
     async def read_rendered_text(
         self, tab_id: str, *, target: object | None = None
-    ) -> DriverRenderedText:
-        """Return rendered text for the page or exact connected target.
-
-        A detached scoped target raises ``stale_ref``.
-        """
-        ...
+    ) -> DriverRenderedText: ...
 
     async def inspect_element(
         self,
@@ -295,13 +216,7 @@ class SemanticDriver(Protocol):
         target: object,
         kind: ElementInspectionKind,
         attribute_name: str | None = None,
-    ) -> DriverElementInspection:
-        """Read one element property and its input type as one operation.
-
-        The result type must match ``kind``. A missing named attribute returns
-        ``DriverElementAttributeMissing`` after reading the input type.
-        """
-        ...
+    ) -> DriverElementInspection: ...
 
     async def snapshot(
         self,
@@ -309,12 +224,7 @@ class SemanticDriver(Protocol):
         *,
         interactive_only: bool,
         target: object | None = None,
-    ) -> DriverPageSnapshot:
-        """Return accessibility data for the page or exact connected target.
-
-        A detached scoped target raises ``stale_ref``.
-        """
-        ...
+    ) -> DriverPageSnapshot: ...
 
     async def click(
         self,
@@ -322,9 +232,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then click the target once."""
-        ...
+    ) -> None: ...
 
     async def hover(
         self,
@@ -332,9 +240,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then hover over the target."""
-        ...
+    ) -> None: ...
 
     async def check(
         self,
@@ -342,9 +248,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then check the target."""
-        ...
+    ) -> None: ...
 
     async def uncheck(
         self,
@@ -352,9 +256,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then uncheck the target."""
-        ...
+    ) -> None: ...
 
     async def fill(
         self,
@@ -363,9 +265,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then replace the value."""
-        ...
+    ) -> None: ...
 
     async def type_text(
         self,
@@ -374,9 +274,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then append text."""
-        ...
+    ) -> None: ...
 
     async def press(
         self,
@@ -385,9 +283,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then send one key."""
-        ...
+    ) -> None: ...
 
     async def select(
         self,
@@ -396,9 +292,7 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then select the value."""
-        ...
+    ) -> None: ...
 
     async def scroll(
         self,
@@ -408,34 +302,22 @@ class SemanticDriver(Protocol):
         *,
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        """Wait, mark the visible-input boundary, then scroll the target."""
-        ...
+    ) -> None: ...
 
     async def find_by_role(
         self, tab_id: str, role: str, *, name: str | None = None
-    ) -> tuple[DriverElementMatch, ...]:
-        """Return role matches in document order."""
-        ...
+    ) -> tuple[DriverElementMatch, ...]: ...
 
     async def find_by_label(
         self, tab_id: str, label: str
-    ) -> tuple[DriverElementMatch, ...]:
-        """Return label matches in document order."""
-        ...
+    ) -> tuple[DriverElementMatch, ...]: ...
 
     async def find_by_text(
         self, tab_id: str, text: str
-    ) -> tuple[DriverElementMatch, ...]:
-        """Return literal-text matches in document order."""
-        ...
+    ) -> tuple[DriverElementMatch, ...]: ...
 
-    async def close_tab(self, tab_id: str) -> None:
-        """Close one browser tab."""
-        ...
+    async def close_tab(self, tab_id: str) -> None: ...
 
     async def dispose_workspace_tabs(
         self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-        """Close or release a workspace's browser tabs as one operation."""
-        ...
+    ) -> None: ...

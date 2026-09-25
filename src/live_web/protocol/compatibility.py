@@ -1,11 +1,3 @@
-"""Additive-minor compatibility rules.
-
-Minor releases are additive. An operation that the negotiated minor
-does not know fails with `unsupported_operation` instead of surfacing
-as malformed output, while unknown optional fields are ignored by both
-sides of a same-major connection.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -25,7 +17,6 @@ def ensure_operation_available(
     negotiated_minor: int,
     introduced: Mapping[str, int] = OPERATION_INTRODUCED_MINOR,
 ) -> None:
-    """Fail with `unsupported_operation` unless the minor knows the operation."""
 
     introduced_minor = introduced.get(operation)
     if introduced_minor is None:

@@ -1,21 +1,3 @@
-"""Opt-in live test for the pinned Camoufox driver (issues #35 and #36).
-
-This test launches a real headed persistent Camoufox context through the
-public broker and CLI contract. It is skipped unless ``LIVE_WEB_CAMOUFOX_SMOKE``
-is set to ``1`` so ordinary test runs stay browser-free.
-
-Prerequisites:
-
-- the pinned optional extra is installed: ``devenv shell -- uv sync --extra camoufox``
-- fetch the pinned browser build with
-  ``devenv shell -- uv run camoufox fetch official/152.0.4-beta.30``
-- set ``LIVE_WEB_CAMOUFOX_BROWSER_DIR`` to ``uv run camoufox path``
-
-Example:
-
-    LIVE_WEB_CAMOUFOX_SMOKE=1 devenv shell -- uv run python -m unittest tests.test_camoufox_smoke
-"""
-
 from __future__ import annotations
 
 import json
@@ -116,7 +98,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.stop_browser(admin_path)
 
     def test_public_observations_over_the_pinned_camoufox_core(self) -> None:
-        """Exercise every issue #36 observation through the public CLI."""
 
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
@@ -131,15 +112,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             rich_tab = str(tab["tab_id"])
             rich_header = f'[tab={rich_tab} url="{self.pages.rich_url}"]'
 
-            # The fixture flips its status text in the page load event, which
-            # fires only after both child frames have committed, so every
-            # later observation sees a settled document.
             self.workspace_result(
                 workspace_path, "wait", "--text", "frames ready", "--json"
             )
 
-            # Rendered reads return normalized text with attached and
-            # unreadable child frames in document order.
             read = self.workspace_result(workspace_path, "read")
             self.assertEqual(
                 "frames ready\nDocs\n\nHome\nFixture Controls\nEmail\n"
@@ -149,9 +125,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 read["content"],
             )
 
-            # Full snapshots render the engine's own accessibility tree:
-            # container roles stay visible, one text runs become text nodes,
-            # and list items are unnamed, so they carry no public refs.
             snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
@@ -200,7 +173,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("truncated", snapshot)
 
-            # Interactive snapshots keep interactive nodes and frames only.
             interactive = self.workspace_result(
                 workspace_path, "snapshot", "-i", "--json"
             )
@@ -226,7 +198,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 interactive["content"],
             )
 
-            # Element waits resolve the exact observed element.
             self.assertEqual(
                 {}, self.workspace_result(workspace_path, "wait", "@e15", "--json")
             )
@@ -241,7 +212,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual("wait_timeout", error["code"])
 
-            # Inspections read the requested property and input type.
             self.assertEqual(
                 {"value": "seeded@example.test"},
                 self.workspace_result(workspace_path, "get", "value", "@e13", "--json"),
@@ -263,22 +233,17 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.workspace_result(workspace_path, "get", "text", "@e15", "--json"),
             )
 
-            # The broker rejects password value inspection even though the
-            # engine renders the control in its tree.
             sensitive = self.workspace_error(
                 workspace_path, "get", "value", "@e14", "--json"
             )
             self.assertEqual("sensitive_input", sensitive["code"])
 
-            # Scoped snapshots resolve the exact element behind the ref.
             scoped = self.workspace_result(workspace_path, "snapshot", "@e15", "--json")
             self.assertEqual(
                 f'{rich_header}\n- button "Save" [ref=e18]',
                 scoped["content"],
             )
 
-            # Semantic lookups return every match in document order across
-            # the main document and attached child frames.
             links = self.workspace_result(
                 workspace_path, "find", "role", "link", "--json"
             )
@@ -320,7 +285,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.workspace_result(workspace_path, "read", "@e24", "--json"),
             )
 
-            # URL and text waits use full-URL globs and literal substrings.
             self.assertEqual(
                 {},
                 self.workspace_result(
@@ -356,15 +320,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 )["code"],
             )
 
-            # Navigation detaches the observed elements.
             self.workspace_result(workspace_path, "open", self.pages.next_url)
             self.assertEqual(
                 "stale_ref",
                 self.workspace_error(workspace_path, "read", "@e24", "--json")["code"],
             )
 
-            # Observations leave no markers in the page DOM: repeated reads
-            # of an observed page stay byte-identical.
             tab = self.workspace_result(
                 workspace_path, "tab", "new", self.pages.markers_url
             )
@@ -414,7 +375,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 before, self.workspace_result(workspace_path, "read", "--json")
             )
 
-            # No observation output ever carries the seeded control value.
             self.assertNotIn(
                 "seeded-secret",
                 json.dumps([snapshot, interactive, scoped, links, buttons, labeled]),

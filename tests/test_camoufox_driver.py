@@ -1,10 +1,3 @@
-"""Focused browser-free tests for the pinned Camoufox semantic driver.
-
-The driver is exercised through its SemanticDriver methods with a fake
-page/context transport, so no test here launches, downloads, or imports a
-browser. The opt-in real-browser smoke test lives in test_camoufox_smoke.py.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -41,12 +34,6 @@ from live_web.protocol.errors import (
     IDENTITY_INCOMPATIBLE,
     PROFILE_IN_USE,
 )
-
-# --------------------------------------------------------------------------
-# Fake transport: a minimal structural stand-in for the Playwright surface
-# the driver is allowed to use. Every page call is recorded so tests can
-# assert exactly which engine operations ran, including focus changes.
-# --------------------------------------------------------------------------
 
 
 class FakePage:
@@ -159,12 +146,6 @@ class FakeTransport:
         self.shutdowns.append(context)
 
 
-# --------------------------------------------------------------------------
-# browserforge stub: lets identity generation and the Fingerprint round-trip
-# run without the optional dependency installed.
-# --------------------------------------------------------------------------
-
-
 @dataclasses.dataclass
 class StubNavigator:
     userAgent: str
@@ -197,11 +178,7 @@ def install_browserforge_stub() -> mock._patch_dict:
     )
 
 
-# --------------------------------------------------------------------------
-
-
 def make_browser_dir(root: Path) -> Path:
-    """Create a fake browser dir with a pinned version.json and executables."""
     browser_dir = root / "browser"
     for relative in camoufox_driver.EXECUTABLE_RELATIVE_PATHS.values():
         executable = browser_dir / relative
@@ -223,7 +200,6 @@ VALID_IDENTITY: dict[str, object] = {
 
 
 def seed_identity(root: Path) -> Path:
-    """Pre-seed a valid identity file for tests not exercising generation."""
 
     identity_path = root / "state" / "identity.json"
     identity_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -247,7 +223,6 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         return CamoufoxDriver(self.config(root), transport=transport)
 
     def unseeded_driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:
-        """A driver whose identity state the test controls itself."""
 
         return CamoufoxDriver(
             CamoufoxDriverConfig(
@@ -412,8 +387,6 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 set(launch.identity),
             )
             self.assertIsNotNone(transport.context)
-            # Preserve the first startup page for the first broker tab. Closing
-            # the only window and opening another would activate it twice.
             self.assertNotIn(("close",), initial.calls)
 
             tab = await driver.create_tab()
@@ -1206,7 +1179,6 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(BROWSER_CRASHED, caught.exception.code)
             self.assertNotIn("already closed", caught.exception.detail)
-            # Every requested tab still got its close attempt.
             self.assertEqual(2, sum(1 for p in pages if ("close",) in p.calls))
 
 
@@ -1424,7 +1396,6 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             tab = await driver.create_tab()
             page = self._page_for(driver, tab.tab_id)
 
-            # The user closes the headed window outside any broker command.
             await page.close()
 
             with self.assertRaises(camoufox_driver.ProtocolError) as caught:

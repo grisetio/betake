@@ -1,51 +1,3 @@
-"""Pinned Camoufox core of the private semantic browser driver.
-
-One broker process owns one headed persistent Camoufox context in-process
-through the official ``camoufox`` package and its Playwright transport. This
-module implements the driver's lifecycle core (headed persistent-context
-startup, the persisted identity, navigation and history, tab creation,
-closure, and disposition, popup and openerless page events, shutdown and
-recovery) plus its observation surface: rendered reads, accessibility
-snapshots with exact private element targets, scoped observations with
-detachment handling, semantic lookup, waits, inspections, and input actions.
-Ref-targeted actionability checks and physical input stay behind exact element
-handles. Page scrolling validates a document-scroll route through light DOM and
-open shadow roots before moving the pointer, then verifies document delivery when
-scrolling was possible.
-
-The pinned tested set is ``camoufox==0.5.6``, ``playwright==1.62.0``, and the
-browser build ``152.0.4-beta.30``. The Python package pins live in the
-``camoufox`` project extra; the browser-build pin lives in this module. The
-transport verifies the distributions, and the driver verifies the build from
-``browser_dir/version.json`` before every launch. Engine objects, selectors,
-Juggler IDs, and raw engine errors never enter protocol or broker types:
-failures surface as stable ``ProtocolError`` codes with plain details.
-
-Accessibility snapshots come from the pinned engine's own tree:
-``Page.aria_snapshot(mode="ai")`` renders the main document and its
-attached child frames as stable YAML-like lines and privately registers
-each rendered element behind an engine ``aria-ref`` selector. The driver
-parses that text into the public snapshot format and resolves engine refs
-to exact private element handles, so nothing is written into page DOM
-state. Semantic lookup runs the engine's ``get_by_role``,
-``get_by_label``, and ``get_by_text`` locators on the main document and
-every attached child frame, then orders all matches into document order
-against the refs of one page AI accessibility snapshot. Role lookup keeps
-the case-insensitive, whitespace-normalized full-string name match; label
-lookup is a case-insensitive substring over the engine label association;
-text lookup is a literal, case-sensitive substring owned by the innermost
-element. Waits poll the observed condition until the deadline and
-translate expiry to the stable wait timeout. Input actions use Playwright's
-engine actionability checks before reporting the visible-input boundary. Page
-and element scrolling send signed physical wheel deltas from positive CSS-pixel
-counts. Page-route exhaustion fails before physical input; a wheel that does not
-reach a movable document fails after physical input. Action failures probe only the
-retained element handle for detachment; they never take an accessibility snapshot.
-
-Focus rules: the driver never calls ``bring_to_front``. The one permitted
-focus change is the headed window activation intrinsic to browser startup.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -113,7 +65,6 @@ PINNED_BROWSER_BUILD = "152.0.4-beta.30"
 
 
 def pinned_browser_build() -> str:
-    """Return the browser build in the tested Camoufox set."""
 
     return PINNED_BROWSER_BUILD
 
@@ -134,8 +85,6 @@ _DISTRIBUTION_PINS: tuple[tuple[str, str], ...] = (
 
 @dataclass(frozen=True)
 class CamoufoxDriverConfig:
-    """Explicit browser, profile, and identity locations for one broker."""
-
     profile_dir: Path
     browser_dir: Path
     identity_path: Path
@@ -146,8 +95,6 @@ class CamoufoxDriverConfig:
 
 @dataclass(frozen=True)
 class CamoufoxLaunch:
-    """Pure launch facts for one persistent context; no engine objects."""
-
     executable_path: str
     user_data_dir: Path
     identity: Mapping[str, object]
@@ -156,15 +103,11 @@ class CamoufoxLaunch:
 
 @dataclass(frozen=True)
 class _CamoufoxTarget:
-    """Exact engine element and its engine ref, kept behind one broker ref."""
-
     element: CamoufoxElement
     ref: str
 
 
 class CamoufoxElement(Protocol):
-    """The exact Playwright element surface retained behind broker refs."""
-
     async def content_frame(self) -> CamoufoxFrame | None: ...
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
@@ -203,8 +146,6 @@ class CamoufoxElement(Protocol):
 
 
 class CamoufoxLocator(Protocol):
-    """The locator operations used to address engine elements."""
-
     async def all(self) -> Sequence[CamoufoxLocator]: ...
 
     async def element_handle(
@@ -213,8 +154,6 @@ class CamoufoxLocator(Protocol):
 
 
 class CamoufoxSemanticLocators(Protocol):
-    """The engine semantic-locator constructors used for lookup."""
-
     def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
 
     def get_by_label(self, label: str) -> CamoufoxLocator: ...
@@ -223,22 +162,16 @@ class CamoufoxSemanticLocators(Protocol):
 
 
 class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
-    """An attached Playwright frame used for recursive observations."""
-
     def locator(self, selector: str) -> CamoufoxLocator: ...
 
 
 class CamoufoxMouse(Protocol):
-    """The Playwright physical pointer surface used for scrolling."""
-
     async def move(self, x: float, y: float) -> None: ...
 
     async def wheel(self, delta_x: float, delta_y: float) -> None: ...
 
 
 class CamoufoxPage(Protocol):
-    """The Playwright page surface this driver may use."""
-
     @property
     def url(self) -> str: ...
 
@@ -277,8 +210,6 @@ class CamoufoxPage(Protocol):
 
 
 class CamoufoxContext(Protocol):
-    """The Playwright persistent-context surface this driver may use."""
-
     pages: Sequence[CamoufoxPage]
 
     def on(self, event: str, handler: Callable[[CamoufoxPage], object]) -> None: ...
@@ -289,33 +220,20 @@ class CamoufoxContext(Protocol):
 
 
 class CamoufoxTransport(Protocol):
-    """Launch seam for the pinned browser; replaced by fakes in tests."""
-
     async def launch(self, launch: CamoufoxLaunch) -> CamoufoxContext: ...
 
     async def shutdown(self, context: CamoufoxContext) -> None: ...
 
 
 class AsyncCamoufoxTransport:
-    """Official AsyncCamoufox persistent-context transport.
-
-    Imports the optional ``camoufox``, Playwright, and BrowserForge packages
-    lazily so the default test and client environments never need them. The
-    pinned Python distributions are verified before the browser launches.
-    """
-
     def __init__(self) -> None:
         self._context_manager: Any | None = None
 
     async def launch(self, launch: CamoufoxLaunch) -> CamoufoxContext:
         verify_pinned_distributions()
-        from camoufox.async_api import AsyncCamoufox  # lazy: optional dependency
-        from camoufox.utils import launch_options  # lazy: optional dependency
+        from camoufox.async_api import AsyncCamoufox
+        from camoufox.utils import launch_options
 
-        # Camoufox 0.5.6 resolves macOS bundle resources relative to the path
-        # passed to launch_options, while the executable lives in the sibling
-        # MacOS directory. Build supported options against Resources, then put
-        # the verified executable back before handing them to AsyncCamoufox.
         configured_executable = Path(launch.executable_path)
         option_path = configured_executable
         if sys.platform == "darwin" and configured_executable.parent.name == "MacOS":
@@ -357,7 +275,6 @@ class AsyncCamoufoxTransport:
 
 
 def verify_pinned_distributions() -> None:
-    """Fail closed unless the exact pinned Python distributions are installed."""
 
     for distribution, pinned in _DISTRIBUTION_PINS:
         try:
@@ -377,7 +294,6 @@ def verify_pinned_distributions() -> None:
 
 
 def resolve_browser_dir(browser_dir: Path) -> Path:
-    """Resolve a version directory or Camoufox's managed cache root."""
 
     if (browser_dir / "version.json").is_file():
         return browser_dir
@@ -408,11 +324,6 @@ def resolve_browser_dir(browser_dir: Path) -> Path:
 
 
 def read_browser_build(browser_dir: Path) -> str:
-    """Return the installed browser build from a version dir or cache root.
-
-    Accepts the manifest keys upstream writes today (``build``) and the
-    legacy ``release`` and ``tag`` spellings.
-    """
 
     manifest = resolve_browser_dir(browser_dir) / "version.json"
     try:
@@ -439,7 +350,6 @@ def read_browser_build(browser_dir: Path) -> str:
 
 
 def executable_path(browser_dir: Path) -> str:
-    """Return the Camoufox executable for this platform inside ``browser_dir``."""
 
     relative = EXECUTABLE_RELATIVE_PATHS.get(sys.platform)
     if relative is None:
@@ -457,11 +367,6 @@ def executable_path(browser_dir: Path) -> str:
     return str(candidate)
 
 
-# --------------------------------------------------------------------------
-# Persisted identity
-# --------------------------------------------------------------------------
-
-
 def _host_os() -> str:
     if sys.platform.startswith("win"):
         return "windows"
@@ -471,17 +376,11 @@ def _host_os() -> str:
 
 
 def _generate_identity() -> dict[str, object]:
-    """Generate one stable fingerprint identity for the profile.
-
-    Adapted from Bin-Huang/camoufox-cli ``identity.py`` (MIT); see
-    ``UPSTREAM.md``. The fingerprint uses the host OS, and the noise seeds
-    that upstream randomizes per launch are frozen so every restart reports
-    the same device identity.
-    """
+    # Adapted from Bin-Huang/camoufox-cli identity.py (MIT); see UPSTREAM.md.
 
     from browserforge.fingerprints import (
         FingerprintGenerator,
-    )  # lazy: optional dependency
+    )
 
     os_name = _host_os()
     fingerprint = FingerprintGenerator(browser="firefox", os=os_name).generate()
@@ -501,7 +400,6 @@ def _generate_identity() -> dict[str, object]:
 
 
 def _rebuild_dataclass(cls: type[Any], value: object) -> object:
-    """Reconstruct a nested dataclass tree from its plain-dict form."""
 
     resolved = _dataclass_hint(cls)
     if resolved is None or not isinstance(value, Mapping):
@@ -527,13 +425,8 @@ def _dataclass_hint(hint: type[Any]) -> type[Any] | None:
 
 
 def _identity_launch_kwargs(identity: Mapping[str, object]) -> dict[str, object]:
-    """Translate a stored identity into AsyncCamoufox launch kwargs.
 
-    Only the real transport calls this, so the BrowserForge import stays on
-    the launch path and out of the driver's own logic.
-    """
-
-    from browserforge.fingerprints import Fingerprint  # lazy: optional dependency
+    from browserforge.fingerprints import Fingerprint
 
     return {
         "fingerprint": _rebuild_dataclass(Fingerprint, identity["fingerprint"]),
@@ -583,7 +476,6 @@ def _persist_new_identity(
 
 
 def create_or_load_identity(path: Path) -> Mapping[str, object]:
-    """Create the installation identity once or validate the stored record."""
 
     if path.is_file():
         return _read_identity(path)
@@ -604,11 +496,6 @@ def create_or_load_identity(path: Path) -> Mapping[str, object]:
             IDENTITY_INCOMPATIBLE,
             f"browser identity data could not be stored safely at {path}",
         ) from error
-
-
-# --------------------------------------------------------------------------
-# Driver
-# --------------------------------------------------------------------------
 
 
 _RENDERED_PARTS_SCRIPT = r"""
@@ -679,9 +566,6 @@ _VISIBILITY_SCRIPT = r"""
 }
 """
 
-# ARIA widget classification used for public ref eligibility and interactive
-# filtering. Named-role eligibility comes from the shared driver policy. The
-# roles come from the engine's accessibility tree, never from DOM inspection.
 _WIDGET_ROLES = frozenset(
     {
         "button",
@@ -721,8 +605,6 @@ _LABEL_CONTROL_ROLES = frozenset(
         "textbox",
     }
 )
-# Engine roles whose rendered inline text mirrors the control's current
-# value. Values never enter the public snapshot, whether sensitive or not.
 _VALUE_CARRYING_ROLES = frozenset(
     {
         "combobox",
@@ -733,7 +615,6 @@ _VALUE_CARRYING_ROLES = frozenset(
         "textbox",
     }
 )
-# The engine locator vocabulary; lookups outside it match nothing.
 _ARIA_ROLES = frozenset(
     {
         "alert",
@@ -854,8 +735,6 @@ def _invalid_lookup() -> ProtocolError:
 
 @dataclasses.dataclass
 class _AriaEntry:
-    """One parsed node of the engine's AI accessibility snapshot."""
-
     role: str
     name: str | None = None
     states: tuple[str, ...] = ()
@@ -865,7 +744,6 @@ class _AriaEntry:
 
 
 def _decode_snapshot_string(value: str) -> str:
-    """Decode one engine-rendered double-quoted snapshot string."""
 
     if len(value) < 2 or value[0] != '"' or value[-1] != '"':
         return value
@@ -897,7 +775,6 @@ def _decode_snapshot_string(value: str) -> str:
 
 
 def _split_marker_line(body: str) -> tuple[str, str | None]:
-    """Split one rendered line into its YAML key and inline text value."""
 
     escaped = False
     in_quotes = False
@@ -920,7 +797,6 @@ def _split_marker_line(body: str) -> tuple[str, str | None]:
 
 
 def _states_from_markers(markers: list[str]) -> tuple[str, ...]:
-    """Keep accessibility states in engine order and drop engine metadata."""
 
     return tuple(
         marker
@@ -950,12 +826,6 @@ def _entry_from_key(key: str, value: str | None) -> _AriaEntry:
 
 
 def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
-    """Parse the engine's YAML-like AI snapshot into an entry tree.
-
-    Child frames arrive spliced into the text: an ``iframe`` entry owns the
-    deeper-indented lines of its frame document, so one parse covers the
-    whole page in document order.
-    """
 
     roots: list[_AriaEntry] = []
     stack: list[tuple[int, _AriaEntry]] = []
@@ -968,7 +838,7 @@ def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
         depth = len(match.group(1)) // 2
         key, value = _split_marker_line(match.group(2))
         if key.startswith("/"):
-            continue  # engine-only property line (/url, /placeholder)
+            continue
         if key == "text":
             entry = _AriaEntry(role="text", value=_decode_snapshot_string(value or ""))
         else:
@@ -988,7 +858,6 @@ def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
 def _unwrap_anonymous_generic(
     entries: list[_AriaEntry],
 ) -> list[_AriaEntry]:
-    """Consume one anonymous generic root, as the engine renders for body."""
 
     if len(entries) == 1 and entries[0].role == "generic" and entries[0].name is None:
         return entries[0].children
@@ -1010,7 +879,6 @@ async def _capture_accessibility_snapshot(scope: CamoufoxPage) -> str:
 
 
 async def _resolve_aria_ref(scope: _AriaRefScope, ref: str) -> CamoufoxElement | None:
-    """Resolve one engine snapshot ref to the exact private element."""
 
     try:
         return await scope.locator(f"aria-ref={ref}").element_handle(
@@ -1021,7 +889,6 @@ async def _resolve_aria_ref(scope: _AriaRefScope, ref: str) -> CamoufoxElement |
 
 
 async def _attached_frame(ref: str, scope: _AriaRefScope) -> CamoufoxFrame | None:
-    """Resolve one rendered iframe entry ref to its attached frame."""
 
     frame_element = await _resolve_aria_ref(scope, ref)
     if frame_element is None:
@@ -1033,7 +900,6 @@ async def _attached_frame(ref: str, scope: _AriaRefScope) -> CamoufoxFrame | Non
 
 
 def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
-    """Check one identity-evaluation result against expected dimensions."""
 
     if not isinstance(value, list) or len(value) != rows:
         return False
@@ -1046,7 +912,6 @@ def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
 
 
 async def _candidate_handle(located: CamoufoxLocator) -> CamoufoxElement | None:
-    """Pin one locator match to its exact element, tolerating races."""
 
     try:
         return await located.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
@@ -1065,7 +930,6 @@ def _contains_ref(entries: list[_AriaEntry], ref: str) -> bool:
 
 
 async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bool:
-    """Distinguish a detached target from a failed browser operation."""
 
     try:
         connected = await target.element.evaluate("element => element.isConnected")
@@ -1085,7 +949,6 @@ async def _raise_observation_error(
     failure_detail: str,
     target: _CamoufoxTarget | None = None,
 ) -> NoReturn:
-    """Translate engine observation failures without exposing diagnostics."""
 
     if isinstance(error, ProtocolError):
         raise error
@@ -1099,7 +962,6 @@ async def _raise_observation_error(
 
 
 async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> NoReturn:
-    """Report detachment without snapshotting; leave outcome typing to the broker."""
 
     if isinstance(error, ProtocolError):
         raise error
@@ -1118,14 +980,12 @@ _ELEMENT_SCROLL_STATES = ("visible", "stable")
 
 
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
-    """Wait for each engine actionability state without sending input."""
 
     for state in states:
         await element.wait_for_element_state(state)
 
 
 async def _append_text(element: CamoufoxElement, text: str) -> None:
-    """Place the caret at the end before Playwright types the appended text."""
 
     end_key = "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End"
     await element.press(end_key)
@@ -1148,7 +1008,6 @@ async def _wheel_over_element(
     delta_x: int,
     delta_y: int,
 ) -> None:
-    """Put the pointer over an exact target before sending its wheel input."""
 
     await element.hover()
     await page.mouse.wheel(delta_x, delta_y)
@@ -1277,7 +1136,6 @@ class _PageScrollPlan:
 async def _page_scroll_plan(
     page: CamoufoxPage, delta_x: int, delta_y: int
 ) -> _PageScrollPlan:
-    """Find a document route and capture enough state to verify delivery."""
 
     plan = await page.evaluate(
         _PAGE_SCROLL_POINT_SCRIPT,
@@ -1305,7 +1163,6 @@ async def _page_scroll_reached_document(
     delta_x: int,
     delta_y: int,
 ) -> bool:
-    """Report whether a movable document changed after the physical wheel."""
 
     if not plan.can_move:
         return True
@@ -1369,8 +1226,6 @@ _REF_RESOLVE_TIMEOUT_MS = 1_000
 
 @dataclasses.dataclass
 class _PendingAriaNode:
-    """One parsed snapshot entry whose children are still being converted."""
-
     entry: _AriaEntry
     scope: _AriaRefScope
     children: list[object] = dataclasses.field(default_factory=list)
@@ -1378,15 +1233,6 @@ class _PendingAriaNode:
 
 
 class _AiSnapshotConverter:
-    """Convert one parsed engine AI snapshot into driver dataclasses.
-
-    The conversion is iterative so arbitrarily deep page trees cannot
-    exhaust the Python stack. Interactive filtering promotes the surviving
-    descendants of dropped non-interactive nodes into their place. Element
-    targets resolve through engine ``aria-ref`` selectors scoped to the
-    frame whose document rendered the entry.
-    """
-
     def __init__(self, page: CamoufoxPage, *, interactive_only: bool) -> None:
         self._page = page
         self._interactive_only = interactive_only
@@ -1421,12 +1267,6 @@ class _AiSnapshotConverter:
     async def scoped_parts(
         self, target: _CamoufoxTarget
     ) -> tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]:
-        """Re-render one stored engine ref's subtree from a fresh snapshot.
-
-        The engine reuses an element's ref while its role and name stay
-        stable, so a ref missing from the fresh snapshot means the element
-        changed identity: the stored target is detached.
-        """
 
         text = await _capture_accessibility_snapshot(self._page)
         found = await self._find_scoped_root(
@@ -1487,8 +1327,6 @@ class _AiSnapshotConverter:
                 )
             )
             return DriverChildFrameSnapshot(document)
-        # No spliced content: distinguish an attached empty frame from an
-        # unavailable one by whether the engine still knows the ref.
         if await _attached_frame(entry.ref, scope) is None:
             return DriverChildFrameSnapshot(None)
         return DriverChildFrameSnapshot(DriverSnapshotDocument(()))
@@ -1509,8 +1347,6 @@ class _AiSnapshotConverter:
                 )
         children = list(self._filtered(node.children))
         if entry.value is not None and not self._interactive_only:
-            # The engine renders one text run as an inline value; keep it as
-            # the node's rendered text. Control values never reach this point.
             children.append(DriverAccessibilityNode(role="text", name=entry.value))
         return DriverAccessibilityNode(
             role=entry.role,
@@ -1536,7 +1372,6 @@ class _AiSnapshotConverter:
                 kept.append(child)
                 continue
             if isinstance(child, DriverAccessibilityNode):
-                # Text entries arrive already final and are never interactive.
                 if not self._interactive_only:
                     kept.append(child)
                 continue
@@ -1550,12 +1385,6 @@ class _AiSnapshotConverter:
 
 
 class CamoufoxDriver:
-    """Concrete SemanticDriver core backed by the pinned Camoufox browser.
-
-    The broker serializes lifecycle transitions and per-workspace commands
-    before they reach the driver, so this class takes no locks of its own.
-    """
-
     def __init__(
         self,
         config: CamoufoxDriverConfig,
@@ -1578,15 +1407,11 @@ class CamoufoxDriver:
         self._event_tasks: set[asyncio.Task[None]] = set()
         self._next_tab_number = 1
 
-    # -- lifecycle ----------------------------------------------------
-
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
-        """Register the broker callback for popups and unmatched pages."""
 
         self._handler = handler
 
     async def start(self) -> None:
-        """Launch one headed persistent context without creating pages."""
 
         if self._context is not None:
             raise RuntimeError("camoufox driver is already started")
@@ -1621,9 +1446,6 @@ class CamoufoxDriver:
             ) from error
         self._context = context
         try:
-            # A persistent context normally starts with one blank page. Keep
-            # it for the first broker tab so seeding does not close the only
-            # window and activate a replacement window.
             startup_pages = [page for page in context.pages if not page.is_closed()]
             self._startup_pages = startup_pages[:1]
             for page in startup_pages[1:]:
@@ -1634,14 +1456,12 @@ class CamoufoxDriver:
         context.on("page", self._on_context_page)
 
     async def stop(self) -> None:
-        """Close the browser context and all of its pages."""
 
         await self._teardown_context(
             shutdown_failure_detail="the browser context failed to close"
         )
 
     async def recover(self) -> None:
-        """Replace a failed context while preserving profile and identity."""
 
         await self._teardown_context(shutdown_failure_detail=None)
         await self.start()
@@ -1676,10 +1496,7 @@ class CamoufoxDriver:
         if profile_lock is not None:
             profile_lock.release()
 
-    # -- pages --------------------------------------------------------
-
     async def create_tab(self, url: str | None = None) -> DriverTab:
-        """Create a browser tab, optionally navigating before returning."""
 
         context = self._require_context()
         page = self._take_startup_page()
@@ -1707,7 +1524,6 @@ class CamoufoxDriver:
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState
     ) -> DriverTab:
-        """Navigate a tab and return after the requested load state."""
 
         page = self._page(tab_id)
         await self._goto(page, url, wait_until)
@@ -1720,7 +1536,6 @@ class CamoufoxDriver:
         *,
         wait_until: LoadState,
     ) -> DriverTab:
-        """Move through navigation history and wait for the requested load state."""
 
         page = self._page(tab_id)
         try:
@@ -1735,7 +1550,6 @@ class CamoufoxDriver:
         return await self._describe(tab_id, page)
 
     async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
-        """Reload a tab and wait for the requested load state."""
 
         page = self._page(tab_id)
         try:
@@ -1747,12 +1561,10 @@ class CamoufoxDriver:
         return await self._describe(tab_id, page)
 
     async def get_url(self, tab_id: str) -> str:
-        """Return the current URL for a browser tab."""
 
         return self._page(tab_id).url
 
     async def get_title(self, tab_id: str) -> str:
-        """Return the current title for a browser tab."""
 
         page = self._page(tab_id)
         try:
@@ -1763,7 +1575,6 @@ class CamoufoxDriver:
             ) from error
 
     async def close_tab(self, tab_id: str) -> None:
-        """Close one browser tab."""
 
         page = self._page(tab_id)
         await self._forget_tab(tab_id, page)
@@ -1771,12 +1582,6 @@ class CamoufoxDriver:
     async def dispose_workspace_tabs(
         self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
     ) -> None:
-        """Close or release a workspace's browser tabs as one operation.
-
-        ``release`` keeps the pages open; they just stop belonging to the
-        workspace. ``close`` closes every listed page even if one close
-        fails, then reports the failure as one stable error.
-        """
 
         if disposition == "release":
             return
@@ -1797,8 +1602,6 @@ class CamoufoxDriver:
             raise ProtocolError(
                 BROWSER_CRASHED, "closing the workspace's browser tabs failed"
             ) from failure
-
-    # -- observations --------------------------------------------------
 
     async def wait_for_element(
         self,
@@ -2172,8 +1975,6 @@ class CamoufoxDriver:
         pattern = re.compile(re.escape(text))
 
         def matches(_entry: _AriaEntry) -> bool:
-            # The engine text locator already chooses the innermost carrier.
-            # Keep generic carriers so unroleed rendered text remains findable.
             return True
 
         def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
@@ -2181,23 +1982,12 @@ class CamoufoxDriver:
 
         return await self._find(tab_id, matches, locators)
 
-    # -- observation plumbing ----------------------------------------
-
     async def _find(
         self,
         tab_id: str,
         matches: Callable[[_AriaEntry], bool],
         locators: Callable[[_AriaRefScope], Sequence[CamoufoxLocator]],
     ) -> tuple[DriverElementMatch, ...]:
-        """Order engine locator matches into document order.
-
-        One page AI accessibility snapshot supplies the document order and
-        the per-element engine refs. Candidates come from the engine's own
-        semantic locators run on the main document and every attached child
-        frame; one identity evaluation per scope pins each candidate to its
-        snapshot entry, and candidates without entries are invisible to
-        accessibility and dropped.
-        """
 
         page = self._page(tab_id)
         try:
@@ -2237,7 +2027,6 @@ class CamoufoxDriver:
         list[_AriaRefScope],
         list[tuple[_AriaRefScope, _AriaEntry]],
     ]:
-        """Walk one parsed snapshot and retain cross-frame document order."""
 
         grouped: dict[_AriaRefScope, list[_AriaEntry]] = {}
         scopes: list[_AriaRefScope] = []
@@ -2337,7 +2126,6 @@ class CamoufoxDriver:
         return input_type, result.get("value")
 
     def _scoped_target(self, target: object) -> _CamoufoxTarget:
-        """Return the exact engine target behind a broker ref."""
 
         if not isinstance(target, _CamoufoxTarget):
             raise ProtocolError(STALE_REF, "element is detached")
@@ -2346,7 +2134,6 @@ class CamoufoxDriver:
     async def _wait_until(
         self, timeout_ms: int, description: str, condition: Callable[[], object]
     ) -> None:
-        """Poll one observation condition until it holds or the deadline passes."""
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_ms / 1000
@@ -2390,8 +2177,6 @@ class CamoufoxDriver:
             parts.append(DriverChildFrame(document))
         return DriverRenderedText(tuple(parts))
 
-    # -- page plumbing ------------------------------------------------
-
     def _require_context(self) -> CamoufoxContext:
         if self._context is None:
             raise ProtocolError(BROWSER_CRASHED, "the browser context is not running")
@@ -2412,20 +2197,12 @@ class CamoufoxDriver:
         return tab_id
 
     def _on_page_closed(self, page: CamoufoxPage) -> None:
-        """Drop a page that closed outside a broker command."""
 
         tab_id = self._tab_ids.pop(page, None)
         if tab_id is not None:
             self._pages.pop(tab_id, None)
 
     def _on_context_page(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
-        """Classify a Playwright page event before asynchronous dispatch.
-
-        Playwright emits this event for ``new_page`` too. Synchronous
-        classification prevents an explicit broker tab from also becoming an
-        openerless page. A popup created at the same time stays pending until
-        the page returned by ``new_page`` identifies the requested tab.
-        """
 
         if page in self._tab_ids or page in self._startup_pages:
             return None
@@ -2453,7 +2230,6 @@ class CamoufoxDriver:
         return task
 
     async def _report_page_opened(self, page: CamoufoxPage) -> None:
-        """Attribute one unmatched page and report it to the broker."""
 
         try:
             tab_id = self._register(page)
@@ -2461,8 +2237,8 @@ class CamoufoxDriver:
             title = ""
             try:
                 title = await page.title()
-            except Exception:  # noqa: BLE001,S110
-                pass  # a dying popup still needs to reach broker tracking
+            except Exception:  # noqa: BLE001,S110 - a dying popup still needs broker tracking
+                pass
             tab = DriverTab(tab_id, page.url, title)
             if self._handler is not None:
                 try:

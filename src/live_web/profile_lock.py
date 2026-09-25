@@ -1,5 +1,3 @@
-"""Fail-closed ownership and native-lock checks for one browser profile."""
-
 from __future__ import annotations
 
 import errno
@@ -166,8 +164,6 @@ def _native_lock_is_safe(profile_dir: Path) -> bool:
 
 
 class ProfileLock:
-    """Own one broker authority record and refuse unsafe native profile locks."""
-
     def __init__(self, profile_dir: Path, authority_path: Path) -> None:
         self._profile_dir = Path(profile_dir)
         self._authority_path = Path(authority_path)
@@ -226,7 +222,6 @@ class ProfileLock:
         raise _profile_in_use()
 
     def assert_native_lock_safe(self) -> None:
-        """Fail closed if Firefox's profile lock cannot be acquired safely."""
 
         if not _native_lock_is_safe(self._profile_dir):
             raise _profile_in_use()

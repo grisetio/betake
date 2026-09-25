@@ -1,8 +1,3 @@
-"""Opt-in local-browser check of a protected failed-operation artifact.
-
-Run with LIVE_WEB_CAMOUFOX_SMOKE=1 and LIVE_WEB_CAMOUFOX_BROWSER_DIR set.
-"""
-
 from __future__ import annotations
 
 import json

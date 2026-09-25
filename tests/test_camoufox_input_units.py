@@ -1,5 +1,3 @@
-"""Browser-free tests for Camoufox input actions."""
-
 from __future__ import annotations
 
 import sys

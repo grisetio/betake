@@ -1,5 +1,3 @@
-"""Private storage for short-lived forensic capture artifacts."""
-
 from __future__ import annotations
 
 import os
@@ -20,19 +18,16 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 class CaptureStoreError(Exception):
-    """Capture storage is unavailable or cannot be used safely."""
+    pass
 
 
 class CaptureStore:
-    """Store private artifacts and remove expired ones when opened."""
-
     def __init__(self, path: Path, wall_clock: Callable[[], datetime]) -> None:
         self._path = path
         self._wall_clock = wall_clock
 
     @classmethod
     def open(cls, path: Path, wall_clock: Callable[[], datetime]) -> CaptureStore:
-        """Create the private store and remove artifacts at least 24 hours old."""
 
         store = cls(Path(path), wall_clock)
         now_ns = _datetime_to_ns(wall_clock())
@@ -49,7 +44,6 @@ class CaptureStore:
         return store
 
     def write(self, candidate: bytes) -> str:
-        """Atomically store a candidate and return its opaque artifact identifier."""
 
         if not isinstance(candidate, bytes):
             raise TypeError("capture candidate must be bytes")
@@ -128,7 +122,6 @@ class CaptureStore:
             raise CaptureStoreError("capture storage is unavailable") from error
 
     def seconds_until_next_expiry(self) -> float | None:
-        """Return the wall-clock delay until the oldest artifact expires."""
 
         now_ns = _datetime_to_ns(self._wall_clock())
         try:
@@ -146,7 +139,6 @@ class CaptureStore:
         return max(0, expiry_ns - now_ns) / 1_000_000_000
 
     def expire(self) -> int:
-        """Remove artifacts at least 24 hours old."""
 
         try:
             directory_fd = self._open_directory(create=False)
@@ -160,7 +152,6 @@ class CaptureStore:
             raise CaptureStoreError("capture storage is unavailable") from error
 
     def purge(self) -> int:
-        """Remove all stored artifacts and return the number removed."""
 
         try:
             directory_fd = self._open_directory(create=False)

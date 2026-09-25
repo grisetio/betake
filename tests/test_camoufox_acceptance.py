@@ -1,10 +1,3 @@
-"""Opt-in real-browser MVP acceptance for issue #46.
-
-These tests run agent workflows through the public broker and CLI contract
-against local pages in the pinned headed Camoufox build. They stay browser-free
-unless ``LIVE_WEB_CAMOUFOX_SMOKE`` is set to ``1``.
-"""
-
 from __future__ import annotations
 
 import os

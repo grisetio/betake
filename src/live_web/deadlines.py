@@ -1,5 +1,3 @@
-"""Pausable elapsed-time deadlines for queued and executing requests."""
-
 from __future__ import annotations
 
 import asyncio
@@ -10,16 +8,12 @@ _Result = TypeVar("_Result")
 
 
 class DeadlineClock(Protocol):
-    """Monotonic time and an interruptible wait until a point on that clock."""
-
     def time(self) -> float: ...
 
     async def sleep_until(self, deadline: float) -> None: ...
 
 
 class EventLoopClock:
-    """Deadline clock backed by the active asyncio event loop."""
-
     def time(self) -> float:
         return asyncio.get_running_loop().time()
 
@@ -28,12 +22,10 @@ class EventLoopClock:
 
 
 class DeadlineExpired(Exception):
-    """The awaited work did not finish by its elapsed-time deadline."""
+    pass
 
 
 class Deadline:
-    """Run awaitables against one pause-aware elapsed-time budget."""
-
     def __init__(self, clock: DeadlineClock, timeout_ms: int) -> None:
         self._clock = clock
         self._expires_at = clock.time() + timeout_ms / 1000

@@ -1,5 +1,3 @@
-"""Synchronous client transport for one command connection."""
-
 from __future__ import annotations
 
 import os
@@ -67,8 +65,6 @@ class ClientOperationError(Exception):
 
 
 class _MessageReceiver:
-    """Adapt blocking socket reads to the protocol's streaming decoder."""
-
     def __init__(self, connection: socket.socket) -> None:
         self._connection = connection
         self._decoder = FrameDecoder()
@@ -114,7 +110,6 @@ def _credential(path: Path) -> str:
 
 
 def dispatch(command: SemanticCommand) -> ClientResult:
-    """Send one typed semantic command to the configured local broker."""
 
     socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
     credential_value = os.environ.get("LIVE_WEB_CREDENTIAL_PATH")

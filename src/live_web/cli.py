@@ -1,5 +1,3 @@
-"""Command-line parsing, broker dispatch, and result rendering."""
-
 from __future__ import annotations
 
 import json
@@ -29,8 +27,6 @@ from .registry import (
 
 
 class OperationError(Exception):
-    """Typed terminal operation failure returned by a dispatcher."""
-
     def __init__(
         self,
         code: str,
@@ -165,7 +161,6 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
 
 
 def parse_command(argv: Sequence[str]) -> ParsedCommand:
-    """Parse one CLI argument sequence into a typed semantic command."""
 
     tokens = list(argv)
     if not tokens:
@@ -199,7 +194,6 @@ def parse_command(argv: Sequence[str]) -> ParsedCommand:
 
 
 def render_help(prefix: Sequence[str] = ()) -> str:
-    """Render audience-filtered help directly from registry declarations."""
 
     path = tuple(prefix)
     if path and path[0] == "admin":
@@ -510,9 +504,7 @@ def _render_success(
         active = response.result.get("active")
         operation = response.result.get("operation")
         if not isinstance(active, bool) or (active and not isinstance(operation, str)):
-            raise RuntimeError(  # noqa: TRY004 - malformed broker result
-                "broker returned an invalid capture status"
-            )
+            raise RuntimeError("broker returned an invalid capture status")
         out.write(f"active {operation}\n" if active else "inactive\n")
         return
     if parsed.command.plain_result is PlainResult.STATUS:
@@ -582,7 +574,6 @@ def main(
     stderr: TextIO | None = None,
     is_tty: Callable[[], bool] | None = None,
 ) -> int:
-    """Run the local CLI frontend through its broker transport."""
 
     args = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if stdout is None else stdout

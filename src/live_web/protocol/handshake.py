@@ -1,17 +1,3 @@
-"""Connection-role declarations and the v1 handshake frames.
-
-The first frame on every connection is a `hello` carrying the supported
-protocol major, supported minor range, connection role, and credential.
-Optional client identity and package version fields are diagnostic. A
-successful handshake answers with a `welcome` carrying the selected
-version, broker instance ID, authenticated principal, authority, and the
-workspace scope where applicable.
-
-Both directions ignore unknown optional fields: minor releases are
-additive, so a same-major peer may send fields this version has never
-heard of.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -61,8 +47,6 @@ def _require_message_type(message: Mapping[str, object], expected: str) -> None:
 
 @dataclass(frozen=True)
 class Handshake:
-    """A parsed `hello` frame."""
-
     major: int
     minors: frozenset[int]
     role: ConnectionRole
@@ -131,8 +115,6 @@ class Handshake:
 
 @dataclass(frozen=True)
 class HandshakeResult:
-    """A parsed `welcome` frame."""
-
     major: int
     minor: int
     broker_instance_id: str

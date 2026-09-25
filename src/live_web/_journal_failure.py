@@ -1,5 +1,3 @@
-"""Internal deterministic journal adapter for broker failure tests."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -27,8 +25,6 @@ from .journal import (
 
 @dataclass(frozen=True, slots=True)
 class FailurePlan:
-    """One-based operation ordinals that must fail."""
-
     open_on: frozenset[int] = frozenset()
     append_on: frozenset[int] = frozenset()
     commit_on: frozenset[int] = frozenset()
@@ -52,8 +48,6 @@ class FailurePlan:
 
 
 class _FailureInjectionJournal:
-    """In-memory journal that injects failures at declared operation ordinals."""
-
     def __init__(self, plan: FailurePlan, clock: Callable[[], datetime]) -> None:
         self._plan = plan
         self._clock = clock

@@ -1,5 +1,3 @@
-"""Resumable local installation setup for the broker and browser profile."""
-
 from __future__ import annotations
 
 import asyncio
@@ -124,7 +122,6 @@ def _run_artifact_command(command: list[str]) -> None:
 
 
 def prepare_browser_artifacts(browser_dir: Path) -> None:
-    """Ensure the exact pinned Camoufox browser build is installed and active."""
 
     try:
         if read_browser_build(browser_dir) == PINNED_BROWSER_BUILD:
@@ -157,7 +154,6 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
 
 
 def setup_installation(paths: InstallationPaths) -> dict[str, object]:
-    """Converge installation state without replacing an existing identity."""
 
     try:
         ensure_private_directory(paths.data_dir)
@@ -202,7 +198,6 @@ def setup_installation_from_environment() -> dict[str, object]:
 
 
 async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
-    """Run one broker until a supplied event or process signal requests stop."""
 
     stop_event = asyncio.Event() if stop is None else stop
     loop = asyncio.get_running_loop()
@@ -232,7 +227,6 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
 
 
 def serve_installation_from_environment() -> int:
-    """Assemble and serve the configured installation until terminated."""
 
     socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
     if not socket_value:
@@ -251,7 +245,6 @@ def create_production_broker(
     *,
     transport: CamoufoxTransport | None = None,
 ) -> Broker:
-    """Assemble the persisted authority and production Camoufox driver."""
 
     driver = CamoufoxDriver(
         CamoufoxDriverConfig(

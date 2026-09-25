@@ -1,5 +1,3 @@
-"""Protocol v1 command-request lifecycle messages."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -35,8 +33,6 @@ def _request_id(message: Mapping[str, object]) -> str:
 
 @dataclass(frozen=True)
 class Request:
-    """One semantic operation submitted after a command handshake."""
-
     request_id: str
     operation: str
     arguments: Mapping[str, object]
@@ -75,8 +71,6 @@ class Request:
 
 @dataclass(frozen=True)
 class Acceptance:
-    """Broker confirmation that it owns one submitted request."""
-
     request_id: str
 
     @classmethod
@@ -91,8 +85,6 @@ class Acceptance:
 
 @dataclass(frozen=True)
 class TerminalResult:
-    """Succeeded or failed terminal state for one accepted request."""
-
     request_id: str
     result: Mapping[str, object] | None = None
     error: ProtocolError | None = None

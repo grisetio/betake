@@ -1,5 +1,3 @@
-"""Public broker contract for one-failure forensic capture."""
-
 import asyncio
 import tempfile
 import threading

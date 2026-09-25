@@ -1,12 +1,3 @@
-"""Protocol v1 version ranges and negotiation.
-
-Protocol major and package semantic versions are separate. A handshake
-names one major and a set of supported minors; negotiation selects the
-highest mutually supported minor under one shared major. Major mismatch
-or an empty minor intersection fails with `incompatible_protocol`
-before any request executes.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -50,7 +41,6 @@ BROKER_PROTOCOL_RANGE: Final[ProtocolRange] = ProtocolRange(
 
 
 def negotiate(client: ProtocolRange, broker: ProtocolRange) -> ProtocolVersion:
-    """Select the highest minor supported by both sides under one major."""
 
     if client.major != broker.major:
         raise ProtocolError(
@@ -67,6 +57,5 @@ def negotiate(client: ProtocolRange, broker: ProtocolRange) -> ProtocolVersion:
 
 
 def negotiate_handshake(handshake: Handshake, broker: ProtocolRange) -> ProtocolVersion:
-    """Negotiate against a parsed `hello` frame."""
 
     return negotiate(ProtocolRange(handshake.major, handshake.minors), broker)

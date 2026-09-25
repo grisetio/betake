@@ -1,5 +1,3 @@
-"""Rendered-output normalization and presentation bounds."""
-
 from __future__ import annotations
 
 import json
@@ -42,7 +40,6 @@ class BoundedItems:
 
 
 def render_page_text(document: DriverRenderedText) -> str:
-    """Render ordered frame content with explicit child-frame boundaries."""
 
     pieces: list[str] = []
     frames = FrameMarkers()
@@ -81,7 +78,6 @@ def render_page_text(document: DriverRenderedText) -> str:
 
 
 def normalize_rendered_text(text: str) -> str:
-    """Apply the public rendered-text normalization rules."""
 
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "")
 
@@ -93,7 +89,6 @@ def _items_bytes(items: tuple[object, ...]) -> int:
 
 
 def bound_items(items: list[object], limit: int = DEFAULT_LIST_ITEMS) -> BoundedItems:
-    """Bound a JSON list by complete items and report encoded byte counts."""
 
     all_items = tuple(items)
     returned = all_items[:limit]
@@ -106,7 +101,6 @@ def bound_items(items: list[object], limit: int = DEFAULT_LIST_ITEMS) -> Bounded
 
 
 def bound_text(text: str, limit: int = DEFAULT_CONTENT_BYTES) -> BoundedText:
-    """Bound UTF-8 text, preferring the last complete line in the allowance."""
 
     encoded = text.encode("utf-8")
     total_bytes = len(encoded)

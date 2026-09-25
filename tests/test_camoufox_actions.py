@@ -1,10 +1,3 @@
-"""Opt-in live tests for public Camoufox input actions (issue #37).
-
-The suite runs every public input command against local fixture pages through
-the broker and CLI. It stays browser-free unless ``LIVE_WEB_CAMOUFOX_SMOKE``
-is set to ``1``.
-"""
-
 from __future__ import annotations
 
 import os
@@ -34,9 +27,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.workspace_result(workspace_path, "tab", "new", self.pages.actions_url)
             self.workspace_result(workspace_path, "wait", "--text", "actions ready")
 
-            # The pinned engine renders native option nodes without resolvable
-            # snapshot refs. Role lookup keeps this input suite independent of
-            # that observation limitation.
             def role_ref(role: str, name: str) -> str:
                 result = self.workspace_result(
                     workspace_path,
@@ -155,8 +145,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
 
-            # Firefox retains one wheel transaction's scroll target briefly.
-            # Exercise one target per contiguous direction sequence.
             pane_ref = role_ref("region", "Scroll pane")
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="element", direction=direction):
@@ -174,8 +162,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                         workspace_path, "wait", "--text", f"pane-{direction}"
                     )
 
-            # Leave the pointer over the inner scroller. Page scroll must
-            # reset its target instead of inheriting this pointer position.
             self.assertEqual(
                 {},
                 self.workspace_result(workspace_path, "hover", pane_ref),
@@ -192,8 +178,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                         workspace_path, "wait", "--text", f"page-{direction}"
                     )
 
-            # The first route candidate is inside an open shadow-root scroller.
-            # Page scroll must inspect the shadow tree and choose another point.
             self.assertEqual(
                 {},
                 self.workspace_result(
@@ -231,8 +215,6 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 "action failed before visible input started", exhausted["detail"]
             )
 
-            # Closed shadow roots cannot be inspected during preflight. A wheel
-            # delivered there fails after the visible-input boundary.
             self.workspace_result(
                 workspace_path,
                 "tab",

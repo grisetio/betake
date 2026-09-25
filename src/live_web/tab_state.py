@@ -1,5 +1,3 @@
-"""Broker-owned tab ownership and lifecycle state."""
-
 from __future__ import annotations
 
 import asyncio
@@ -13,16 +11,12 @@ from .protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, TAB_LIMIT_REACHED
 
 @dataclass(frozen=True)
 class WorkspaceTabKey:
-    """Identity of one tab within its owning workspace."""
-
     workspace_id: str
     tab_id: str
 
 
 @dataclass(frozen=True)
 class PopupLimitWarning:
-    """An owned popup closed because its workspace was at the tab limit."""
-
     workspace_id: str
     tab_id: str
     opener_tab_id: str
@@ -31,8 +25,6 @@ class PopupLimitWarning:
 
 @dataclass(frozen=True, slots=True)
 class TabCloseResult:
-    """Facts from a close transition, including replacement policy."""
-
     tab_id: str
     workspace_id: str | None
     current_tab_id: str | None
@@ -42,8 +34,6 @@ class TabCloseResult:
 
 @dataclass(frozen=True)
 class TabSnapshot:
-    """Named tab ownership state for broker result rendering."""
-
     owner: str | None
     tab: DriverTab
     current: bool
@@ -56,8 +46,6 @@ class _TabRecord:
 
 
 class TabState:
-    """Own tab membership, current pointers, limits, and replacement policy."""
-
     def __init__(
         self,
         driver: SemanticDriver,
@@ -82,7 +70,6 @@ class TabState:
         self._creation_lock = asyncio.Lock()
 
     async def open(self) -> None:
-        """Accept pages created by the current browser context."""
         async with self._creation_lock, self._lock:
             self._accepting_pages = True
 
@@ -106,7 +93,6 @@ class TabState:
             elif disposition == "release" or owner is None:
                 self._records[event.tab.tab_id] = _TabRecord(None, event.tab)
             elif self._owned_count(owner) >= self._workspace_limit:
-                # An overflow popup is never registered, so it cannot own refs.
                 close_page = True
                 warn_at_limit = True
             else:
@@ -246,7 +232,6 @@ class TabState:
             return record.owner if record is not None else None
 
     async def clear(self) -> None:
-        """Forget all pages after their browser context has ended."""
         async with self._creation_lock, self._lock:
             self._accepting_pages = False
             self._records.clear()

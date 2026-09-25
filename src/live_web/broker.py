@@ -1,5 +1,3 @@
-"""Authenticated Unix-socket broker for semantic browser operations."""
-
 from __future__ import annotations
 
 import asyncio
@@ -192,8 +190,6 @@ _ScopedResult = TypeVar("_ScopedResult")
 
 
 class BrowserState(StrEnum):
-    """Browser context lifecycle states exposed by administrator status."""
-
     STOPPED = "stopped"
     STARTING = "starting"
     RUNNING = "running"
@@ -219,16 +215,14 @@ def _peer_effective_uid(connection: socket.socket) -> int:
 
 
 class _PeerClosedConnection(Exception):
-    """Signal that the peer closed its connection between protocol messages."""
+    pass
 
 
 class _AutomaticRecoveryOperationError(ProtocolError):
-    """A typed operation failure that requests automatic browser recovery."""
+    pass
 
 
 class _VisibleInputState:
-    """Track whether an action crossed the driver's visible-input boundary."""
-
     def __init__(self) -> None:
         self.started = False
 
@@ -243,15 +237,11 @@ class _VisibleInputCall(TypedDict):
 
 @dataclass
 class _RequestProgress:
-    """Mutable execution facts reported across the scheduled request call."""
-
     takeover_epoch: int | None = None
 
 
 @dataclass
 class _JournalRequest:
-    """Sanitized timing and trace state for one process-local request."""
-
     context: EventContext
     operation: str
     accepted_at: float
@@ -262,8 +252,6 @@ class _JournalRequest:
 
 @dataclass
 class _DebugCollector:
-    """Bounded in-memory diagnostic projection for one opted-in request."""
-
     trace_id: uuid.UUID
     events: list[DebugEvent]
     truncated: bool = False
@@ -280,8 +268,6 @@ class _DebugCollector:
 
 @dataclass(frozen=True)
 class _WorkspaceActionTarget:
-    """One resolved existing tab targeted by a workspace action."""
-
     key: WorkspaceTabKey
     tab: DriverTab
 
@@ -300,8 +286,6 @@ def _duration_us(started: float, finished: float) -> int:
 
 @dataclass(frozen=True)
 class _RequestExecution:
-    """Scheduling resources owned and released by a new request task."""
-
     protocol_minor: int
     queue_deadline: Deadline | None
     accepted_takeover_epoch: int | None
@@ -311,8 +295,6 @@ class _RequestExecution:
 
 @dataclass(frozen=True)
 class _TerminalRequest:
-    """A request whose terminal result is known before task creation."""
-
     terminal: TerminalResult
     journal_request: _JournalRequest | None
 
@@ -322,16 +304,12 @@ _RequestStart = _RequestExecution | _TerminalRequest
 
 @dataclass(frozen=True)
 class _EncodedTerminal:
-    """A normalized terminal result with an optional causal trace."""
-
     terminal: TerminalResult
     frame: bytes
     debug: DebugTrace | None = None
 
 
 class _AsyncMessageReader:
-    """Adapt an asyncio byte stream to the protocol's streaming decoder."""
-
     def __init__(self, reader: asyncio.StreamReader) -> None:
         self._reader = reader
         self._decoder = FrameDecoder()
@@ -354,8 +332,6 @@ async def _send_message(
 
 
 class Broker:
-    """One private socket serving authenticated command connections."""
-
     def __init__(
         self,
         socket_path: Path,
@@ -420,15 +396,11 @@ class Broker:
         self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
         self._debug_collectors: dict[uuid.UUID, _DebugCollector] = {}
-        # Injectable so tests can inspect ref state through SnapshotState's
-        # explicit test seam instead of this private attribute.
         self._snapshots = SnapshotState() if snapshots is None else snapshots
         self._tabs = TabState(
             driver,
             workspace_limit=_MAX_WORKSPACE_TABS,
             on_tab_invalidated=self._snapshots.invalidate_tab,
-            # This internal test seam can pause the otherwise tiny assignment
-            # window without exposing broker internals through the protocol.
             before_ownership_assignment=before_tab_ownership_assignment,
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
@@ -590,7 +562,6 @@ class Broker:
         )
 
     async def _recover_browser(self, event_context: EventContext | None = None) -> None:
-        """Run the serialized recovery transition used by crash handling."""
 
         async def recover() -> None:
             await self._browser_requests_idle.wait()
@@ -792,8 +763,6 @@ class Broker:
                 await self._capture_retention_changed.wait()
                 continue
 
-            # Recheck wall time periodically so a forward clock change cannot
-            # leave an idle artifact on its old elapsed-time schedule.
             deadline = self._clock.time() + min(delay, 60)
             changed = asyncio.create_task(self._capture_retention_changed.wait())
             timer = asyncio.create_task(self._clock.sleep_until(deadline))
@@ -827,7 +796,6 @@ class Broker:
             or self._capture_operation != operation
         ):
             return
-        # Disarm before awaiting the driver. A concurrent request cannot capture twice.
         self._capture_operation = None
         self._capture_deadline = None
         store = self._capture_store

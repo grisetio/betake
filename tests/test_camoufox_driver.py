@@ -34,6 +34,7 @@ from live_web.protocol.errors import (
     IDENTITY_INCOMPATIBLE,
     PROFILE_IN_USE,
 )
+from live_web.tab_state import TabState
 
 
 class FakeFrame:
@@ -103,6 +104,18 @@ class FakePage:
 
     def all_calls(self) -> list[tuple[object, ...]]:
         return list(self.calls)
+
+
+class GatedTitlePage(FakePage):
+    def __init__(self, url: str, title: str) -> None:
+        super().__init__(url, title)
+        self.title_started = asyncio.Event()
+        self.title_release = asyncio.Event()
+
+    async def title(self) -> str:
+        self.title_started.set()
+        await self.title_release.wait()
+        return await super().title()
 
 
 class FakeContext:
@@ -1283,6 +1296,69 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(camoufox_driver.ProtocolError):
                 await driver.get_url("tab-2")
 
+    async def test_cancelled_explicit_creation_closes_the_created_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+            assert transport.context is not None
+            context = transport.context
+            started = asyncio.Event()
+            release = asyncio.Event()
+            created: list[FakePage] = []
+
+            async def delayed_new_page() -> FakePage:
+                page = FakePage("about:blank", "")
+                created.append(page)
+                context.pages.append(page)
+                assert context.page_handler is not None
+                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                started.set()
+                await release.wait()
+                return page
+
+            context.new_page = delayed_new_page  # type: ignore[method-assign]
+            creation = asyncio.create_task(driver.create_tab())
+            await started.wait()
+            creation.cancel()
+            release.set()
+
+            with self.assertRaises(asyncio.CancelledError):
+                await creation
+            self.assertTrue(created[0].closed)
+            self.assertEqual([], events)
+            with self.assertRaises(camoufox_driver.ProtocolError):
+                await driver.get_url("tab-1")
+
+    async def test_cancelled_explicit_description_closes_the_created_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+            assert transport.context is not None
+            context = transport.context
+            page = GatedTitlePage("about:blank", "")
+
+            async def gated_new_page() -> FakePage:
+                context.pages.append(page)
+                assert context.page_handler is not None
+                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                return page
+
+            context.new_page = gated_new_page  # type: ignore[method-assign]
+            creation = asyncio.create_task(driver.create_tab())
+            await page.title_started.wait()
+            creation.cancel()
+
+            with self.assertRaises(asyncio.CancelledError):
+                await creation
+            self.assertTrue(page.closed)
+            self.assertEqual([], events)
+            with self.assertRaises(camoufox_driver.ProtocolError):
+                await driver.get_url("tab-1")
+
     async def test_explicit_creation_registers_each_concurrent_page_once(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1358,6 +1434,41 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             created = await driver.create_tab()
             self.assertEqual("tab-4", created.tab_id)
             self.assertEqual(2, len(events))
+
+    async def test_popup_closed_while_title_is_read_is_not_recorded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            driver = self.driver(root, transport)
+            tabs = TabState(
+                driver,
+                workspace_limit=2,
+                on_tab_invalidated=lambda _owner, _tab: None,
+            )
+
+            async def opened(event: DriverPageOpened) -> None:
+                await tabs.page_opened(event)
+
+            driver.set_page_opened_handler(opened)
+            driver.set_page_closed_handler(tabs.begin_external_page_closed)
+            await driver.start()
+            await tabs.open()
+            opener = await tabs.create("workspace-1")
+            popup = GatedTitlePage("https://popup.test/", "Popup")
+            popup.opener_page = self._page_for(driver, opener.tab_id)
+
+            assert transport.context is not None
+            task = transport.context.page_handler(popup)  # type: ignore[operator]
+            self.assertIsInstance(task, asyncio.Task)
+            await popup.title_started.wait()
+            await popup.close()
+            popup.title_release.set()
+            await task
+
+            snapshots = await tabs.snapshots()
+            self.assertEqual(
+                (opener.tab_id,), tuple(item.tab.tab_id for item in snapshots)
+            )
 
     async def test_popup_event_reports_the_tracked_opener(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

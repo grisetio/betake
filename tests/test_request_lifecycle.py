@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import tempfile
@@ -7,16 +8,20 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Self
+from unittest import mock
 
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverRenderedText,
     DriverSnapshotDocument,
+    DriverTextChunk,
     VisibleInputMarker,
 )
 from live_web.protocol import encode_frame
+from live_web.protocol import framing as protocol_framing
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -328,6 +333,158 @@ class RequestLifecycleContractTests(unittest.TestCase):
             document["debug"]["events"],
         )
         self.assertNotIn("debug", document["result"])
+
+    def test_debug_replay_near_frame_limit_returns_typed_output_error(self) -> None:
+        driver = FakeDriver()
+        retained_target = object()
+        driver.page_snapshot = DriverPageSnapshot(
+            url="about:blank",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "x" * 2_000, target=retained_target, interactive=True
+                    ),
+                )
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="large-observation-replay",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as first:
+                    self.assertEqual("accepted", receive_message(first)["type"])
+                    initial = receive_message(first)
+
+                with (
+                    mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 1_000),
+                    open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id="large-observation-replay",
+                        operation="page.snapshot",
+                        arguments={},
+                        debug=True,
+                    ) as replay,
+                ):
+                    self.assertEqual("accepted", receive_message(replay)["type"])
+                    debugged = receive_message(replay)
+
+        self.assertEqual("succeeded", initial["status"])
+        self.assertEqual("failed", debugged["status"], debugged)
+        self.assertEqual("output_too_large", debugged["error"]["code"])
+        self.assertIn("debug", debugged)
+        self.assertEqual(
+            "output_too_large",
+            debugged["debug"]["events"][-1]["error_code"],
+        )
+        self.assertIsNone(driver.capture_calls[0][1])
+        self.assertEqual(1, len(driver.capture_calls))
+
+    def test_debug_replay_preserves_warnings_in_a_fitting_fallback(self) -> None:
+        driver = _CrashingTitleDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)) as running:
+                for index in range(7):
+                    with open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id=f"warning-tab-{index}",
+                        operation="tab.new",
+                        arguments={},
+                    ) as new_tab:
+                        self.assertEqual("accepted", receive_message(new_tab)["type"])
+                        self.assertEqual(
+                            "succeeded", receive_message(new_tab)["status"]
+                        )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page("tab-1"), running.loop
+                ).result(2)
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="warning-debug-replay",
+                    operation="page.get_title",
+                    arguments={},
+                ) as first:
+                    self.assertEqual("accepted", receive_message(first)["type"])
+                    initial = receive_message(first)
+
+                with (
+                    mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 700),
+                    open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id="warning-debug-replay",
+                        operation="page.get_title",
+                        arguments={},
+                        debug=True,
+                    ) as replay,
+                ):
+                    self.assertEqual("accepted", receive_message(replay)["type"])
+                    debugged = receive_message(replay)
+
+        self.assertEqual("failed", initial["status"])
+        self.assertEqual("failed", debugged["status"])
+        self.assertEqual("browser_crashed", debugged["error"]["code"])
+        self.assertEqual(initial["warnings"], debugged["warnings"])
+        self.assertTrue(debugged["debug"]["truncated"])
+        self.assertIn("debug", debugged)
+
+    def test_fresh_debug_observation_publishes_refs_only_after_fallback_fits(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        retained_target = object()
+        driver.page_snapshot = DriverPageSnapshot(
+            url="about:blank",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Save", target=retained_target, interactive=True
+                    ),
+                )
+            ),
+        )
+        driver.element_text[retained_target] = DriverRenderedText(
+            (DriverTextChunk("Save"),)
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                with (
+                    mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 400),
+                    open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id="fresh-debug-ref-fallback",
+                        operation="page.snapshot",
+                        arguments={},
+                        debug=True,
+                    ) as snapshot_request,
+                ):
+                    self.assertEqual(
+                        "accepted", receive_message(snapshot_request)["type"]
+                    )
+                    snapshot = receive_message(snapshot_request)
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="fresh-debug-ref-validity",
+                    operation="page.get_text",
+                    arguments={"ref": "@e1"},
+                ) as text_request:
+                    self.assertEqual("accepted", receive_message(text_request)["type"])
+                    text = receive_message(text_request)
+
+        self.assertEqual("succeeded", snapshot["status"])
+        self.assertTrue(snapshot["debug"]["truncated"])
+        self.assertEqual("Save", text["result"]["content"])
 
     def test_debug_presentation_does_not_change_request_replay(self) -> None:
         driver = FakeDriver()

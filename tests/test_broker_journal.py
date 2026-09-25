@@ -5,6 +5,7 @@ import itertools
 import json
 import shlex
 import tempfile
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -67,6 +68,25 @@ class _CrashOnceTitleDriver(FakeDriver):
             self.fail_next_title = False
             raise RuntimeError("private driver failure")
         return await super().get_title(tab_id)
+
+
+class _CloseEventDriver(FakeDriver):
+    async def close_tab(self, tab_id: str) -> None:
+        await super().close_tab(tab_id)
+        if self.page_closed_handler is not None:
+            self.page_closed_handler(tab_id)
+
+
+class _GatedCloseEventDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.close_gate = _DriverGate()
+
+    async def close_tab(self, tab_id: str) -> None:
+        await super().close_tab(tab_id)
+        if self.page_closed_handler is not None:
+            self.page_closed_handler(tab_id)
+        await self.close_gate.wait()
 
 
 class _UncertainClickDriver(FakeDriver):
@@ -367,6 +387,191 @@ class BrokerJournalContractTests(unittest.TestCase):
         ):
             self.assertNotIn(prohibited, visible)
             self.assertNotIn(prohibited.encode(), stored)
+
+    def test_external_owned_and_unowned_closes_are_journaled(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker) as running:
+                baseline = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "external-close-history-baseline",
+                    "admin.logs.list",
+                    {"full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in baseline)
+                unowned = asyncio.run_coroutine_threadsafe(
+                    driver.emit_page(None), running.loop
+                ).result(2)
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed(unowned.tab_id), running.loop
+                ).result(2)
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "external-close-history",
+                    "admin.logs.list",
+                    {"full": True},
+                )["result"]["records"]
+
+        event_types = {
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+        }
+        self.assertIn("ownership.unowned_tab_closed", event_types)
+        self.assertIn("ownership.tab_closed", event_types)
+        self.assertIn("ownership.tab_opened", event_types)
+
+    def test_broker_requested_close_is_journaled_once(self) -> None:
+        driver = _CloseEventDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                baseline = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "requested-close-history-baseline",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in baseline)
+                closed = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "requested-close-history-close",
+                    "admin.tab.close",
+                    {"tab_id": "tab-1"},
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "requested-close-history-after",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+
+        self.assertEqual("succeeded", closed["status"])
+        transitions = [
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+            and record["event_type"].startswith("ownership.tab_")
+        ]
+        self.assertEqual(1, transitions.count("ownership.tab_closed"))
+        self.assertEqual(1, transitions.count("ownership.tab_opened"))
+
+    def test_timed_out_requested_close_records_one_close_and_replacement(self) -> None:
+        driver = _GatedCloseEventDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                baseline = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "timed-out-close-history-baseline",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in baseline)
+                with open_command_request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    request_id="timed-out-close-history-close",
+                    operation="admin.tab.close",
+                    arguments={"tab_id": "tab-1", "timeout_ms": 1},
+                ) as close_request:
+                    self.assertEqual("accepted", receive_message(close_request)["type"])
+                    self.assertTrue(driver.close_gate.entered.wait(2))
+                    time.sleep(0.05)
+                    driver.close_gate.release()
+                    closed = receive_message(close_request)
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "timed-out-close-history-after",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+
+        transitions = [
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+            and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
+        ]
+        self.assertEqual("failed", closed["status"])
+        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual(1, transitions.count("ownership.tab_closed"))
+        self.assertEqual(1, transitions.count("ownership.tab_opened"))
+
+    def test_failed_requested_close_journals_only_the_physical_close(self) -> None:
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 2
+        driver.recover_failures = 1
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal_directory = root / "journal"
+            broker = self.broker(
+                root,
+                driver,
+                lambda: SQLiteJournal.open(journal_directory),
+            )
+            with RunningBroker(broker):
+                baseline = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-requested-close-history-baseline",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+                baseline_sequence = max(record["sequence"] for record in baseline)
+                closed = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-requested-close-history-close",
+                    "admin.tab.close",
+                    {"tab_id": "tab-1"},
+                )
+                history = self.request(
+                    root / "broker.sock",
+                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    "failed-requested-close-history-after",
+                    "admin.logs.list",
+                    {"workspace_id": "workspace-1", "full": True},
+                )["result"]["records"]
+
+        transitions = [
+            record["event_type"]
+            for record in history
+            if record["sequence"] > baseline_sequence
+            and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
+        ]
+        self.assertEqual("failed", closed["status"])
+        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual(["ownership.tab_closed"], transitions)
 
     def test_admin_close_records_last_tab_replacement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

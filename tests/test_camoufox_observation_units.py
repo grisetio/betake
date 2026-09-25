@@ -7,6 +7,21 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from unittest import mock
 
+
+class _FallbackPlaywrightTimeoutError(Exception):
+    pass
+
+
+_PlaywrightTimeoutError: type[BaseException]
+try:
+    from playwright._impl._errors import TimeoutError as _ImportedPlaywrightTimeoutError
+except ModuleNotFoundError:
+    _PlaywrightTimeoutError = _FallbackPlaywrightTimeoutError
+    _camoufox_playwright_available = False
+else:
+    _PlaywrightTimeoutError = _ImportedPlaywrightTimeoutError
+    _camoufox_playwright_available = True
+
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import (
@@ -71,9 +86,11 @@ class FakeLocator:
         element: FakeElement | None = None,
         *,
         located: Sequence[FakeLocator] = (),
+        timeout_error: type[BaseException] = TimeoutError,
     ) -> None:
         self.element = element
         self.located = tuple(located)
+        self.timeout_error = timeout_error
         self.timeouts: list[float | None] = []
 
     async def all(self) -> Sequence[FakeLocator]:
@@ -82,44 +99,64 @@ class FakeLocator:
     async def element_handle(self, *, timeout: float | None = None) -> FakeElement:
         self.timeouts.append(timeout)
         if self.element is None:
-            raise TimeoutError
+            raise self.timeout_error("locator timed out")
         return self.element
 
 
 class FakeScope:
-    def __init__(self) -> None:
+    def __init__(self, *, timeout_error: type[BaseException] = TimeoutError) -> None:
+        self.timeout_error = timeout_error
         self.refs: dict[str, FakeElement] = {}
         self.text_candidates: list[FakeElement] = []
         self.role_candidates: dict[str, list[FakeElement]] = {}
         self.label_candidates: list[FakeElement] = []
-        self.body_locator = FakeLocator()
+        self.body_locator = FakeLocator(timeout_error=timeout_error)
 
     def locator(self, selector: str) -> FakeLocator:
         if selector == "body":
             return self.body_locator
-        return FakeLocator(self.refs.get(selector.removeprefix("aria-ref=")))
+        return FakeLocator(
+            self.refs.get(selector.removeprefix("aria-ref=")),
+            timeout_error=self.timeout_error,
+        )
 
     def get_by_role(self, role: str, *, name: str | None = None) -> FakeLocator:
         return FakeLocator(
             located=[
-                FakeLocator(element) for element in self.role_candidates.get(role, [])
-            ]
+                FakeLocator(element, timeout_error=self.timeout_error)
+                for element in self.role_candidates.get(role, [])
+            ],
+            timeout_error=self.timeout_error,
         )
 
     def get_by_label(self, label: str) -> FakeLocator:
         return FakeLocator(
-            located=[FakeLocator(element) for element in self.label_candidates]
+            located=[
+                FakeLocator(element, timeout_error=self.timeout_error)
+                for element in self.label_candidates
+            ],
+            timeout_error=self.timeout_error,
         )
 
     def get_by_text(self, text: object) -> FakeLocator:
         return FakeLocator(
-            located=[FakeLocator(element) for element in self.text_candidates]
+            located=[
+                FakeLocator(element, timeout_error=self.timeout_error)
+                for element in self.text_candidates
+            ],
+            timeout_error=self.timeout_error,
         )
 
 
 class FakePage(FakeScope):
-    def __init__(self, snapshot: str, *, url: str = "https://example.test/") -> None:
-        super().__init__()
+    def __init__(
+        self,
+        snapshot: str,
+        *,
+        url: str = "https://example.test/",
+        timeout_error: type[BaseException] = TimeoutError,
+    ) -> None:
+        super().__init__(timeout_error=timeout_error)
         self.snapshot = snapshot
         self.url = url
         self.closed = False
@@ -399,6 +436,68 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         matches = await driver.find(tab_id, "role", "button")
         self.assertEqual(1, len(matches))
         self.assertIs(target, matches[0].target.element)
+
+    async def test_builtin_locator_timeout_keeps_missing_exact_target_observed_only(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - button "Save" [ref=missing]')
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        node = observed.document.parts[0]
+        self.assertIsInstance(node, ObservationNode)
+        self.assertIsNone(node.target)
+
+    @unittest.skipUnless(
+        _camoufox_playwright_available, "the pinned Playwright extra is not installed"
+    )
+    async def test_pinned_locator_timeout_keeps_missing_exact_target_observed_only(
+        self,
+    ) -> None:
+        page = FakePage(
+            '- document:\n  - button "Save" [ref=missing]',
+            timeout_error=_PlaywrightTimeoutError,
+        )
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        node = observed.document.parts[0]
+        self.assertIsInstance(node, ObservationNode)
+        self.assertIsNone(node.target)
+
+    async def test_builtin_locator_timeout_omits_unresolved_find_candidate(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - button "Save" [ref=save]')
+        retained = FakeElement()
+        page.refs["save"] = retained
+        page.role_candidates["button"] = [None]  # type: ignore[list-item]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "button")
+
+        self.assertEqual(("button", "Save"), (matches[0].role, matches[0].name))
+        self.assertIsNone(matches[0].target)
+
+    @unittest.skipUnless(
+        _camoufox_playwright_available, "the pinned Playwright extra is not installed"
+    )
+    async def test_pinned_locator_timeout_omits_unresolved_find_candidate(self) -> None:
+        page = FakePage(
+            '- document:\n  - button "Save" [ref=save]',
+            timeout_error=_PlaywrightTimeoutError,
+        )
+        retained = FakeElement()
+        page.refs["save"] = retained
+        page.role_candidates["button"] = [None]  # type: ignore[list-item]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "button")
+
+        self.assertEqual(("button", "Save"), (matches[0].role, matches[0].name))
+        self.assertIsNone(matches[0].target)
 
     async def test_capture_keeps_missing_frame_refs_unavailable(self) -> None:
         page = FakePage(

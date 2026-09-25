@@ -399,6 +399,7 @@ class Broker:
         self._journal_failed = False
         self._journal_failure_task: asyncio.Task[None] | None = None
         self._shutdown_requested = asyncio.Event()
+        self._closing = False
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
@@ -420,7 +421,9 @@ class Broker:
         self._browser_requests_idle = asyncio.Event()
         self._browser_requests_idle.set()
         self._active_browser_requests = 0
-        self._page_close_tasks: set[asyncio.Task[None]] = set()
+        self._page_close_tasks: set[asyncio.Task[TabCloseResult | None]] = set()
+        self._page_close_failures: list[BaseException] = []
+        self._page_close_drain: asyncio.Task[BaseException | None] | None = None
         self._browser_generation = 0
         self._browser_state = BrowserState.STOPPED
         self._recovery_attempted = False
@@ -438,10 +441,40 @@ class Broker:
         self._observations.invalidate_tab_id(tab_id)
 
     def _page_closed(self, tab_id: str) -> None:
+        if (
+            self._closing
+            or self._browser_state
+            not in {
+                BrowserState.STARTING,
+                BrowserState.RUNNING,
+                BrowserState.RECOVERING,
+            }
+            or self._tabs.page_close_is_expected(tab_id)
+        ):
+            return
+        task = self._tabs.begin_external_page_closed(tab_id)
+        if task is None:
+            return
         self._observations.invalidate_tab_id(tab_id)
-        task = asyncio.create_task(self._tabs.external_page_closed(tab_id))
         self._page_close_tasks.add(task)
-        task.add_done_callback(self._page_close_tasks.discard)
+        task.add_done_callback(self._page_close_task_done)
+
+    def _page_close_task_done(self, task: asyncio.Task[TabCloseResult | None]) -> None:
+        if task not in self._page_close_tasks:
+            return
+        self._page_close_tasks.discard(task)
+        try:
+            closed = task.result()
+        except asyncio.CancelledError:
+            return
+        except BaseException as error:  # noqa: BLE001
+            self._page_close_failures.append(error)
+            return
+        if closed is None:
+            return
+        self._record_tab_close_transitions(None, closed)
+        if closed.replacement_error is not None:
+            self._page_close_failures.append(closed.replacement_error)
 
     async def _seed_workspace_tabs(
         self, event_context: EventContext | None = None
@@ -523,10 +556,55 @@ class Broker:
     def _clear_browser_tab_state(self) -> None:
         self._observations.invalidate_all()
         self._takeover_tabs_requiring_observation.clear()
+        self._page_close_failures.clear()
+
+    def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:
+        if self._page_close_drain is task:
+            self._page_close_drain = None
+
+    def _page_close_drain_task(self) -> asyncio.Task[BaseException | None]:
+        task = self._page_close_drain
+        if task is None:
+            task = asyncio.create_task(self._drain_page_close_tasks_impl())
+            self._page_close_drain = task
+            task.add_done_callback(self._page_close_drain_done)
+        return task
+
+    async def _drain_page_close_tasks(self) -> BaseException | None:
+        drain_task = self._page_close_drain_task()
+        try:
+            return await asyncio.shield(drain_task)
+        except asyncio.CancelledError:
+            try:
+                await asyncio.shield(drain_task)
+            finally:
+                raise
+
+    async def _drain_page_close_tasks_impl(self) -> BaseException | None:
+        failures: list[BaseException] = []
+        while self._page_close_tasks:
+            tasks = tuple(self._page_close_tasks)
+            await asyncio.gather(*tasks, return_exceptions=True)
+            for task in tasks:
+                self._page_close_task_done(task)
+            failures.extend(
+                error
+                for error in self._page_close_failures
+                if not isinstance(error, asyncio.CancelledError)
+            )
+            self._page_close_failures.clear()
+        failures.extend(
+            error
+            for error in self._page_close_failures
+            if not isinstance(error, asyncio.CancelledError)
+        )
+        self._page_close_failures.clear()
+        return failures[0] if failures else None
 
     async def _cleanup_failed_browser_transition(
         self, *, context_known_open: bool
     ) -> None:
+        await self._drain_page_close_tasks()
         self._clear_browser_tab_state()
         try:
             await self._tabs.clear()
@@ -542,6 +620,9 @@ class Broker:
                 context_known_open = True
                 await self._tabs.open()
                 await self._seed_workspace_tabs(event_context)
+                page_close_error = await self._drain_page_close_tasks()
+                if page_close_error is not None:
+                    raise page_close_error
                 self._recovery_attempted = False
             except BaseException:
                 await self._cleanup_failed_browser_transition(
@@ -563,9 +644,12 @@ class Broker:
     async def _stop_browser(self, event_context: EventContext | None) -> None:
         async def stop() -> None:
             await self._browser_requests_idle.wait()
+            page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
             await self._tabs.clear()
             await self._driver.stop()
+            if page_close_error is not None:
+                raise page_close_error
 
         await self._transition_browser(
             allowed_states=frozenset({BrowserState.RUNNING}),
@@ -582,10 +666,18 @@ class Broker:
             ),
         )
 
-    async def _recover_browser(self, event_context: EventContext | None = None) -> None:
+    async def _recover_browser(
+        self,
+        event_context: EventContext | None = None,
+        *,
+        propagate_page_close_error: bool = True,
+    ) -> None:
+        page_close_error: BaseException | None = None
 
         async def recover() -> None:
+            nonlocal page_close_error
             await self._browser_requests_idle.wait()
+            page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
             await self._tabs.clear()
             context_known_open = False
@@ -594,6 +686,9 @@ class Broker:
                 context_known_open = True
                 await self._tabs.open()
                 await self._seed_workspace_tabs(event_context)
+                replacement_error = await self._drain_page_close_tasks()
+                if replacement_error is not None:
+                    raise replacement_error
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -610,6 +705,8 @@ class Broker:
             completed_phase=BrowserPhase.RECOVERED,
             failure_from=StateValue.RECOVERING,
         )
+        if propagate_page_close_error and page_close_error is not None:
+            raise page_close_error
 
     async def _attempt_automatic_recovery(
         self,
@@ -633,7 +730,7 @@ class Broker:
             previous_state=StateValue.RUNNING,
         )
         try:
-            await self._recover_browser(event_context)
+            await self._recover_browser(event_context, propagate_page_close_error=False)
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
@@ -650,6 +747,7 @@ class Broker:
     async def start(self) -> None:
         if self._server is not None:
             raise RuntimeError("broker is already started")
+        self._closing = False
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.socket_path.exists():
             raise FileExistsError(self.socket_path)
@@ -689,27 +787,54 @@ class Broker:
                 journal.close()
             raise
 
+    async def _await_cleanup(
+        self, awaitable: Awaitable[_ScopedResult]
+    ) -> tuple[_ScopedResult, bool]:
+        task = asyncio.ensure_future(awaitable)
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        return task.result(), cancelled
+
     async def close(self) -> None:
         if self._server is None:
             return
+        cancelled = False
+        self._closing = True
         self._stop_capture(CapturePhase.STOPPED)
         retention_task = self._capture_retention_task
         self._capture_retention_task = None
         if retention_task is not None:
             retention_task.cancel()
-            await asyncio.gather(retention_task, return_exceptions=True)
-        self._server.close()
-        await self._server.wait_closed()
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(retention_task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        server = self._server
+        server.close()
+        _, was_cancelled = await self._await_cleanup(server.wait_closed())
+        cancelled = cancelled or was_cancelled
         self._server = None
         active_requests = tuple(
             task for task in self._requests.values() if not task.done()
         )
         if active_requests:
-            await asyncio.gather(*active_requests, return_exceptions=True)
-        if self._page_close_tasks:
-            await asyncio.gather(*self._page_close_tasks, return_exceptions=True)
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(*active_requests, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        page_close_error, was_cancelled = await self._await_cleanup(
+            self._page_close_drain_task()
+        )
+        cancelled = cancelled or was_cancelled
         if self._journal_failure_task is not None:
-            await asyncio.gather(self._journal_failure_task, return_exceptions=True)
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(self._journal_failure_task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
             self._journal_failure_task = None
         journal = self._journal
         self._journal = None
@@ -734,6 +859,10 @@ class Broker:
                 self.socket_path.unlink()
         self._socket_identity = None
         self._capture_store = None
+        if cancelled:
+            raise asyncio.CancelledError
+        if page_close_error is not None:
+            raise page_close_error
 
     def _capture_event(
         self, operation: str, phase: CapturePhase, artifact_id: str | None = None
@@ -871,6 +1000,7 @@ class Broker:
         async with self._browser_lifecycle_lock:
             if self._browser_state is BrowserState.STOPPED:
                 return
+            await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
             try:
                 await self._tabs.clear()
@@ -1703,14 +1833,7 @@ class Broker:
         collector = None if trace_id is None else self._debug_collectors.get(trace_id)
         if collector is None:
             return None
-        events = tuple(collector.events)
-        truncated = collector.truncated
-        terminal_event = self._terminal_debug_event(terminal)
-        if len(events) == MAX_DEBUG_EVENTS:
-            truncated = True
-        else:
-            events += (terminal_event,)
-        return DebugTrace(str(collector.trace_id), events, truncated)
+        return self._debug_trace_for_terminal(collector.trace(), terminal)
 
     @staticmethod
     def _debug_terminal(terminal: TerminalResult, debug: DebugTrace) -> TerminalResult:
@@ -1721,6 +1844,23 @@ class Broker:
             warnings=terminal.warnings,
             debug=debug,
         )
+
+    def _minimal_debug_trace(
+        self, trace_id: str, terminal: TerminalResult
+    ) -> DebugTrace:
+        return DebugTrace(
+            trace_id,
+            (self._terminal_debug_event(terminal),),
+            truncated=True,
+        )
+
+    def _encode_debug_terminal(
+        self, terminal: TerminalResult, debug: DebugTrace
+    ) -> bytes | None:
+        try:
+            return encode_frame(self._debug_terminal(terminal, debug).to_message())
+        except FrameTooLargeError:
+            return None
 
     def _attach_debug_trace(
         self,
@@ -1733,10 +1873,15 @@ class Broker:
         )
         if collector is None:
             return prepared
+        debug = (
+            prepared.debug
+            if prepared.debug is not None
+            else self._debug_trace_for_terminal(collector.trace(), prepared.terminal)
+        )
         return _EncodedTerminal(
             prepared.terminal,
             prepared.frame,
-            collector.trace(),
+            debug,
             prepared.debug_frame,
         )
 
@@ -1751,6 +1896,35 @@ class Broker:
             ] = "succeeded" if terminal.terminal.succeeded else "failed"
         return terminal
 
+    def _debug_trace_for_terminal(
+        self, trace: DebugTrace, terminal: TerminalResult
+    ) -> DebugTrace:
+        events = list(trace.events)
+        terminal_event = self._terminal_debug_event(terminal)
+        for index in range(len(events) - 1, -1, -1):
+            event = events[index]
+            if (
+                event.type is DebugEventType.REQUEST
+                and event.phase is DebugPhase.TERMINAL
+            ):
+                events[index] = terminal_event
+                return DebugTrace(
+                    trace.trace_id,
+                    tuple(events),
+                    truncated=trace.truncated,
+                )
+        if len(events) >= MAX_DEBUG_EVENTS:
+            return DebugTrace(
+                trace.trace_id,
+                tuple(events[: MAX_DEBUG_EVENTS - 1]) + (terminal_event,),
+                truncated=True,
+            )
+        return DebugTrace(
+            trace.trace_id,
+            tuple(events) + (terminal_event,),
+            truncated=trace.truncated,
+        )
+
     async def _send_terminal(
         self,
         writer: asyncio.StreamWriter,
@@ -1760,24 +1934,53 @@ class Broker:
     ) -> None:
         frame = recorded.frame
         if include_debug and recorded.debug is not None:
-            if recorded.debug_frame is not None:
-                frame = recorded.debug_frame
-            else:
-                terminal = self._debug_terminal(recorded.terminal, recorded.debug)
+            debug_trace = self._debug_trace_for_terminal(
+                recorded.debug, recorded.terminal
+            )
+            terminal = self._debug_terminal(recorded.terminal, debug_trace)
+            try:
+                frame = encode_frame(terminal.to_message())
+            except FrameTooLargeError:
+                minimal_trace = DebugTrace(
+                    recorded.debug.trace_id,
+                    (self._terminal_debug_event(recorded.terminal),),
+                    truncated=True,
+                )
+                minimal = self._debug_terminal(recorded.terminal, minimal_trace)
                 try:
-                    frame = encode_frame(terminal.to_message())
+                    frame = encode_frame(minimal.to_message())
                 except FrameTooLargeError:
-                    minimal = TerminalResult(
+                    output_error = TerminalResult(
                         terminal.request_id,
-                        result=terminal.result,
-                        error=terminal.error,
-                        warnings=terminal.warnings,
-                        debug=DebugTrace(recorded.debug.trace_id, (), truncated=True),
+                        error=ProtocolError(
+                            OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL
+                        ),
+                        warnings=recorded.terminal.warnings,
+                    )
+                    output_debug = self._debug_terminal(
+                        output_error,
+                        DebugTrace(
+                            recorded.debug.trace_id,
+                            (self._terminal_debug_event(output_error),),
+                            truncated=True,
+                        ),
                     )
                     try:
-                        frame = encode_frame(minimal.to_message())
+                        frame = encode_frame(output_debug.to_message())
                     except FrameTooLargeError:
-                        pass
+                        frame = encode_frame(
+                            self._debug_terminal(
+                                TerminalResult(
+                                    terminal.request_id,
+                                    error=output_error.error,
+                                ),
+                                DebugTrace(
+                                    recorded.debug.trace_id,
+                                    (self._terminal_debug_event(output_error),),
+                                    truncated=True,
+                                ),
+                            ).to_message()
+                        )
         writer.write(frame)
         await writer.drain()
 
@@ -2046,13 +2249,17 @@ class Broker:
                         journal_request, terminal.terminal
                     )
                     if preview is not None:
-                        try:
-                            debug_frame = encode_frame(
-                                self._debug_terminal(
-                                    terminal.terminal, preview
-                                ).to_message()
+                        debug_frame = self._encode_debug_terminal(
+                            terminal.terminal, preview
+                        )
+                        if debug_frame is None:
+                            minimal = self._minimal_debug_trace(
+                                preview.trace_id, terminal.terminal
                             )
-                        except FrameTooLargeError:
+                            debug_frame = self._encode_debug_terminal(
+                                terminal.terminal, minimal
+                            )
+                        if debug_frame is None:
                             operation_error = ProtocolError(
                                 OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL
                             )
@@ -2065,14 +2272,38 @@ class Broker:
                             self._record_warning(
                                 WarningKind.OUTPUT_BOUND, event_context
                             )
-                            terminal = self._normalize_terminal(
-                                credential,
-                                TerminalResult(
+                            output_terminal = TerminalResult(
+                                request.request_id,
+                                error=operation_error,
+                                warnings=terminal.terminal.warnings,
+                            )
+                            output_debug = self._minimal_debug_trace(
+                                preview.trace_id, output_terminal
+                            )
+                            debug_frame = self._encode_debug_terminal(
+                                output_terminal, output_debug
+                            )
+                            if debug_frame is None and output_terminal.warnings:
+                                self._requeue_warnings(
+                                    cast(
+                                        "WorkspaceCredential", credential
+                                    ).workspace_id,
+                                    output_terminal.warnings,
+                                )
+                                output_terminal = TerminalResult(
                                     request.request_id,
                                     error=operation_error,
-                                    warnings=terminal.terminal.warnings,
-                                ),
-                                journal_request=journal_request,
+                                )
+                                debug_frame = self._encode_debug_terminal(
+                                    output_terminal, output_debug
+                                )
+                            no_debug_frame = encode_frame(output_terminal.to_message())
+                            assert debug_frame is not None
+                            terminal = _EncodedTerminal(
+                                output_terminal,
+                                no_debug_frame,
+                                output_debug,
+                                debug_frame,
                             )
                             await self._capture_failure(
                                 credential,
@@ -3123,8 +3354,10 @@ class Broker:
             closed = await self._tabs.close_workspace_tab(
                 workspace_id,
                 workspace_action_target.key.tab_id,
+                on_closed=lambda result: self._record_tab_close_transitions(
+                    event_context, result
+                ),
             )
-            self._record_tab_close_transitions(event_context, closed)
             return {
                 "closed_tab_id": closed.tab_id,
                 "current_tab_id": closed.current_tab_id,
@@ -3207,8 +3440,12 @@ class Broker:
             return {"tab_id": tab_id, "ownership": "unowned"}
         if operation == "admin.tab.close":
             tab_id = cast("str", arguments["tab_id"])
-            closed = await self._tabs.close_admin_tab(tab_id)
-            self._record_tab_close_transitions(event_context, closed)
+            closed = await self._tabs.close_admin_tab(
+                tab_id,
+                on_closed=lambda result: self._record_tab_close_transitions(
+                    event_context, result
+                ),
+            )
             return {"tab_id": closed.tab_id}
         if operation == "admin.login":
             self._begin_takeover(event_context)

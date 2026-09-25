@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import threading
+import time
 import unittest
 from collections.abc import Mapping
+from concurrent.futures import CancelledError
 from pathlib import Path
 from typing import cast
 
@@ -14,12 +16,14 @@ from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    DriverTab,
     VisibleInputMarker,
 )
 from live_web.observation import ObservationEngine
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
+    _DriverGate,
     open_command_request,
     receive_message,
 )
@@ -38,6 +42,67 @@ class _CrashingObservationDriver(FakeDriver):
             self.crashed.set()
             raise RuntimeError("fake browser crashed")
         return self.title
+
+
+class _CloseEventDriver(FakeDriver):
+    async def close_tab(self, tab_id: str) -> None:
+        await super().close_tab(tab_id)
+        if self.page_closed_handler is not None:
+            self.page_closed_handler(tab_id)
+
+
+class _CloseSeededTabDuringStartingDriver(FakeDriver):
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = await super().create_tab(url)
+        if self.create_tab_calls == 2:
+            await self.emit_page_closed("tab-1")
+        return tab
+
+
+class _CloseSeededTabDuringRecoveryDriver(FakeDriver):
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = await super().create_tab(url)
+        if self.recover_calls and self.create_tab_calls == 4:
+            await self.emit_page_closed("tab-3")
+        return tab
+
+
+class _CloseCreatedTabDriver(FakeDriver):
+    def __init__(self, close_on_calls: set[int]) -> None:
+        super().__init__()
+        self.close_on_calls = close_on_calls
+
+    async def create_tab(self, url: str | None = None) -> DriverTab:
+        tab = await super().create_tab(url)
+        if self.create_tab_calls in self.close_on_calls:
+            await self.emit_page_closed(tab.tab_id)
+        return tab
+
+
+class _GatedDispositionDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.disposition_gate = _DriverGate()
+
+    async def dispose_workspace_tabs(
+        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
+    ) -> None:
+        await super().dispose_workspace_tabs(workspace_id, tab_ids, disposition)
+        for tab_id in tab_ids:
+            self.tabs.pop(tab_id, None)
+        await self.disposition_gate.wait()
+
+
+class _GatedCloseDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.close_gate = _DriverGate()
+
+    async def close_tab(self, tab_id: str) -> None:
+        await super().close_tab(tab_id)
+        if self.page_closed_handler is not None:
+            self.page_closed_handler(tab_id)
+        await self.close_gate.wait()
 
 
 class _CrashingActionDriver(FakeDriver):
@@ -151,6 +216,55 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([], driver.start_calls)
         self.assertEqual([], driver.get_url_calls)
         self.assertEqual({}, driver.tabs)
+
+    def test_start_retries_a_tab_closed_before_ownership_assignment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CloseCreatedTabDriver({1})
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                started = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-retries-closed-created-tab",
+                )
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-start-retry",
+                )
+
+        self.assertEqual("succeeded", started["status"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+
+    def test_recovery_retries_a_tab_closed_before_ownership_assignment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CloseCreatedTabDriver({2})
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-retry",
+                )
+                recovering = asyncio.run_coroutine_threadsafe(
+                    running.broker._recover_browser(), running.loop
+                )
+                recovering.result(2)
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-recovery-retry",
+                )
+
+        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-3"}, set(driver.tabs))
 
     def test_administrator_start_launches_and_seeds_each_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1107,6 +1221,646 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", failed_result["browser_state"])
         self.assertEqual([None, None], driver.recover_calls)
         self.assertEqual([], driver.stop_calls)
+
+    def test_external_page_close_during_starting_replaces_the_closed_tab(self) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CloseSeededTabDuringStartingDriver()
+            with RunningBroker(
+                self.broker(root, driver, credentials=credentials),
+                start_browser=False,
+            ):
+                started = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-with-external-close",
+                )
+                first_tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="first-tabs-after-start-close",
+                )
+                second_tabs = self.request(
+                    root,
+                    second_credential,
+                    "tab.list",
+                    request_id="second-tabs-after-start-close",
+                )
+
+        self.assertEqual("succeeded", started["status"])
+        self.assertEqual(
+            ["tab-3"], [tab["tab_id"] for tab in first_tabs["result"]["tabs"]]
+        )
+        self.assertEqual(
+            ["tab-2"], [tab["tab_id"] for tab in second_tabs["result"]["tabs"]]
+        )
+        self.assertEqual({"tab-2", "tab-3"}, set(driver.tabs))
+
+    def test_timed_out_owned_creation_preserves_timeout_behavior(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-timed-out-owned-creation",
+                )
+                creation_gate = driver.block_create_tab()
+                with open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="timed-out-owned-creation",
+                    operation="tab.new",
+                    arguments={"timeout_ms": 1},
+                ) as creation:
+                    self.assertEqual("accepted", receive_message(creation)["type"])
+                    self.assertTrue(creation_gate.entered.wait(2))
+                    time.sleep(0.05)
+                    creation_gate.release()
+                    timed_out = receive_message(creation)
+
+        self.assertEqual("failed", timed_out["status"])
+        self.assertEqual("unknown_outcome", timed_out["error"]["code"])
+        self.assertEqual({"tab-1"}, set(driver.tabs))
+
+    def test_timed_out_workspace_disposition_reconciles_after_physical_close(
+        self,
+    ) -> None:
+        driver = _GatedDispositionDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-workspace-close-timeout",
+                )
+                with open_command_request(
+                    root / "broker.sock",
+                    self.administrator_credential,
+                    request_id="timed-out-workspace-close",
+                    operation="admin.workspace.close",
+                    arguments={
+                        "workspace_id": "workspace-1",
+                        "tabs": "close",
+                        "timeout_ms": 1,
+                    },
+                ) as close_request:
+                    self.assertEqual("accepted", receive_message(close_request)["type"])
+                    self.assertTrue(driver.disposition_gate.entered.wait(2))
+                    time.sleep(0.05)
+                    driver.disposition_gate.release()
+                    closed = receive_message(close_request)
+                tab_list = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.tab.list",
+                    request_id="tabs-after-timed-out-workspace-close",
+                )
+                workspace_list = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.workspace.list",
+                    request_id="workspaces-after-timed-out-workspace-close",
+                )
+                self.assertEqual("succeeded", workspace_list["status"])
+
+        self.assertEqual("failed", closed["status"])
+        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual([], tab_list["result"]["tabs"])
+        self.assertEqual(
+            ["workspace-1"],
+            [item["workspace_id"] for item in workspace_list["result"]["workspaces"]],
+        )
+        self.assertEqual({}, driver.tabs)
+
+    def test_timed_out_stop_does_not_cancel_external_replacement(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-timed-out-stop",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                with open_command_request(
+                    root / "broker.sock",
+                    self.administrator_credential,
+                    request_id="timed-out-stop",
+                    operation="admin.browser.stop",
+                    arguments={"timeout_ms": 1},
+                ) as stop_request:
+                    self.assertEqual("accepted", receive_message(stop_request)["type"])
+                    time.sleep(0.05)
+                    self.assertEqual([], driver.stop_calls)
+                    replacement_gate.release()
+                    stopped = receive_message(stop_request)
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-timed-out-stop",
+                )
+
+        self.assertEqual("failed", stopped["status"])
+        self.assertEqual("unknown_outcome", stopped["error"]["code"])
+        self.assertEqual("failed", status["result"]["browser_state"])
+        self.assertEqual([], driver.stop_calls)
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+
+    def test_cancelled_broker_close_drains_external_replacement_without_stopping_browser(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            running = RunningBroker(self.broker(root, driver), start_browser=False)
+            running.__enter__()
+            try:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-cancelled-broker-close",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                closing = asyncio.run_coroutine_threadsafe(
+                    running.broker.close(), running.loop
+                )
+
+                async def wait_for_close_drain() -> None:
+                    while running.broker._server is not None:
+                        await asyncio.sleep(0)
+
+                asyncio.run_coroutine_threadsafe(
+                    wait_for_close_drain(), running.loop
+                ).result(2)
+                self.assertTrue(closing.cancel())
+                replacement_gate.release()
+                with self.assertRaises(CancelledError):
+                    closing.result(2)
+
+                async def wait_for_close_cleanup() -> None:
+                    while (
+                        running.broker._server is not None
+                        or running.broker._journal is not None
+                        or running.broker._page_close_tasks
+                    ):
+                        await asyncio.sleep(0)
+                    await asyncio.sleep(0)
+
+                asyncio.run_coroutine_threadsafe(
+                    wait_for_close_cleanup(), running.loop
+                ).result(2)
+            finally:
+                running.loop.call_soon_threadsafe(running.loop.stop)
+                running.thread.join(5)
+                running.loop.close()
+
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual([], driver.stop_calls)
+
+    def test_recovery_surfaces_close_failure_without_leaving_recovered_context_failed(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 2
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-close-failure",
+                )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                recovering = asyncio.run_coroutine_threadsafe(
+                    running.broker._recover_browser(), running.loop
+                )
+                with self.assertRaisesRegex(RuntimeError, "fake tab creation failed"):
+                    recovering.result(2)
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-recovery-close-failure",
+                )
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-recovery-close-failure",
+                )
+
+        self.assertEqual("running", status["result"]["browser_state"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+
+    def test_requested_close_timeout_reconciles_after_physical_close(self) -> None:
+        driver = _GatedCloseDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-requested-close-timeout",
+                )
+                with open_command_request(
+                    root / "broker.sock",
+                    self.administrator_credential,
+                    request_id="requested-close-timeout",
+                    operation="admin.tab.close",
+                    arguments={"tab_id": "tab-1", "timeout_ms": 1},
+                ) as close_request:
+                    self.assertEqual("accepted", receive_message(close_request)["type"])
+                    self.assertTrue(driver.close_called.wait(2))
+                    self.assertTrue(driver.close_gate.entered.wait(2))
+                    time.sleep(0.05)
+                    driver.close_gate.release()
+                    closed = receive_message(close_request)
+                tabs = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.tab.list",
+                    request_id="tabs-after-requested-close-timeout",
+                )
+
+        self.assertEqual("failed", closed["status"])
+        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+
+    def test_external_page_close_during_recovery_replaces_the_closed_tab(self) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = _CloseSeededTabDuringRecoveryDriver()
+            with RunningBroker(
+                self.broker(root, driver, credentials=credentials),
+                start_browser=False,
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-close",
+                )
+                recovering = asyncio.run_coroutine_threadsafe(
+                    running.broker._recover_browser(), running.loop
+                )
+                recovering.result(2)
+                first_tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="first-tabs-after-recovery-close",
+                )
+                second_tabs = self.request(
+                    root,
+                    second_credential,
+                    "tab.list",
+                    request_id="second-tabs-after-recovery-close",
+                )
+
+        self.assertEqual(
+            ["tab-5"], [tab["tab_id"] for tab in first_tabs["result"]["tabs"]]
+        )
+        self.assertEqual(
+            ["tab-4"], [tab["tab_id"] for tab in second_tabs["result"]["tabs"]]
+        )
+        self.assertEqual({"tab-4", "tab-5"}, set(driver.tabs))
+
+    def test_broker_requested_close_does_not_duplicate_ref_invalidation(self) -> None:
+        driver = _CloseEventDriver()
+        observations = ObservationEngine(driver)
+        driver.page_snapshot = DriverPageSnapshot(
+            "about:blank",
+            DriverSnapshotDocument(
+                (DriverAccessibilityNode("button", "Save", target=object()),)
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver, observations=observations),
+                start_browser=False,
+            ):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-requested-close",
+                )
+                self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.snapshot",
+                    request_id="snapshot-before-requested-close",
+                )
+                closed = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.tab.close",
+                    request_id="requested-close",
+                    arguments={"tab_id": "tab-1"},
+                )
+
+        self.assertEqual("succeeded", closed["status"])
+        self.assertEqual(1, observations.generation("workspace-1", "tab-1"))
+
+    def test_external_page_close_and_resolve_create_one_replacement(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-resolve-race",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                with open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="resolve-during-external-close",
+                    operation="page.get_url",
+                    arguments={},
+                ) as connection:
+                    self.assertEqual("accepted", receive_message(connection)["type"])
+                    replacement_gate.release()
+                    result = receive_message(connection)
+
+        self.assertEqual("succeeded", result["status"])
+        self.assertEqual("about:blank", result["result"]["url"])
+        self.assertEqual(2, driver.create_tab_calls)
+
+    def test_stop_waits_for_external_replacement_before_resetting_tabs(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-stop-close-race",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                with open_command_request(
+                    root / "broker.sock",
+                    self.administrator_credential,
+                    request_id="stop-during-external-replacement",
+                    operation="admin.browser.stop",
+                    arguments={},
+                ) as stop_request:
+                    self.assertEqual("accepted", receive_message(stop_request)["type"])
+                    self.assertEqual([], driver.stop_calls)
+                    replacement_gate.release()
+                    stopped = receive_message(stop_request)
+                driver.create_tab_gate = None
+                started = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="restart-after-stop-close-race",
+                )
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-stop-close-race",
+                )
+
+        self.assertEqual("succeeded", stopped["status"])
+        self.assertEqual("succeeded", started["status"])
+        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-3"}, set(driver.tabs))
+
+    def test_recovery_waits_for_external_replacement_before_resetting_tabs(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-recovery-close-race",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                recovering = asyncio.run_coroutine_threadsafe(
+                    running.broker._recover_browser(), running.loop
+                )
+                self.assertEqual([], driver.recover_calls)
+                replacement_gate.release()
+                driver.create_tab_gate = None
+                recovering.result(2)
+                tabs = self.request(
+                    root,
+                    self.workspace_credential,
+                    "tab.list",
+                    request_id="tabs-after-recovery-close-race",
+                )
+
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual({"tab-3"}, set(driver.tabs))
+
+    def test_stop_surfaces_external_replacement_failure(self) -> None:
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 2
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-stop-replacement-failure",
+                )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                stopped = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="stop-replacement-failure",
+                )
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-stop-replacement-failure",
+                )
+
+        self.assertEqual("failed", stopped["status"])
+        self.assertEqual("unknown_outcome", stopped["error"]["code"])
+        self.assertEqual("failed", status["result"]["browser_state"])
+        self.assertEqual([None], driver.stop_calls)
+
+    def test_external_replacement_failure_is_scoped_to_the_owning_workspace(
+        self,
+    ) -> None:
+        second_credential = "browser-lifecycle-second-workspace"
+        credentials = (
+            WorkspaceCredential.create(
+                principal="workspace-principal",
+                workspace_id="workspace-1",
+                credential=self.workspace_credential,
+            ),
+            WorkspaceCredential.create(
+                principal="second-workspace-principal",
+                workspace_id="workspace-2",
+                credential=second_credential,
+            ),
+        )
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 3
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver, credentials=credentials),
+                start_browser=False,
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-scoped-replacement-failure",
+                )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                failed = self.request(
+                    root,
+                    second_credential,
+                    "page.get_url",
+                    request_id="page-get-url-other-workspace",
+                    arguments={"tab_id": "tab-1"},
+                )
+                self.assertEqual([], driver.recover_calls)
+                owner_failure = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_url",
+                    request_id="page-get-url-owning-workspace",
+                    arguments={"tab_id": "tab-1"},
+                )
+
+        self.assertEqual("failed", failed["status"])
+        self.assertEqual("not_found", failed["error"]["code"])
+        self.assertEqual("browser_crashed", owner_failure["error"]["code"])
+
+    def test_external_replacement_failure_is_surfaced_and_recovers(self) -> None:
+        driver = FakeDriver()
+        driver.create_tab_failure_on_call = 2
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-replacement-failure",
+                )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                failed = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_url",
+                    request_id="replacement-failure",
+                )
+                status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-after-replacement-failure",
+                )
+
+        self.assertEqual("failed", failed["status"])
+        self.assertEqual("browser_crashed", failed["error"]["code"])
+        self.assertEqual("running", status["result"]["browser_state"])
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual(3, driver.create_tab_calls)
 
     def test_external_page_close_invalidates_in_flight_observation_and_replaces_tab(
         self,

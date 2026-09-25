@@ -110,13 +110,6 @@ class CamoufoxLaunch:
     ignore_https_errors: bool = False
 
 
-@dataclass(frozen=True)
-class _CamoufoxTarget:
-    element: CamoufoxElement
-    ref: str
-    scope: object | None = None
-
-
 class CamoufoxElement(Protocol):
     async def content_frame(self) -> CamoufoxFrame | None: ...
 
@@ -941,6 +934,13 @@ def _unwrap_anonymous_generic(
 _AriaRefScope = CamoufoxPage | CamoufoxFrame
 
 
+@dataclass(frozen=True)
+class _CamoufoxTarget:
+    element: CamoufoxElement
+    ref: str
+    scope: _AriaRefScope | None = None
+
+
 def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
 
     if not isinstance(value, list) or len(value) != rows:
@@ -1183,11 +1183,12 @@ async def _page_scroll_plan(
         or not isinstance(plan[3], bool)
     ):
         raise RuntimeError("page scroll point probe returned an invalid plan")
+    values = cast(tuple[int | float, int | float, int | float, bool], tuple(plan))
     return _PageScrollPlan(
-        x=float(plan[0]),
-        y=float(plan[1]),
-        start=float(plan[2]),
-        can_move=plan[3],
+        x=float(values[0]),
+        y=float(values[1]),
+        start=float(values[2]),
+        can_move=values[3],
     )
 
 
@@ -1447,6 +1448,14 @@ def _observation_url(page: CamoufoxPage) -> str:
     return url
 
 
+def _is_playwright_timeout(error: BaseException) -> bool:
+    try:
+        from playwright._impl._errors import TimeoutError as PlaywrightTimeoutError
+    except ImportError:
+        return False
+    return isinstance(error, PlaywrightTimeoutError)
+
+
 async def _resolve_observation_ref(
     scope: _AriaRefScope, ref: str
 ) -> CamoufoxElement | None:
@@ -1459,7 +1468,9 @@ async def _resolve_observation_ref(
         raise
     except TimeoutError:
         return None
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
+        if _is_playwright_timeout(error):
+            return None
         raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
 
 
@@ -1497,8 +1508,8 @@ async def _same_observation_element(
     retained: CamoufoxElement,
     candidate: CamoufoxElement,
     *,
-    retained_scope: object | None = None,
-    candidate_scope: object | None = None,
+    retained_scope: _AriaRefScope | None = None,
+    candidate_scope: _AriaRefScope | None = None,
 ) -> bool:
     if (
         retained_scope is not None
@@ -1537,7 +1548,9 @@ async def _observation_locator_candidates(
                 candidate = await item.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
             except TimeoutError:
                 continue
-            except Exception:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001
+                if _is_playwright_timeout(error):
+                    continue
                 raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
             if candidate is not None:
                 candidates.append(candidate)
@@ -1725,24 +1738,39 @@ class CamoufoxDriver:
         page = self._take_startup_page()
         if page is None:
             self._explicit_page_creation = True
+            creation = asyncio.create_task(context.new_page())
+            cancelled = False
             try:
-                page = await context.new_page()
-            except Exception as error:
-                raise ProtocolError(
-                    BROWSER_CRASHED, "the browser tab could not be created"
-                ) from error
+                while not creation.done():
+                    try:
+                        await asyncio.shield(creation)
+                    except asyncio.CancelledError:
+                        cancelled = True
+                    except Exception:  # noqa: BLE001
+                        break
+                try:
+                    page = creation.result()
+                except BaseException as error:
+                    if cancelled:
+                        raise asyncio.CancelledError from None
+                    raise ProtocolError(
+                        BROWSER_CRASHED, "the browser tab could not be created"
+                    ) from error
+                if cancelled:
+                    await self._close_page_without_event(page)
+                    raise asyncio.CancelledError
             finally:
                 self._explicit_page_creation = False
                 self._release_pending_created_pages(page)
         assert page is not None
         tab_id = self._register(page)
-        if url is not None:
-            try:
+        try:
+            if url is not None:
                 await self._goto(page, url)
-            except BaseException:
-                await self._forget_tab(tab_id, page)
-                raise
-        return await self._describe(tab_id, page)
+            return await self._describe(tab_id, page)
+        except BaseException:
+            await self._forget_tab(tab_id, page)
+            raise
 
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState

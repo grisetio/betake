@@ -2496,7 +2496,7 @@ class CamoufoxDriver:
             if page.is_closed():
                 self._on_page_closed(page, context)
                 continue
-            if page not in self._tab_ids:
+            if context is self._context and page not in self._tab_ids:
                 self._register(page)
         for page in pages:
             if not page.is_closed():
@@ -2521,8 +2521,6 @@ class CamoufoxDriver:
     def _schedule_cancelled_page_cleanup(
         self, page: CamoufoxPage, context: CamoufoxContext
     ) -> None:
-        if context is not self._context:
-            return
         task = asyncio.create_task(self._cleanup_cancelled_page(page, context))
         self._event_tasks.add(task)
         task.add_done_callback(self._event_tasks.discard)

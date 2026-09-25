@@ -1460,6 +1460,64 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({}, driver._tab_ids)
             self.assertEqual([], events)
 
+    async def test_cancelled_creation_after_stop_does_not_register_stale_page(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            closed: list[str] = []
+            driver = await self.started_driver(root, transport, events)
+            driver.set_page_closed_handler(closed.append)
+            assert transport.context is not None
+            context = transport.context
+            started = asyncio.Event()
+            release = asyncio.Event()
+            page = FakePage("https://stale.test/", "Stale")
+
+            async def cancellation_resistant_new_page() -> FakePage:
+                context.pages.append(page)
+                assert context.page_handler is not None
+                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    await release.wait()
+                    return page
+                raise AssertionError("new_page returned without cancellation")
+
+            context.new_page = cancellation_resistant_new_page  # type: ignore[method-assign]
+            creation = asyncio.create_task(driver.create_tab())
+            await started.wait()
+            creation.cancel()
+            self.assertFalse(creation.done())
+            await driver.stop()
+            await driver.start()
+            assert transport.context is not None
+            self.assertIsNot(context, transport.context)
+            self.assertFalse(creation.done())
+            self.assertFalse(page.closed)
+            release.set()
+
+            with self.assertRaises(asyncio.CancelledError):
+                await creation
+            self.assertEqual({}, driver._pages)
+            self.assertEqual({}, driver._tab_ids)
+            await self.wait_for_driver_events(driver)
+
+            self.assertTrue(page.closed)
+            self.assertEqual(
+                [("close",)], [call for call in page.calls if call[0] == "close"]
+            )
+            self.assertEqual([], events)
+            self.assertEqual([], closed)
+
+            replacement = await driver.create_tab()
+            self.assertEqual("tab-1", replacement.tab_id)
+            await driver.stop()
+
     async def test_cancelled_explicit_description_closes_the_created_page(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

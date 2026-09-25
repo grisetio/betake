@@ -19,8 +19,8 @@ from live_web.driver import (
     ElementInspectionKind,
     ElementWaitState,
 )
+from live_web.observation import ObservationEngine
 from live_web.protocol.errors import STABLE_ERROR_CODES
-from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -53,7 +53,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: SnapshotState | None = None,
+        snapshots: ObservationEngine | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -243,7 +243,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -444,7 +444,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
             ),
         )
         driver.element_input_types[hidden_target] = "hidden"
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -551,7 +551,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
             {hidden_target: "hidden-secret", password_target: "password-secret"}
         )
         driver.element_attributes[(hidden_target, "value")] = "hidden-secret"
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -606,7 +606,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
             ),
         )
         driver.element_visibility[target] = True
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

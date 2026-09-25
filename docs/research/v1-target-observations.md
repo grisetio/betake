@@ -83,6 +83,31 @@ Detection: `no challenge observed`. Neither attempt exposed a CAPTCHA, challenge
 
 Usefulness: `partial`. Rendered reads supplied usable listing results after recovery, but the normal interactive snapshot path failed and interrupted the first attempt.
 
+## Leboncoin after the exact-target observation migration
+
+Flow identifier: `leboncoin-anonymous-observation-issue-68`
+
+UTC interval: 2026-09-25T08:29:38Z to 2026-09-25T08:29:43Z
+
+This observation ran from the final issue #68 implementation working tree based on `7ac61a51b74fb35ca7c3d496a9ca1da5930c380e`, after all 11 pinned-Camoufox local suites passed. Those suites included the controlled S5 task and the repeated-observation DOM-mutation check. The run used a new anonymous temporary profile, the browser identity's default locale, the same pinned Camoufox set listed above, and no page substitution.
+
+Command sequence:
+
+```console
+$ live-web tab new 'https://www.leboncoin.fr/recherche?text=velo' --timeout 60s --json
+$ live-web get url --timeout 15s --json
+$ live-web get title --timeout 15s --json
+$ live-web snapshot --timeout 45s --json
+$ live-web snapshot -i --timeout 45s --json
+$ live-web read --timeout 45s --json
+```
+
+Navigation remained on `https://www.leboncoin.fr`. Both snapshot modes and the rendered read succeeded without browser recovery. The default full snapshot returned 16,333 bytes before a complete-line truncation, published 54 visible refs, and contained one observed-only widget. The interactive snapshot returned 11,164 bytes without truncation and published 367 refs. The rendered read returned 2,999 bytes without truncation.
+
+Detection: `no challenge observed`. The title and bounded rendered text contained no CAPTCHA, verification, access-denied, or access-refused signal. This classification applies only to this target and interval.
+
+Usefulness: `useful` for the #68 observation acceptance. The accessibility path that failed in the earlier run completed in both modes without recovery. This run checked observation behavior, not the changing-listing answer required by corpus task S4.
+
 ## Release decision
 
 Neither observation is a universal detection claim. The Leboncoin snapshot failure does not block v1 release. Leboncoin is not required by the generic MVP workflow, and this run did not include a controlled comparison that attributes the failure to the shipped stack rather than the page's accessibility data. The failure remains recorded instead of being treated as a successful target result.

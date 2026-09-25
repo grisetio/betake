@@ -16,7 +16,7 @@ from live_web.driver import (
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
-from live_web.snapshot import SnapshotState
+from live_web.observation import ObservationEngine
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -62,7 +62,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: SnapshotState | None = None,
+        snapshots: ObservationEngine | None = None,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
     ) -> Broker:
         return Broker(
@@ -510,7 +510,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                 ),
             )
-            snapshots = SnapshotState()
+            snapshots = ObservationEngine(driver)
             snapshot_gate = driver.block_snapshot()
             with RunningBroker(
                 self.broker(root, driver, snapshots=snapshots), start_browser=False
@@ -612,7 +612,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                 ),
             )
-            snapshots = SnapshotState()
+            snapshots = ObservationEngine(driver)
             snapshot_gate = driver.block_snapshot()
             with RunningBroker(
                 self.broker(

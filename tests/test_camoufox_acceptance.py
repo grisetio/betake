@@ -146,6 +146,80 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.stop_browser(admin_path)
 
+    def test_dogfood_s5_public_cli_workflow(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            workspace_path = self.create_workspace(admin_path)
+
+            original = self.workspace_result(
+                workspace_path, "tab", "new", self.pages.rich_url
+            )
+            original_tab = str(original["tab_id"])
+            self.workspace_result(workspace_path, "wait", "--text", "frames ready")
+            email_matches = self.workspace_result(
+                workspace_path, "find", "label", "Email"
+            )["matches"]
+            self.assertEqual(1, len(email_matches))
+            email_ref = str(email_matches[0]["ref"])
+            self.workspace_result(
+                workspace_path, "fill", email_ref, "dogfood@example.test"
+            )
+
+            interactive = self.workspace_result(workspace_path, "snapshot", "-i")
+            child_ref = snapshot_ref(
+                str(interactive["content"]), 'button "Child action"'
+            )
+            self.workspace_result(workspace_path, "click", f"@{child_ref}")
+            self.workspace_result(workspace_path, "wait", "--text", "child clicked")
+            clicked_matches = self.workspace_result(
+                workspace_path, "find", "text", "child clicked"
+            )["matches"]
+            self.assertEqual(1, len(clicked_matches))
+            self.assertEqual(
+                {"content": "child clicked"},
+                self.workspace_result(
+                    workspace_path, "read", str(clicked_matches[0]["ref"])
+                ),
+            )
+
+            second = self.workspace_result(
+                workspace_path, "tab", "new", self.pages.next_url
+            )
+            second_tab = str(second["tab_id"])
+            self.workspace_result(workspace_path, "tab", "select", original_tab)
+
+            listing = self.workspace_result(workspace_path, "tab", "list")
+            tabs = cast("list[dict[str, object]]", listing["tabs"])
+            self.assertEqual(
+                {original_tab, second_tab},
+                {str(tab["tab_id"]) for tab in tabs},
+            )
+            current = next(tab for tab in tabs if tab["current"])
+            self.assertEqual(original_tab, current["tab_id"])
+            self.assertEqual(
+                {"url": self.pages.rich_url},
+                self.workspace_result(workspace_path, "get", "url"),
+            )
+
+            final_email_matches = self.workspace_result(
+                workspace_path, "find", "label", "Email"
+            )["matches"]
+            self.assertEqual(1, len(final_email_matches))
+            self.assertEqual(
+                {"value": "dogfood@example.test"},
+                self.workspace_result(
+                    workspace_path,
+                    "get",
+                    "value",
+                    str(final_email_matches[0]["ref"]),
+                ),
+            )
+
+            self.stop_browser(admin_path)
+
     def test_workspace_isolation_input_serialization_and_takeover_workflow(
         self,
     ) -> None:

@@ -8,12 +8,10 @@ from pathlib import Path
 from unittest import mock
 
 from live_web import camoufox_driver
-from live_web import snapshot as snapshot_module
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import (
     NAMED_REF_ROLES,
     DiagnosticStage,
-    DriverAccessibilityNode,
     DriverChildFrame,
     DriverFailureError,
     DriverRenderedText,
@@ -21,6 +19,12 @@ from live_web.driver import (
     ElementInspectionKind,
     ElementWaitState,
     SanitizedCause,
+)
+from live_web.observation import (
+    ObservationAdapterError,
+    ObservationAdapterFailure,
+    ObservationFrame,
+    ObservationNode,
 )
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED, STALE_REF, WAIT_TIMEOUT
@@ -31,6 +35,7 @@ class FakeElement:
         self.frame: FakeScope | None = None
         self.evaluate_result: object = None
         self.evaluate_failure: Exception | None = None
+        self.connected_result: object = True
         self.identity_result: object | None = None
         self.frame_elements: list[FakeElement] = []
 
@@ -40,6 +45,8 @@ class FakeElement:
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if self.evaluate_failure is not None:
             raise self.evaluate_failure
+        if expression == "element => element.isConnected":
+            return self.connected_result
         if isinstance(arg, Mapping) and set(arg) == {"entries", "candidates"}:
             if self.identity_result is not None:
                 return self.identity_result
@@ -133,12 +140,18 @@ class FakePage(FakeScope):
 class CamoufoxSnapshotParserTests(unittest.TestCase):
     def test_names_and_text_use_the_same_quoted_string_grammar(self) -> None:
         roots = camoufox_driver._parse_ai_snapshot(
-            '- heading "line\\x20one\\n\\u00e9" [level=1]\n'
-            '  - text: "line\\x20two\\n\\u00e9"'
+            '- heading "line\\x20one\\n\\u00e9" [level=1]:\n'
+            '  - text: "line\\x20two\\n\\u00e9"\n'
+            '- paragraph: "quoted inline value"\n'
+            '- paragraph: plain"quote\n'
+            '- heading "line\u2028separator\u2029/regex/"'
         )
 
         self.assertEqual("line one\né", roots[0].name)
         self.assertEqual("line two\né", roots[0].children[0].value)
+        self.assertEqual("quoted inline value", roots[1].value)
+        self.assertEqual('plain"quote', roots[2].value)
+        self.assertEqual("line\u2028separator\u2029/regex/", roots[3].name)
 
         for line in (
             '- heading "bad\\q"',
@@ -157,13 +170,13 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
 
     def test_parser_preserves_structure_and_rejects_invalid_indentation(self) -> None:
         roots = camoufox_driver._parse_ai_snapshot(
-            '- navigation "Main" [ref=nav] [expanded]:\n'
+            '- link "Main" [ref=nav] [expanded]:\n'
             "  - /url: https://example.test/\n"
-            '- heading "Title" [level=2]\n'
+            '- heading "Title" [level=2]:\n'
             '  - text: "body"'
         )
 
-        self.assertEqual(["navigation", "heading"], [entry.role for entry in roots])
+        self.assertEqual(["link", "heading"], [entry.role for entry in roots])
         self.assertEqual(("expanded",), roots[0].states)
         self.assertEqual("body", roots[1].children[0].value)
         with self.assertRaises(DriverFailureError) as caught:
@@ -177,13 +190,43 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
         self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
         self.assertEqual(SanitizedCause.INVALID_LINE_SHAPE, caught.exception.cause)
 
+        for snapshot in (
+            '- button "Unmatched [ref=button]',
+            '- heading "Unmatched',
+            '- text: "Unmatched',
+            '- paragraph: "a"b"',
+            "- text",
+            "- text:",
+            "- text:\n  - text: child",
+            '- button "Save" [ref=e1] garbage',
+            '- button "Save" [ref=e1',
+            '- button "Save" [wat=1]',
+            "- /url: https://example.test/",
+            "- link\n  - /url: https://example.test/",
+            '- button\n  - text: "child"',
+            "- document:\n  - text: body\n    - /url: https://example.test/",
+            '- document:\n    - button "Skipped level"',
+            '- document:\n   - button "Odd indentation"',
+        ):
+            with self.subTest(snapshot=snapshot):
+                with self.assertRaises(DriverFailureError) as caught:
+                    camoufox_driver._parse_ai_snapshot(snapshot)
+                self.assertEqual(BROWSER_CRASHED, caught.exception.code)
+                self.assertEqual(DiagnosticStage.PARSING, caught.exception.stage)
+                self.assertIn(
+                    caught.exception.cause,
+                    {
+                        SanitizedCause.INVALID_LINE_SHAPE,
+                        SanitizedCause.ORPHAN_INDENTATION,
+                    },
+                )
+
     def test_named_ref_roles_have_one_shared_policy_source(self) -> None:
         self.assertIs(NAMED_REF_ROLES, camoufox_driver.NAMED_REF_ROLES)
-        self.assertIs(NAMED_REF_ROLES, snapshot_module.NAMED_REF_ROLES)
 
 
 class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
-    scoped_operations = ("wait", "read", "inspect", "snapshot")
+    scoped_operations = ("wait", "read", "inspect")
 
     def driver_with_page(self, page: FakePage) -> tuple[CamoufoxDriver, str]:
         root = Path(tempfile.gettempdir()) / "live-web-camoufox-observation-tests"
@@ -220,8 +263,339 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 kind=ElementInspectionKind.VALUE,
             )
         else:
-            self.assertEqual("snapshot", operation)
-            await driver.snapshot(tab_id, interactive_only=False, target=target)
+            self.assertEqual("capture", operation)
+            await driver.capture(tab_id, target=target)
+
+    async def test_capture_returns_complete_neutral_parts_and_targetless_nodes(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            '  - heading "Before"\n'
+            '  - button "Save" [ref=save]\n'
+            '  - button "Observed only" [ref=missing]\n'
+            "  - iframe [ref=child]:\n"
+            '    - link "Child" [ref=child-link]\n'
+            '  - heading "After"'
+        )
+        save = FakeElement()
+        page.refs["save"] = save
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        self.assertEqual(1, len(observed.document.parts))
+        root = observed.document.parts[0]
+        self.assertIsInstance(root, ObservationNode)
+        self.assertEqual("document", root.role)
+        self.assertEqual(
+            ["heading", "button", "button", "iframe", "heading"],
+            [
+                part.role if isinstance(part, ObservationNode) else "iframe"
+                for part in root.children
+            ],
+        )
+        self.assertIs(save, root.children[1].target.element)
+        self.assertIsNone(root.children[2].target)
+        self.assertEqual(ObservationFrame(None), root.children[3])
+
+    async def test_capture_scoped_target_preserves_exact_retained_identity(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - button "Save" [ref=save]')
+        retained = FakeElement()
+        page.refs["save"] = retained
+        driver, tab_id = self.driver_with_page(page)
+        target = camoufox_driver._CamoufoxTarget(retained, "save")
+
+        observed = await driver.capture(tab_id, target=target)
+
+        self.assertEqual(1, len(observed.document.parts))
+        node = observed.document.parts[0]
+        self.assertIsInstance(node, ObservationNode)
+        self.assertEqual("button", node.role)
+        self.assertIs(retained, node.target.element)
+
+    async def test_capture_scoped_target_does_not_rebind_a_connected_replacement(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - button "Save" [ref=save]')
+        replacement = FakeElement()
+        page.refs["save"] = replacement
+        driver, tab_id = self.driver_with_page(page)
+        retained = FakeElement()
+        target = camoufox_driver._CamoufoxTarget(retained, "save")
+
+        observed = await driver.capture(tab_id, target=target)
+
+        self.assertEqual((), observed.document.parts)
+        self.assertTrue(retained.connected_result)
+
+    async def test_capture_scoped_target_reports_only_proven_detachment(self) -> None:
+        page = FakePage('- document:\n  - button "Save" [ref=save]')
+        page.refs["save"] = FakeElement()
+        driver, tab_id = self.driver_with_page(page)
+        retained = FakeElement()
+        retained.connected_result = False
+        target = camoufox_driver._CamoufoxTarget(retained, "save")
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture(tab_id, target=target)
+
+        self.assertEqual(
+            ObservationAdapterFailure.TARGET_DETACHED, caught.exception.failure
+        )
+
+    async def test_scoped_target_liveness_classifies_detached_handle_errors(
+        self,
+    ) -> None:
+        for message, expected in (
+            ("ElementHandle is detached", ObservationAdapterFailure.TARGET_DETACHED),
+            ("Juggler connection closed", ObservationAdapterFailure.TRANSPORT),
+        ):
+            with self.subTest(message=message):
+                page = FakePage('- document:\n  - button "Save" [ref=save]')
+                page.refs["save"] = FakeElement()
+                driver, tab_id = self.driver_with_page(page)
+                retained = FakeElement()
+                retained.evaluate_failure = RuntimeError(message)
+                target = camoufox_driver._CamoufoxTarget(retained, "save")
+
+                with self.assertRaises(ObservationAdapterError) as caught:
+                    await driver.capture(tab_id, target=target)
+
+                self.assertEqual(expected, caught.exception.failure)
+
+    async def test_deep_accessibility_trees_convert_scope_and_find_iteratively(
+        self,
+    ) -> None:
+        depth = 1101
+        snapshot = "\n".join(
+            [f"{'  ' * level}- generic:" for level in range(depth)]
+            + [f'{"  " * depth}- button "Save" [ref=save]']
+        )
+        page = FakePage(snapshot)
+        target = FakeElement()
+        page.refs["save"] = target
+        page.role_candidates["button"] = [target]
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+        part = observed.document.parts[0]
+        for _ in range(depth):
+            self.assertIsInstance(part, ObservationNode)
+            part = part.children[0]
+        self.assertIsInstance(part, ObservationNode)
+        self.assertEqual("button", part.role)
+
+        scoped = await driver.capture(
+            tab_id, target=camoufox_driver._CamoufoxTarget(target, "save")
+        )
+        self.assertEqual("button", scoped.document.parts[0].role)
+        matches = await driver.find(tab_id, "role", "button")
+        self.assertEqual(1, len(matches))
+        self.assertIs(target, matches[0].target.element)
+
+    async def test_capture_keeps_missing_frame_refs_unavailable(self) -> None:
+        page = FakePage(
+            '- document:\n  - iframe:\n    - link "Unavailable" [ref=child]'
+        )
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        root = observed.document.parts[0]
+        self.assertIsInstance(root, ObservationNode)
+        self.assertEqual((ObservationFrame(None),), root.children)
+
+    async def test_missing_tab_is_a_closed_observation_failure(self) -> None:
+        driver = CamoufoxDriver(
+            CamoufoxDriverConfig(
+                profile_dir=Path(tempfile.gettempdir()) / "profile",
+                browser_dir=Path(tempfile.gettempdir()) / "browser",
+                identity_path=Path(tempfile.gettempdir()) / "identity.json",
+                profile_authority_path=Path(tempfile.gettempdir())
+                / "profile-authority.json",
+            )
+        )
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture("missing-tab")
+
+        self.assertEqual(ObservationAdapterFailure.TRANSPORT, caught.exception.failure)
+        self.assertNotIsInstance(caught.exception, ProtocolError)
+
+    async def test_observation_adapter_translates_capture_failures(self) -> None:
+        cases = (
+            (
+                RuntimeError("browser connection closed"),
+                ObservationAdapterFailure.ACCESSIBILITY_CAPTURE,
+            ),
+            ("not an accessibility node", ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ('- button "Unmatched', ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ('- text: "Unmatched', ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ('- paragraph: "a"b"', ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ("- text", ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ("- text:", ObservationAdapterFailure.MALFORMED_CAPTURE),
+            (
+                '- button "Save" [ref=e1] garbage',
+                ObservationAdapterFailure.MALFORMED_CAPTURE,
+            ),
+            ('- button "Save" [ref=e1', ObservationAdapterFailure.MALFORMED_CAPTURE),
+            ('- button "Save" [wat=1]', ObservationAdapterFailure.MALFORMED_CAPTURE),
+            (
+                "- /url: https://example.test/",
+                ObservationAdapterFailure.MALFORMED_CAPTURE,
+            ),
+            (
+                "- link\n  - /url: https://example.test/",
+                ObservationAdapterFailure.MALFORMED_CAPTURE,
+            ),
+            (
+                '- document:\n   - button "Odd indentation"',
+                ObservationAdapterFailure.MALFORMED_CAPTURE,
+            ),
+        )
+        for snapshot_failure, expected in cases:
+            with self.subTest(expected=expected):
+                page = FakePage("- document:")
+                if isinstance(snapshot_failure, str):
+                    page.snapshot = snapshot_failure
+                else:
+                    page.snapshot_failure = snapshot_failure
+                driver, tab_id = self.driver_with_page(page)
+
+                with self.assertRaises(ObservationAdapterError) as caught:
+                    await driver.capture(tab_id)
+
+                self.assertEqual(expected, caught.exception.failure)
+                self.assertNotIsInstance(caught.exception, ProtocolError)
+
+    async def test_find_returns_ordered_exact_matches_and_targetless_role_entries(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            '  - button "Before" [ref=before]\n'
+            '  - button "Observed only"\n'
+            '  - button "After" [ref=after]'
+        )
+        before = FakeElement()
+        after = FakeElement()
+        page.refs.update(before=before, after=after)
+        page.role_candidates["button"] = [after, before]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "button")
+
+        self.assertEqual(
+            ["Before", "Observed only", "After"], [match.name for match in matches]
+        )
+        self.assertIs(before, matches[0].target.element)
+        self.assertIsNone(matches[1].target)
+        self.assertIs(after, matches[2].target.element)
+
+    async def test_find_returns_targetless_resolved_ref_identity_mismatches(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - link "Docs" [ref=docs]')
+        retained = FakeElement()
+        replacement = FakeElement()
+        page.refs["docs"] = retained
+        page.role_candidates["link"] = [replacement]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "link")
+
+        self.assertEqual(("link", "Docs"), (matches[0].role, matches[0].name))
+        self.assertIsNone(matches[0].target)
+
+    async def test_targetless_semantic_candidates_are_returned_when_observed(
+        self,
+    ) -> None:
+        page = FakePage(
+            '- document:\n  - textbox "Email"\n  - generic:\n    - text: "first item"'
+        )
+        driver, tab_id = self.driver_with_page(page)
+
+        labeled = await driver.find(tab_id, "label", "Email")
+        text = await driver.find(tab_id, "text", "first item")
+
+        self.assertEqual(
+            (("textbox", "Email"),), tuple((m.role, m.name) for m in labeled)
+        )
+        self.assertIsNone(labeled[0].target)
+        self.assertEqual((("generic", None),), tuple((m.role, m.name) for m in text))
+        self.assertIsNone(text[0].target)
+
+    async def test_observation_adapter_translates_find_failures(self) -> None:
+        page = FakePage("not an accessibility node")
+        driver, tab_id = self.driver_with_page(page)
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.find(tab_id, "role", "button")
+
+        self.assertEqual(
+            ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
+        )
+        self.assertNotIsInstance(caught.exception, ProtocolError)
+
+    async def test_find_preserves_cross_frame_order(self) -> None:
+        page = FakePage(
+            "- document:\n"
+            '  - link "Before" [ref=before]\n'
+            "  - iframe [ref=frame]:\n"
+            "    - generic:\n"
+            '      - link "Child" [ref=child]\n'
+            '  - link "After" [ref=after]'
+        )
+        before = FakeElement()
+        child = FakeElement()
+        after = FakeElement()
+        frame_element = FakeElement()
+        frame = FakeScope()
+        frame_element.frame = frame
+        page.refs.update(before=before, frame=frame_element, after=after)
+        frame.refs["child"] = child
+        page.role_candidates["link"] = [before, after]
+        frame.role_candidates["link"] = [child]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "link")
+
+        self.assertEqual(
+            ["Before", "Child", "After"], [match.name for match in matches]
+        )
+        self.assertIs(child, matches[1].target.element)
+
+    async def test_find_rejects_invalid_identity_matrix_without_protocol_error(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - link "Docs" [ref=docs]')
+        link = FakeElement()
+        link.identity_result = [["engine detail"]]
+        page.refs["docs"] = link
+        page.role_candidates["link"] = [link]
+        driver, tab_id = self.driver_with_page(page)
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.find(tab_id, "role", "link")
+
+        self.assertEqual(
+            ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
+        )
+        self.assertNotIsInstance(caught.exception, ProtocolError)
+
+    async def test_find_rejects_unknown_kind_without_protocol_error(self) -> None:
+        driver, tab_id = self.driver_with_page(FakePage("- document:"))
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.find(tab_id, "unknown", "value")
+
+        self.assertEqual(
+            ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
+        )
+        self.assertNotIsInstance(caught.exception, ProtocolError)
 
     async def test_find_text_returns_a_generic_text_carrier(self) -> None:
         page = FakePage(
@@ -232,7 +606,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.text_candidates = [carrier]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find_by_text(tab_id, "frames ready")
+        matches = await driver.find(tab_id, "text", "frames ready")
 
         self.assertEqual(1, len(matches))
         self.assertEqual("generic", matches[0].role)
@@ -276,6 +650,17 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(STALE_REF, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)
 
+        page = FakePage("- document:")
+        element = FakeElement()
+        element.connected_result = False
+        driver, tab_id = self.driver_with_page(page)
+        target = camoufox_driver._CamoufoxTarget(element, "missing")
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture(tab_id, target=target)
+        self.assertEqual(
+            ObservationAdapterFailure.TARGET_DETACHED, caught.exception.failure
+        )
+
     async def test_all_scoped_observations_map_live_target_failures_to_browser_crashed(
         self,
     ) -> None:
@@ -286,8 +671,6 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 element = FakeElement()
                 element.evaluate_failure = RuntimeError(engine_message)
                 page.refs["target"] = element
-                if operation == "snapshot":
-                    page.snapshot_failure = RuntimeError(engine_message)
                 driver, tab_id = self.driver_with_page(page)
                 target = camoufox_driver._CamoufoxTarget(element, "target")
 
@@ -296,66 +679,42 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
                 self.assertNotIn(engine_message, caught.exception.detail)
-                expected_stage = (
-                    DiagnosticStage.SNAPSHOT_CAPTURE
-                    if operation == "snapshot"
-                    else DiagnosticStage.TRANSPORT
-                )
-                self.assertEqual(expected_stage, caught.exception.stage)
+                self.assertEqual(DiagnosticStage.TRANSPORT, caught.exception.stage)
                 self.assertEqual(
                     SanitizedCause.ENGINE_TRANSPORT_FAILURE,
                     caught.exception.cause,
                 )
 
-    async def test_frame_and_target_resolution_report_typed_diagnostics(self) -> None:
-        cases = (
-            (
-                '- button "Save" [ref=missing]',
-                DiagnosticStage.ELEMENT_REF_RESOLUTION,
-                SanitizedCause.UNRESOLVED_TARGET,
-            ),
-            (
-                '- iframe [ref=missing]:\n  - button "Child" [ref=child]',
-                DiagnosticStage.FRAME_RESOLUTION,
-                SanitizedCause.UNRESOLVED_FRAME,
-            ),
-            (
-                '- iframe:\n  - button "Child" [ref=child]',
-                DiagnosticStage.FRAME_RESOLUTION,
-                SanitizedCause.MISSING_FRAME_REF,
-            ),
+        page = FakePage('- document:\n  - button "Save" [ref=target]')
+        page.snapshot_failure = RuntimeError(engine_message)
+        element = FakeElement()
+        page.refs["target"] = element
+        driver, tab_id = self.driver_with_page(page)
+        target = camoufox_driver._CamoufoxTarget(element, "target")
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture(tab_id, target=target)
+        self.assertEqual(
+            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE, caught.exception.failure
         )
-        for text, expected_stage, expected_cause in cases:
-            with self.subTest(expected_cause=expected_cause):
-                page = FakePage(text)
-                converter = camoufox_driver._AiSnapshotConverter(
-                    page, interactive_only=False
-                )
-                with self.assertRaises(DriverFailureError) as caught:
-                    await converter.document_parts(
-                        camoufox_driver._parse_ai_snapshot(text), page
-                    )
-                self.assertEqual(expected_stage, caught.exception.stage)
-                self.assertEqual(expected_cause, caught.exception.cause)
-                self.assertEqual(BROWSER_CRASHED, caught.exception.code)
 
-    async def test_converter_filters_to_interactive_descendants(self) -> None:
-        page = FakePage("")
+    async def test_capture_preserves_noninteractive_nodes_for_the_neutral_engine(
+        self,
+    ) -> None:
         button = FakeElement()
-        page.refs.update(heading=FakeElement(), save=button)
-        roots = camoufox_driver._parse_ai_snapshot(
+        page = FakePage(
             "- generic:\n"
             '  - heading "Settings" [ref=heading] [level=2]\n'
             '  - button "Save" [ref=save]'
         )
-        converter = camoufox_driver._AiSnapshotConverter(page, interactive_only=True)
+        page.refs["save"] = button
+        driver, tab_id = self.driver_with_page(page)
 
-        parts = await converter.document_parts(roots, page)
+        observed = await driver.capture(tab_id)
 
-        self.assertEqual(1, len(parts))
-        self.assertIsInstance(parts[0], DriverAccessibilityNode)
-        self.assertEqual("button", parts[0].role)
-        self.assertIs(button, parts[0].target.element)
+        root = observed.document.parts[0]
+        self.assertIsInstance(root, ObservationNode)
+        self.assertEqual(["heading", "button"], [child.role for child in root.children])
+        self.assertIs(button, root.children[1].target.element)
 
     async def test_role_matches_keep_cross_frame_document_order(self) -> None:
         page = FakePage(
@@ -378,13 +737,15 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         frame.role_candidates["link"] = [child]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find_by_role(tab_id, "link")
+        matches = await driver.find(tab_id, "role", "link")
 
         self.assertEqual(
             ["Before", "Child", "After"], [match.name for match in matches]
         )
 
-    async def test_invalid_lookup_identity_matrix_maps_to_browser_crashed(self) -> None:
+    async def test_find_identity_matrix_failure_is_a_neutral_adapter_error(
+        self,
+    ) -> None:
         page = FakePage('- document:\n  - link "Docs" [ref=docs]')
         link = FakeElement()
         link.identity_result = [["engine detail"]]
@@ -392,11 +753,12 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.role_candidates["link"] = [link]
         driver, tab_id = self.driver_with_page(page)
 
-        with self.assertRaises(ProtocolError) as caught:
-            await driver.find_by_role(tab_id, "link")
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.find(tab_id, "role", "link")
 
-        self.assertEqual(BROWSER_CRASHED, caught.exception.code)
-        self.assertNotIn("engine detail", caught.exception.detail)
+        self.assertEqual(
+            ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
+        )
 
     async def test_url_wait_polls_and_expiry_uses_the_public_timeout(self) -> None:
         page = FakePage("- document:", url="https://example.test/before")

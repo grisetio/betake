@@ -33,6 +33,18 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Keep common options in one compact reference section instead of repeating them for every command.
 - Use familiar agent-browser semantics where they fit. Do not claim compatibility or maintain an ongoing upstream parity program.
 
+## Observation and refs
+
+- Browser adapters capture complete ordered accessibility nodes and frame parts before presentation filtering. A neutral node says whether it is addressable and may carry one opaque exact target. Adapter failures use closed internal categories rather than protocol error codes.
+- The observation engine is the sole authority for snapshot and existing semantic-find preparation, rendering, bounds, public ref reservation and publication, exact-target resolution, and invalidation. Broker ownership, scheduling, lifecycle gates, input execution, and recovery remain outside it.
+- Full snapshots retain observed nodes in document order. Eligible addressable nodes receive refs. Named observed-only content remains visible without a ref, and an observed-only widget carries `[no-ref]`.
+- Interactive snapshots omit targetless noninteractive content. They retain interactive nodes, addressable nodes, their retained descendants, and unavailable-frame markers. They do not report omission counts or trigger a fallback snapshot.
+- Existing semantic find keeps its v1 result shape. The engine returns only matches with retained exact targets. An observed candidate without an exact target is omitted rather than rebound through role, name, selector, or ordinal.
+- Ref publication is transactional. Capture, validation, normalization, filtering, presentation bounds, lifecycle revalidation, and final protocol-frame encoding must succeed first. Only refs visible in the returned bounded result become active. Failures preserve prior refs, while reserved workspace-monotonic numbers stay consumed.
+- Navigation, history movement, reload, tab closure, document replacement, takeover release, and browser recovery invalidate the affected refs. Detachment expires only the affected ref. An observation that spans invalidation returns `browser_state_changed` and publishes nothing.
+- Malformed captured data returns `observation_failed`, preserves the page and prior refs, and does not start browser recovery. Browser transport loss and accessibility-capture failure return `browser_crashed` under the existing bounded recovery policy. A missing exact target is observed-only data, not a reason to recover the browser.
+- Adapters do not inject public refs or marker elements into the page. Page data, names, URLs, exact targets, and engine exception text stay out of journals and diagnostics.
+
 ## Browser and authentication
 
 - One asynchronous Python broker owns one headed persistent Camoufox context in-process through the official Camoufox package and Playwright transport.
@@ -74,7 +86,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Use the `live-web admin` namespace for setup, broker service, status, browser lifecycle, workspace credentials, manual tabs, login, and broker shutdown. Interactive administrator commands require a controlling terminal. `admin setup` runs locally because it creates the administrator credential needed for the first broker connection. Broker service runs locally and does not require a terminal. The wheel exposes `live-web-broker` as the dedicated supervisor entry point and retains `live-web admin broker serve` as the equivalent administration command; both call the same installation service operation.
 - Setup is idempotent. It creates mode-`0700` private directories, a mode-`0600` administrator credential and verifier, the stable identity, and the pinned browser artifact. An interrupted run resumes without replacing valid identity or credential data.
 - A broker starts with the browser stopped. Only an administrator request starts it. Start is allowed from stopped or failed; stop is allowed only from running, and lifecycle transitions do not overlap.
-- Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. A failure classified as `browser_crashed`, or an untyped action failure classified as `unknown_outcome`, starts automatic internal recovery. No public v1 command starts recovery.
+- Administrator status reports `broker_state` and one of five browser states: stopped, starting, running, recovering, or failed. A failure classified as `browser_crashed`, or an untyped action failure classified as `unknown_outcome`, starts automatic internal recovery. `observation_failed` does not start recovery. No public v1 command starts recovery.
 - Stop and automatic recovery reject new browser-dependent work, wait for active browser requests to leave the driver, then clear refs and tabs. An observation that spans the transition fails with `browser_state_changed` instead of publishing refs from the old context.
 - Stopping closes the browser context, invalidates refs, and removes tabs without removing workspace principals or credentials. A later start gives every open workspace one fresh blank tab. If start launches the driver or recovery replaces its context but tab-state initialization or workspace tab seeding fails, the broker clears the partial state and closes that context before accepting a retry from `failed`. A failure from driver recovery itself does not trigger a driver stop because the broker does not know that context replacement succeeded.
 - Pi uses the same public client contract instead of a second control plane.
@@ -88,7 +100,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 ## Protocol and recovery
 
 - Use a private mode-`0600` Unix socket, verify peer UID, and authenticate every connection with a scoped credential.
-- Keep the framed strict UTF-8 JSON protocol and its existing v1 fixtures. Freeze compatibility machinery until a second independently versioned client needs it.
+- Keep the framed strict UTF-8 JSON protocol and its existing v1 fixtures. Add stable error fixtures without changing negotiation or the protocol minor. Freeze compatibility machinery until a second independently versioned client needs it.
 - Keep requests, typed terminal results, bounded output, stable errors, and request-ID deduplication.
 - Browser-dependent operations return `not_running` without invoking the page driver unless browser state is running. Request status and workspace credential administration remain available while stopped.
 - Never silently replay an action after visible input may have started. Return `unknown_outcome` when the result cannot be known safely.

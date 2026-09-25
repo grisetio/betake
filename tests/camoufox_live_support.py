@@ -60,6 +60,8 @@ class FixturePages:
     def __init__(self, root: Path) -> None:
         self._input_event_condition = threading.Condition()
         self._input_event_log: list[str] = []
+        self._mutation_event_condition = threading.Condition()
+        self._mutation_event_log: list[str] = []
         pages = root / "fixture-pages"
         pages.mkdir()
         (pages / "index.html").write_text(
@@ -113,6 +115,18 @@ class FixturePages:
             "<script>"
             "window.addEventListener('load', function () {"
             "  document.getElementById('load-status').textContent = 'frames ready';"
+            "  const observer = new MutationObserver(function () {"
+            "    const request = new XMLHttpRequest();"
+            "    request.open('GET', '/mutation-event?event=dom-mutation', false);"
+            "    request.send();"
+            "  });"
+            "  observer.observe(document, {subtree:true, childList:true, "
+            "attributes:true, characterData:true});"
+            "  window.addEventListener('pagehide', () => observer.disconnect(), "
+            "{once:true});"
+            "  const ready = new XMLHttpRequest();"
+            "  ready.open('GET', '/mutation-event?event=observer-ready', false);"
+            "  ready.send();"
             "});"
             "</script>"
             "</body></html>",
@@ -309,14 +323,24 @@ class FixturePages:
         class FixtureHandler(QuietHandler):
             def do_GET(self) -> None:
                 parsed = urlparse(self.path)
-                if parsed.path != "/input-event":
+                if parsed.path == "/input-event":
+                    values = parse_qs(parsed.query).get("value", [])
+                    if len(values) != 1:
+                        self.send_error(400)
+                        return
+                    fixture._record_input_event(values[0])
+                elif parsed.path == "/mutation-event":
+                    events = parse_qs(parsed.query).get("event", [])
+                    if len(events) != 1 or events[0] not in {
+                        "dom-mutation",
+                        "observer-ready",
+                    }:
+                        self.send_error(400)
+                        return
+                    fixture._record_mutation_event(events[0])
+                else:
                     super().do_GET()
                     return
-                values = parse_qs(parsed.query).get("value", [])
-                if len(values) != 1:
-                    self.send_error(400)
-                    return
-                fixture._record_input_event(values[0])
                 response = b"ok"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
@@ -395,6 +419,29 @@ class FixturePages:
     def input_events(self) -> list[str]:
         with self._input_event_condition:
             return list(self._input_event_log)
+
+    def _record_mutation_event(self, event: str) -> None:
+        with self._mutation_event_condition:
+            self._mutation_event_log.append(event)
+            self._mutation_event_condition.notify_all()
+
+    def clear_mutation_events(self) -> None:
+        with self._mutation_event_condition:
+            self._mutation_event_log.clear()
+
+    def wait_for_mutation_event(self, event: str, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        with self._mutation_event_condition:
+            while event not in self._mutation_event_log:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._mutation_event_condition.wait(remaining)
+            return True
+
+    def mutation_events(self) -> list[str]:
+        with self._mutation_event_condition:
+            return list(self._mutation_event_log)
 
     @property
     def markers_url(self) -> str:

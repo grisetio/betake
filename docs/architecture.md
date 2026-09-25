@@ -8,14 +8,15 @@ This document separates responsibilities. It intentionally leaves implementation
 
 ## Responsibilities in this repository
 
-The implementation has six conceptual parts. Their package boundaries may change as the broker wiring is completed.
+The implementation has seven conceptual parts.
 
 1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events.
-2. The broker applies workspace ownership, takeover epochs, command ordering, and visible-input serialization.
-3. The local transport accepts authenticated clients through a private Unix socket.
-4. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output.
-5. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
-6. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state. A separate private capture directory holds short-lived failed-operation artifacts; the journal records only capture metadata and opaque IDs.
+2. Browser observation adapters capture ordered neutral nodes and frame parts, addressability, opaque exact targets, and closed failure categories. Camoufox and in-memory adapters implement this contract. They do not render public text, mint refs, apply presentation bounds, or emit protocol errors.
+3. One observation engine renders snapshots, filters interactive output, applies snapshot and find bounds, reserves and publishes refs, resolves exact targets, and invalidates refs. Diagnostic capture uses this engine without creating another ref table.
+4. The broker applies workspace ownership, takeover epochs, lifecycle gates, command ordering, visible-input serialization, input execution, and browser recovery.
+5. The local transport accepts authenticated clients through a private Unix socket.
+6. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
+7. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state. A separate private capture directory holds short-lived failed-operation artifacts; the journal records only capture metadata and opaque IDs.
 
 The repository also owns tests for these contracts and attribution for adapted upstream code.
 
@@ -42,6 +43,7 @@ Deployments choose the concrete paths. `live-web admin setup` creates or verifie
 - Independent Playwright clients do not attach to that context.
 - Workspaces own tab sets, not browser processes.
 - The broker enforces ownership and stale-action rejection.
+- One observation engine is the sole public ref authority. Adapters retain exact browser targets without DOM markers or semantic rebinding.
 - The model uses the CLI and an on-demand skill rather than a browser tool schema.
 - Protocol messages use one framed strict UTF-8 JSON object with explicit version negotiation and typed errors. The contract lives in [Protocol v1](protocol.md).
 - The browser engine may reduce some automation signals but cannot promise invisibility.
@@ -51,7 +53,6 @@ Deployments choose the concrete paths. `live-web admin setup` creates or verifie
 
 Do not encode these in the repository layout before the relevant task settles them:
 
-- internal module boundaries
 - process supervision mechanism
 - browser artifact upgrade flow after the pinned MVP build
 - manual-input detection beyond explicit takeover

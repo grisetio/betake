@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
@@ -129,6 +130,54 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 workspace_path, "snapshot", f"@{save_ref}", "--json"
             )
             self.assertEqual("stale_ref", error["code"])
+
+            self.stop_browser(admin_path)
+
+    def test_repeated_observation_without_dom_mutation_is_stable(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            workspace_path = self.create_workspace(admin_path)
+            self.workspace_result(workspace_path, "tab", "new", self.pages.rich_url)
+            self.workspace_result(workspace_path, "wait", "--text", "frames ready")
+            self.assertTrue(
+                self.pages.wait_for_mutation_event("observer-ready", 5),
+                "fixture observer did not report readiness",
+            )
+            self.assertEqual(["observer-ready"], self.pages.mutation_events())
+            self.pages.clear_mutation_events()
+
+            first_snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
+            first_find = self.workspace_result(
+                workspace_path, "find", "role", "link", "--json"
+            )
+            first_read = self.workspace_result(workspace_path, "read", "--json")
+            second_snapshot = self.workspace_result(
+                workspace_path, "snapshot", "--json"
+            )
+            second_find = self.workspace_result(
+                workspace_path, "find", "role", "link", "--json"
+            )
+            second_read = self.workspace_result(workspace_path, "read", "--json")
+
+            def without_refs(content: object) -> str:
+                return re.sub(r" \[ref=e\d+\]", "", str(content))
+
+            self.assertEqual(
+                without_refs(first_snapshot["content"]),
+                without_refs(second_snapshot["content"]),
+            )
+            self.assertEqual(
+                [(match["role"], match.get("name")) for match in first_find["matches"]],
+                [
+                    (match["role"], match.get("name"))
+                    for match in second_find["matches"]
+                ],
+            )
+            self.assertEqual(first_read, second_read)
+            self.assertEqual([], self.pages.mutation_events())
 
             self.stop_browser(admin_path)
 

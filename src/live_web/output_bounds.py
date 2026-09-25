@@ -100,7 +100,12 @@ def bound_items(items: list[object], limit: int = DEFAULT_LIST_ITEMS) -> Bounded
     )
 
 
-def bound_text(text: str, limit: int = DEFAULT_CONTENT_BYTES) -> BoundedText:
+def bound_text(
+    text: str,
+    limit: int = DEFAULT_CONTENT_BYTES,
+    *,
+    complete_lines: bool = False,
+) -> BoundedText:
 
     encoded = text.encode("utf-8")
     total_bytes = len(encoded)
@@ -111,6 +116,8 @@ def bound_text(text: str, limit: int = DEFAULT_CONTENT_BYTES) -> BoundedText:
     line_end = prefix.rfind(b"\n")
     if line_end >= 0:
         prefix = prefix[: line_end + 1]
+    elif complete_lines:
+        prefix = b""
     content = prefix.decode("utf-8", errors="ignore")
     returned_bytes = len(content.encode("utf-8"))
     return BoundedText(content, returned_bytes, total_bytes)

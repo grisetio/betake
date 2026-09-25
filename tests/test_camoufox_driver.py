@@ -36,12 +36,18 @@ from live_web.protocol.errors import (
 )
 
 
+class FakeFrame:
+    def __init__(self, parent_frame: FakeFrame | None = None) -> None:
+        self.parent_frame = parent_frame
+
+
 class FakePage:
     def __init__(self, url: str = "about:blank", title: str = "") -> None:
         self.url = url
         self.title_value = title
         self.calls: list[tuple[object, ...]] = []
         self.close_handlers: list[object] = []
+        self.event_handlers: dict[str, list[object]] = {}
         self.opener_page: FakePage | None = None
         self.closed = False
         self.close_failure: Exception | None = None
@@ -80,6 +86,12 @@ class FakePage:
         self.calls.append(("on", event))
         if event == "close":
             self.close_handlers.append(handler)
+        else:
+            self.event_handlers.setdefault(event, []).append(handler)
+
+    def emit(self, event: str, value: object) -> None:
+        for handler in self.event_handlers.get(event, ()):
+            handler(value)  # type: ignore[operator]
 
     async def close(self) -> None:
         self.calls.append(("close",))
@@ -1220,6 +1232,22 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
 
             assert transport.context is not None
             self.assertIn(("on", "page"), transport.context.calls)
+
+    async def test_top_level_document_changes_emit_only_for_the_page_tab(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[str] = []
+            driver = self.driver(root, transport)
+            driver.set_document_changed_handler(events.append)
+            await driver.start()
+            tab = await driver.create_tab()
+            page = self._page_for(driver, tab.tab_id)
+
+            page.emit("framenavigated", FakeFrame())
+            page.emit("framenavigated", FakeFrame(FakeFrame()))
+
+            self.assertEqual([tab.tab_id], events)
 
     async def test_explicit_tab_creation_does_not_emit_an_openerless_event(
         self,

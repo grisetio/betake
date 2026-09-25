@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .diagnostics import DiagnosticStage, SanitizedCause
 from .protocol.errors import BROWSER_CRASHED, ProtocolError
@@ -22,18 +22,6 @@ class DriverFailureError(ProtocolError):
         super().__init__(BROWSER_CRASHED, detail)
         self.stage = stage
         self.cause = cause
-
-
-NAMED_REF_ROLES = frozenset(
-    {
-        "article",
-        "cell",
-        "heading",
-        "listitem",
-        "navigation",
-        "region",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -95,40 +83,47 @@ class DriverChildFrame:
     document: DriverRenderedText | None
 
 
-@dataclass(frozen=True)
-class DriverAccessibilityNode:
-    role: str
-    name: str | None = None
-    states: tuple[str, ...] = ()
-    target: object | None = None
-    interactive: bool = False
-    children: tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...] = ()
+if TYPE_CHECKING:
+    from .observation import NAMED_REF_ROLES as _NAMED_REF_ROLES
+    from .observation import (
+        ObservationDocument,
+        ObservationFrame,
+        ObservationMatch,
+        ObservationNode,
+        ObservationPage,
+    )
+
+    NAMED_REF_ROLES = _NAMED_REF_ROLES
+    DriverAccessibilityNode = ObservationNode
+    DriverSnapshotDocument = ObservationDocument
+    DriverChildFrameSnapshot = ObservationFrame
+    DriverPageSnapshot = ObservationPage
+    DriverElementMatch = ObservationMatch
 
 
-@dataclass(frozen=True)
-class DriverSnapshotDocument:
-    parts: tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]
+_PAGE_OBSERVATION_TYPES = {
+    "NAMED_REF_ROLES": "NAMED_REF_ROLES",
+    "DriverAccessibilityNode": "ObservationNode",
+    "DriverSnapshotDocument": "ObservationDocument",
+    "DriverChildFrameSnapshot": "ObservationFrame",
+    "DriverPageSnapshot": "ObservationPage",
+    "DriverElementMatch": "ObservationMatch",
+}
 
 
-@dataclass(frozen=True)
-class DriverChildFrameSnapshot:
-    document: DriverSnapshotDocument | None
+def __getattr__(name: str) -> object:
+    observation_name = _PAGE_OBSERVATION_TYPES.get(name)
+    if observation_name is None:
+        raise AttributeError(name)
+    from . import observation
 
-
-@dataclass(frozen=True)
-class DriverPageSnapshot:
-    url: str
-    document: DriverSnapshotDocument
-
-
-@dataclass(frozen=True)
-class DriverElementMatch:
-    role: str
-    name: str | None
-    target: object
+    value = getattr(observation, observation_name)
+    globals()[name] = value
+    return value
 
 
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
+DocumentChangedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 
 
@@ -160,7 +155,22 @@ class ElementWaitState(StrEnum):
 
 
 class SemanticDriver(Protocol):
+    async def capture(
+        self, tab_id: str, *, target: object | None = None
+    ) -> DriverPageSnapshot: ...
+
+    async def find(
+        self,
+        tab_id: str,
+        kind: str,
+        query: str,
+        *,
+        name: str | None = None,
+    ) -> tuple[DriverElementMatch, ...]: ...
+
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None: ...
+
+    def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None: ...
 
     async def start(self) -> None: ...
 
@@ -217,14 +227,6 @@ class SemanticDriver(Protocol):
         kind: ElementInspectionKind,
         attribute_name: str | None = None,
     ) -> DriverElementInspection: ...
-
-    async def snapshot(
-        self,
-        tab_id: str,
-        *,
-        interactive_only: bool,
-        target: object | None = None,
-    ) -> DriverPageSnapshot: ...
 
     async def click(
         self,
@@ -303,18 +305,6 @@ class SemanticDriver(Protocol):
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
     ) -> None: ...
-
-    async def find_by_role(
-        self, tab_id: str, role: str, *, name: str | None = None
-    ) -> tuple[DriverElementMatch, ...]: ...
-
-    async def find_by_label(
-        self, tab_id: str, label: str
-    ) -> tuple[DriverElementMatch, ...]: ...
-
-    async def find_by_text(
-        self, tab_id: str, text: str
-    ) -> tuple[DriverElementMatch, ...]: ...
 
     async def close_tab(self, tab_id: str) -> None: ...
 

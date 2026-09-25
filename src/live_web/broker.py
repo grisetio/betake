@@ -43,7 +43,6 @@ from .driver import (
     DriverElementValueInspection,
     DriverFailureError,
     DriverPageOpened,
-    DriverPageSnapshot,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
@@ -86,6 +85,13 @@ from .journal import (
     WarningEvent,
     WarningKind,
     project_record,
+)
+from .observation import (
+    ObservationEngine,
+    ObservationEngineError,
+    ObservationErrorCode,
+    PreparedFind,
+    PreparedSnapshot,
 )
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
@@ -143,7 +149,6 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
-from .snapshot import PreparedFind, PreparedSnapshot, SnapshotState
 from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -338,7 +343,7 @@ class Broker:
         *,
         credentials: Iterable[WorkspaceCredential],
         driver: SemanticDriver,
-        snapshots: SnapshotState | None = None,
+        snapshots: ObservationEngine | None = None,
         administrator_credentials: Iterable[AdministratorCredential] = (),
         administrator_authority_path: Path | None = None,
         workspace_authority_path: Path | None = None,
@@ -396,11 +401,13 @@ class Broker:
         self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
         self._debug_collectors: dict[uuid.UUID, _DebugCollector] = {}
-        self._snapshots = SnapshotState() if snapshots is None else snapshots
+        self._observations = (
+            ObservationEngine(driver) if snapshots is None else snapshots
+        )
         self._tabs = TabState(
             driver,
             workspace_limit=_MAX_WORKSPACE_TABS,
-            on_tab_invalidated=self._snapshots.invalidate_tab,
+            on_tab_invalidated=self._observations.invalidate_tab,
             before_ownership_assignment=before_tab_ownership_assignment,
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
@@ -421,6 +428,10 @@ class Broker:
         self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
+        self._driver.set_document_changed_handler(self._document_changed)
+
+    def _document_changed(self, tab_id: str) -> None:
+        self._observations.invalidate_tab_id(tab_id)
 
     async def _seed_workspace_tabs(
         self, event_context: EventContext | None = None
@@ -500,7 +511,7 @@ class Broker:
             )
 
     def _clear_browser_tab_state(self) -> None:
-        self._snapshots.invalidate_all()
+        self._observations.invalidate_all()
         self._takeover_tabs_requiring_observation.clear()
 
     async def _cleanup_failed_browser_transition(
@@ -808,7 +819,7 @@ class Broker:
                 and self._browser_state is BrowserState.RUNNING
             ):
 
-                async def snapshot_fallback() -> tuple[DriverPageSnapshot, str]:
+                async def snapshot_fallback() -> tuple[bytes, str]:
                     if self._takeover_active:
                         raise ProtocolError(
                             BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
@@ -821,25 +832,18 @@ class Broker:
                             raise ProtocolError(
                                 BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
                             )
-                        return await self._driver.snapshot(
-                            tab.tab_id, interactive_only=False
-                        ), tab.tab_id
+                        prepared = await self._observations.prepare_snapshot(
+                            credential.workspace_id,
+                            tab.tab_id,
+                            interactive_only=False,
+                        )
+                        return prepared.content.encode("utf-8"), tab.tab_id
 
                 snapshot_call = snapshot_fallback()
                 if execution_deadline is None:
-                    snapshot, tab_id = await snapshot_call
+                    candidate, _ = await snapshot_call
                 else:
-                    snapshot, tab_id = await execution_deadline.run(snapshot_call)
-                candidate = (
-                    SnapshotState()
-                    .prepare(
-                        credential.workspace_id,
-                        tab_id,
-                        snapshot,
-                        interactive_only=False,
-                    )
-                    .content.encode("utf-8")
-                )
+                    candidate, _ = await execution_deadline.run(snapshot_call)
             if candidate is None or len(candidate) > 25 * 1024 * 1024 or store is None:
                 self._capture_event(operation, CapturePhase.FAILED)
                 return
@@ -1480,7 +1484,7 @@ class Broker:
         affected_tabs = await self._tabs.snapshots()
         self._takeover_active = False
         self._takeover_epoch += 1
-        self._snapshots.invalidate_all()
+        self._observations.invalidate_all()
         self._takeover_tabs_requiring_observation = {
             WorkspaceTabKey(tab.owner, tab.tab.tab_id)
             for tab in affected_tabs
@@ -1801,6 +1805,7 @@ class Broker:
         browser_generation: int | None = None
         capture_candidate: bytes | None = None
         execution_deadline: Deadline | None = None
+        prepared_observation: PreparedSnapshot | PreparedFind | None = None
         self._expire_capture()
         try:
             ensure_operation_available(request.operation, protocol_minor)
@@ -1870,44 +1875,47 @@ class Broker:
                                 else _EXECUTION_TIMEOUT_DETAIL
                             )
                             raise ProtocolError(code, detail) from error
-            if isinstance(execution, PreparedSnapshot):
-                prepared_observation: PreparedSnapshot | PreparedFind | None = execution
-                result = {"content": execution.content}
-            elif isinstance(execution, PreparedFind):
+            if isinstance(execution, (PreparedSnapshot, PreparedFind)):
                 prepared_observation = execution
-                result = {"matches": list(execution.matches)}
-            else:
-                prepared_observation = None
-                result = execution
-            if self._capture_operation == request.operation and isinstance(
-                prepared_observation, PreparedSnapshot
-            ):
-                capture_candidate = prepared_observation.content.encode("utf-8")
-            result = self._apply_output_bound(
-                command, request.arguments, result, event_context
-            )
-            if isinstance(prepared_observation, PreparedFind):
-                bounded_matches = cast("list[Mapping[str, object]]", result["matches"])
-                prepared_observation = prepared_observation.narrow_matches_and_refs_to(
-                    bounded_matches
-                )
-            if prepared_observation is not None:
-                if (
-                    browser_generation != self._browser_generation
-                    or progress.takeover_epoch != self._takeover_epoch
+                if self._capture_operation == request.operation and isinstance(
+                    prepared_observation, PreparedSnapshot
                 ):
-                    raise ProtocolError(
-                        BROWSER_STATE_CHANGED,
-                        "browser state changed during the request; re-observe before acting",
-                    )
-                self._snapshots.commit(prepared_observation)
-                if isinstance(prepared_observation, PreparedSnapshot):
-                    self._takeover_tabs_requiring_observation.discard(
-                        WorkspaceTabKey(
-                            prepared_observation.workspace_id,
-                            prepared_observation.tab_id,
-                        )
-                    )
+                    capture_candidate = prepared_observation.content.encode("utf-8")
+                result = self._prepared_result(
+                    command, request.arguments, prepared_observation, event_context
+                )
+            else:
+                result = self._apply_output_bound(
+                    command, request.arguments, execution, event_context
+                )
+            if prepared_observation is not None and (
+                browser_generation != self._browser_generation
+                or progress.takeover_epoch != self._takeover_epoch
+            ):
+                raise ProtocolError(
+                    BROWSER_STATE_CHANGED,
+                    "browser state changed during the request; re-observe before acting",
+                )
+        except ObservationEngineError as error:
+            operation_error = self._protocol_error_for_observation(error)
+            if error.code in {
+                ObservationErrorCode.BROWSER_CRASHED,
+            }:
+                self._record_driver_failure(
+                    event_context,
+                    request.operation,
+                    DiagnosticStage.TRANSPORT,
+                    SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                )
+                attempt_automatic_recovery = True
+            elif error.code is ObservationErrorCode.OUTPUT_TOO_LARGE:
+                self._record_driver_failure(
+                    event_context,
+                    request.operation,
+                    DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                    SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                )
+                self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
         except ProtocolError as error:
             operation_error = error
             if isinstance(error, DriverFailureError):
@@ -1966,6 +1974,54 @@ class Broker:
             ),
             journal_request=journal_request,
         )
+        if prepared_observation is not None and operation_error is None:
+            if terminal.terminal.error is not None:
+                operation_error = terminal.terminal.error
+                await self._capture_failure(
+                    credential,
+                    request.operation,
+                    request.arguments,
+                    capture_candidate,
+                    command,
+                    execution_deadline,
+                )
+            else:
+                try:
+                    self._observations.publish(prepared_observation)
+                    if isinstance(prepared_observation, PreparedSnapshot):
+                        self._takeover_tabs_requiring_observation.discard(
+                            WorkspaceTabKey(
+                                prepared_observation.workspace_id,
+                                prepared_observation.tab_id,
+                            )
+                        )
+                except ObservationEngineError as error:
+                    operation_error = self._protocol_error_for_observation(error)
+                    if error.code is ObservationErrorCode.BROWSER_CRASHED:
+                        self._record_driver_failure(
+                            event_context,
+                            request.operation,
+                            DiagnosticStage.TRANSPORT,
+                            SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                        )
+                        attempt_automatic_recovery = True
+                    await self._capture_failure(
+                        credential,
+                        request.operation,
+                        request.arguments,
+                        capture_candidate,
+                        command,
+                        execution_deadline,
+                    )
+                    terminal = self._normalize_terminal(
+                        credential,
+                        TerminalResult(
+                            request.request_id,
+                            error=operation_error,
+                            warnings=terminal.terminal.warnings,
+                        ),
+                        journal_request=journal_request,
+                    )
         self._finish_request_journal(journal_request, terminal.terminal)
         if attempt_automatic_recovery:
             await self._attempt_automatic_recovery(
@@ -2085,6 +2141,31 @@ class Broker:
         await self._tabs.record_navigation(workspace_id, tab)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
 
+    @staticmethod
+    def _protocol_error_for_observation(
+        error: ObservationEngineError,
+    ) -> ProtocolError:
+        if error.code is ObservationErrorCode.OBSERVATION_FAILED:
+            return ProtocolError(
+                error.code.value, "captured observation data was malformed"
+            )
+        if error.code is ObservationErrorCode.BROWSER_CRASHED:
+            return ProtocolError(error.code.value, "browser observation failed")
+        if error.code is ObservationErrorCode.BROWSER_STATE_CHANGED:
+            return ProtocolError(error.code.value, _BROWSER_STATE_CHANGED_DETAIL)
+        if error.code is ObservationErrorCode.OUTPUT_TOO_LARGE:
+            detail = (
+                "full output exceeds the 16 MiB ceiling; narrow the request"
+                if "full-output" in error.detail
+                else _FRAME_OUTPUT_TOO_LARGE_DETAIL
+            )
+            return ProtocolError(error.code.value, detail)
+        if error.code is ObservationErrorCode.STALE_REF:
+            return ProtocolError(error.code.value, "ref is stale")
+        if error.code is ObservationErrorCode.NOT_FOUND:
+            return ProtocolError(error.code.value, "ref was not found")
+        return ProtocolError(BROWSER_CRASHED, "browser observation failed")
+
     async def _run_scoped_ref(
         self,
         workspace_id: str,
@@ -2092,12 +2173,19 @@ class Broker:
         public_ref: str,
         drive: Callable[[object], Awaitable[_ScopedResult]],
     ) -> _ScopedResult:
-        target = self._snapshots.resolve(workspace_id, tab_id, public_ref)
+        try:
+            target = self._observations.resolve(workspace_id, tab_id, public_ref)
+        except ObservationEngineError as error:
+            raise self._protocol_error_for_observation(error) from None
         try:
             return await drive(target)
+        except ObservationEngineError as error:
+            if error.code is ObservationErrorCode.STALE_REF:
+                self._observations.expire_ref(workspace_id, tab_id, public_ref)
+            raise self._protocol_error_for_observation(error) from None
         except ProtocolError as error:
             if error.code == STALE_REF:
-                self._snapshots.expire_ref(workspace_id, tab_id, public_ref)
+                self._observations.expire_ref(workspace_id, tab_id, public_ref)
             raise
 
     async def _inspect_element(
@@ -2233,6 +2321,44 @@ class Broker:
             OUTPUT_TOO_LARGE,
             "full output exceeds the 16 MiB ceiling; narrow the request",
         )
+
+    def _prepared_result(
+        self,
+        command: Command,
+        arguments: Mapping[str, object],
+        prepared: PreparedSnapshot | PreparedFind,
+        event_context: EventContext | None,
+    ) -> Mapping[str, object]:
+        if isinstance(prepared, PreparedSnapshot):
+            result: dict[str, object] = {"content": prepared.content}
+            truncated = prepared.truncated
+            if truncated:
+                result.update(
+                    {
+                        "truncated": True,
+                        "returned_bytes": prepared.returned_bytes,
+                        "total_bytes": prepared.total_bytes,
+                    }
+                )
+        else:
+            result = {"matches": list(prepared.matches)}
+            truncated = prepared.truncated
+            if truncated:
+                result.update(
+                    {
+                        "truncated": True,
+                        "returned_items": prepared.returned_items,
+                        "total_items": prepared.total_items,
+                        "returned_bytes": prepared.returned_bytes,
+                        "total_bytes": prepared.total_bytes,
+                    }
+                )
+        if truncated:
+            self._record_warning(WarningKind.OUTPUT_TRUNCATED, event_context)
+            result["recovery"] = list(
+                bounded_output_recovery(command.operation, arguments)
+            )
+        return result
 
     def _apply_output_bound(
         self,
@@ -2675,27 +2801,26 @@ class Broker:
                 credential, arguments.get("tab_id")
             )
             interactive_only = arguments.get("interactive") is True
+            full = arguments.get("full") is True
             public_ref = arguments.get("ref")
             if public_ref is None:
-                snapshot = await self._driver.snapshot(
-                    tab.tab_id, interactive_only=interactive_only
-                )
-            else:
-                snapshot = await self._run_scoped_ref(
+                return await self._observations.prepare_snapshot(
                     workspace_id,
                     tab.tab_id,
-                    cast("str", public_ref),
-                    lambda target: self._driver.snapshot(
-                        tab.tab_id,
-                        interactive_only=interactive_only,
-                        target=target,
-                    ),
+                    interactive_only=interactive_only,
+                    full=full,
                 )
-            return self._snapshots.prepare(
+            return await self._run_scoped_ref(
                 workspace_id,
                 tab.tab_id,
-                snapshot,
-                interactive_only=interactive_only,
+                cast("str", public_ref),
+                lambda target: self._observations.prepare_snapshot(
+                    workspace_id,
+                    tab.tab_id,
+                    interactive_only=interactive_only,
+                    target=target,
+                    full=full,
+                ),
             )
         if command.input_lane is InputLane.REQUIRED:
             if visible_input is None:
@@ -2722,20 +2847,25 @@ class Broker:
                 credential, arguments.get("tab_id")
             )
             if operation == "page.find_role":
-                matches = await self._driver.find_by_role(
-                    tab.tab_id,
-                    cast("str", arguments["role"]),
-                    name=cast("str | None", arguments.get("name")),
-                )
+                kind = "role"
+                query = cast("str", arguments["role"])
+                name = cast("str | None", arguments.get("name"))
             elif operation == "page.find_label":
-                matches = await self._driver.find_by_label(
-                    tab.tab_id, cast("str", arguments["label"])
-                )
+                kind = "label"
+                query = cast("str", arguments["label"])
+                name = None
             else:
-                matches = await self._driver.find_by_text(
-                    tab.tab_id, cast("str", arguments["text"])
-                )
-            return self._snapshots.prepare_find(workspace_id, tab.tab_id, matches)
+                kind = "text"
+                query = cast("str", arguments["text"])
+                name = None
+            return await self._observations.prepare_find(
+                workspace_id,
+                tab.tab_id,
+                kind,
+                query,
+                name=name,
+                full=arguments.get("full") is True,
+            )
         if operation == "page.wait_ref":
             workspace_id, tab = await self._workspace_tab(
                 credential, arguments.get("tab_id")

@@ -14,9 +14,9 @@ from live_web.driver import (
     ScrollDirection,
     VisibleInputMarker,
 )
+from live_web.observation import ObservationEngine
 from live_web.protocol import ProtocolError
 from live_web.registry import REGISTRY, InputLane
-from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -30,7 +30,7 @@ class ElementActionContractTests(unittest.TestCase):
     credential = "99" * 32
 
     def broker(
-        self, root: Path, driver: FakeDriver, snapshots: SnapshotState
+        self, root: Path, driver: FakeDriver, snapshots: ObservationEngine
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -66,7 +66,7 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -138,7 +138,7 @@ class ElementActionContractTests(unittest.TestCase):
                             )
 
         self.assertEqual(0, observed.returncode)
-        self.assertEqual([("tab-1", False)], driver.snapshot_calls)
+        self.assertEqual([("tab-1", None)], driver.capture_calls)
 
     def test_raw_selectors_inline_locators_and_invalid_scrolls_fail_locally(
         self,
@@ -187,7 +187,7 @@ class ElementActionContractTests(unittest.TestCase):
             ("scroll", "@e1", "down", "125"),
         )
         driver = FakeDriver()
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -234,7 +234,7 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -282,7 +282,7 @@ class ElementActionContractTests(unittest.TestCase):
                 )
 
         driver = RouteExhaustedDriver()
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -349,7 +349,7 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

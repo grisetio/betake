@@ -182,12 +182,15 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                         rich_header,
                         '- link "Docs" [ref=e11]',
                         '- link "Home" [ref=e12]',
-                        '- textbox "Email" [ref=e13]',
-                        '- textbox "Password" [ref=e14]',
-                        '- button "Save" [ref=e15]',
+                        '- heading "Fixture Controls" [ref=e13] [level=1]',
+                        '- textbox "Email" [ref=e14]',
+                        '- textbox "Password" [ref=e15]',
+                        '- button "Save" [ref=e16]',
+                        '- article "Profile" [ref=e17]',
+                        '- cell "R1C1" [ref=e18]',
                         "[frame 1]",
-                        '  - button "Child action" [ref=e16]',
-                        '  - link "Child link" [ref=e17]',
+                        '  - button "Child action" [ref=e19]',
+                        '  - link "Child link" [ref=e20]',
                         "[/frame 1]",
                         "[frame 2]",
                         "  [frame 3]",
@@ -199,12 +202,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "wait", "@e15", "--json")
+                {}, self.workspace_result(workspace_path, "wait", "@e16", "--json")
             )
             error = self.workspace_error(
                 workspace_path,
                 "wait",
-                "@e15",
+                "@e16",
                 "--state",
                 "hidden",
                 "--timeout",
@@ -214,33 +217,33 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual(
                 {"value": "seeded@example.test"},
-                self.workspace_result(workspace_path, "get", "value", "@e13", "--json"),
+                self.workspace_result(workspace_path, "get", "value", "@e14", "--json"),
             )
             self.assertEqual(
                 {"value": "text"},
                 self.workspace_result(
-                    workspace_path, "get", "attribute", "@e13", "type", "--json"
+                    workspace_path, "get", "attribute", "@e14", "type", "--json"
                 ),
             )
             self.assertEqual(
                 "not_found",
                 self.workspace_error(
-                    workspace_path, "get", "attribute", "@e13", "data-missing"
+                    workspace_path, "get", "attribute", "@e14", "data-missing"
                 )["code"],
             )
             self.assertEqual(
                 {"content": "Save"},
-                self.workspace_result(workspace_path, "get", "text", "@e15", "--json"),
+                self.workspace_result(workspace_path, "get", "text", "@e16", "--json"),
             )
 
             sensitive = self.workspace_error(
-                workspace_path, "get", "value", "@e14", "--json"
+                workspace_path, "get", "value", "@e15", "--json"
             )
             self.assertEqual("sensitive_input", sensitive["code"])
 
-            scoped = self.workspace_result(workspace_path, "snapshot", "@e15", "--json")
+            scoped = self.workspace_result(workspace_path, "snapshot", "@e16", "--json")
             self.assertEqual(
-                f'{rich_header}\n- button "Save" [ref=e18]',
+                f'{rich_header}\n- button "Save" [ref=e21]',
                 scoped["content"],
             )
 
@@ -249,40 +252,40 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 [
-                    {"ref": "@e19", "role": "link", "name": "Docs"},
-                    {"ref": "@e20", "role": "link", "name": "Home"},
-                    {"ref": "@e21", "role": "link", "name": "Child link"},
+                    {"ref": "@e22", "role": "link", "name": "Docs"},
+                    {"ref": "@e23", "role": "link", "name": "Home"},
+                    {"ref": "@e24", "role": "link", "name": "Child link"},
                 ],
                 links["matches"],
             )
             self.assertEqual(
                 {"content": "Docs"},
-                self.workspace_result(workspace_path, "read", "@e19", "--json"),
+                self.workspace_result(workspace_path, "read", "@e22", "--json"),
             )
             buttons = self.workspace_result(
                 workspace_path, "find", "role", "button", "--name", "Save", "--json"
             )
             self.assertEqual(
-                [{"ref": "@e22", "role": "button", "name": "Save"}],
+                [{"ref": "@e25", "role": "button", "name": "Save"}],
                 buttons["matches"],
             )
             labeled = self.workspace_result(
                 workspace_path, "find", "label", "Email", "--json"
             )
             self.assertEqual(
-                [{"ref": "@e23", "role": "textbox", "name": "Email"}],
+                [{"ref": "@e26", "role": "textbox", "name": "Email"}],
                 labeled["matches"],
             )
             items = self.workspace_result(
                 workspace_path, "find", "text", "first item", "--json"
             )
             self.assertEqual(
-                [{"ref": "@e24", "role": "listitem", "name": None}],
+                [{"ref": "@e27", "role": "listitem", "name": None}],
                 items["matches"],
             )
             self.assertEqual(
                 {"content": "first item"},
-                self.workspace_result(workspace_path, "read", "@e24", "--json"),
+                self.workspace_result(workspace_path, "read", "@e27", "--json"),
             )
 
             self.assertEqual(
@@ -323,7 +326,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.workspace_result(workspace_path, "open", self.pages.next_url)
             self.assertEqual(
                 "stale_ref",
-                self.workspace_error(workspace_path, "read", "@e24", "--json")["code"],
+                self.workspace_error(workspace_path, "read", "@e27", "--json")["code"],
             )
 
             tab = self.workspace_result(
@@ -341,7 +344,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                     [
                         markers_header,
                         "- document",
-                        '  - heading "Marker Check" [ref=e25] [level=1]',
+                        '  - heading "Marker Check" [ref=e28] [level=1]',
                         "  - list",
                         "    - listitem",
                         '      - text "stable"',
@@ -352,19 +355,22 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             markers_interactive = self.workspace_result(
                 workspace_path, "snapshot", "-i", "--json"
             )
-            self.assertEqual(markers_header, markers_interactive["content"])
+            self.assertEqual(
+                f'{markers_header}\n- heading "Marker Check" [ref=e29] [level=1]',
+                markers_interactive["content"],
+            )
             found = self.workspace_result(
                 workspace_path, "find", "text", "stable", "--json"
             )
             self.assertEqual(
-                [{"ref": "@e26", "role": "listitem", "name": None}],
+                [{"ref": "@e30", "role": "listitem", "name": None}],
                 found["matches"],
             )
             by_role = self.workspace_result(
                 workspace_path, "find", "role", "heading", "--name", "marker check"
             )
             self.assertEqual(
-                [{"ref": "@e27", "role": "heading", "name": "Marker Check"}],
+                [{"ref": "@e31", "role": "heading", "name": "Marker Check"}],
                 by_role["matches"],
             )
             absent = self.workspace_result(

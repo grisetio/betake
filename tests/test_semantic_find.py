@@ -8,8 +8,7 @@ from pathlib import Path
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import DriverElementMatch
-from live_web.protocol import ProtocolError
-from live_web.snapshot import SnapshotState
+from live_web.observation import ObservationAdapterFailure, ObservationEngine
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -27,7 +26,7 @@ class SemanticFindContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: SnapshotState | None = None,
+        snapshots: ObservationEngine | None = None,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
     ) -> Broker:
         return Broker(
@@ -82,7 +81,7 @@ class SemanticFindContractTests(unittest.TestCase):
             DriverElementMatch("link", f"Match {number}", object())
             for number in range(1, 102)
         )
-        snapshots = SnapshotState()
+        snapshots = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -119,7 +118,7 @@ class SemanticFindContractTests(unittest.TestCase):
             set(snapshots.active_refs("workspace-1", "tab-1")),
         )
 
-    def test_targetless_match_recovers_without_reusing_ref_numbers(self) -> None:
+    def test_targetless_match_is_omitted_without_recovery(self) -> None:
         driver = FakeDriver()
         driver.text_matches = (DriverElementMatch("button", "Active", object()),)
 
@@ -157,9 +156,14 @@ class SemanticFindContractTests(unittest.TestCase):
                     credential_path=credential_path,
                 )
 
-        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual("not_found", json.loads(invalidated.stdout)["error"]["code"])
-        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual(0, failed.returncode)
+        failed_result = json.loads(failed.stdout)["result"]
+        self.assertEqual(
+            [{"ref": "@e2", "role": "button", "name": "Minted"}],
+            failed_result["matches"],
+        )
+        self.assertEqual("stale_ref", json.loads(invalidated.stdout)["error"]["code"])
+        self.assertEqual([], driver.recover_calls)
         self.assertEqual(
             "@e3",
             json.loads(after_failure.stdout)["result"]["matches"][0]["ref"],
@@ -244,17 +248,7 @@ class SemanticFindContractTests(unittest.TestCase):
     def test_failed_lookup_preserves_refs_and_empty_success_replaces_them(self) -> None:
         target = object()
 
-        class FailingFindDriver(FakeDriver):
-            fail = False
-
-            async def find_by_text(
-                self, tab_id: str, text: str
-            ) -> tuple[DriverElementMatch, ...]:
-                if self.fail:
-                    raise ProtocolError("wait_timeout", "semantic lookup timed out")
-                return self.text_matches
-
-        driver = FailingFindDriver()
+        driver = FakeDriver()
         driver.text_matches = (DriverElementMatch("button", "Save", target),)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -267,7 +261,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     ("find", "text", "Save", "--json"),
                     credential_path=credential_path,
                 )
-                driver.fail = True
+                driver.find_failure = ObservationAdapterFailure.MALFORMED_CAPTURE
                 failed = run_cli(
                     root,
                     ("find", "text", "Save", "--json"),
@@ -278,7 +272,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     ("read", "@e1", "--json"),
                     credential_path=credential_path,
                 )
-                driver.fail = False
+                driver.find_failure = None
                 driver.text_matches = ()
                 empty = run_cli(
                     root,
@@ -292,7 +286,9 @@ class SemanticFindContractTests(unittest.TestCase):
                 )
 
         self.assertEqual(0, observed.returncode)
-        self.assertEqual("wait_timeout", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual(
+            "observation_failed", json.loads(failed.stdout)["error"]["code"]
+        )
         self.assertEqual(0, preserved.returncode)
         self.assertEqual([], json.loads(empty.stdout)["result"]["matches"])
         self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])
@@ -347,8 +343,8 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertEqual(
             [
                 ("role", "tab-1", "button", "Save"),
-                ("label", "tab-1", "Email"),
-                ("text", "tab-1", "Sign in"),
+                ("label", "tab-1", "Email", None),
+                ("text", "tab-1", "Sign in", None),
             ],
             driver.find_calls,
         )

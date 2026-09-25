@@ -41,3 +41,4 @@ class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertNotIn("Fixture Controls", exported.stdout)
             status = self.admin_cli(admin, "diagnostics", "capture", "status")
             self.assertFalse(json.loads(status.stdout)["result"]["active"])
+            self.stop_browser(admin)

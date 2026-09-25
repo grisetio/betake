@@ -7,7 +7,7 @@ import socket
 import struct
 import subprocess
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
@@ -33,6 +33,7 @@ from live_web.driver import (
     ScrollDirection,
     VisibleInputMarker,
 )
+from live_web.observation import ObservationAdapterError, ObservationAdapterFailure
 from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
@@ -80,7 +81,7 @@ class FakeDriver:
         self.start_gate: _DriverGate | None = None
         self.stop_gate: _DriverGate | None = None
         self.recover_gate: _DriverGate | None = None
-        self.snapshot_gate: _DriverGate | None = None
+        self.capture_gate: _DriverGate | None = None
         self.disposition_failures = disposition_failures
         self.tabs: dict[str, DriverTab] = {}
         self.next_tab = 1
@@ -106,8 +107,9 @@ class FakeDriver:
         self.page_snapshot = DriverPageSnapshot(
             url=url or "about:blank", document=DriverSnapshotDocument(())
         )
-        self.snapshot_calls: list[tuple[str, bool]] = []
-        self.snapshot_targets: list[object | None] = []
+        self.capture_calls: list[tuple[str, object | None]] = []
+        self.capture_failure: ObservationAdapterFailure | None = None
+        self.find_failure: ObservationAdapterFailure | None = None
         self.role_matches: tuple[DriverElementMatch, ...] = ()
         self.label_matches: tuple[DriverElementMatch, ...] = ()
         self.text_matches: tuple[DriverElementMatch, ...] = ()
@@ -118,6 +120,7 @@ class FakeDriver:
         self.activated_tabs: list[str] = []
         self.workspace_dispositions: list[tuple[str, str]] = []
         self.page_opened_handler: PageOpenedHandler | None = None
+        self.document_changed_handler: Callable[[str], None] | None = None
         self.popup_on_next_create_from: str | None = None
         self.block_navigation = False
         self.navigation_started = threading.Event()
@@ -126,6 +129,14 @@ class FakeDriver:
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self.page_opened_handler = handler
+
+    def set_document_changed_handler(self, handler: Callable[[str], None]) -> None:
+        self.document_changed_handler = handler
+
+    def emit_document_changed(self, tab_id: str) -> None:
+        if self.document_changed_handler is None:
+            raise RuntimeError("document-changed handler was not registered")
+        self.document_changed_handler(tab_id)
 
     def block_create_tab(self) -> _DriverGate:
         self.create_tab_gate = _DriverGate()
@@ -143,9 +154,12 @@ class FakeDriver:
         self.recover_gate = _DriverGate()
         return self.recover_gate
 
+    def block_capture(self) -> _DriverGate:
+        self.capture_gate = _DriverGate()
+        return self.capture_gate
+
     def block_snapshot(self) -> _DriverGate:
-        self.snapshot_gate = _DriverGate()
-        return self.snapshot_gate
+        return self.block_capture()
 
     async def start(self) -> None:
         self.start_calls.append(None)
@@ -297,20 +311,36 @@ class FakeDriver:
             return DriverElementAttributeMissing(input_type=input_type)
         return DriverElementAttributeInspection(input_type=input_type, value=value)
 
-    async def snapshot(
-        self,
-        tab_id: str,
-        *,
-        interactive_only: bool,
-        target: object | None = None,
+    async def capture(
+        self, tab_id: str, *, target: object | None = None
     ) -> DriverPageSnapshot:
-        self.snapshot_calls.append((tab_id, interactive_only))
-        self.snapshot_targets.append(target)
-        if self.snapshot_gate is not None:
-            gate = self.snapshot_gate
-            self.snapshot_gate = None
+        self.capture_calls.append((tab_id, target))
+        if self.capture_failure is not None:
+            raise ObservationAdapterError(self.capture_failure)
+        if self.capture_gate is not None:
+            gate = self.capture_gate
+            self.capture_gate = None
             await gate.wait()
         return self.page_snapshot
+
+    async def find(
+        self,
+        tab_id: str,
+        kind: str,
+        query: str,
+        *,
+        name: str | None = None,
+    ) -> tuple[DriverElementMatch, ...]:
+        self.find_calls.append((kind, tab_id, query, name))
+        if self.find_failure is not None:
+            raise ObservationAdapterError(self.find_failure)
+        if kind == "role":
+            return self.role_matches
+        if kind == "label":
+            return self.label_matches
+        if kind == "text":
+            return self.text_matches
+        raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
 
     async def click(
         self,
@@ -407,24 +437,6 @@ class FakeDriver:
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("scroll", tab_id, target, direction, pixels))
-
-    async def find_by_role(
-        self, tab_id: str, role: str, *, name: str | None = None
-    ) -> tuple[DriverElementMatch, ...]:
-        self.find_calls.append(("role", tab_id, role, name))
-        return self.role_matches
-
-    async def find_by_label(
-        self, tab_id: str, label: str
-    ) -> tuple[DriverElementMatch, ...]:
-        self.find_calls.append(("label", tab_id, label))
-        return self.label_matches
-
-    async def find_by_text(
-        self, tab_id: str, text: str
-    ) -> tuple[DriverElementMatch, ...]:
-        self.find_calls.append(("text", tab_id, text))
-        return self.text_matches
 
     async def close_tab(self, tab_id: str) -> None:
         self.close_called.set()

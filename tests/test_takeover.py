@@ -246,7 +246,7 @@ class TakeoverContractTests(unittest.TestCase):
                     broker_turn = threading.Event()
                     running.loop.call_soon_threadsafe(broker_turn.set)
                     self.assertTrue(broker_turn.wait(2))
-                    self.assertEqual([], driver.snapshot_calls)
+                    self.assertEqual([], driver.capture_calls)
 
                     self.request(
                         root,
@@ -265,7 +265,7 @@ class TakeoverContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("succeeded", terminal["status"])
-        self.assertEqual([("tab-1", False)], driver.snapshot_calls)
+        self.assertEqual([("tab-1", None)], driver.capture_calls)
         self.assertEqual("succeeded", action["status"])
 
     def test_snapshot_started_before_release_does_not_reauthorize_its_tab(self) -> None:
@@ -280,7 +280,7 @@ class TakeoverContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshot_gate = driver.block_snapshot()
+        capture_gate = driver.block_capture()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
@@ -293,7 +293,7 @@ class TakeoverContractTests(unittest.TestCase):
                 )
                 with snapshot:
                     self.assertEqual("accepted", receive_message(snapshot)["type"])
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(2))
                     self.request(
                         root,
                         DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -306,7 +306,7 @@ class TakeoverContractTests(unittest.TestCase):
                         "release-takeover",
                         "admin.takeover.release",
                     )
-                    snapshot_gate.release()
+                    capture_gate.release()
                     spanning_terminal = receive_message(snapshot)
 
                 blocked = self.request(

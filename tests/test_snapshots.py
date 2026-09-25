@@ -13,9 +13,8 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
+from live_web.observation import ObservationAdapterFailure, ObservationEngine
 from live_web.output_bounds import HARD_OUTPUT_BYTES
-from live_web.protocol import ProtocolError
-from live_web.snapshot import SnapshotState
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -29,7 +28,7 @@ class SnapshotContractTests(unittest.TestCase):
     credential = "88" * 32
 
     def broker(
-        self, root: Path, driver: FakeDriver, snapshots: SnapshotState | None = None
+        self, root: Path, driver: FakeDriver, snapshots: ObservationEngine | None = None
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -143,37 +142,23 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "content": '[tab=tab-1 url="https://example.test/path?query=one"]\n'
-                '- button "Search" [ref=e6] [disabled]\n'
-                '- link "Docs" [ref=e7]\n'
+                '- heading "Welcome" [ref=e6] [level=1]\n'
+                '- button "Search" [ref=e7] [disabled]\n'
+                '- navigation "Primary" [ref=e8]\n'
+                '  - link "Docs" [ref=e9]\n'
                 "[frame 1]\n"
-                '  - link "Child link" [ref=e8]\n'
+                '  - link "Child link" [ref=e10]\n'
                 "[/frame 1]\n"
                 "[frame 2 unavailable]"
             },
             json.loads(interactive.stdout)["result"],
         )
-        self.assertEqual([("tab-1", False), ("tab-1", True)], driver.snapshot_calls)
+        self.assertEqual([("tab-1", None), ("tab-1", None)], driver.capture_calls)
         self.assertEqual([], driver.activated_tabs)
 
     def test_success_replaces_only_the_target_tab_and_failure_preserves_refs(
         self,
     ) -> None:
-        class FailingSnapshotDriver(FakeDriver):
-            failure: ProtocolError | None = None
-
-            async def snapshot(
-                self,
-                tab_id: str,
-                *,
-                interactive_only: bool,
-                target: object | None = None,
-            ) -> DriverPageSnapshot:
-                if self.failure is not None:
-                    raise self.failure
-                return await super().snapshot(
-                    tab_id, interactive_only=interactive_only, target=target
-                )
-
         def observed(target: object) -> DriverPageSnapshot:
             return DriverPageSnapshot(
                 url="https://example.test/",
@@ -192,8 +177,8 @@ class SnapshotContractTests(unittest.TestCase):
         first_target = object()
         second_target = object()
         replacement_target = object()
-        driver = FailingSnapshotDriver()
-        state = SnapshotState()
+        driver = FakeDriver()
+        state = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -217,9 +202,7 @@ class SnapshotContractTests(unittest.TestCase):
                     ("snapshot", "--tab", "tab-1", "--json"),
                     credential_path=credential_path,
                 )
-                driver.failure = ProtocolError(
-                    "wait_timeout", "snapshot observation timed out"
-                )
+                driver.capture_failure = ObservationAdapterFailure.TRANSPORT
                 failed = run_cli(
                     root,
                     ("snapshot", "--tab", "tab-1", "--json"),
@@ -230,17 +213,12 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertIn("[ref=e2]", json.loads(second.stdout)["result"]["content"])
         self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
         self.assertEqual(1, failed.returncode)
-        self.assertEqual("wait_timeout", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual(
-            {"@e3": replacement_target},
-            state.active_refs("workspace-1", "tab-1"),
-        )
-        self.assertEqual(
-            {"@e2": second_target},
-            state.active_refs("workspace-1", "tab-2"),
-        )
+        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual({}, state.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, state.active_refs("workspace-1", "tab-2"))
+        self.assertEqual([None], driver.recover_calls)
 
-    def test_ref_eligible_nodes_without_targets_fail_with_browser_crashed(
+    def test_ref_eligible_nodes_without_targets_are_rendered_without_refs(
         self,
     ) -> None:
         driver = FakeDriver()
@@ -285,32 +263,145 @@ class SnapshotContractTests(unittest.TestCase):
                     credential_path=credential_path,
                 )
 
-        self.assertEqual(1, interactive.returncode)
+        self.assertEqual(0, interactive.returncode)
         interactive_document = json.loads(interactive.stdout)
-        self.assertEqual("browser_crashed", interactive_document["error"]["code"])
-        self.assertIn(
-            {
-                "type": "diagnostic",
-                "stage": "element_ref_resolution",
-                "cause": "unresolved_target",
-            },
-            interactive_document["debug"]["events"],
-        )
-        self.assertNotIn("Broken", repr(interactive_document["debug"]))
-        self.assertNotIn("https://example.test/", repr(interactive_document["debug"]))
-        self.assertEqual(1, named.returncode)
+        self.assertIn("[no-ref]", interactive_document["result"]["content"])
+        self.assertNotIn("diagnostic", repr(interactive_document["debug"]))
+        self.assertEqual(0, named.returncode)
         named_document = json.loads(named.stdout)
-        self.assertEqual("browser_crashed", named_document["error"]["code"])
-        self.assertIn(
-            {
-                "type": "diagnostic",
-                "stage": "element_ref_resolution",
-                "cause": "unresolved_target",
-            },
-            named_document["debug"]["events"],
-        )
+        self.assertNotIn("[ref=", named_document["result"]["content"])
         self.assertEqual(0, outside.returncode)
         self.assertNotIn("[ref=", json.loads(outside.stdout)["result"]["content"])
+
+    def test_malformed_observation_preserves_refs_without_recovery(self) -> None:
+        target = object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Keep", target=target, interactive=True
+                    ),
+                )
+            ),
+        )
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+                observed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                driver.capture_failure = ObservationAdapterFailure.MALFORMED_CAPTURE
+                failed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                preserved = run_cli(
+                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual(0, observed.returncode)
+        self.assertEqual(
+            "observation_failed", json.loads(failed.stdout)["error"]["code"]
+        )
+        self.assertEqual(0, preserved.returncode)
+        self.assertEqual([], driver.recover_calls)
+        self.assertEqual(
+            {"@e1": target}, observations.active_refs("workspace-1", "tab-1")
+        )
+
+    def test_transport_observation_recovers_and_invalidates_refs(self) -> None:
+        target = object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "Keep", target=target, interactive=True
+                    ),
+                )
+            ),
+        )
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+                observed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                driver.capture_failure = ObservationAdapterFailure.TRANSPORT
+                failed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual(0, observed.returncode)
+        self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual([None], driver.recover_calls)
+        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
+
+    def test_detached_scoped_snapshot_expires_only_the_affected_ref(self) -> None:
+        first = object()
+        second = object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "button", "First", target=first, interactive=True
+                    ),
+                    DriverAccessibilityNode(
+                        "button", "Second", target=second, interactive=True
+                    ),
+                )
+            ),
+        )
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+                observed = run_cli(
+                    root, ("snapshot", "--json"), credential_path=credential_path
+                )
+                driver.capture_failure = ObservationAdapterFailure.TARGET_DETACHED
+                detached = run_cli(
+                    root,
+                    ("snapshot", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+                remaining = run_cli(
+                    root,
+                    ("read", "@e2", "--json"),
+                    credential_path=credential_path,
+                )
+                expired = run_cli(
+                    root,
+                    ("read", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, observed.returncode)
+        self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
+        self.assertEqual(0, remaining.returncode)
+        self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
+        self.assertEqual([], driver.recover_calls)
+        self.assertEqual(
+            {"@e2": second}, observations.active_refs("workspace-1", "tab-1")
+        )
 
     def test_unknown_scoped_snapshot_ref_returns_not_found(self) -> None:
         driver = FakeDriver()
@@ -332,7 +423,7 @@ class SnapshotContractTests(unittest.TestCase):
             "not_found",
             json.loads(completed.stdout)["error"]["code"],
         )
-        self.assertEqual([], driver.snapshot_calls)
+        self.assertEqual([], driver.capture_calls)
 
     def test_ref_numbering_increases_for_the_broker_lifetime_only(self) -> None:
         def observed(target: object) -> DriverPageSnapshot:
@@ -430,7 +521,7 @@ class SnapshotContractTests(unittest.TestCase):
 
     def test_snapshot_bounds_apply_before_the_new_ref_set_becomes_active(self) -> None:
         driver = FakeDriver()
-        state = SnapshotState()
+        state = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -343,7 +343,7 @@ class CaptureBrokerTests(unittest.TestCase):
                         "browser_crashed",
                         terminal["error"]["code"],  # type: ignore[index]
                     )
-                self.assertEqual([], driver.snapshot_calls)
+                self.assertEqual([], driver.capture_calls)
                 self.assertEqual([], list((root / "capture").iterdir()))
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
                 self.assertFalse(status["result"]["active"])  # type: ignore[index]
@@ -356,7 +356,7 @@ class CaptureBrokerTests(unittest.TestCase):
             root = Path(directory)
             clock = _ManualClock()
             driver = FailingTitleDriver()
-            snapshot_gate = driver.block_snapshot()
+            capture_gate = driver.block_capture()
             driver.fail = True
             with RunningBroker(
                 self.broker(
@@ -392,7 +392,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual(
                         "accepted", receive_message(failed_request)["type"]
                     )
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(2))
                     asyncio.run_coroutine_threadsafe(
                         clock.advance_to(1), running.loop
                     ).result(2)
@@ -400,11 +400,11 @@ class CaptureBrokerTests(unittest.TestCase):
                     try:
                         terminal = receive_message(failed_request)
                     except TimeoutError:
-                        snapshot_gate.release()
+                        capture_gate.release()
                         terminal = receive_message(failed_request)
                         self.fail("capture snapshot held the request past its deadline")
                     finally:
-                        snapshot_gate.release()
+                        capture_gate.release()
                     self.assertEqual("failed", terminal["status"])
                     self.assertEqual(
                         "browser_crashed",
@@ -416,7 +416,7 @@ class CaptureBrokerTests(unittest.TestCase):
             root = Path(directory)
             clock = _ManualClock()
             driver = _BlockingTitleDriver()
-            snapshot_gate = driver.block_snapshot()
+            capture_gate = driver.block_capture()
             with RunningBroker(
                 self.broker(
                     root,
@@ -455,16 +455,16 @@ class CaptureBrokerTests(unittest.TestCase):
                     asyncio.run_coroutine_threadsafe(
                         clock.advance_to(1), running.loop
                     ).result(2)
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(2))
                     failed_request.settimeout(1)
                     try:
                         terminal = receive_message(failed_request)
                     except TimeoutError:
-                        snapshot_gate.release()
+                        capture_gate.release()
                         receive_message(failed_request)
                         self.fail("capture snapshot held the timed-out request")
                     finally:
-                        snapshot_gate.release()
+                        capture_gate.release()
                     self.assertEqual("failed", terminal["status"])
                     self.assertEqual(
                         "wait_timeout",
@@ -475,7 +475,7 @@ class CaptureBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FailingTitleDriver()
-            snapshot_gate = driver.block_snapshot()
+            capture_gate = driver.block_capture()
             driver.fail = True
             with RunningBroker(
                 self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
@@ -506,7 +506,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual(
                         "accepted", receive_message(failed_request)["type"]
                     )
-                    self.assertTrue(snapshot_gate.entered.wait(2))
+                    self.assertTrue(capture_gate.entered.wait(2))
                     stopping = open_command_request(
                         socket,
                         admin,
@@ -528,7 +528,7 @@ class CaptureBrokerTests(unittest.TestCase):
                             status["result"]["browser_state"],  # type: ignore[index]
                         )
                         stop_calls_during_snapshot = tuple(driver.stop_calls)
-                        snapshot_gate.release()
+                        capture_gate.release()
                         self.assertEqual(
                             "failed", receive_message(failed_request)["status"]
                         )

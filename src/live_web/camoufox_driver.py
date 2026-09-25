@@ -17,20 +17,16 @@ from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 from .driver import (
     NAMED_REF_ROLES,
     DiagnosticStage,
-    DriverAccessibilityNode,
+    DocumentChangedHandler,
     DriverChildFrame,
-    DriverChildFrameSnapshot,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
-    DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
     DriverFailureError,
     DriverPageOpened,
-    DriverPageSnapshot,
     DriverRenderedText,
-    DriverSnapshotDocument,
     DriverTab,
     DriverTextChunk,
     ElementInspectionKind,
@@ -41,6 +37,15 @@ from .driver import (
     SanitizedCause,
     ScrollDirection,
     VisibleInputMarker,
+)
+from .observation import (
+    ObservationAdapterError,
+    ObservationAdapterFailure,
+    ObservationDocument,
+    ObservationFrame,
+    ObservationMatch,
+    ObservationNode,
+    ObservationPage,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
 from .profile_lock import ProfileLock
@@ -162,6 +167,9 @@ class CamoufoxSemanticLocators(Protocol):
 
 
 class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
+    @property
+    def parent_frame(self) -> CamoufoxFrame | None: ...
+
     def locator(self, selector: str) -> CamoufoxLocator: ...
 
 
@@ -180,7 +188,7 @@ class CamoufoxPage(Protocol):
 
     def is_closed(self) -> bool: ...
 
-    def on(self, event: str, handler: Callable[[CamoufoxPage], object]) -> None: ...
+    def on(self, event: str, handler: Callable[[Any], object]) -> None: ...
 
     async def opener(self) -> CamoufoxPage | None: ...
 
@@ -704,8 +712,9 @@ _ARIA_ROLES = frozenset(
 )
 _AI_LINE_RE = re.compile(r"^( *)- (.*)$")
 _AI_NAME_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
-_AI_MARKER_RE = re.compile(r"\[([^\]]+)\]")
-_AI_REF_RE = re.compile(r"\[ref=([^\]]+)\]")
+_AI_REF_VALUE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+_AI_NUMBER_RE = r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?"
+_AI_BOX_RE = re.compile(rf"{_AI_NUMBER_RE}(?:,{_AI_NUMBER_RE}){{3}}")
 _AI_YAML_ESCAPES = {
     '"': '"',
     "\\": "\\",
@@ -727,12 +736,6 @@ def _invalid_snapshot(
     )
 
 
-def _invalid_lookup() -> ProtocolError:
-    return ProtocolError(
-        BROWSER_CRASHED, "the browser returned an invalid semantic lookup"
-    )
-
-
 @dataclasses.dataclass
 class _AriaEntry:
     role: str
@@ -745,14 +748,18 @@ class _AriaEntry:
 
 def _decode_snapshot_string(value: str) -> str:
 
-    if len(value) < 2 or value[0] != '"' or value[-1] != '"':
+    if not value.startswith('"'):
         return value
+    if len(value) < 2 or value[-1] != '"':
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
     body = value[1:-1]
     out: list[str] = []
     index = 0
     while index < len(body):
         char = body[index]
         if char != "\\":
+            if char == '"':
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
             out.append(char)
             index += 1
             continue
@@ -774,7 +781,7 @@ def _decode_snapshot_string(value: str) -> str:
     return "".join(out)
 
 
-def _split_marker_line(body: str) -> tuple[str, str | None]:
+def _split_marker_line(body: str) -> tuple[str, str | None, bool]:
 
     escaped = False
     in_quotes = False
@@ -789,69 +796,153 @@ def _split_marker_line(body: str) -> tuple[str, str | None]:
             in_quotes = not in_quotes
         elif char == ":" and not in_quotes:
             if index + 1 == len(body):
-                return body[:index], None
+                return body[:index], None, True
             if body[index + 1] == " ":
                 value = body[index + 2 :]
-                return body[:index], value or None
-    return body, None
+                return body[:index], value or None, True
+    return body, None, False
 
 
-def _states_from_markers(markers: list[str]) -> tuple[str, ...]:
-
-    return tuple(
-        marker
-        for marker in markers
-        if marker != "active" and not marker.startswith(("ref=", "cursor=", "box="))
-    )
+def _validate_ai_marker(marker: str, seen: set[str]) -> tuple[str, str | None]:
+    name, separator, marker_value = marker.partition("=")
+    if name in seen:
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+    seen.add(name)
+    if marker in {
+        "checked",
+        "disabled",
+        "expanded",
+        "active",
+        "invalid",
+        "pressed",
+        "selected",
+        "aria-hidden",
+    }:
+        return marker, None
+    if marker in {"checked=mixed", "pressed=mixed"}:
+        return marker, None
+    if name == "invalid" and marker_value in {"grammar", "spelling"}:
+        return marker, None
+    if name == "level" and re.fullmatch(r"[1-9]\d*", marker_value):
+        return marker, None
+    if name == "ref" and _AI_REF_VALUE_RE.fullmatch(marker_value):
+        return marker, marker_value
+    if marker == "cursor=pointer" and "ref" in seen:
+        return marker, None
+    if name == "box" and _AI_BOX_RE.fullmatch(marker_value):
+        return marker, None
+    if not separator:
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+    raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
 
 
 def _entry_from_key(key: str, value: str | None) -> _AriaEntry:
-    if key.startswith("'") and key.endswith("'") and len(key) >= 2:
+    if key.startswith("'") or key.endswith("'"):
+        if len(key) < 2 or not (key.startswith("'") and key.endswith("'")):
+            raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
         key = key[1:-1].replace("''", "'")
-    role, _, rest = key.partition(" ")
+    role, separator, rest = key.partition(" ")
+    if role not in _ARIA_ROLES and role != "iframe":
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+    if separator and not rest:
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
     name: str | None = None
-    name_match = _AI_NAME_RE.match(rest)
-    if name_match is not None:
+    if rest.startswith('"'):
+        name_match = _AI_NAME_RE.match(rest)
+        if name_match is None:
+            raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
         name = _decode_snapshot_string(name_match.group(0))
         rest = rest[name_match.end() :]
-    markers = _AI_MARKER_RE.findall(rest)
-    ref_match = _AI_REF_RE.search(rest)
+        if rest:
+            if not rest.startswith(" "):
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+            rest = rest[1:]
+    elif '"' in rest:
+        raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+
+    markers: list[str] = []
+    seen_markers: set[str] = set()
+    ref: str | None = None
+    while rest:
+        if not rest.startswith("["):
+            raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+        closing = rest.find("]")
+        if closing == -1:
+            raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+        marker, marker_ref = _validate_ai_marker(rest[1:closing], seen_markers)
+        markers.append(marker)
+        if marker_ref is not None:
+            ref = marker_ref
+        rest = rest[closing + 1 :]
+        if rest:
+            if not rest.startswith(" "):
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+            rest = rest[1:]
     return _AriaEntry(
         role=role,
         name=name,
-        states=_states_from_markers(markers),
-        ref=ref_match.group(1) if ref_match is not None else None,
-        value=None if role in _VALUE_CARRYING_ROLES else value,
+        states=tuple(
+            marker
+            for marker in markers
+            if marker != "active" and not marker.startswith(("ref=", "cursor=", "box="))
+        ),
+        ref=ref,
+        value=(
+            None
+            if role in _VALUE_CARRYING_ROLES or value is None
+            else _decode_snapshot_string(value)
+        ),
     )
 
 
 def _parse_ai_snapshot(text: str) -> list[_AriaEntry]:
 
     roots: list[_AriaEntry] = []
-    stack: list[tuple[int, _AriaEntry]] = []
-    for line in text.splitlines():
+    stack: list[tuple[int, _AriaEntry, bool]] = []
+    seen_properties: dict[int, set[str]] = {}
+    for line in text.split("\n"):
         if not line.strip():
             continue
         match = _AI_LINE_RE.match(line)
         if match is None:
             raise _invalid_snapshot()
-        depth = len(match.group(1)) // 2
-        key, value = _split_marker_line(match.group(2))
-        if key.startswith("/"):
-            continue
-        if key == "text":
-            entry = _AriaEntry(role="text", value=_decode_snapshot_string(value or ""))
-        else:
-            entry = _entry_from_key(key, value)
+        indentation = match.group(1)
+        if len(indentation) % 2:
+            raise _invalid_snapshot(SanitizedCause.ORPHAN_INDENTATION)
+        depth = len(indentation) // 2
         while stack and stack[-1][0] >= depth:
             stack.pop()
+        if (stack and depth != stack[-1][0] + 1) or (not stack and depth != 0):
+            raise _invalid_snapshot(SanitizedCause.ORPHAN_INDENTATION)
+        if stack and not stack[-1][2]:
+            raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+        key, value, has_separator = _split_marker_line(match.group(2))
+        if key.startswith("/"):
+            expected_role = {"/url": "link", "/placeholder": "textbox"}.get(key)
+            if (
+                expected_role is None
+                or value is None
+                or not stack
+                or stack[-1][1].role != expected_role
+            ):
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+            properties = seen_properties.setdefault(id(stack[-1][1]), set())
+            if key in properties:
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+            properties.add(key)
+            _decode_snapshot_string(value)
+            continue
+        if key == "text":
+            if not has_separator or value is None:
+                raise _invalid_snapshot(SanitizedCause.INVALID_LINE_SHAPE)
+            entry = _AriaEntry(role="text", value=_decode_snapshot_string(value))
+        else:
+            entry = _entry_from_key(key, value)
         if stack:
             stack[-1][1].children.append(entry)
         else:
-            if depth != 0:
-                raise _invalid_snapshot(SanitizedCause.ORPHAN_INDENTATION)
             roots.append(entry)
-        stack.append((depth, entry))
+        stack.append((depth, entry, has_separator and value is None))
     return roots
 
 
@@ -867,38 +958,6 @@ def _unwrap_anonymous_generic(
 _AriaRefScope = CamoufoxPage | CamoufoxFrame
 
 
-async def _capture_accessibility_snapshot(scope: CamoufoxPage) -> str:
-    try:
-        return await scope.aria_snapshot(mode="ai")
-    except Exception as error:
-        raise DriverFailureError(
-            DiagnosticStage.SNAPSHOT_CAPTURE,
-            SanitizedCause.ENGINE_TRANSPORT_FAILURE,
-            "accessibility snapshot could not be read",
-        ) from error
-
-
-async def _resolve_aria_ref(scope: _AriaRefScope, ref: str) -> CamoufoxElement | None:
-
-    try:
-        return await scope.locator(f"aria-ref={ref}").element_handle(
-            timeout=_REF_RESOLVE_TIMEOUT_MS
-        )
-    except Exception:  # noqa: BLE001 - an unresolvable ref is a local miss
-        return None
-
-
-async def _attached_frame(ref: str, scope: _AriaRefScope) -> CamoufoxFrame | None:
-
-    frame_element = await _resolve_aria_ref(scope, ref)
-    if frame_element is None:
-        return None
-    try:
-        return await frame_element.content_frame()
-    except Exception:  # noqa: BLE001 - one detached frame is local
-        return None
-
-
 def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
 
     if not isinstance(value, list) or len(value) != rows:
@@ -909,14 +968,6 @@ def _is_bool_matrix(value: object, rows: int, columns: int) -> bool:
         if not all(isinstance(cell, bool) for cell in row):
             return False
     return True
-
-
-async def _candidate_handle(located: CamoufoxLocator) -> CamoufoxElement | None:
-
-    try:
-        return await located.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
-    except Exception:  # noqa: BLE001 - one lost candidate is local
-        return None
 
 
 def _contains_ref(entries: list[_AriaEntry], ref: str) -> bool:
@@ -1224,138 +1275,158 @@ _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
 
 
-@dataclasses.dataclass
-class _PendingAriaNode:
+class _ObservationFailure(Exception):
+    failure: ObservationAdapterFailure
+
+    def __init__(self, failure: ObservationAdapterFailure) -> None:
+        self.failure = failure
+        super().__init__()
+
+
+@dataclasses.dataclass(frozen=True)
+class _ConvertEntry:
     entry: _AriaEntry
     scope: _AriaRefScope
-    children: list[object] = dataclasses.field(default_factory=list)
-    result: DriverAccessibilityNode | None = None
 
 
-class _AiSnapshotConverter:
-    def __init__(self, page: CamoufoxPage, *, interactive_only: bool) -> None:
+@dataclasses.dataclass(frozen=True)
+class _FinishNode:
+    entry: _AriaEntry
+    scope: _AriaRefScope
+    start: int
+
+
+@dataclasses.dataclass(frozen=True)
+class _FinishFrame:
+    target: _CamoufoxTarget
+    start: int
+
+
+type _ConversionWork = _ConvertEntry | _FinishNode | _FinishFrame
+
+
+class _ObservationConverter:
+    def __init__(self, page: CamoufoxPage) -> None:
         self._page = page
-        self._interactive_only = interactive_only
 
     async def document_parts(
         self,
         roots: list[_AriaEntry],
         scope: _AriaRefScope,
-    ) -> tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]:
-        top: list[object] = []
-        pending: list[_PendingAriaNode] = []
-        stack: list[tuple[_AriaEntry, list[object], _AriaRefScope]] = [
-            (entry, top, scope) for entry in reversed(roots)
+    ) -> tuple[ObservationNode | ObservationFrame, ...]:
+        parts: list[ObservationNode | ObservationFrame] = []
+        work: list[_ConversionWork] = [
+            _ConvertEntry(entry, scope) for entry in reversed(roots)
         ]
-        while stack:
-            entry, sink, entry_scope = stack.pop()
+        while work:
+            operation = work.pop()
+            if isinstance(operation, _ConvertEntry):
+                entry = operation.entry
+                if entry.role == "iframe":
+                    if entry.ref is None:
+                        parts.append(ObservationFrame(None))
+                        continue
+                    target, frame = await _resolve_observation_frame(
+                        operation.scope, entry.ref
+                    )
+                    if frame is None or target is None:
+                        parts.append(ObservationFrame(None))
+                        continue
+                    start = len(parts)
+                    work.append(_FinishFrame(target, start))
+                    children = _unwrap_anonymous_generic(entry.children)
+                    work.extend(
+                        _ConvertEntry(child, frame) for child in reversed(children)
+                    )
+                    continue
+                start = len(parts)
+                work.append(_FinishNode(entry, operation.scope, start))
+                work.extend(
+                    _ConvertEntry(child, operation.scope)
+                    for child in reversed(entry.children)
+                )
+                continue
+            children = tuple(parts[operation.start :])
+            del parts[operation.start :]
+            if isinstance(operation, _FinishFrame):
+                parts.append(
+                    ObservationFrame(
+                        ObservationDocument(children), target=operation.target
+                    )
+                )
+                continue
+            entry = operation.entry
             if entry.role == "text":
-                sink.append(DriverAccessibilityNode(role="text", name=entry.value))
+                parts.append(
+                    ObservationNode(role="text", name=entry.value, children=children)
+                )
                 continue
-            if entry.role == "iframe":
-                sink.append(await self._frame_part(entry, entry_scope))
-                continue
-            node = _PendingAriaNode(entry, entry_scope)
-            sink.append(node)
-            pending.append(node)
-            for child in reversed(entry.children):
-                stack.append((child, node.children, entry_scope))
-        for node in reversed(pending):
-            node.result = await self._assemble(node)
-        return tuple(self._filtered(top))
+            target: _CamoufoxTarget | None = None
+            if self._needs_target(entry) and entry.ref is not None:
+                element = await _resolve_observation_ref(operation.scope, entry.ref)
+                if element is not None:
+                    target = _CamoufoxTarget(element, entry.ref)
+            node_children = list(children)
+            if entry.value is not None:
+                node_children.append(ObservationNode(role="text", name=entry.value))
+            parts.append(
+                ObservationNode(
+                    role=entry.role,
+                    name=entry.name,
+                    states=entry.states,
+                    target=target,
+                    interactive=entry.role in _WIDGET_ROLES,
+                    children=tuple(node_children),
+                )
+            )
+        return tuple(parts)
 
     async def scoped_parts(
         self, target: _CamoufoxTarget
-    ) -> tuple[DriverAccessibilityNode | DriverChildFrameSnapshot, ...]:
-
-        text = await _capture_accessibility_snapshot(self._page)
-        found = await self._find_scoped_root(
-            _parse_ai_snapshot(text), target.ref, self._page
-        )
+    ) -> tuple[ObservationNode | ObservationFrame, ...]:
+        roots = await _observation_roots(self._page)
+        found = await self._find_exact(roots, self._page, target)
         if found is None:
-            raise ProtocolError(STALE_REF, "element is detached")
+            await _observation_target_connected(target)
+            return ()
         entry, scope = found
         return await self.document_parts([entry], scope)
 
-    async def _find_scoped_root(
+    async def _find_exact(
         self,
         roots: list[_AriaEntry],
-        ref: str,
         scope: _AriaRefScope,
+        target: _CamoufoxTarget,
     ) -> tuple[_AriaEntry, _AriaRefScope] | None:
-        stack: list[tuple[_AriaEntry, _AriaRefScope]] = [
+        work: list[tuple[_AriaEntry, _AriaRefScope]] = [
             (entry, scope) for entry in reversed(roots)
         ]
-        while stack:
-            entry, entry_scope = stack.pop()
-            if entry.ref == ref:
-                return entry, entry_scope
+        while work:
+            entry, entry_scope = work.pop()
             if entry.role == "iframe":
-                if entry.ref is None or not entry.children:
+                if entry.ref is None:
                     continue
-                frame = await _attached_frame(entry.ref, entry_scope)
-                if frame is None:
-                    continue
-                stack.extend(
-                    (child, frame)
-                    for child in reversed(_unwrap_anonymous_generic(entry.children))
+                frame_target, frame = await _resolve_observation_frame(
+                    entry_scope, entry.ref
                 )
+                if frame_target is not None and await _same_observation_element(
+                    target.element, frame_target.element
+                ):
+                    return entry, entry_scope
+                if frame is not None:
+                    work.extend(
+                        (child, frame)
+                        for child in reversed(_unwrap_anonymous_generic(entry.children))
+                    )
                 continue
-            stack.extend((child, entry_scope) for child in reversed(entry.children))
-        return None
-
-    async def _frame_part(
-        self, entry: _AriaEntry, scope: _AriaRefScope
-    ) -> DriverChildFrameSnapshot:
-        if entry.ref is None:
-            raise DriverFailureError(
-                DiagnosticStage.FRAME_RESOLUTION,
-                SanitizedCause.MISSING_FRAME_REF,
-                "the browser returned an invalid frame reference",
-            )
-        if entry.children:
-            frame = await _attached_frame(entry.ref, scope)
-            if frame is None:
-                raise DriverFailureError(
-                    DiagnosticStage.FRAME_RESOLUTION,
-                    SanitizedCause.UNRESOLVED_FRAME,
-                    "the browser frame could not be resolved",
-                )
-            document = DriverSnapshotDocument(
-                await self.document_parts(
-                    _unwrap_anonymous_generic(entry.children), frame
-                )
-            )
-            return DriverChildFrameSnapshot(document)
-        if await _attached_frame(entry.ref, scope) is None:
-            return DriverChildFrameSnapshot(None)
-        return DriverChildFrameSnapshot(DriverSnapshotDocument(()))
-
-    async def _assemble(self, node: _PendingAriaNode) -> DriverAccessibilityNode | None:
-        entry = node.entry
-        target: object | None = None
-        if self._needs_target(entry):
             if entry.ref is not None:
-                element = await _resolve_aria_ref(node.scope, entry.ref)
-                if element is not None:
-                    target = _CamoufoxTarget(element, entry.ref)
-            if target is None:
-                raise DriverFailureError(
-                    DiagnosticStage.ELEMENT_REF_RESOLUTION,
-                    SanitizedCause.UNRESOLVED_TARGET,
-                    "the browser accessibility target could not be resolved",
-                )
-        children = list(self._filtered(node.children))
-        if entry.value is not None and not self._interactive_only:
-            children.append(DriverAccessibilityNode(role="text", name=entry.value))
-        return DriverAccessibilityNode(
-            role=entry.role,
-            name=entry.name,
-            states=entry.states,
-            target=target,
-            interactive=entry.role in _WIDGET_ROLES,
-            children=tuple(children),
-        )
+                candidate = await _resolve_observation_ref(entry_scope, entry.ref)
+                if candidate is not None and await _same_observation_element(
+                    target.element, candidate
+                ):
+                    return entry, entry_scope
+            work.extend((child, entry_scope) for child in reversed(entry.children))
+        return None
 
     @staticmethod
     def _needs_target(entry: _AriaEntry) -> bool:
@@ -1363,25 +1434,236 @@ class _AiSnapshotConverter:
             entry.name is not None and entry.role in NAMED_REF_ROLES
         )
 
-    def _filtered(
-        self, children: list[object]
-    ) -> list[DriverAccessibilityNode | DriverChildFrameSnapshot]:
-        kept: list[DriverAccessibilityNode | DriverChildFrameSnapshot] = []
-        for child in children:
-            if isinstance(child, DriverChildFrameSnapshot):
-                kept.append(child)
+
+async def _observation_roots(page: CamoufoxPage) -> list[_AriaEntry]:
+    try:
+        text = await page.aria_snapshot(mode="ai")
+    except Exception:  # noqa: BLE001 - close browser capture failures
+        raise _ObservationFailure(
+            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE
+        ) from None
+    if not isinstance(text, str):
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    try:
+        return _unwrap_anonymous_generic(_parse_ai_snapshot(text))
+    except Exception:  # noqa: BLE001 - sanitize parser failures
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE) from None
+
+
+def _observation_url(page: CamoufoxPage) -> str:
+    try:
+        url = page.url
+    except Exception:  # noqa: BLE001 - close page property failures
+        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    if not isinstance(url, str):
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    return url
+
+
+def _observation_transport_error(error: Exception) -> bool:
+    values = f"{type(error).__name__} {error}".lower()
+    return any(
+        marker in values
+        for marker in (
+            "browser has been closed",
+            "browser closed",
+            "browser_crashed",
+            "connection closed",
+            "connection reset",
+            "disconnected",
+            "juggler",
+            "protocol error",
+            "target closed",
+            "target page",
+            "transport",
+        )
+    )
+
+
+def _observation_detached_error(error: Exception) -> bool:
+    if _observation_transport_error(error):
+        return False
+    values = f"{type(error).__name__} {error}".lower()
+    return any(
+        marker in values
+        for marker in (
+            "detached",
+            "not attached",
+            "not connected",
+            "no longer attached",
+            "stale",
+        )
+    )
+
+
+def _observation_context_mismatch(error: Exception) -> bool:
+    values = f"{type(error).__name__} {error}".lower()
+    return any(
+        marker in values
+        for marker in (
+            "different context",
+            "different frame",
+            "execution context",
+            "context they were created",
+            "can not be adopted",
+            "cannot be adopted",
+            "belongs to another",
+            "belongs to a different",
+        )
+    )
+
+
+async def _resolve_observation_ref(
+    scope: _AriaRefScope, ref: str
+) -> CamoufoxElement | None:
+    try:
+        locator = scope.locator(f"aria-ref={ref}")
+        if not hasattr(locator, "element_handle"):
+            raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        return await locator.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
+    except _ObservationFailure:
+        raise
+    except TimeoutError:
+        return None
+    except Exception as error:  # noqa: BLE001 - unresolved refs are local misses
+        if _observation_transport_error(error):
+            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        return None
+
+
+async def _resolve_observation_frame(
+    scope: _AriaRefScope, ref: str
+) -> tuple[_CamoufoxTarget | None, CamoufoxFrame | None]:
+    element = await _resolve_observation_ref(scope, ref)
+    if element is None:
+        return None, None
+    try:
+        frame = await element.content_frame()
+    except Exception as error:  # noqa: BLE001 - unavailable frames are local
+        if _observation_transport_error(error):
+            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        return _CamoufoxTarget(element, ref), None
+    return _CamoufoxTarget(element, ref), frame
+
+
+async def _observation_target_connected(target: _CamoufoxTarget) -> None:
+    try:
+        connected = await target.element.evaluate("element => element.isConnected")
+    except Exception as error:  # noqa: BLE001 - exact target liveness is unavailable
+        if _observation_transport_error(error):
+            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        if _observation_detached_error(error):
+            raise _ObservationFailure(
+                ObservationAdapterFailure.TARGET_DETACHED
+            ) from None
+        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    if type(connected) is not bool:
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    if not connected:
+        raise _ObservationFailure(ObservationAdapterFailure.TARGET_DETACHED)
+
+
+async def _same_observation_element(
+    retained: CamoufoxElement, candidate: CamoufoxElement
+) -> bool:
+    try:
+        matrix = await retained.evaluate(
+            "(probe, both) => both.entries.map("
+            "(entry) => both.candidates.map((candidate) => candidate === entry))",
+            {"entries": [retained], "candidates": [candidate]},
+        )
+    except Exception as error:  # noqa: BLE001 - sanitize identity failures
+        if _observation_context_mismatch(error):
+            return False
+        if _observation_detached_error(error):
+            raise _ObservationFailure(
+                ObservationAdapterFailure.TARGET_DETACHED
+            ) from None
+        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    if not _is_bool_matrix(matrix, 1, 1):
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    return cast("list[list[bool]]", matrix)[0][0]
+
+
+async def _observation_locator_candidates(
+    locators: Sequence[CamoufoxLocator],
+) -> list[CamoufoxElement]:
+    candidates: list[CamoufoxElement] = []
+    for locator in locators:
+        try:
+            located = await locator.all()
+        except Exception:  # noqa: BLE001 - locator failures are transport errors
+            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        if not isinstance(located, Sequence) or isinstance(located, (str, bytes)):
+            raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        for item in located:
+            if not hasattr(item, "element_handle"):
+                raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+            try:
+                candidate = await item.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
+            except TimeoutError:
                 continue
-            if isinstance(child, DriverAccessibilityNode):
-                if not self._interactive_only:
-                    kept.append(child)
+            except Exception as error:  # noqa: BLE001 - unresolved candidates are local
+                if _observation_transport_error(error):
+                    raise _ObservationFailure(
+                        ObservationAdapterFailure.TRANSPORT
+                    ) from None
                 continue
-            assert isinstance(child, _PendingAriaNode)
-            result = child.result
-            if result is None or (self._interactive_only and not result.interactive):
-                kept.extend(self._filtered(child.children))
-            else:
-                kept.append(result)
-        return kept
+            if candidate is not None:
+                candidates.append(candidate)
+    return candidates
+
+
+def _observation_entry_contains_text(entry: _AriaEntry, query: str) -> bool:
+    if (entry.name is not None and query in entry.name) or (
+        entry.value is not None and query in entry.value
+    ):
+        return True
+    return any(
+        child.role == "text" and child.value is not None and query in child.value
+        for child in entry.children
+    )
+
+
+async def _collect_observation_entries(
+    roots: list[_AriaEntry],
+    scope: _AriaRefScope,
+    matches: Callable[[_AriaEntry], bool],
+) -> tuple[
+    list[tuple[_AriaRefScope, list[_AriaEntry]]],
+    list[tuple[_AriaRefScope, _AriaEntry]],
+]:
+    grouped: list[tuple[_AriaRefScope, list[_AriaEntry]]] = []
+    ordered: list[tuple[_AriaRefScope, _AriaEntry]] = []
+
+    def group_for(entry_scope: _AriaRefScope) -> list[_AriaEntry]:
+        for known_scope, entries in grouped:
+            if known_scope is entry_scope:
+                return entries
+        entries = []
+        grouped.append((entry_scope, entries))
+        return entries
+
+    work: list[tuple[_AriaEntry, _AriaRefScope]] = [
+        (entry, scope) for entry in reversed(roots)
+    ]
+    while work:
+        entry, entry_scope = work.pop()
+        if entry.role == "iframe":
+            if entry.ref is None:
+                continue
+            _, frame = await _resolve_observation_frame(entry_scope, entry.ref)
+            if frame is not None:
+                work.extend(
+                    (child, frame)
+                    for child in reversed(_unwrap_anonymous_generic(entry.children))
+                )
+            continue
+        if entry.role != "text" and matches(entry):
+            group_for(entry_scope).append(entry)
+            ordered.append((entry_scope, entry))
+        work.extend((child, entry_scope) for child in reversed(entry.children))
+    return grouped, ordered
 
 
 class CamoufoxDriver:
@@ -1396,6 +1678,7 @@ class CamoufoxDriver:
             transport if transport is not None else AsyncCamoufoxTransport()
         )
         self._handler: PageOpenedHandler | None = None
+        self._document_changed_handler: DocumentChangedHandler | None = None
         self._context: CamoufoxContext | None = None
         self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
@@ -1410,6 +1693,10 @@ class CamoufoxDriver:
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
         self._handler = handler
+
+    def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None:
+
+        self._document_changed_handler = handler
 
     async def start(self) -> None:
 
@@ -1726,44 +2013,160 @@ class CamoufoxDriver:
                 failure_detail="element inspection failed",
             )
 
-    async def snapshot(
+    async def capture(
+        self, tab_id: str, *, target: object | None = None
+    ) -> ObservationPage:
+        try:
+            page = self._page(tab_id)
+            converter = _ObservationConverter(page)
+            if target is None:
+                roots = await _observation_roots(page)
+                parts = await converter.document_parts(roots, page)
+                if (
+                    len(parts) == 1
+                    and isinstance(parts[0], ObservationNode)
+                    and parts[0].role == "document"
+                ):
+                    document = ObservationDocument(parts)
+                else:
+                    document = ObservationDocument(
+                        (ObservationNode(role="document", children=parts),)
+                    )
+            else:
+                if not isinstance(target, _CamoufoxTarget):
+                    raise _ObservationFailure(ObservationAdapterFailure.TARGET_DETACHED)
+                parts = await converter.scoped_parts(target)
+                document = ObservationDocument(parts)
+            return ObservationPage(_observation_url(page), document)
+        except _ObservationFailure as error:
+            raise ObservationAdapterError(error.failure) from None
+        except ObservationAdapterError:
+            raise
+        except Exception:  # noqa: BLE001 - adapters expose closed failures
+            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
+
+    async def find(
         self,
         tab_id: str,
+        kind: str,
+        query: str,
         *,
-        interactive_only: bool,
-        target: object | None = None,
-    ) -> DriverPageSnapshot:
-        page = self._page(tab_id)
-        if target is not None:
-            if not isinstance(target, _CamoufoxTarget):
-                raise ProtocolError(STALE_REF, "element is detached")
-            converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
-            try:
-                parts = await converter.scoped_parts(target)
-                document = DriverSnapshotDocument(parts)
-                return DriverPageSnapshot(url=page.url, document=document)
-            except Exception as error:  # noqa: BLE001 - translate engine failures
-                await _raise_observation_error(
-                    error,
-                    page=page,
-                    target=target,
-                    failure_detail="element accessibility snapshot could not be read",
+        name: str | None = None,
+    ) -> tuple[ObservationMatch, ...]:
+        if not isinstance(kind, str) or kind not in {"role", "label", "text"}:
+            raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        if not isinstance(query, str) or (
+            name is not None and not isinstance(name, str)
+        ):
+            raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        wanted_role = " ".join(query.split()).lower()
+        wanted_name = None if name is None else " ".join(name.split()).lower()
+        if kind == "role" and wanted_role not in _ARIA_ROLES:
+            return ()
+
+        entry_matches: Callable[[_AriaEntry], bool]
+        locators: Callable[[_AriaRefScope], tuple[CamoufoxLocator, ...]]
+        if kind == "role":
+
+            def role_matches(entry: _AriaEntry) -> bool:
+                if entry.role != wanted_role:
+                    return False
+                return wanted_name is None or (
+                    entry.name is not None and entry.name.lower() == wanted_name
                 )
-        converter = _AiSnapshotConverter(page, interactive_only=interactive_only)
+
+            def role_locators(
+                scope: _AriaRefScope,
+            ) -> tuple[CamoufoxLocator, ...]:
+                if wanted_name is None:
+                    return (scope.get_by_role(wanted_role),)
+                return (scope.get_by_role(wanted_role, name=wanted_name),)
+
+            entry_matches = role_matches
+            locators = role_locators
+        elif kind == "label":
+
+            def label_matches(entry: _AriaEntry) -> bool:
+                return entry.role in _LABEL_CONTROL_ROLES
+
+            def label_locators(
+                scope: _AriaRefScope,
+            ) -> tuple[CamoufoxLocator, ...]:
+                return (scope.get_by_label(query),)
+
+            entry_matches = label_matches
+            locators = label_locators
+        else:
+            pattern = re.compile(re.escape(query))
+
+            def text_matches(_entry: _AriaEntry) -> bool:
+                return True
+
+            def text_locators(
+                scope: _AriaRefScope,
+            ) -> tuple[CamoufoxLocator, ...]:
+                return (scope.get_by_text(pattern),)
+
+            entry_matches = text_matches
+            locators = text_locators
+
         try:
-            text = await _capture_accessibility_snapshot(page)
-            roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
-            parts = await converter.document_parts(roots, page)
-            document = DriverSnapshotDocument(
-                (DriverAccessibilityNode(role="document", children=parts),)
+            page = self._page(tab_id)
+            roots = await _observation_roots(page)
+            grouped, ordered = await _collect_observation_entries(
+                roots, page, entry_matches
             )
-            return DriverPageSnapshot(url=page.url, document=document)
-        except Exception as error:  # noqa: BLE001 - translate engine failures
-            await _raise_observation_error(
-                error,
-                page=page,
-                failure_detail="accessibility snapshot could not be read",
-            )
+            targets: dict[int, _CamoufoxTarget] = {}
+            for scope, entries in grouped:
+                entry_pairs: list[tuple[_AriaEntry, CamoufoxElement]] = []
+                for entry in entries:
+                    if entry.ref is None:
+                        continue
+                    handle = await _resolve_observation_ref(scope, entry.ref)
+                    if handle is not None:
+                        entry_pairs.append((entry, handle))
+                candidates = await _observation_locator_candidates(locators(scope))
+                if not entry_pairs or not candidates:
+                    continue
+                handles = [handle for _, handle in entry_pairs]
+                matrix = await handles[0].evaluate(
+                    "(probe, both) => both.entries.map("
+                    "(entry) => both.candidates.map((candidate) => candidate === entry))",
+                    {"entries": handles, "candidates": candidates},
+                )
+                if not _is_bool_matrix(matrix, len(handles), len(candidates)):
+                    raise _ObservationFailure(
+                        ObservationAdapterFailure.MALFORMED_CAPTURE
+                    )
+                rows = cast("list[list[bool]]", matrix)
+                for (entry, _), row in zip(entry_pairs, rows):
+                    for equal, candidate in zip(row, candidates):
+                        if equal:
+                            assert entry.ref is not None
+                            targets[id(entry)] = _CamoufoxTarget(candidate, entry.ref)
+                            break
+
+            found: list[ObservationMatch] = []
+            for _, entry in ordered:
+                target_value = targets.get(id(entry))
+                if target_value is not None:
+                    found.append(ObservationMatch(entry.role, entry.name, target_value))
+                elif (
+                    kind == "role"
+                    or (kind == "label" and entry.name == query)
+                    or (
+                        kind == "text"
+                        and _observation_entry_contains_text(entry, query)
+                    )
+                ):
+                    found.append(ObservationMatch(entry.role, entry.name, None))
+            return tuple(found)
+        except _ObservationFailure as error:
+            raise ObservationAdapterError(error.failure) from None
+        except ObservationAdapterError:
+            raise
+        except Exception:  # noqa: BLE001 - adapters expose closed failures
+            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
 
     async def _run_element_input(
         self,
@@ -1936,173 +2339,6 @@ class CamoufoxDriver:
             lambda element: _wheel_over_element(page, element, delta_x, delta_y),
         )
 
-    async def find_by_role(
-        self, tab_id: str, role: str, *, name: str | None = None
-    ) -> tuple[DriverElementMatch, ...]:
-        wanted_role = " ".join(role.split()).lower()
-        if wanted_role not in _ARIA_ROLES:
-            return ()
-        wanted_name = None if name is None else " ".join(name.split()).lower()
-
-        def matches(entry: _AriaEntry) -> bool:
-            if entry.role != wanted_role:
-                return False
-            if wanted_name is None:
-                return True
-            return entry.name is not None and entry.name.lower() == wanted_name
-
-        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
-            if wanted_name is None:
-                return (scope.get_by_role(wanted_role),)
-            return (scope.get_by_role(wanted_role, name=wanted_name),)
-
-        return await self._find(tab_id, matches, locators)
-
-    async def find_by_label(
-        self, tab_id: str, label: str
-    ) -> tuple[DriverElementMatch, ...]:
-        def matches(entry: _AriaEntry) -> bool:
-            return entry.role in _LABEL_CONTROL_ROLES
-
-        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
-            return (scope.get_by_label(label),)
-
-        return await self._find(tab_id, matches, locators)
-
-    async def find_by_text(
-        self, tab_id: str, text: str
-    ) -> tuple[DriverElementMatch, ...]:
-        pattern = re.compile(re.escape(text))
-
-        def matches(_entry: _AriaEntry) -> bool:
-            return True
-
-        def locators(scope: _AriaRefScope) -> tuple[CamoufoxLocator, ...]:
-            return (scope.get_by_text(pattern),)
-
-        return await self._find(tab_id, matches, locators)
-
-    async def _find(
-        self,
-        tab_id: str,
-        matches: Callable[[_AriaEntry], bool],
-        locators: Callable[[_AriaRefScope], Sequence[CamoufoxLocator]],
-    ) -> tuple[DriverElementMatch, ...]:
-
-        page = self._page(tab_id)
-        try:
-            text = await _capture_accessibility_snapshot(page)
-            roots = _unwrap_anonymous_generic(_parse_ai_snapshot(text))
-            scoped_entries, scopes, ordered_entries = await self._collect_entries(
-                roots, page, matches
-            )
-            found_by_ref: dict[str, DriverElementMatch] = {}
-            for scope in scopes:
-                entries = scoped_entries.get(scope, [])
-                if not entries:
-                    continue
-                for found in await self._match_scope(scope, entries, locators):
-                    target = found.target
-                    assert isinstance(target, _CamoufoxTarget)
-                    found_by_ref[target.ref] = found
-            return tuple(
-                found_by_ref[entry.ref]
-                for _, entry in ordered_entries
-                if entry.ref in found_by_ref
-            )
-        except Exception as error:  # noqa: BLE001 - translate engine failures
-            await _raise_observation_error(
-                error,
-                page=page,
-                failure_detail="semantic lookup failed",
-            )
-
-    async def _collect_entries(
-        self,
-        roots: list[_AriaEntry],
-        page: CamoufoxPage,
-        matches: Callable[[_AriaEntry], bool],
-    ) -> tuple[
-        dict[_AriaRefScope, list[_AriaEntry]],
-        list[_AriaRefScope],
-        list[tuple[_AriaRefScope, _AriaEntry]],
-    ]:
-
-        grouped: dict[_AriaRefScope, list[_AriaEntry]] = {}
-        scopes: list[_AriaRefScope] = []
-        ordered: list[tuple[_AriaRefScope, _AriaEntry]] = []
-        stack: list[tuple[_AriaEntry, _AriaRefScope]] = [
-            (entry, page) for entry in reversed(roots)
-        ]
-        while stack:
-            entry, scope = stack.pop()
-            if entry.role == "iframe":
-                if entry.ref is None or not entry.children:
-                    continue
-                frame = await _attached_frame(entry.ref, scope)
-                if frame is None:
-                    continue
-                if frame not in grouped:
-                    scopes.append(frame)
-                    grouped[frame] = []
-                stack.extend(
-                    (child, frame)
-                    for child in reversed(_unwrap_anonymous_generic(entry.children))
-                )
-                continue
-            if entry.role != "text" and entry.ref is not None and matches(entry):
-                if scope not in grouped:
-                    scopes.append(scope)
-                    grouped[scope] = []
-                grouped[scope].append(entry)
-                ordered.append((scope, entry))
-            stack.extend((child, scope) for child in reversed(entry.children))
-        return grouped, scopes, ordered
-
-    async def _match_scope(
-        self,
-        scope: _AriaRefScope,
-        entries: list[_AriaEntry],
-        locators: Callable[[_AriaRefScope], Sequence[CamoufoxLocator]],
-    ) -> list[DriverElementMatch]:
-        entry_pairs: list[tuple[_AriaEntry, CamoufoxElement]] = []
-        for entry in entries:
-            ref = entry.ref
-            assert ref is not None
-            handle = await _resolve_aria_ref(scope, ref)
-            if handle is not None:
-                entry_pairs.append((entry, handle))
-        candidates: list[CamoufoxElement] = []
-        for locator in locators(scope):
-            for located in await locator.all():
-                candidate = await _candidate_handle(located)
-                if candidate is not None:
-                    candidates.append(candidate)
-        if not entry_pairs or not candidates:
-            return []
-        handles = [handle for _, handle in entry_pairs]
-        matrix = await handles[0].evaluate(
-            "(probe, both) => both.entries.map("
-            "(entry) => both.candidates.map((candidate) => candidate === entry))",
-            {"entries": handles, "candidates": candidates},
-        )
-        if not _is_bool_matrix(matrix, len(handles), len(candidates)):
-            raise _invalid_lookup()
-        rows = cast("list[list[bool]]", matrix)
-        found: list[DriverElementMatch] = []
-        for (entry, _), row in zip(entry_pairs, rows):
-            for equal, candidate in zip(row, candidates):
-                if equal:
-                    found.append(
-                        DriverElementMatch(
-                            role=entry.role,
-                            name=entry.name,
-                            target=_CamoufoxTarget(candidate, cast("str", entry.ref)),
-                        )
-                    )
-                    break
-        return found
-
     @staticmethod
     def _input_type(result: object) -> str | None:
         if result is None:
@@ -2194,7 +2430,23 @@ class CamoufoxDriver:
         self._pages[tab_id] = page
         self._tab_ids[page] = tab_id
         page.on("close", self._on_page_closed)
+        page.on(
+            "framenavigated",
+            lambda frame: self._on_page_frame_navigated(
+                page, cast("CamoufoxFrame", frame)
+            ),
+        )
         return tab_id
+
+    def _on_page_frame_navigated(
+        self, page: CamoufoxPage, frame: CamoufoxFrame
+    ) -> None:
+        if frame.parent_frame is not None:
+            return
+        tab_id = self._tab_ids.get(page)
+        if tab_id is None or self._document_changed_handler is None:
+            return
+        self._document_changed_handler(tab_id)
 
     def _on_page_closed(self, page: CamoufoxPage) -> None:
 

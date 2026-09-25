@@ -1255,6 +1255,7 @@ _ATTRIBUTE_SCRIPT = r"""
 """
 
 _WAIT_POLL_SECONDS = 0.1
+_CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
 
@@ -1632,6 +1633,7 @@ class CamoufoxDriver:
         self._pending_created_pages: list[CamoufoxPage] = []
         self._event_pages: set[CamoufoxPage] = set()
         self._event_tasks: set[asyncio.Task[None]] = set()
+        self._cleanup_tasks: set[asyncio.Task[None]] = set()
         self._expected_page_closes: set[CamoufoxPage] = set()
         self._next_tab_number = 1
 
@@ -1689,7 +1691,7 @@ class CamoufoxDriver:
         except BaseException:
             await self._abandon_context()
             raise
-        context.on("page", self._on_context_page)
+        context.on("page", lambda page: self._on_context_page(context, page))
 
     async def stop(self) -> None:
 
@@ -1740,6 +1742,7 @@ class CamoufoxDriver:
             self._explicit_page_creation = True
             creation = asyncio.create_task(context.new_page())
             cancelled = False
+            tab_id: str | None = None
             try:
                 try:
                     page = await asyncio.shield(creation)
@@ -1755,18 +1758,40 @@ class CamoufoxDriver:
                     raise ProtocolError(
                         BROWSER_CRASHED, "the browser tab could not be created"
                     ) from error
+                assert page is not None
+                if page.is_closed():
+                    raise ProtocolError(
+                        BROWSER_CRASHED, "the browser tab could not be created"
+                    )
+                tab_id = self._register(page)
+                if url is not None:
+                    await self._goto(page, url)
+                return await self._describe(tab_id, page)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+            except BaseException:
+                if tab_id is not None:
+                    assert page is not None
+                    await self._forget_tab(tab_id, page)
+                raise
             finally:
                 self._explicit_page_creation = False
                 if cancelled:
-                    await self._discard_pending_created_pages(page)
+                    self._retain_cancelled_pages(page, context)
                 else:
-                    self._release_pending_created_pages(page)
+                    self._release_pending_created_pages(page, context)
         assert page is not None
+        if page.is_closed():
+            raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
         tab_id = self._register(page)
         try:
             if url is not None:
                 await self._goto(page, url)
             return await self._describe(tab_id, page)
+        except asyncio.CancelledError:
+            self._retain_cancelled_pages(page, context)
+            raise
         except BaseException:
             await self._forget_tab(tab_id, page)
             raise
@@ -2392,11 +2417,19 @@ class CamoufoxDriver:
         return page
 
     def _register(self, page: CamoufoxPage) -> str:
+        if page.is_closed():
+            raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
+        context = self._context
         tab_id = f"tab-{self._next_tab_number}"
         self._next_tab_number += 1
         self._pages[tab_id] = page
         self._tab_ids[page] = tab_id
-        page.on("close", self._on_page_closed)
+        page.on(
+            "close",
+            lambda closed_page: self._on_page_closed(
+                cast("CamoufoxPage", closed_page), context
+            ),
+        )
         page.on(
             "framenavigated",
             lambda frame: self._on_page_frame_navigated(
@@ -2415,8 +2448,11 @@ class CamoufoxDriver:
             return
         self._document_changed_handler(tab_id)
 
-    def _on_page_closed(self, page: CamoufoxPage) -> None:
-
+    def _on_page_closed(
+        self, page: CamoufoxPage, context: CamoufoxContext | None = None
+    ) -> None:
+        if context is not None and context is not self._context:
+            return
         tab_id = self._tab_ids.pop(page, None)
         if tab_id is None:
             return
@@ -2427,67 +2463,165 @@ class CamoufoxDriver:
         ):
             self._page_closed_handler(tab_id)
 
-    def _on_context_page(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
-
+    def _on_context_page(
+        self, context: CamoufoxContext, page: CamoufoxPage
+    ) -> asyncio.Task[None] | None:
+        if context is not self._context or page.is_closed():
+            return None
         if page in self._tab_ids or page in self._startup_pages:
             return None
         if self._explicit_page_creation:
             if page not in self._pending_created_pages:
                 self._pending_created_pages.append(page)
             return None
-        return self._schedule_page_opened(page)
+        return self._schedule_page_opened(page, context)
 
     def _release_pending_created_pages(
-        self, requested_page: CamoufoxPage | None
+        self, requested_page: CamoufoxPage | None, context: CamoufoxContext
     ) -> None:
         pending, self._pending_created_pages = self._pending_created_pages, []
         for page in pending:
             if page is not requested_page:
-                self._schedule_page_opened(page)
+                self._schedule_page_opened(page, context)
 
-    async def _discard_pending_created_pages(
-        self, requested_page: CamoufoxPage | None
+    def _retain_cancelled_pages(
+        self, requested_page: CamoufoxPage | None, context: CamoufoxContext
     ) -> None:
         pending, self._pending_created_pages = self._pending_created_pages, []
-        if requested_page is not None and requested_page not in pending:
-            pending.append(requested_page)
-        for page in pending:
-            try:
-                await self._close_page_without_event(page)
-            except Exception:  # noqa: BLE001,S110
-                pass
+        pages: list[CamoufoxPage] = []
+        for page in (*pending, requested_page):
+            if page is not None and page not in pages:
+                pages.append(page)
+        for page in pages:
+            if page.is_closed():
+                self._on_page_closed(page, context)
+                continue
+            if page not in self._tab_ids:
+                self._register(page)
+        for page in pages:
+            if not page.is_closed():
+                self._schedule_cancelled_page_cleanup(page, context)
 
-    def _schedule_page_opened(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
-        if page in self._event_pages or page in self._tab_ids:
+    def _schedule_page_opened(
+        self, page: CamoufoxPage, context: CamoufoxContext
+    ) -> asyncio.Task[None] | None:
+        if (
+            context is not self._context
+            or page.is_closed()
+            or page in self._event_pages
+            or page in self._tab_ids
+        ):
             return None
         self._event_pages.add(page)
-        task = asyncio.create_task(self._report_page_opened(page))
+        task = asyncio.create_task(self._report_page_opened(page, context))
         self._event_tasks.add(task)
         task.add_done_callback(self._event_tasks.discard)
         return task
 
-    async def _report_page_opened(self, page: CamoufoxPage) -> None:
+    def _schedule_cancelled_page_cleanup(
+        self, page: CamoufoxPage, context: CamoufoxContext
+    ) -> None:
+        if context is not self._context:
+            return
+        task = asyncio.create_task(self._cleanup_cancelled_page(page, context))
+        self._event_tasks.add(task)
+        task.add_done_callback(self._event_tasks.discard)
 
+    @staticmethod
+    def _consume_task_result(task: asyncio.Task[object]) -> None:
         try:
-            tab_id = self._register(page)
-            opener_tab_id = await self._resolve_opener(page)
+            task.result()
+        except BaseException:  # noqa: BLE001,S110
+            pass
+
+    def _track_cleanup_task(self, page: CamoufoxPage) -> asyncio.Task[None]:
+        task = asyncio.create_task(self._close_page_without_event(page))
+        self._cleanup_tasks.add(task)
+        task.add_done_callback(self._cleanup_task_done)
+        return task
+
+    def _cleanup_task_done(self, task: asyncio.Task[None]) -> None:
+        self._cleanup_tasks.discard(task)
+        self._consume_task_result(task)
+
+    def _handoff_cleanup_task(
+        self, page: CamoufoxPage, task: asyncio.Task[None]
+    ) -> None:
+        if not task.done():
+            task.cancel()
+        self._expected_page_closes.discard(page)
+
+    async def _try_close_page(self, page: CamoufoxPage) -> bool:
+        task = self._track_cleanup_task(page)
+        try:
+            done, _ = await asyncio.wait(
+                (task,), timeout=_CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS
+            )
+        except asyncio.CancelledError:
+            self._handoff_cleanup_task(page, task)
+            raise
+        if task not in done:
+            self._handoff_cleanup_task(page, task)
+            return False
+        try:
+            task.result()
+        except BaseException:  # noqa: BLE001
+            return False
+        return page.is_closed()
+
+    async def _cleanup_cancelled_page(
+        self, page: CamoufoxPage, context: CamoufoxContext
+    ) -> None:
+        closed = await self._try_close_page(page)
+        if not closed and self._context is context and not page.is_closed():
+            await self._report_page_opened(page, context)
+
+    def _page_is_current(self, page: CamoufoxPage, context: CamoufoxContext) -> bool:
+        if context is not self._context:
+            return False
+        if page.is_closed():
+            self._on_page_closed(page, context)
+            return False
+        return True
+
+    async def _report_page_opened(
+        self,
+        page: CamoufoxPage,
+        context: CamoufoxContext,
+        retried: bool = False,
+    ) -> None:
+        if not self._page_is_current(page, context):
+            self._event_pages.discard(page)
+            return
+        try:
+            tab_id = self._tab_ids.get(page)
+            if tab_id is None:
+                tab_id = self._register(page)
+            opener_tab_id = None if retried else await self._resolve_opener(page)
+            if not self._page_is_current(page, context):
+                return
             title = ""
             try:
                 title = await page.title()
             except Exception:  # noqa: BLE001,S110
                 pass
+            if not self._page_is_current(page, context):
+                return
             tab = DriverTab(tab_id, page.url, title)
-            if self._handler is not None:
-                try:
-                    await self._handler(
-                        DriverPageOpened(tab=tab, opener_tab_id=opener_tab_id)
-                    )
-                except Exception:  # noqa: BLE001
-                    try:
-                        await self._close_page_without_event(page)
-                    except Exception:  # noqa: BLE001,S110
-                        pass
+            if self._handler is None:
+                return
+            try:
+                await self._handler(
+                    DriverPageOpened(tab=tab, opener_tab_id=opener_tab_id)
+                )
+            except Exception:  # noqa: BLE001
+                if retried:
+                    return
+                closed = await self._try_close_page(page)
+                if page.is_closed():
                     self._forget(tab_id, page)
+                elif not closed and self._context is context and not page.is_closed():
+                    await self._report_page_opened(page, context, True)
         finally:
             self._event_pages.discard(page)
 
@@ -2508,6 +2642,8 @@ class CamoufoxDriver:
         return self._tab_ids.get(opener)
 
     def _forget(self, tab_id: str, page: CamoufoxPage) -> None:
+        if self._tab_ids.get(page) != tab_id or not page.is_closed():
+            return
         self._pages.pop(tab_id, None)
         self._tab_ids.pop(page, None)
 
@@ -2529,12 +2665,20 @@ class CamoufoxDriver:
             ) from error
 
     async def _describe(self, tab_id: str, page: CamoufoxPage) -> DriverTab:
+        if page.is_closed():
+            raise ProtocolError(
+                BROWSER_CRASHED, "the browser page could not be described"
+            )
         try:
             title = await page.title()
         except Exception as error:
             raise ProtocolError(
                 BROWSER_CRASHED, "the browser page title could not be read"
             ) from error
+        if page.is_closed():
+            raise ProtocolError(
+                BROWSER_CRASHED, "the browser page could not be described"
+            )
         return DriverTab(tab_id, page.url, title)
 
     async def _close_page(self, page: CamoufoxPage) -> None:

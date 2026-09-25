@@ -62,7 +62,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 
 - A parent or worker owns a workspace containing up to eight tabs. `tab new` fails with `tab_limit_reached` at the limit. The broker never evicts an existing tab to make room.
 - Tabs opened by a workspace and popups with an owned opener inherit that ownership. A popup that would exceed the limit closes immediately. The broker returns a workspace warning with the triggering opener and closed popup IDs on the current command, or the workspace's next command if the popup arrives later.
-- An openerless page that does not match a broker tab-creation request is unowned. The broker tracks it, shows it to administrators, and allows an administrator to claim or close it. Workspace credentials cannot see or target it.
+- An openerless page that does not match a broker tab-creation request is unowned. The broker tracks it, shows it to administrators, and allows an administrator to claim or close it. Workspace credentials cannot see or target it. Cancellation during explicit page creation starts bounded background cleanup. If the page does not close, it enters normal page-open attribution, and an openerless page becomes unowned. Cleanup does not delay or replace the canceled request's terminal result.
 - `tab select` changes only the workspace's current-tab pointer and does not activate the headed browser window. A command-level `--tab` override does not change that pointer.
 - Closing a workspace's last owned tab immediately creates a blank owned tab and makes it current.
 - Workspaces share browser identity and cookies but not tabs, refs, request IDs, or credentials.

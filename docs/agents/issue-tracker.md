@@ -2,6 +2,10 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+## Authority
+
+The issue body is the current contract. Comments record evidence, review findings, and implementation receipts; they do not change requirements. Fold an accepted requirement change into the body. Remove `ready-for-agent` while the body and comments disagree, then restore it only after reconciliation. Close superseded issues with a pointer to the replacement instead of deleting history.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body-file <path>`.

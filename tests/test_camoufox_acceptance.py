@@ -131,8 +131,12 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 workspace_path, "find", "role", "button"
             )
             self.assertEqual(100, len(bounded_find["matches"]))
-            self.assertEqual(140, bounded_find["total_items"])
-            self.assertTrue(bounded_find["truncated"])
+            self.assertTrue(bounded_find["has_more"])
+            limited_find = self.workspace_result(
+                workspace_path, "find", "role", "button", "--limit", "2"
+            )
+            self.assertEqual(2, len(limited_find["matches"]))
+            self.assertTrue(limited_find["has_more"])
             full_find = self.workspace_result(
                 workspace_path, "find", "role", "button", "--full"
             )
@@ -143,6 +147,14 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             oversized = self.workspace_error(workspace_path, "read", "--full")
             self.assertEqual("output_too_large", oversized["code"])
+
+            self.workspace_result(
+                workspace_path, "tab", "new", self.pages.hard_link_bounds_url
+            )
+            oversized_links = self.workspace_error(
+                workspace_path, "find", "role", "link", "--with-url", "--full"
+            )
+            self.assertEqual("output_too_large", oversized_links["code"])
 
             self.stop_browser(admin_path)
 

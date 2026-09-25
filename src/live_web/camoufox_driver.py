@@ -1254,6 +1254,16 @@ _ATTRIBUTE_SCRIPT = r"""
 }
 """
 
+_LINK_URL_SCRIPT = r"""
+(element) => {
+  if (!element.isConnected) throw new Error('detached');
+  const tag = element.tagName.toLowerCase();
+  if (tag !== 'a' && tag !== 'area') return null;
+  if (!element.hasAttribute('href')) return null;
+  return element.href;
+}
+"""
+
 _WAIT_POLL_SECONDS = 0.1
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
@@ -2040,9 +2050,12 @@ class CamoufoxDriver:
         query: str,
         *,
         name: str | None = None,
+        limit: int | None = None,
     ) -> tuple[ObservationMatch, ...]:
         selected_kind = parse_observation_lookup_kind(kind)
-        if selected_kind is None:
+        if selected_kind is None or (
+            limit is not None and (type(limit) is not int or limit <= 0)
+        ):
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
         kind = selected_kind
         if not isinstance(query, str) or (
@@ -2152,7 +2165,33 @@ class CamoufoxDriver:
                     )
                 ):
                     found.append(ObservationMatch(entry.role, entry.name, None))
-            return tuple(found)
+            if limit is None:
+                return tuple(found)
+            return tuple(match for match in found if match.target is not None)[:limit]
+        except _ObservationFailure as error:
+            raise ObservationAdapterError(error.failure) from None
+        except ObservationAdapterError:
+            raise
+        except Exception:  # noqa: BLE001
+            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
+
+    async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
+        try:
+            page = self._page(tab_id)
+            if not isinstance(target, _CamoufoxTarget):
+                raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+            await _observation_target_connected(page, target)
+            try:
+                result = await target.element.evaluate(_LINK_URL_SCRIPT)
+            except Exception:  # noqa: BLE001
+                if await _target_is_detached(page, target):
+                    raise _ObservationFailure(
+                        ObservationAdapterFailure.TARGET_DETACHED
+                    ) from None
+                raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+            if result is not None and not isinstance(result, str):
+                raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+            return result
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None
         except ObservationAdapterError:

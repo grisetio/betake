@@ -25,9 +25,9 @@ WORKSPACE_SYNTAXES = {
     "live-web reload",
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
-    "live-web find role ROLE [--name NAME] [--full]",
-    "live-web find label LABEL [--full]",
-    "live-web find text TEXT [--full]",
+    "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
+    "live-web find label LABEL [--limit N] [--full]",
+    "live-web find text TEXT [--limit N] [--full]",
     "live-web click @REF",
     "live-web hover @REF",
     "live-web check @REF",
@@ -249,6 +249,27 @@ class RegistryContractTests(unittest.TestCase):
             - {"tab.new"},
             existing_tab_actions,
         )
+
+    def test_find_wire_validation_requires_positive_limits_and_link_urls(self) -> None:
+        role = registry.command_for_operation("page.find_role")
+        label = registry.command_for_operation("page.find_label")
+        assert role is not None
+        assert label is not None
+
+        role.validate_wire_arguments(
+            {"role": "link", "limit": 4, "full": False, "with_url": True}
+        )
+        with self.assertRaises(ValueError):
+            role.validate_wire_arguments(
+                {"role": "button", "limit": 4, "full": False, "with_url": True}
+            )
+        with self.assertRaises(ValueError):
+            role.validate_wire_arguments(
+                {"role": "link", "limit": 4, "full": True, "with_url": False}
+            )
+        label.validate_wire_arguments({"label": "Email", "limit": 4, "full": False})
+        with self.assertRaises(ValueError):
+            label.validate_wire_arguments({"label": "Email", "limit": 0, "full": False})
 
     def test_scroll_directions_match_the_driver_contract(self) -> None:
         command = registry.command_for_operation("page.scroll")

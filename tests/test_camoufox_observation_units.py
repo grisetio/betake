@@ -671,6 +671,101 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIs(child, matches[1].target.element)
 
+    async def test_find_applies_limit_after_cross_frame_ordering(self) -> None:
+        page = FakePage(
+            "- document:\n"
+            '  - link "Before" [ref=before]\n'
+            "  - iframe [ref=frame]:\n"
+            "    - generic:\n"
+            '      - link "Child one" [ref=child-one]\n'
+            '      - link "Child two" [ref=child-two]\n'
+            '  - link "After" [ref=after]'
+        )
+        before = FakeElement()
+        child_one = FakeElement()
+        child_two = FakeElement()
+        after = FakeElement()
+        frame_element = FakeElement()
+        frame = FakeScope()
+        frame_element.frame = frame
+        page.refs.update(
+            before=before,
+            frame=frame_element,
+            after=after,
+        )
+        frame.refs.update({"child-one": child_one, "child-two": child_two})
+        page.role_candidates["link"] = [before, after]
+        frame.role_candidates["link"] = [child_one, child_two]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "role", "link", limit=3)
+
+        self.assertEqual(
+            ["Before", "Child one", "Child two"],
+            [match.name for match in matches],
+        )
+
+    async def test_resolve_url_returns_exact_native_destination_or_null(self) -> None:
+        page = FakePage("- document:")
+        top_link = FakeElement()
+        top_link.evaluate_result = "https://example.test/docs/next"
+        frame_link = FakeElement()
+        frame_link.evaluate_result = "https://example.test/frames/child"
+        no_destination = FakeElement()
+        no_destination.evaluate_result = None
+        driver, tab_id = self.driver_with_page(page)
+
+        self.assertEqual(
+            "https://example.test/docs/next",
+            await driver.resolve_url(
+                tab_id, target=camoufox_driver._CamoufoxTarget(top_link, "top")
+            ),
+        )
+        self.assertEqual(
+            "https://example.test/frames/child",
+            await driver.resolve_url(
+                tab_id, target=camoufox_driver._CamoufoxTarget(frame_link, "frame")
+            ),
+        )
+        self.assertIsNone(
+            await driver.resolve_url(
+                tab_id,
+                target=camoufox_driver._CamoufoxTarget(
+                    no_destination, "no-destination"
+                ),
+            )
+        )
+
+    async def test_resolve_url_does_not_rebind_a_replacement(self) -> None:
+        page = FakePage('- document:\n  - link "Docs" [ref=docs]')
+        replacement = FakeElement()
+        replacement.evaluate_result = "https://example.test/replacement"
+        page.refs["docs"] = replacement
+        retained = FakeElement()
+        retained.evaluate_result = "https://example.test/retained"
+        driver, tab_id = self.driver_with_page(page)
+
+        resolved = await driver.resolve_url(
+            tab_id, target=camoufox_driver._CamoufoxTarget(retained, "docs")
+        )
+
+        self.assertEqual("https://example.test/retained", resolved)
+
+    async def test_resolve_url_reports_detached_exact_target(self) -> None:
+        page = FakePage("- document:")
+        detached = FakeElement()
+        detached.connected_result = False
+        driver, tab_id = self.driver_with_page(page)
+
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.resolve_url(
+                tab_id, target=camoufox_driver._CamoufoxTarget(detached, "link")
+            )
+
+        self.assertEqual(
+            ObservationAdapterFailure.TARGET_DETACHED, caught.exception.failure
+        )
+
     async def test_find_rejects_invalid_identity_matrix_without_protocol_error(
         self,
     ) -> None:

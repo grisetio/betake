@@ -113,3 +113,23 @@ Usefulness: `useful` for the #68 observation acceptance. The accessibility path 
 Neither observation is a universal detection claim. The Leboncoin snapshot failure does not block v1 release. Leboncoin is not required by the generic MVP workflow, and this run did not include a controlled comparison that attributes the failure to the shipped stack rather than the page's accessibility data. The failure remains recorded instead of being treated as a successful target result.
 
 This record contains classifications and aggregate measurements only. It contains no credentials, cookies, profile data, screenshots, captured page text, or raw authenticated output.
+
+## Bounded semantic-find acceptance
+
+Date: 2026-09-25
+
+Issue: [#69](https://github.com/iluvshiwoon/live-web/issues/69)
+
+The controlled S5 task and public S1 through S4 tasks from `docs/dogfood-corpus.md` ran with the issue #69 working tree based on `cb94d0b1adc74ff480fdc978d8e9b2283ccc2da4`. The run used the pinned Camoufox set above, one new anonymous temporary profile, the identity's default locale, and the same Mac and direct network. Each browser step used a separate public CLI request. No task used a compound broker operation.
+
+The recorder retained command classifications and byte counts, not command output. Across the five tasks, 45 workspace calls produced 125,007 bytes and took 30.329 seconds in the CLI processes. There were no retries, stale refs, shell workarounds, manual interventions, or sanitized operation errors.
+
+| Task | Result | Calls | Output bytes | CLI latency | Target-specific evidence |
+| --- | --- | ---: | ---: | ---: | --- |
+| S1, MDN HTML `a` | pass | 6 | 45,267 | 14.192 s | The final URL was the requested MDN page. One projected link identified the `download` section, and the bounded read contained the terms needed to verify the requested explanation. No challenge was observed. |
+| S2, Google to MDN | blocked | 8 | 1,149 | 1.309 s | Navigation remained on the Google search URL. The bounded snapshot and first 100 projected links did not expose an MDN destination, so no click occurred. Detection was inconclusive because the returned observations did not identify a challenge or usable result page. |
+| S3, fixed GitHub issue | partial | 10 | 52,028 | 7.036 s | The GitHub issue listing loaded without a challenge, but the first 100 projected links did not contain issue 1339. The run stayed on the listing and found no comment permalinks, so title and status were not accepted as verified. |
+| S4, changing Leboncoin listings | partial | 6 | 24,111 | 3.365 s | Navigation, interactive snapshot, rendered read, and 100-link URL projection succeeded without a challenge. The projected rows did not yield three independently verifiable title, price, and listing-URL tuples. No seller interaction occurred. |
+| S5, controlled fixture | pass | 15 | 2,452 | 4.427 s | The run verified the filled email value, the frame-local `child clicked` result, two owned tabs, and selection of the original tab. |
+
+These are target-specific observations. S2 through S4 do not establish a regression in the bounded-find contract: every requested broker operation completed, URL projection stayed opt-in, and no ref became stale. They do show that a 100-link semantic result is not enough by itself to complete every public task.

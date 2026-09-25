@@ -2662,17 +2662,9 @@ class Broker:
                 )
         else:
             result = {"matches": list(prepared.matches)}
-            truncated = prepared.truncated
-            if truncated:
-                result.update(
-                    {
-                        "truncated": True,
-                        "returned_items": prepared.returned_items,
-                        "total_items": prepared.total_items,
-                        "returned_bytes": prepared.returned_bytes,
-                        "total_bytes": prepared.total_bytes,
-                    }
-                )
+            if prepared.has_more:
+                result["has_more"] = True
+            truncated = False
         if truncated:
             self._record_warning(WarningKind.OUTPUT_TRUNCATED, event_context)
             result["recovery"] = list(
@@ -3178,13 +3170,16 @@ class Broker:
                 kind = ObservationLookupKind.TEXT
                 query = cast("str", arguments["text"])
                 name = None
+            full = arguments.get("full") is True
             return await self._observations.prepare_find(
                 workspace_id,
                 tab.tab_id,
                 kind,
                 query,
                 name=name,
-                full=arguments.get("full") is True,
+                limit=None if full else cast("int", arguments["limit"]),
+                full=full,
+                with_url=arguments.get("with_url") is True,
             )
         if operation == "page.wait_ref":
             workspace_id, tab = await self._workspace_tab(

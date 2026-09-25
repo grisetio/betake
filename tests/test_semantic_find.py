@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shlex
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,10 +13,13 @@ from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import DriverElementMatch
 from live_web.observation import ObservationAdapterFailure, ObservationEngine
+from live_web.output_bounds import HARD_OUTPUT_BYTES
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
+    open_command_request,
+    receive_message,
     run_cli,
     seed_credential_file,
 )
@@ -50,6 +57,73 @@ class SemanticFindContractTests(unittest.TestCase):
             ),
         )
 
+    def test_wire_find_rejects_limit_and_full_before_driver_dispatch(self) -> None:
+        driver = FakeDriver()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                RunningBroker(self.broker(root, driver)),
+                open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="invalid-find-options",
+                    operation="page.find_text",
+                    arguments={"text": "match", "limit": 2, "full": True},
+                ) as connection,
+            ):
+                rejected = receive_message(connection)
+
+        self.assertEqual("error", rejected["type"])
+        error = rejected["error"]
+        self.assertIsInstance(error, dict)
+        assert isinstance(error, dict)
+        self.assertEqual("protocol_violation", error["code"])
+        self.assertIn("mutually exclusive", error["detail"])
+        self.assertEqual([], driver.find_calls)
+
+    def test_shell_composition_keeps_browser_steps_as_separate_requests(self) -> None:
+        driver = FakeDriver()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            executable = shutil.which("live-web")
+            if executable is None:
+                self.fail("live-web executable was not found")
+            environment = os.environ.copy()
+            environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
+            environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
+            commands = (
+                f"{shlex.quote(executable)} open https://example.test/start --json",
+                f"{shlex.quote(executable)} scroll down 1 --json",
+                f"{shlex.quote(executable)} wait --url {shlex.quote('https://example.test/start/final')} --json",
+                f"{shlex.quote(executable)} get url --json",
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = subprocess.run(
+                    ["/bin/sh", "-c", " && ".join(commands)],
+                    text=True,
+                    capture_output=True,
+                    env=environment,
+                    check=False,
+                    timeout=10,
+                )
+
+        envelopes = [json.loads(line) for line in completed.stdout.splitlines()]
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual(4, len(envelopes))
+        self.assertEqual(4, len({envelope["request_id"] for envelope in envelopes}))
+        self.assertTrue(
+            all(envelope["status"] == "succeeded" for envelope in envelopes)
+        )
+        self.assertEqual(1, len(driver.navigation_calls))
+        self.assertEqual("scroll", driver.action_calls[0][0])
+        self.assertEqual(1, len(driver.wait_url_calls))
+        self.assertEqual(["tab-1", "tab-1"], driver.get_url_calls)
+
     def test_plain_lookup_renders_copyable_refs_in_document_order(self) -> None:
         driver = FakeDriver()
         driver.text_matches = (
@@ -74,6 +148,146 @@ class SemanticFindContractTests(unittest.TestCase):
             '@e1\tbutton\t"Save\\tchanges"\n@e2\tseparator\n',
             completed.stdout,
         )
+
+    def test_role_links_project_exact_target_urls_and_detect_more(self) -> None:
+        first = object()
+        second = object()
+        third = object()
+        driver = FakeDriver()
+        driver.role_matches = (
+            DriverElementMatch("link", "First", first),
+            DriverElementMatch("link", "Second", second),
+            DriverElementMatch("link", "Third", third),
+        )
+        driver.element_urls.update(
+            {
+                first: "https://example.test/first",
+                second: "https://frame.test/second",
+                third: "https://example.test/third",
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(
+                    root,
+                    ("find", "role", "link", "--limit", "2", "--with-url", "--json"),
+                    credential_path=credential_path,
+                )
+
+        response = json.loads(completed.stdout)
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e1",
+                    "role": "link",
+                    "name": "First",
+                    "url": "https://example.test/first",
+                },
+                {
+                    "ref": "@e2",
+                    "role": "link",
+                    "name": "Second",
+                    "url": "https://frame.test/second",
+                },
+            ],
+            response["result"]["matches"],
+        )
+        self.assertEqual(True, response["result"]["has_more"])
+        self.assertEqual([("role", "tab-1", "link", None, 3)], driver.find_calls)
+        self.assertEqual(
+            [("tab-1", first), ("tab-1", second)], driver.resolve_url_calls
+        )
+
+    def test_url_ceiling_failure_preserves_active_refs_and_consumes_numbers(
+        self,
+    ) -> None:
+        original = object()
+        oversized = object()
+        replacement = object()
+        driver = FakeDriver()
+        driver.text_matches = (DriverElementMatch("button", "Original", original),)
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, observations=observations)):
+                run_cli(
+                    root,
+                    ("find", "text", "Original", "--json"),
+                    credential_path=credential_path,
+                )
+                driver.role_matches = (
+                    DriverElementMatch("link", "Oversized", oversized),
+                )
+                driver.element_urls[oversized] = "https://example.test/" + "x" * (
+                    HARD_OUTPUT_BYTES
+                )
+                failed = run_cli(
+                    root,
+                    (
+                        "find",
+                        "role",
+                        "link",
+                        "--limit",
+                        "1",
+                        "--with-url",
+                        "--json",
+                    ),
+                    credential_path=credential_path,
+                )
+                preserved = run_cli(
+                    root,
+                    ("read", "@e1", "--json"),
+                    credential_path=credential_path,
+                )
+                driver.role_matches = (
+                    DriverElementMatch("link", "Replacement", replacement),
+                )
+                driver.element_urls[replacement] = "https://example.test/replacement"
+                after = run_cli(
+                    root,
+                    ("find", "role", "link", "--with-url", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(1, failed.returncode)
+        self.assertEqual("output_too_large", json.loads(failed.stdout)["error"]["code"])
+        self.assertEqual(0, preserved.returncode)
+        self.assertEqual("@e3", json.loads(after.stdout)["result"]["matches"][0]["ref"])
+
+    def test_link_urls_are_omitted_without_explicit_projection(self) -> None:
+        target = object()
+        driver = FakeDriver()
+        driver.role_matches = (DriverElementMatch("link", "First", target),)
+        driver.element_urls[target] = "https://example.test/first"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver)):
+                completed = run_cli(
+                    root,
+                    ("find", "role", "link", "--json"),
+                    credential_path=credential_path,
+                )
+
+        self.assertEqual(0, completed.returncode)
+        self.assertEqual(
+            [{"ref": "@e1", "role": "link", "name": "First"}],
+            json.loads(completed.stdout)["result"]["matches"],
+        )
+        self.assertEqual([], driver.resolve_url_calls)
 
     def test_default_lookup_bounds_results_and_active_refs_to_100(self) -> None:
         driver = FakeDriver()
@@ -106,9 +320,16 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertEqual(100, len(result["matches"]))
         self.assertEqual("@e1", result["matches"][0]["ref"])
         self.assertEqual("@e100", result["matches"][-1]["ref"])
-        self.assertEqual(100, result["returned_items"])
-        self.assertEqual(101, result["total_items"])
-        self.assertTrue(result["truncated"])
+        self.assertTrue(result["has_more"])
+        for field in (
+            "truncated",
+            "returned_items",
+            "total_items",
+            "returned_bytes",
+            "total_bytes",
+            "recovery",
+        ):
+            self.assertNotIn(field, result)
         self.assertEqual({f"@e{number}" for number in range(1, 101)}, default_active)
         full_result = json.loads(full.stdout)["result"]
         self.assertEqual(101, len(full_result["matches"]))
@@ -342,9 +563,9 @@ class SemanticFindContractTests(unittest.TestCase):
         )
         self.assertEqual(
             [
-                ("role", "tab-1", "button", "Save"),
-                ("label", "tab-1", "Email", None),
-                ("text", "tab-1", "Sign in", None),
+                ("role", "tab-1", "button", "Save", 101),
+                ("label", "tab-1", "Email", None, 101),
+                ("text", "tab-1", "Sign in", None, 101),
             ],
             driver.find_calls,
         )
@@ -365,7 +586,7 @@ class SemanticFindContractTests(unittest.TestCase):
 
         self.assertEqual(0, completed.returncode)
         self.assertEqual([], json.loads(completed.stdout)["result"]["matches"])
-        self.assertEqual([("role", "tab-1", "button", "Save")], driver.find_calls)
+        self.assertEqual([("role", "tab-1", "button", "Save", 101)], driver.find_calls)
 
 
 if __name__ == "__main__":

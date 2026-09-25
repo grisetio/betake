@@ -267,6 +267,7 @@ class Command:
     timeout_default_ms: int | None = None
     recovery_tags: frozenset[str] = frozenset()
     targets_existing_tab: bool = False
+    mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -342,6 +343,11 @@ class Command:
                 defaulted.setdefault(argument.name, argument.default)
         if self.timeout_default_ms is not None:
             defaulted.setdefault("timeout_ms", self.timeout_default_ms)
+        for group in self.mutually_exclusive_arguments:
+            if any(defaulted.get(name) is True for name in group):
+                for name in group:
+                    if name not in values:
+                        defaulted.pop(name, None)
         return defaulted
 
     def validate_wire_arguments(self, values: Mapping[str, object]) -> None:
@@ -360,6 +366,20 @@ class Command:
             raise ValueError(f"missing required arguments: {', '.join(missing)}")
         for name, value in values.items():
             by_name[name].validate_wire_value(value)
+        for group in self.mutually_exclusive_arguments:
+            supplied = {
+                name for name in group if name in values and (values[name] is not False)
+            }
+            if len(supplied) > 1:
+                raise ValueError(
+                    "arguments are mutually exclusive: " + ", ".join(sorted(supplied))
+                )
+        if (
+            self.operation == "page.find_role"
+            and values.get("with_url") is True
+            and values.get("role") != "link"
+        ):
+            raise ValueError("--with-url requires ROLE to be link")
 
 
 REF = lambda required=True: Argument("ref", ArgumentType.REF, "@REF", required=required)
@@ -453,6 +473,7 @@ def _workspace(
     recovery_tags: frozenset[str] = frozenset(),
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
     targets_existing_tab: bool | None = None,
+    mutually_exclusive_arguments: tuple[frozenset[str], ...] = (),
 ) -> Command:
     return Command(
         path=path,
@@ -481,6 +502,7 @@ def _workspace(
             if targets_existing_tab is None
             else targets_existing_tab
         ),
+        mutually_exclusive_arguments=mutually_exclusive_arguments,
     )
 
 
@@ -592,33 +614,65 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(
             TEXT("role", "ROLE"),
             OPTION("name", "--name", ArgumentType.TEXT, "NAME", required=False),
+            OPTION(
+                "limit",
+                "--limit",
+                ArgumentType.POSITIVE_INTEGER,
+                "N",
+                required=False,
+                default=100,
+            ),
+            FLAG("with_url", "--with-url"),
         ),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
+        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
     ),
     _workspace(
         ("find", "label"),
         "page.find_label",
         "Find elements by label.",
         OBS,
-        arguments=(TEXT("label", "LABEL"),),
+        arguments=(
+            TEXT("label", "LABEL"),
+            OPTION(
+                "limit",
+                "--limit",
+                ArgumentType.POSITIVE_INTEGER,
+                "N",
+                required=False,
+                default=100,
+            ),
+        ),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
+        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
     ),
     _workspace(
         ("find", "text"),
         "page.find_text",
         "Find elements by literal text.",
         OBS,
-        arguments=(TEXT("text", "TEXT"),),
+        arguments=(
+            TEXT("text", "TEXT"),
+            OPTION(
+                "limit",
+                "--limit",
+                ArgumentType.POSITIVE_INTEGER,
+                "N",
+                required=False,
+                default=100,
+            ),
+        ),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
+        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
     ),
     _workspace(
         ("click",),

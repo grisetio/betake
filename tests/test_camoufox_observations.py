@@ -64,12 +64,13 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.workspace_result(workspace_path, "wait", "--text", "Child link")
             ordered = self.workspace_result(
-                workspace_path, "find", "role", "link", "--json"
+                workspace_path, "find", "role", "link", "--limit", "2", "--json"
             )
             self.assertEqual(
-                ["Before", "Child link", "After"],
+                ["Before", "Child link"],
                 [match["name"] for match in ordered["matches"]],
             )
+            self.assertTrue(ordered["has_more"])
 
             tab = self.workspace_result(
                 workspace_path, "tab", "new", self.pages.rich_url
@@ -90,6 +91,13 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.workspace_result(
                     workspace_path, "read", str(text_matches[0]["ref"]), "--json"
                 ),
+            )
+            links_without_urls = self.workspace_result(
+                workspace_path, "find", "role", "link", "--json"
+            )
+            self.assertTrue(links_without_urls["matches"])
+            self.assertTrue(
+                all("url" not in match for match in links_without_urls["matches"])
             )
             snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
             snapshot_ref(str(snapshot["content"]), 'button "Save"')
@@ -130,6 +138,77 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 workspace_path, "snapshot", f"@{save_ref}", "--json"
             )
             self.assertEqual("stale_ref", error["code"])
+
+            url_tab = self.workspace_result(
+                workspace_path, "tab", "new", self.pages.url_links_url
+            )
+            self.workspace_result(
+                workspace_path,
+                "wait",
+                "--text",
+                "Frame relative",
+                "--tab",
+                str(url_tab["tab_id"]),
+            )
+            projected = self.workspace_result(
+                workspace_path,
+                "find",
+                "role",
+                "link",
+                "--with-url",
+                "--tab",
+                str(url_tab["tab_id"]),
+            )
+            self.assertEqual(
+                [
+                    ("Top relative", self.pages.next_url),
+                    ("No destination", None),
+                    ("Frame relative", self.pages.frame_target_url),
+                ],
+                [(match["name"], match["url"]) for match in projected["matches"]],
+            )
+
+            replacement_tab = self.workspace_result(
+                workspace_path, "tab", "new", self.pages.replacement_url
+            )
+            replacement_tab_id = str(replacement_tab["tab_id"])
+            before = self.workspace_result(
+                workspace_path,
+                "find",
+                "role",
+                "link",
+                "--with-url",
+                "--tab",
+                replacement_tab_id,
+            )
+            self.assertEqual(self.pages.before_target_url, before["matches"][0]["url"])
+            before_ref = str(before["matches"][0]["ref"])
+            self.workspace_result(
+                workspace_path,
+                "wait",
+                "--text",
+                "after replacement",
+                "--tab",
+                replacement_tab_id,
+            )
+            after = self.workspace_result(
+                workspace_path,
+                "find",
+                "role",
+                "link",
+                "--with-url",
+                "--tab",
+                replacement_tab_id,
+            )
+            self.assertEqual(self.pages.after_target_url, after["matches"][0]["url"])
+            replaced_ref = self.workspace_error(
+                workspace_path,
+                "read",
+                before_ref,
+                "--tab",
+                replacement_tab_id,
+            )
+            self.assertEqual("stale_ref", replaced_ref["code"])
 
             self.stop_browser(admin_path)
 

@@ -190,7 +190,7 @@ class ProtocolFixtureTests(unittest.TestCase):
                 self.assertEqual("protocol_violation", error["code"])  # type: ignore[index]
                 self.assertTrue(error["detail"].startswith("invalid_request: "))  # type: ignore[index]
 
-        self.assertEqual(1, seen)
+        self.assertEqual(2, seen)
 
     def test_operation_fixtures_match_availability_contract(self) -> None:
         for path in fixture_files():

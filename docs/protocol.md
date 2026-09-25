@@ -236,15 +236,21 @@ Navigation, history movement, reload, document replacement, and tab closure make
 
 ## Semantic lookup output
 
-`page.find_role` finds elements by accessibility role and an optional accessible name. `page.find_label` finds controls by associated label, and `page.find_text` finds elements by literal text. Each operation returns every driver match in document order:
+`page.find_role` finds elements by accessibility role and an optional accessible name. `page.find_label` finds controls by associated label, and `page.find_text` finds elements by literal text. Each accepts a positive `limit`, which defaults to 100. `full` and `limit` are mutually exclusive. A bounded adapter query may stop after one match beyond the selected limit. Results preserve document order across frames.
 
 ```json
-{"matches":[{"ref":"@e4","role":"button","name":"Save"},{"ref":"@e5","role":"separator","name":null}]}
+{"matches":[{"ref":"@e4","role":"button","name":"Save"},{"ref":"@e5","role":"separator","name":null}],"has_more":true}
 ```
 
-Each match has a public `ref`, its accessibility `role`, and a string or null `name`. An observed candidate without a retained exact target is omitted. The adapter and engine never recover a candidate by role, name, ordinal, or selector. In plain mode, each line contains the ref and role separated by a tab. A named match adds its JSON-quoted name after another tab.
+Each match has a public `ref`, its accessibility `role`, and a string or null `name`. An observed candidate without a retained exact target is omitted. The adapter and engine never recover a candidate by role, name, ordinal, or selector. A bounded result adds `has_more: true` only when the adapter observed another retained match beyond the selected limit. Complete and empty results omit `has_more`. Find results never include exact item totals, byte totals, generic truncation metadata, recovery commands, or offset cursors.
 
-A successful lookup replaces the target tab's active ref set with the returned matches. This includes an empty result, which makes the previous set stale. The default 100-item list bound limits both the returned matches and the active set. Matches omitted by that bound are not addressable. `--full` returns and activates all matches unless the 16 MiB ceiling rejects the operation. A driver or output-bound failure preserves the previous set. Lookup refs use the same workspace-wide counter, tab scoping, stale-ref behavior, and non-enumeration rules as snapshot refs.
+`page.find_role` accepts `with_url: true` only when `role` is `link`. Each returned row then includes `url`, which is an absolute string resolved from that exact native link in its own document or frame, or null when it has no native destination. URL projection is opt-in. Other find operations and roles reject it. URLs count toward the 16 MiB hard output ceiling and the final protocol-frame limit. The broker does not redact projected URLs or write them to operational journals or diagnostics.
+
+Without URL projection, plain rows remain the ref and role separated by a tab, followed by the JSON-quoted name after another tab when present. With URL projection, every row has four tab-separated columns: ref, role, JSON name or `null`, and JSON URL or `null`. Plain mode writes `more matches available` to standard error when `has_more` is true and emits no recovery command.
+
+A successful lookup replaces the target tab's active ref set with the returned matches. This includes an empty result, which makes the previous set stale. Matches omitted by the selected limit are not active. `--full` returns and activates all matches unless the 16 MiB ceiling rejects the operation. URL projection, hard-output validation, lifecycle checks, and final frame encoding finish before ref publication. A failure preserves the previous active set, while any reserved ref numbers remain consumed. Lookup refs use the same workspace-wide counter, tab scoping, stale-ref behavior, and non-enumeration rules as snapshot refs.
+
+Navigation, actions, waits, and later observations remain separate requests. Shell composition such as `live-web open URL --json && live-web wait --url 'URL*' --json` emits one terminal JSON envelope per invocation. The protocol defines no compound browser operation.
 
 ## Element actions
 
@@ -286,9 +292,9 @@ The broker converts CRLF and CR line endings in rendered reads to LF and removes
 
 Content defaults to 16,384 UTF-8 bytes. When truncation is needed, snapshots stop after the last complete line within the allowance. If the first snapshot line does not fit, snapshot content is empty. Reads stop after the last complete line when one fits; otherwise they stop at a valid Unicode boundary. A truncated result adds `truncated`, `returned_bytes`, `total_bytes`, and a `recovery` array of registry-valid commands. Byte counts cover the complete content. Metadata and recovery commands do not consume the content allowance.
 
-Commands declared with a list output bound return at most 100 complete items by default. A truncated list adds `truncated`, `returned_items`, `total_items`, `returned_bytes`, `total_bytes`, and `recovery` beside its existing list field. List byte counts measure the compact JSON encoding of the list field.
+Commands declared with a generic list output bound return at most 100 complete items by default. A truncated generic list adds `truncated`, `returned_items`, `total_items`, `returned_bytes`, `total_bytes`, and `recovery` beside its existing list field. List byte counts measure the compact JSON encoding of the list field. Semantic finds use the separate limit and `has_more` contract above.
 
-`--full` removes the 16,384-byte or 100-item presentation bound. Complete full output remains capped at 16 MiB. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
+`--full` removes the 16,384-byte or 100-item presentation bound. Complete full output remains capped at 16 MiB. Semantic find output also uses this hard ceiling when an explicit limit is present. Output above that ceiling fails with `output_too_large`; the broker sends no partial content or list.
 
 A default bounded list may exceed 16 MiB. If any complete encoded terminal result exceeds 64 MiB, the broker returns `output_too_large` with no partial output and records the request as failed. Observation refs publish only after this final frame check, so an unreturned result activates no refs. The broker returns warnings from an unframeable result on the workspace's next command.
 

@@ -180,7 +180,10 @@ class SemanticDriver(Protocol):
         query: str,
         *,
         name: str | None = None,
+        limit: int | None = None,
     ) -> tuple[DriverElementMatch, ...]: ...
+
+    async def resolve_url(self, tab_id: str, *, target: object) -> str | None: ...
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None: ...
 

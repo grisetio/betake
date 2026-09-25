@@ -100,6 +100,7 @@ class FakeDriver:
         self.element_text: dict[object, DriverRenderedText] = {}
         self.element_values: dict[object, str] = {}
         self.element_attributes: dict[tuple[object, str], str] = {}
+        self.element_urls: dict[object, str | None] = {}
         self.element_input_types: dict[object, str] = {}
         self.inspection_calls: list[
             tuple[str, object, ElementInspectionKind, str | None]
@@ -116,6 +117,8 @@ class FakeDriver:
         self.label_matches: tuple[DriverElementMatch, ...] = ()
         self.text_matches: tuple[DriverElementMatch, ...] = ()
         self.find_calls: list[tuple[object, ...]] = []
+        self.resolve_url_calls: list[tuple[str, object]] = []
+        self.resolve_url_failure: ObservationAdapterFailure | None = None
         self.action_calls: list[tuple[object, ...]] = []
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
@@ -343,18 +346,29 @@ class FakeDriver:
         query: str,
         *,
         name: str | None = None,
+        limit: int | None = None,
     ) -> tuple[DriverElementMatch, ...]:
         selected_kind = parse_observation_lookup_kind(kind)
-        self.find_calls.append((selected_kind, tab_id, query, name))
+        self.find_calls.append((selected_kind, tab_id, query, name, limit))
         if self.find_failure is not None:
             raise ObservationAdapterError(self.find_failure)
         if selected_kind is ObservationLookupKind.ROLE:
-            return self.role_matches
-        if selected_kind is ObservationLookupKind.LABEL:
-            return self.label_matches
-        if selected_kind is ObservationLookupKind.TEXT:
-            return self.text_matches
-        raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+            matches = self.role_matches
+        elif selected_kind is ObservationLookupKind.LABEL:
+            matches = self.label_matches
+        elif selected_kind is ObservationLookupKind.TEXT:
+            matches = self.text_matches
+        else:
+            raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        if limit is None:
+            return matches
+        return tuple(match for match in matches if match.target is not None)[:limit]
+
+    async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
+        self.resolve_url_calls.append((tab_id, target))
+        if self.resolve_url_failure is not None:
+            raise ObservationAdapterError(self.resolve_url_failure)
+        return self.element_urls.get(target)
 
     async def click(
         self,

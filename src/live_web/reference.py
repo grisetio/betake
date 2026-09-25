@@ -67,7 +67,14 @@ def bounded_output_recovery(
             else supplied.get(argument.name) is not None
         )
     )
-    invocations = [f"{_invocation(command, selected)} --full"]
+    full_selection = selected - {
+        name
+        for group in command.mutually_exclusive_arguments
+        if "full" in group
+        for name in group
+        if name != "full"
+    }
+    invocations = [f"{_invocation(command, full_selection)} --full"]
     for tag in sorted(command.recovery_tags):
         arguments = RECOVERY_ARGUMENTS.get(tag)
         if not arguments or arguments <= selected:
@@ -127,9 +134,9 @@ def render_command_reference() -> str:
         [
             "## Output and recovery",
             "",
-            f"`--json` selects a structured result. {debug_scope}. When requested, the option returns a bounded sanitized trace for the current invocation without changing operation arguments. Plain mode writes that trace to standard error. JSON mode adds it as `debug`. Commands that show `[--full]` have presentation bounds. Text defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes and lists to {DEFAULT_LIST_ITEMS} items. `--full` removes that presentation bound up to the {hard_output_mib} MiB hard ceiling. Any complete encoded terminal result above the {max_frame_mib} MiB protocol frame limit fails with `output_too_large` and no partial output. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.",
+            f"`--json` selects a structured result. {debug_scope}. When requested, the option returns a bounded sanitized trace for the current invocation without changing operation arguments. Plain mode writes that trace to standard error. JSON mode adds it as `debug`. Commands that show `[--full]` have presentation bounds. Text defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes and generic lists to {DEFAULT_LIST_ITEMS} items. Semantic finds default to `--limit {DEFAULT_LIST_ITEMS}` and report `has_more` without exact totals or recovery commands. `--limit` and `--full` cannot be combined. `find role link --with-url` adds each exact native link destination; links without one return `null`. `--full` removes the presentation bound up to the {hard_output_mib} MiB hard ceiling. Any complete encoded terminal result above the {max_frame_mib} MiB protocol frame limit fails with `output_too_large` and no partial output. Plain generic truncation notices go to standard error. A bounded find writes `more matches available` instead, so redirecting standard output does not change command behavior.",
             "",
-            "A typed error may print continuation commands that are valid for that error. `observation_failed` preserves the page and prior refs without browser recovery. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.",
+            "A typed error may print continuation commands that are valid for that error. `observation_failed` preserves the page and prior refs without browser recovery. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`. Navigation, actions, waits, and observations are separate shell-composed requests.",
             "",
         ]
     )

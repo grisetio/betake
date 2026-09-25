@@ -32,8 +32,9 @@ class ParserContractTests(unittest.TestCase):
             ("read", "--full"): "page.read",
             ("snapshot", "-i", "@e2", "--full"): "page.snapshot",
             ("find", "role", "button", "--name", "Save"): "page.find_role",
+            ("find", "role", "link", "--limit", "5", "--with-url"): "page.find_role",
             ("find", "label", "Email", "--full"): "page.find_label",
-            ("find", "text", "Sign in"): "page.find_text",
+            ("find", "text", "Sign in", "--limit", "7"): "page.find_text",
             ("click", "@e3"): "page.click",
             ("hover", "@e3"): "page.hover",
             ("check", "@e3"): "page.check",
@@ -156,6 +157,29 @@ class ParserContractTests(unittest.TestCase):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 parse_command(argv)
 
+    def test_find_defaults_and_options_are_typed(self) -> None:
+        default = parse_command(["find", "text", "match"])
+        role_default = parse_command(["find", "role", "link"])
+        with_url = parse_command(
+            ["find", "role", "link", "--limit", "4", "--with-url", "--json"]
+        )
+
+        self.assertEqual(100, default.arguments["limit"])
+        self.assertEqual(100, role_default.arguments["limit"])
+        self.assertEqual(False, role_default.arguments["with_url"])
+        self.assertEqual(4, with_url.arguments["limit"])
+        self.assertEqual(True, with_url.arguments["with_url"])
+        self.assertTrue(with_url.json)
+
+    def test_find_full_and_limit_are_rejected_before_dispatch(self) -> None:
+        for argv in (
+            ["find", "role", "link", "--limit", "2", "--full"],
+            ["find", "label", "Email", "--limit", "2", "--full"],
+            ["find", "text", "match", "--limit", "2", "--full"],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                parse_command(argv)
+
     def test_registry_defaults_are_applied(self) -> None:
         self.assertEqual(
             30_000,
@@ -207,7 +231,13 @@ class ParserContractTests(unittest.TestCase):
             ["find", "role"],
             ["find", "role", "button", "--name"],
             ["find", "role", "button", "--name", "--json"],
+            ["find", "role", "button", "--with-url"],
+            ["find", "role", "link", "--limit", "0"],
+            ["find", "role", "link", "--limit", "-1"],
+            ["find", "role", "link", "--limit", "many"],
+            ["find", "role", "link", "--limit", "2", "--full"],
             ["find", "label"],
+            ["find", "label", "Email", "--limit", "2", "--full"],
             ["find", "text"],
             ["click"],
             ["click", "button.save"],
@@ -317,6 +347,66 @@ class CliContractTests(unittest.TestCase):
             "  live-web request status REQUEST_ID\n",
             stderr.getvalue(),
         )
+
+    def test_find_url_rows_render_four_json_aware_columns_and_more_notice(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "matches": [
+                    {
+                        "ref": "@e1",
+                        "role": "link",
+                        "name": "Save\tchanges",
+                        "url": "https://example.test/a?q=one\ttwo",
+                    },
+                    {"ref": "@e2", "role": "link", "name": None, "url": None},
+                ],
+                "has_more": True,
+            },
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["find", "role", "link", "--with-url"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: False,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            '@e1\tlink\t"Save\\tchanges"\t"https://example.test/a?q=one\\ttwo"\n'
+            "@e2\tlink\tnull\tnull\n",
+            stdout.getvalue(),
+        )
+        self.assertEqual("more matches available\n", stderr.getvalue())
+
+    def test_find_plain_rows_keep_compact_shape_without_url_projection(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "matches": [
+                    {"ref": "@e1", "role": "button", "name": "Save"},
+                    {"ref": "@e2", "role": "button", "name": None},
+                ],
+            },
+        )
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["find", "role", "button"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+            is_tty=lambda: False,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual('@e1\tbutton\t"Save"\n@e2\tbutton\n', stdout.getvalue())
+        self.assertEqual("", stderr.getvalue())
 
     def test_list_truncation_keeps_content_on_stdout_and_notice_on_stderr(
         self,

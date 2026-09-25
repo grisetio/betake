@@ -27,6 +27,7 @@ from live_web.observation import (
     ObservationNode,
     ObservationPage,
 )
+from live_web.output_bounds import HARD_OUTPUT_BYTES
 from live_web.protocol import ProtocolError
 
 
@@ -238,6 +239,126 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(result.total_bytes, result.returned_bytes)
         self.assertEqual({}, result.refs)
 
+    async def test_find_reports_has_more_and_hints_adapter_with_n_plus_one(
+        self,
+    ) -> None:
+        first = object()
+        second = object()
+        third = object()
+        adapter = InMemoryObservationAdapter()
+        adapter.find_results[("text", "match", None)] = (
+            ObservationMatch("link", "first", first),
+            ObservationMatch("link", "second", second),
+            ObservationMatch("link", "third", third),
+        )
+        engine = ObservationEngine(adapter)
+
+        result = await engine.find("workspace-1", "tab-1", "text", "match", limit=2)
+
+        self.assertEqual(
+            (
+                {"ref": "@e1", "role": "link", "name": "first"},
+                {"ref": "@e2", "role": "link", "name": "second"},
+            ),
+            result.matches,
+        )
+        self.assertTrue(result.has_more)
+        self.assertEqual(
+            [("tab-1", ObservationLookupKind.TEXT, "match", None, 3)],
+            adapter.find_calls,
+        )
+        self.assertEqual({"@e1": first, "@e2": second}, result.refs)
+
+    async def test_find_projects_urls_from_exact_targets_and_keeps_nulls(self) -> None:
+        first = object()
+        second = object()
+        adapter = InMemoryObservationAdapter(
+            url_results={first: "https://example.test/first", second: None}
+        )
+        adapter.find_results[("role", "link", None)] = (
+            ObservationMatch("link", "First", first),
+            ObservationMatch("link", None, second),
+        )
+        engine = ObservationEngine(adapter)
+
+        result = await engine.find(
+            "workspace-1", "tab-1", "role", "link", with_url=True
+        )
+
+        self.assertEqual(
+            (
+                {
+                    "ref": "@e1",
+                    "role": "link",
+                    "name": "First",
+                    "url": "https://example.test/first",
+                },
+                {"ref": "@e2", "role": "link", "name": None, "url": None},
+            ),
+            result.matches,
+        )
+        self.assertEqual(
+            [("tab-1", first), ("tab-1", second)], adapter.resolve_url_calls
+        )
+        self.assertFalse(result.has_more)
+
+    async def test_find_url_failure_preserves_refs_and_consumes_reserved_numbers(
+        self,
+    ) -> None:
+        first = object()
+        replacement = object()
+        adapter = InMemoryObservationAdapter(
+            matches={
+                ("role", "link", None): (ObservationMatch("link", "First", first),)
+            },
+            url_results={first: "https://example.test/first", replacement: None},
+        )
+        engine = ObservationEngine(adapter)
+        await engine.find("workspace-1", "tab-1", "role", "link")
+
+        adapter.find_results[("role", "link", None)] = (
+            ObservationMatch("link", "Replacement", replacement),
+        )
+        adapter.resolve_url_failure = ObservationAdapterFailure.TRANSPORT
+        with self.assertRaises(ObservationEngineError) as caught:
+            await engine.find("workspace-1", "tab-1", "role", "link", with_url=True)
+
+        self.assertEqual("browser_crashed", caught.exception.code)
+        self.assertIs(first, engine.resolve("workspace-1", "tab-1", "@e1"))
+        adapter.resolve_url_failure = None
+        next_result = await engine.find(
+            "workspace-1", "tab-1", "role", "link", with_url=True
+        )
+        self.assertEqual("@e3", next_result.matches[0]["ref"])
+
+    async def test_find_url_output_obeys_hard_ceiling_before_publication(
+        self,
+    ) -> None:
+        first = object()
+        oversized = object()
+        adapter = InMemoryObservationAdapter(
+            matches={
+                ("role", "link", None): (ObservationMatch("link", "First", first),)
+            },
+            url_results={first: "https://example.test/first"},
+        )
+        engine = ObservationEngine(adapter)
+        await engine.find("workspace-1", "tab-1", "role", "link")
+
+        adapter.find_results[("role", "link", None)] = (
+            ObservationMatch("link", "Oversized", oversized),
+        )
+        adapter.url_results[oversized] = "https://example.test/" + "x" * (
+            HARD_OUTPUT_BYTES
+        )
+        with self.assertRaises(ObservationEngineError) as caught:
+            await engine.find(
+                "workspace-1", "tab-1", "role", "link", limit=1, with_url=True
+            )
+
+        self.assertEqual("output_too_large", caught.exception.code)
+        self.assertIs(first, engine.resolve("workspace-1", "tab-1", "@e1"))
+
     async def test_find_preserves_adapter_order_bounds_rows_and_publishes_returned_refs(
         self,
     ) -> None:
@@ -261,11 +382,9 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             ),
             result.matches,
         )
-        self.assertTrue(result.truncated)
-        self.assertEqual(2, result.returned_items)
-        self.assertEqual(3, result.total_items)
-        self.assertGreater(result.total_bytes, result.returned_bytes)
-        self.assertFalse(hasattr(result, "has_more"))
+        self.assertTrue(result.has_more)
+        self.assertFalse(hasattr(result, "truncated"))
+        self.assertFalse(hasattr(result, "total_items"))
         self.assertEqual({"@e1": third, "@e2": first}, result.refs)
         with self.assertRaises(ObservationEngineError) as caught:
             engine.resolve("workspace-1", "tab-1", "@e3")
@@ -303,9 +422,8 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             ),
             result.matches,
         )
-        self.assertTrue(result.truncated)
-        self.assertEqual(2, result.returned_items)
-        self.assertEqual(3, result.total_items)
+        self.assertTrue(result.has_more)
+        self.assertFalse(hasattr(result, "truncated"))
         self.assertEqual({"@e1": first, "@e2": second}, result.refs)
 
         next_result = await engine.find("workspace-1", "tab-1", "role", "link")
@@ -458,7 +576,8 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertNotIn("interactive_only", capture.parameters)
         self.assertNotIn("full", capture.parameters)
-        self.assertNotIn("limit", find.parameters)
+        self.assertIn("limit", find.parameters)
+        self.assertIn("resolve_url", ObservationAdapter.__dict__)
         self.assertNotIn("interactive_only", find.parameters)
 
     async def test_in_memory_find_reports_closed_failures(self) -> None:

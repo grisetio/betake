@@ -75,6 +75,22 @@ class FixturePages:
             "<html><body><p>child frame</p></body></html>",
             encoding="utf-8",
         )
+        (pages / "url-links.html").write_text(
+            "<html><body>"
+            '<a href="next.html">Top relative</a>'
+            '<div role="link">No destination</div>'
+            '<iframe src="url-links-frame.html"></iframe>'
+            "</body></html>",
+            encoding="utf-8",
+        )
+        (pages / "url-links-frame.html").write_text(
+            '<html><body><a href="frame-target.html">Frame relative</a></body></html>',
+            encoding="utf-8",
+        )
+        (pages / "frame-target.html").write_text(
+            "<html><body><p>frame target</p></body></html>",
+            encoding="utf-8",
+        )
         (pages / "next.html").write_text(
             "<html><head><title>Fixture Next</title></head>"
             "<body><h1>next</h1></body></html>",
@@ -167,6 +183,14 @@ class FixturePages:
             '<p>hard bounds ready</p><div id="payload"></div>'
             "<script>document.getElementById('payload').textContent="
             "'x'.repeat(16*1024*1024+1);</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "hard-link-bounds.html").write_text(
+            "<html><head><title>Hard Link Bounds</title></head><body>"
+            '<a id="oversized" href="https://example.test/">Oversized link</a>'
+            "<script>document.getElementById('oversized').setAttribute('href',"
+            "'https://example.test/'+ 'x'.repeat(16*1024*1024+1));</script>"
+            "</body></html>",
             encoding="utf-8",
         )
         (pages / "input-sequence.html").write_text(
@@ -314,6 +338,28 @@ class FixturePages:
             '<a href="#after">After</a></body></html>',
             encoding="utf-8",
         )
+        (pages / "replacement.html").write_text(
+            '<html><body><a id="replaceable" href="before-target.html">'
+            'Replaceable</a><p id="status">before replacement</p><script>'
+            "setTimeout(function () {"
+            "  const old = document.getElementById('replaceable');"
+            "  const replacement = document.createElement('a');"
+            "  replacement.id = 'replaceable';"
+            "  replacement.href = 'after-target.html';"
+            "  replacement.textContent = 'Replaceable';"
+            "  old.replaceWith(replacement);"
+            "  document.getElementById('status').textContent = 'after replacement';"
+            "}, 300);</script></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "before-target.html").write_text(
+            "<html><body><p>before target</p></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "after-target.html").write_text(
+            "<html><body><p>after target</p></body></html>",
+            encoding="utf-8",
+        )
         (pages / "frameset-frame.html").write_text(
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
@@ -364,6 +410,31 @@ class FixturePages:
         return f"http://{host}:{port}/next.html"
 
     @property
+    def url_links_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/url-links.html"
+
+    @property
+    def frame_target_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/frame-target.html"
+
+    @property
+    def replacement_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/replacement.html"
+
+    @property
+    def before_target_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/before-target.html"
+
+    @property
+    def after_target_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/after-target.html"
+
+    @property
     def profile_state_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/profile-state.html"
@@ -392,6 +463,11 @@ class FixturePages:
     def hard_bounds_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/hard-bounds.html"
+
+    @property
+    def hard_link_bounds_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/hard-link-bounds.html"
 
     def input_sequence_url(self, sequence_id: str) -> str:
         host, port = self._server.server_address[:2]

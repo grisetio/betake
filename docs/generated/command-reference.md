@@ -32,15 +32,15 @@ Read rendered text from the page or an observed element.
 
 Take an accessibility snapshot of the page or an observed element.
 
-`live-web find role ROLE [--name NAME] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
+`live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by accessibility role.
 
-`live-web find label LABEL [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
+`live-web find label LABEL [--limit N] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by label.
 
-`live-web find text TEXT [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
+`live-web find text TEXT [--limit N] [--full] [--tab TAB_ID] [--timeout DURATION] [--queue-timeout DURATION] [--json]`
 
 Find elements by literal text.
 
@@ -142,6 +142,6 @@ Get one request's terminal state.
 
 ## Output and recovery
 
-`--json` selects a structured result. `--debug` is accepted by every command above except `live-web logs` and `live-web logs export`. When requested, the option returns a bounded sanitized trace for the current invocation without changing operation arguments. Plain mode writes that trace to standard error. JSON mode adds it as `debug`. Commands that show `[--full]` have presentation bounds. Text defaults to 16,384 UTF-8 bytes and lists to 100 items. `--full` removes that presentation bound up to the 16 MiB hard ceiling. Any complete encoded terminal result above the 64 MiB protocol frame limit fails with `output_too_large` and no partial output. Plain truncation notices go to standard error, so redirecting standard output does not change command behavior.
+`--json` selects a structured result. `--debug` is accepted by every command above except `live-web logs` and `live-web logs export`. When requested, the option returns a bounded sanitized trace for the current invocation without changing operation arguments. Plain mode writes that trace to standard error. JSON mode adds it as `debug`. Commands that show `[--full]` have presentation bounds. Text defaults to 16,384 UTF-8 bytes and generic lists to 100 items. Semantic finds default to `--limit 100` and report `has_more` without exact totals or recovery commands. `--limit` and `--full` cannot be combined. `find role link --with-url` adds each exact native link destination; links without one return `null`. `--full` removes the presentation bound up to the 16 MiB hard ceiling. Any complete encoded terminal result above the 64 MiB protocol frame limit fails with `output_too_large` and no partial output. Plain generic truncation notices go to standard error. A bounded find writes `more matches available` instead, so redirecting standard output does not change command behavior.
 
-A typed error may print continuation commands that are valid for that error. `observation_failed` preserves the page and prior refs without browser recovery. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`.
+A typed error may print continuation commands that are valid for that error. `observation_failed` preserves the page and prior refs without browser recovery. After `browser_state_changed`, confirm the URL with `live-web get url`, then run `live-web snapshot` before another action. Use `live-web request status REQUEST_ID` after `unknown_outcome` or `queue_timeout`. Navigation, actions, waits, and observations are separate shell-composed requests.

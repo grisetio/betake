@@ -15,7 +15,11 @@ from live_web.output_bounds import (
     HARD_OUTPUT_BYTES,
 )
 from live_web.protocol import MAX_FRAME_BYTES
-from live_web.reference import format_recovery, render_command_reference
+from live_web.reference import (
+    bounded_output_recovery,
+    format_recovery,
+    render_command_reference,
+)
 from live_web.registry import REGISTRY, Audience, CommonOption
 
 
@@ -89,6 +93,23 @@ class RecoveryContractTests(unittest.TestCase):
         for line in text.splitlines():
             if line.startswith("  live-web "):
                 parse_command(self.concrete(line.strip()))
+
+    def test_find_full_recovery_drops_mutually_exclusive_limit(self) -> None:
+        commands = bounded_output_recovery(
+            "page.find_role",
+            {"role": "link", "limit": 25, "with_url": True},
+        )
+
+        self.assertEqual(("live-web find role ROLE --with-url --full",), commands)
+        parse_command(
+            [
+                "find",
+                "role",
+                "link",
+                "--with-url",
+                "--full",
+            ]
+        )
 
     def test_uncertain_action_recovery_uses_request_status_syntax(self) -> None:
         text = format_recovery(

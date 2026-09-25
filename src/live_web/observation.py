@@ -141,15 +141,8 @@ class PreparedFind:
     tab_id: str
     matches: tuple[Mapping[str, object], ...]
     refs: dict[str, object]
-    returned_items: int
-    total_items: int
-    returned_bytes: int
-    total_bytes: int
+    has_more: bool
     _lifecycle_token: tuple[int, int, int]
-
-    @property
-    def truncated(self) -> bool:
-        return self.returned_items < self.total_items
 
 
 class ObservationAdapterFailure(StrEnum):
@@ -198,7 +191,10 @@ class ObservationAdapter(Protocol):
         query: str,
         *,
         name: str | None = None,
+        limit: int | None = None,
     ) -> tuple[ObservationMatch, ...]: ...
+
+    async def resolve_url(self, tab_id: str, *, target: object) -> str | None: ...
 
 
 class InMemoryObservationAdapter:
@@ -213,6 +209,7 @@ class InMemoryObservationAdapter:
             Sequence[ObservationMatch],
         ]
         | None = None,
+        url_results: Mapping[object, str | None] | None = None,
     ) -> None:
         if pages is not None and page is not None:
             raise ValueError("page and pages cannot both be supplied")
@@ -227,9 +224,14 @@ class InMemoryObservationAdapter:
         else:
             self._pages = {tab_id: page}
         self.capture_calls: list[tuple[str, object | None]] = []
-        self.find_calls: list[tuple[str, ObservationLookupKind, str, str | None]] = []
+        self.find_calls: list[
+            tuple[str, ObservationLookupKind, str, str | None, int | None]
+        ] = []
+        self.resolve_url_calls: list[tuple[str, object]] = []
         self.capture_failure: ObservationAdapterFailure | None = None
         self.find_failure: ObservationAdapterFailure | None = None
+        self.resolve_url_failure: ObservationAdapterFailure | None = None
+        self.url_results = dict({} if url_results is None else url_results)
         self.find_results: dict[
             tuple[ObservationLookupKind, str, str | None], tuple[ObservationMatch, ...]
         ] = {
@@ -292,13 +294,14 @@ class InMemoryObservationAdapter:
         query: str,
         *,
         name: str | None = None,
+        limit: int | None = None,
     ) -> tuple[ObservationMatch, ...]:
         selected_kind = parse_observation_lookup_kind(kind)
         if self.find_failure is not None:
             raise ObservationAdapterError(self.find_failure)
         if selected_kind is None:
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
-        self.find_calls.append((tab_id, selected_kind, query, name))
+        self.find_calls.append((tab_id, selected_kind, query, name, limit))
         kind = selected_kind
         if not isinstance(query, str) or (
             name is not None and not isinstance(name, str)
@@ -306,7 +309,8 @@ class InMemoryObservationAdapter:
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
         key = (kind, query, name)
         if key in self.find_results:
-            return self.find_results[key]
+            stored_results = self.find_results[key]
+            return _bounded_adapter_matches(stored_results, limit)
         page = self._pages.get(tab_id)
         if page is None:
             raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT)
@@ -320,13 +324,19 @@ class InMemoryObservationAdapter:
                 if not matched or (name is not None and node.name != name):
                     continue
                 results.append(ObservationMatch(node.role, node.name, node.target))
-            return tuple(results)
+            return _bounded_adapter_matches(results, limit)
         except ObservationAdapterError:
             raise
         except Exception:  # noqa: BLE001
             raise ObservationAdapterError(
                 ObservationAdapterFailure.MALFORMED_CAPTURE
             ) from None
+
+    async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
+        self.resolve_url_calls.append((tab_id, target))
+        if self.resolve_url_failure is not None:
+            raise ObservationAdapterError(self.resolve_url_failure)
+        return self.url_results.get(target)
 
     def detach(self, target: object) -> None:
         self._pages = {
@@ -436,6 +446,7 @@ class ObservationEngine:
         name: str | None = None,
         limit: int | None = None,
         full: bool = False,
+        with_url: bool = False,
     ) -> PreparedFind:
         selected_kind = parse_observation_lookup_kind(kind)
         if selected_kind is None:
@@ -446,33 +457,49 @@ class ObservationEngine:
         selected_limit = self._find_limit if limit is None else limit
         if not full and selected_limit <= 0:
             raise ValueError("lookup limit must be positive")
+        if with_url and (kind is not ObservationLookupKind.ROLE or query != "link"):
+            raise ValueError("URL projection requires a role link lookup")
         key = (workspace_id, tab_id)
         lifecycle_token = self._generation_token(key)
-        matches = await self._find(tab_id, kind, query, name)
+        matches = await self._find(
+            tab_id,
+            kind,
+            query,
+            name,
+            limit=None if full else selected_limit + 1,
+        )
         try:
             self._validate_matches(matches)
             candidate_refs: dict[str, object] = {}
-            rows: list[object] = []
+            candidates: list[tuple[dict[str, object], object]] = []
             for match in matches:
                 if match.target is None:
                     continue
                 public_ref = self._reserve_ref(
                     workspace_id, match.target, candidate_refs
                 )
-                rows.append(
-                    {
-                        "ref": public_ref,
-                        "role": _replace_surrogates(match.role),
-                        "name": (
-                            None
-                            if match.name is None
-                            else _replace_surrogates(match.name)
-                        ),
-                    }
+                candidates.append(
+                    (
+                        {
+                            "ref": public_ref,
+                            "role": _replace_surrogates(match.role),
+                            "name": (
+                                None
+                                if match.name is None
+                                else _replace_surrogates(match.name)
+                            ),
+                        },
+                        match.target,
+                    )
                 )
 
-            bounded = bound_items(rows, len(rows) if full else selected_limit)
-            if full and bounded.total_bytes > HARD_OUTPUT_BYTES:
+            returned_candidates = candidates if full else candidates[:selected_limit]
+            if with_url:
+                for row, target in returned_candidates:
+                    row["url"] = await self._resolve_url(tab_id, target)
+            rows: list[object] = [row for row, _target in returned_candidates]
+            bounded = bound_items(rows, len(rows))
+            if bounded.total_bytes > HARD_OUTPUT_BYTES:
                 raise ObservationEngineError(
                     ObservationErrorCode.OUTPUT_TOO_LARGE,
                     "observation output exceeds the full-output limit",
@@ -488,10 +515,7 @@ class ObservationEngine:
                 tab_id=tab_id,
                 matches=returned,
                 refs=returned_refs,
-                returned_items=bounded.returned_items,
-                total_items=bounded.total_items,
-                returned_bytes=bounded.returned_bytes,
-                total_bytes=bounded.total_bytes,
+                has_more=not full and len(candidates) > selected_limit,
                 _lifecycle_token=lifecycle_token,
             )
         except ObservationEngineError:
@@ -531,6 +555,7 @@ class ObservationEngine:
         name: str | None = None,
         limit: int | None = None,
         full: bool = False,
+        with_url: bool = False,
     ) -> PreparedFind:
         prepared = await self.prepare_find(
             workspace_id,
@@ -540,6 +565,7 @@ class ObservationEngine:
             name=name,
             limit=limit,
             full=full,
+            with_url=with_url,
         )
         self.publish(prepared)
         return prepared
@@ -626,9 +652,11 @@ class ObservationEngine:
         kind: ObservationLookupKind,
         query: str,
         name: str | None,
+        *,
+        limit: int | None,
     ) -> tuple[ObservationMatch, ...]:
         try:
-            return await self._adapter.find(tab_id, kind, query, name=name)
+            return await self._adapter.find(tab_id, kind, query, name=name, limit=limit)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
         except Exception:  # noqa: BLE001
@@ -636,6 +664,20 @@ class ObservationEngine:
                 ObservationErrorCode.OBSERVATION_FAILED,
                 "observation adapter failed",
             ) from None
+
+    async def _resolve_url(self, tab_id: str, target: object) -> str | None:
+        try:
+            url = await self._adapter.resolve_url(tab_id, target=target)
+        except ObservationAdapterError as error:
+            self._raise_adapter_error(error)
+        except Exception:  # noqa: BLE001
+            raise ObservationEngineError(
+                ObservationErrorCode.OBSERVATION_FAILED,
+                "observation adapter failed",
+            ) from None
+        if url is not None and not isinstance(url, str):
+            self._malformed_matches()
+        return None if url is None else _replace_surrogates(url)
 
     def _raise_adapter_error(self, error: ObservationAdapterError) -> NoReturn:
         if error.failure is ObservationAdapterFailure.TARGET_DETACHED:
@@ -889,6 +931,22 @@ def _nodes_in_order(document: ObservationDocument) -> list[ObservationNode]:
         else:
             raise TypeError("observation data contains an unknown part")
     return nodes
+
+
+def _bounded_adapter_matches(
+    matches: Sequence[ObservationMatch], limit: int | None
+) -> tuple[ObservationMatch, ...]:
+    selected = tuple(matches)
+    if limit is None:
+        return selected
+    bounded: list[ObservationMatch] = []
+    for match in selected:
+        if match.target is None:
+            continue
+        bounded.append(match)
+        if len(bounded) == limit:
+            break
+    return tuple(bounded)
 
 
 def _find_target(

@@ -152,6 +152,7 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
 
     json_mode = bool(values.pop("json", False))
     debug_mode = bool(values.pop("debug", False))
+    command.validate_wire_arguments(values)
     return ParsedCommand(
         command,
         MappingProxyType(command.arguments_with_defaults(values)),
@@ -413,8 +414,10 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.MATCH_LIST:
         matches = response.result.get("matches")
-        if not isinstance(matches, list):
+        has_more = response.result.get("has_more", False)
+        if not isinstance(matches, list) or not isinstance(has_more, bool):
             raise RuntimeError("broker returned an invalid match list result")
+        with_url = parsed.arguments.get("with_url") is True
         for match in matches:
             if not isinstance(match, Mapping):
                 raise RuntimeError(  # noqa: TRY004
@@ -429,8 +432,26 @@ def _render_success(
                 or (name is not None and not isinstance(name, str))
             ):
                 raise RuntimeError("broker returned an invalid match list result")
-            suffix = "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"
-            out.write(f"{public_ref}\t{role}{suffix}\n")
+            if with_url:
+                if "url" not in match:
+                    raise RuntimeError("broker returned an invalid match list result")
+                url = match.get("url")
+                if url is not None and not isinstance(url, str):
+                    raise RuntimeError("broker returned an invalid match list result")
+                name_value = (
+                    "null" if name is None else json.dumps(name, ensure_ascii=False)
+                )
+                url_value = (
+                    "null" if url is None else json.dumps(url, ensure_ascii=False)
+                )
+                out.write(f"{public_ref}\t{role}\t{name_value}\t{url_value}\n")
+            else:
+                suffix = (
+                    "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"
+                )
+                out.write(f"{public_ref}\t{role}{suffix}\n")
+        if has_more:
+            err.write("more matches available\n")
         return
     if parsed.command.plain_result is PlainResult.LOG_LIST:
         records = response.result.get("records")

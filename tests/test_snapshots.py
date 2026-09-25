@@ -4,12 +4,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import live_web.protocol.framing as protocol_framing
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
+    DriverElementMatch,
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
@@ -19,6 +22,8 @@ from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
+    open_command_request,
+    receive_message,
     run_cli,
     seed_credential_file,
 )
@@ -28,7 +33,10 @@ class SnapshotContractTests(unittest.TestCase):
     credential = "88" * 32
 
     def broker(
-        self, root: Path, driver: FakeDriver, snapshots: ObservationEngine | None = None
+        self,
+        root: Path,
+        driver: FakeDriver,
+        observations: ObservationEngine | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -40,7 +48,7 @@ class SnapshotContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="test-administrator",
@@ -49,7 +57,7 @@ class SnapshotContractTests(unittest.TestCase):
             ),
         )
 
-    def test_full_and_interactive_snapshots_have_stable_model_facing_output(
+    def test_full_and_interactive_observations_have_stable_model_facing_output(
         self,
     ) -> None:
         target = object
@@ -185,7 +193,7 @@ class SnapshotContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            broker = self.broker(root, driver, snapshots=state)
+            broker = self.broker(root, driver, observations=state)
             with RunningBroker(broker):
                 driver.page_snapshot = observed(first_target)
                 first = run_cli(
@@ -293,7 +301,7 @@ class SnapshotContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
@@ -335,7 +343,7 @@ class SnapshotContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
@@ -373,7 +381,7 @@ class SnapshotContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=observations)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
@@ -528,7 +536,7 @@ class SnapshotContractTests(unittest.TestCase):
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            broker = self.broker(root, driver, snapshots=state)
+            broker = self.broker(root, driver, observations=state)
             with RunningBroker(broker):
                 long_name = "x" * 20_000
                 driver.page_snapshot = DriverPageSnapshot(
@@ -629,6 +637,43 @@ class SnapshotContractTests(unittest.TestCase):
             active_target,
             state.active_refs("workspace-1", "tab-1")["@e2"],
         )
+
+    def test_debug_frame_failure_does_not_publish_observation_refs(self) -> None:
+        driver = FakeDriver()
+        observations = ObservationEngine(driver)
+
+        def request(
+            root: Path, request_id: str, *, debug: bool = False
+        ) -> dict[str, object]:
+            with open_command_request(
+                root / "broker.sock",
+                self.credential,
+                request_id=request_id,
+                operation="page.find_text",
+                arguments={"text": "Save"},
+                debug=debug,
+            ) as connection:
+                self.assertEqual(
+                    {"type": "accepted", "request_id": request_id},
+                    receive_message(connection),
+                )
+                return receive_message(connection)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver, observations=observations)):
+                driver.text_matches = (DriverElementMatch("button", "Save", object()),)
+                first = request(root, "seed-ref")
+                driver.text_matches = tuple(
+                    DriverElementMatch("button", "x" * 440, object()) for _ in range(10)
+                )
+                with mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 5_000):
+                    failed = request(root, "debug-frame-too-large", debug=True)
+
+        self.assertEqual("succeeded", first["status"])
+        self.assertEqual("failed", failed["status"])
+        self.assertEqual("output_too_large", failed["error"]["code"])
+        self.assertEqual(1, len(observations.active_refs("workspace-1", "tab-1")))
 
 
 if __name__ == "__main__":

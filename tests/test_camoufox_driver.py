@@ -1249,6 +1249,23 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual([tab.tab_id], events)
 
+    async def test_page_close_notifies_external_closure_only_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[str] = []
+            driver = self.driver(root, transport)
+            driver.set_page_closed_handler(events.append)
+            await driver.start()
+            requested = await driver.create_tab()
+            await driver.close_tab(requested.tab_id)
+            self.assertEqual([], events)
+
+            tab = await driver.create_tab()
+            page = self._page_for(driver, tab.tab_id)
+            await page.close()
+            self.assertEqual([tab.tab_id], events)
+
     async def test_explicit_tab_creation_does_not_emit_an_openerless_event(
         self,
     ) -> None:

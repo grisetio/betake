@@ -26,7 +26,7 @@ class SemanticFindContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: ObservationEngine | None = None,
+        observations: ObservationEngine | None = None,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
     ) -> Broker:
         return Broker(
@@ -41,7 +41,7 @@ class SemanticFindContractTests(unittest.TestCase):
             if credentials is None
             else credentials,
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="test-administrator",
@@ -81,20 +81,20 @@ class SemanticFindContractTests(unittest.TestCase):
             DriverElementMatch("link", f"Match {number}", object())
             for number in range(1, 102)
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 completed = run_cli(
                     root,
                     ("find", "text", "Match", "--json"),
                     credential_path=credential_path,
                 )
-                default_active = set(snapshots.active_refs("workspace-1", "tab-1"))
+                default_active = set(observations.active_refs("workspace-1", "tab-1"))
                 full = run_cli(
                     root,
                     ("find", "text", "Match", "--full", "--json"),
@@ -115,7 +115,7 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertNotIn("truncated", full_result)
         self.assertEqual(
             {f"@e{number}" for number in range(102, 203)},
-            set(snapshots.active_refs("workspace-1", "tab-1")),
+            set(observations.active_refs("workspace-1", "tab-1")),
         )
 
     def test_targetless_match_is_omitted_without_recovery(self) -> None:

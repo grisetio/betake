@@ -90,6 +90,7 @@ from .observation import (
     ObservationEngine,
     ObservationEngineError,
     ObservationErrorCode,
+    ObservationLookupKind,
     PreparedFind,
     PreparedSnapshot,
 )
@@ -312,6 +313,7 @@ class _EncodedTerminal:
     terminal: TerminalResult
     frame: bytes
     debug: DebugTrace | None = None
+    debug_frame: bytes | None = None
 
 
 class _AsyncMessageReader:
@@ -343,7 +345,7 @@ class Broker:
         *,
         credentials: Iterable[WorkspaceCredential],
         driver: SemanticDriver,
-        snapshots: ObservationEngine | None = None,
+        observations: ObservationEngine | None = None,
         administrator_credentials: Iterable[AdministratorCredential] = (),
         administrator_authority_path: Path | None = None,
         workspace_authority_path: Path | None = None,
@@ -402,7 +404,7 @@ class Broker:
         self._request_journals: dict[tuple[str, str], _JournalRequest] = {}
         self._debug_collectors: dict[uuid.UUID, _DebugCollector] = {}
         self._observations = (
-            ObservationEngine(driver) if snapshots is None else snapshots
+            ObservationEngine(driver) if observations is None else observations
         )
         self._tabs = TabState(
             driver,
@@ -418,6 +420,7 @@ class Broker:
         self._browser_requests_idle = asyncio.Event()
         self._browser_requests_idle.set()
         self._active_browser_requests = 0
+        self._page_close_tasks: set[asyncio.Task[None]] = set()
         self._browser_generation = 0
         self._browser_state = BrowserState.STOPPED
         self._recovery_attempted = False
@@ -429,9 +432,16 @@ class Broker:
         self._queue_deadlines: set[Deadline] = set()
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
+        self._driver.set_page_closed_handler(self._page_closed)
 
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
+
+    def _page_closed(self, tab_id: str) -> None:
+        self._observations.invalidate_tab_id(tab_id)
+        task = asyncio.create_task(self._tabs.external_page_closed(tab_id))
+        self._page_close_tasks.add(task)
+        task.add_done_callback(self._page_close_tasks.discard)
 
     async def _seed_workspace_tabs(
         self, event_context: EventContext | None = None
@@ -626,7 +636,7 @@ class Broker:
             await self._recover_browser(event_context)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 - failure leaves the browser failed
+        except Exception:  # noqa: BLE001
             self._record_driver_failure(
                 event_context,
                 operation,
@@ -696,6 +706,8 @@ class Broker:
         )
         if active_requests:
             await asyncio.gather(*active_requests, return_exceptions=True)
+        if self._page_close_tasks:
+            await asyncio.gather(*self._page_close_tasks, return_exceptions=True)
         if self._journal_failure_task is not None:
             await asyncio.gather(self._journal_failure_task, return_exceptions=True)
             self._journal_failure_task = None
@@ -849,7 +861,7 @@ class Broker:
                 return
             artifact_id = store.write(candidate)
             self._capture_retention_changed.set()
-        except (Exception, asyncio.CancelledError):  # noqa: BLE001 - capture must not change the operation result
+        except (Exception, asyncio.CancelledError):  # noqa: BLE001
             self._capture_event(operation, CapturePhase.FAILED)
         else:
             self._capture_event(operation, CapturePhase.COMPLETED, artifact_id)
@@ -1666,6 +1678,50 @@ class Broker:
             frame = encode_frame(terminal.to_message())
         return _EncodedTerminal(terminal, frame)
 
+    def _terminal_debug_event(self, terminal: TerminalResult) -> DebugEvent:
+        error_code = None if terminal.error is None else terminal.error.code
+        outcome = (
+            DebugOutcome.SUCCEEDED
+            if terminal.succeeded
+            else DebugOutcome.UNKNOWN
+            if error_code == UNKNOWN_OUTCOME
+            else DebugOutcome.FAILED
+        )
+        return DebugEvent(
+            DebugEventType.REQUEST,
+            phase=DebugPhase.TERMINAL,
+            outcome=outcome,
+            error_code=error_code,
+        )
+
+    def _preview_debug_trace(
+        self,
+        journal_request: _JournalRequest | None,
+        terminal: TerminalResult,
+    ) -> DebugTrace | None:
+        trace_id = None if journal_request is None else journal_request.context.trace_id
+        collector = None if trace_id is None else self._debug_collectors.get(trace_id)
+        if collector is None:
+            return None
+        events = tuple(collector.events)
+        truncated = collector.truncated
+        terminal_event = self._terminal_debug_event(terminal)
+        if len(events) == MAX_DEBUG_EVENTS:
+            truncated = True
+        else:
+            events += (terminal_event,)
+        return DebugTrace(str(collector.trace_id), events, truncated)
+
+    @staticmethod
+    def _debug_terminal(terminal: TerminalResult, debug: DebugTrace) -> TerminalResult:
+        return TerminalResult(
+            terminal.request_id,
+            result=terminal.result,
+            error=terminal.error,
+            warnings=terminal.warnings,
+            debug=debug,
+        )
+
     def _attach_debug_trace(
         self,
         prepared: _EncodedTerminal,
@@ -1681,6 +1737,7 @@ class Broker:
             prepared.terminal,
             prepared.frame,
             collector.trace(),
+            prepared.debug_frame,
         )
 
     def _record_terminal(
@@ -1703,28 +1760,24 @@ class Broker:
     ) -> None:
         frame = recorded.frame
         if include_debug and recorded.debug is not None:
-            terminal = recorded.terminal
-            debugged = TerminalResult(
-                terminal.request_id,
-                result=terminal.result,
-                error=terminal.error,
-                warnings=terminal.warnings,
-                debug=recorded.debug,
-            )
-            try:
-                frame = encode_frame(debugged.to_message())
-            except FrameTooLargeError:
-                minimal = TerminalResult(
-                    terminal.request_id,
-                    result=terminal.result,
-                    error=terminal.error,
-                    warnings=terminal.warnings,
-                    debug=DebugTrace(recorded.debug.trace_id, (), truncated=True),
-                )
+            if recorded.debug_frame is not None:
+                frame = recorded.debug_frame
+            else:
+                terminal = self._debug_terminal(recorded.terminal, recorded.debug)
                 try:
-                    frame = encode_frame(minimal.to_message())
+                    frame = encode_frame(terminal.to_message())
                 except FrameTooLargeError:
-                    pass
+                    minimal = TerminalResult(
+                        terminal.request_id,
+                        result=terminal.result,
+                        error=terminal.error,
+                        warnings=terminal.warnings,
+                        debug=DebugTrace(recorded.debug.trace_id, (), truncated=True),
+                    )
+                    try:
+                        frame = encode_frame(minimal.to_message())
+                    except FrameTooLargeError:
+                        pass
         writer.write(frame)
         await writer.drain()
 
@@ -1934,7 +1987,7 @@ class Broker:
             attempt_automatic_recovery = error.code == BROWSER_CRASHED or isinstance(
                 error, _AutomaticRecoveryOperationError
             )
-        except Exception:  # noqa: BLE001 - every accepted request needs a terminal
+        except Exception:  # noqa: BLE001
             if command is not None and Gate.BROWSER_RUNNING in command.gates:
                 self._record_driver_failure(
                     event_context,
@@ -1974,6 +2027,8 @@ class Broker:
             ),
             journal_request=journal_request,
         )
+        journal_finished = False
+        debug_frame_ready = False
         if prepared_observation is not None and operation_error is None:
             if terminal.terminal.error is not None:
                 operation_error = terminal.terminal.error
@@ -1986,49 +2041,112 @@ class Broker:
                     execution_deadline,
                 )
             else:
-                try:
-                    self._observations.publish(prepared_observation)
-                    if isinstance(prepared_observation, PreparedSnapshot):
-                        self._takeover_tabs_requiring_observation.discard(
-                            WorkspaceTabKey(
-                                prepared_observation.workspace_id,
-                                prepared_observation.tab_id,
+                if request.debug:
+                    preview = self._preview_debug_trace(
+                        journal_request, terminal.terminal
+                    )
+                    if preview is not None:
+                        try:
+                            debug_frame = encode_frame(
+                                self._debug_terminal(
+                                    terminal.terminal, preview
+                                ).to_message()
                             )
-                        )
-                except ObservationEngineError as error:
-                    operation_error = self._protocol_error_for_observation(error)
-                    if error.code is ObservationErrorCode.BROWSER_CRASHED:
-                        self._record_driver_failure(
-                            event_context,
+                        except FrameTooLargeError:
+                            operation_error = ProtocolError(
+                                OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL
+                            )
+                            self._record_driver_failure(
+                                event_context,
+                                request.operation,
+                                DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
+                                SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
+                            )
+                            self._record_warning(
+                                WarningKind.OUTPUT_BOUND, event_context
+                            )
+                            terminal = self._normalize_terminal(
+                                credential,
+                                TerminalResult(
+                                    request.request_id,
+                                    error=operation_error,
+                                    warnings=terminal.terminal.warnings,
+                                ),
+                                journal_request=journal_request,
+                            )
+                            await self._capture_failure(
+                                credential,
+                                request.operation,
+                                request.arguments,
+                                capture_candidate,
+                                command,
+                                execution_deadline,
+                            )
+                        else:
+                            terminal = _EncodedTerminal(
+                                terminal.terminal,
+                                terminal.frame,
+                                preview,
+                                debug_frame,
+                            )
+                            debug_frame_ready = True
+                if operation_error is None:
+                    try:
+                        self._observations.publish(prepared_observation)
+                        if isinstance(prepared_observation, PreparedSnapshot):
+                            self._takeover_tabs_requiring_observation.discard(
+                                WorkspaceTabKey(
+                                    prepared_observation.workspace_id,
+                                    prepared_observation.tab_id,
+                                )
+                            )
+                    except ObservationEngineError as error:
+                        operation_error = self._protocol_error_for_observation(error)
+                        debug_frame_ready = False
+                        if error.code is ObservationErrorCode.BROWSER_CRASHED:
+                            self._record_driver_failure(
+                                event_context,
+                                request.operation,
+                                DiagnosticStage.TRANSPORT,
+                                SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                            )
+                            attempt_automatic_recovery = True
+                        await self._capture_failure(
+                            credential,
                             request.operation,
-                            DiagnosticStage.TRANSPORT,
-                            SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                            request.arguments,
+                            capture_candidate,
+                            command,
+                            execution_deadline,
                         )
-                        attempt_automatic_recovery = True
-                    await self._capture_failure(
-                        credential,
-                        request.operation,
-                        request.arguments,
-                        capture_candidate,
-                        command,
-                        execution_deadline,
-                    )
-                    terminal = self._normalize_terminal(
-                        credential,
-                        TerminalResult(
-                            request.request_id,
-                            error=operation_error,
-                            warnings=terminal.terminal.warnings,
-                        ),
-                        journal_request=journal_request,
-                    )
-        self._finish_request_journal(journal_request, terminal.terminal)
+                        terminal = self._normalize_terminal(
+                            credential,
+                            TerminalResult(
+                                request.request_id,
+                                error=operation_error,
+                                warnings=terminal.terminal.warnings,
+                            ),
+                            journal_request=journal_request,
+                        )
+                    else:
+                        if debug_frame_ready:
+                            self._finish_request_journal(
+                                journal_request, terminal.terminal
+                            )
+                            terminal = self._attach_debug_trace(
+                                terminal, journal_request
+                            )
+                            journal_finished = True
+        if not journal_finished:
+            self._finish_request_journal(journal_request, terminal.terminal)
         if attempt_automatic_recovery:
             await self._attempt_automatic_recovery(
                 event_context,
                 BROWSER_CRASHED if operation_error is None else operation_error.code,
                 request.operation,
             )
+        if debug_frame_ready:
+            return terminal
         return self._attach_debug_trace(terminal, journal_request)
 
     @asynccontextmanager
@@ -2847,15 +2965,15 @@ class Broker:
                 credential, arguments.get("tab_id")
             )
             if operation == "page.find_role":
-                kind = "role"
+                kind = ObservationLookupKind.ROLE
                 query = cast("str", arguments["role"])
                 name = cast("str | None", arguments.get("name"))
             elif operation == "page.find_label":
-                kind = "label"
+                kind = ObservationLookupKind.LABEL
                 query = cast("str", arguments["label"])
                 name = None
             else:
-                kind = "text"
+                kind = ObservationLookupKind.TEXT
                 query = cast("str", arguments["text"])
                 name = None
             return await self._observations.prepare_find(

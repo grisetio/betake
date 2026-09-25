@@ -30,7 +30,7 @@ class ElementActionContractTests(unittest.TestCase):
     credential = "99" * 32
 
     def broker(
-        self, root: Path, driver: FakeDriver, snapshots: ObservationEngine
+        self, root: Path, driver: FakeDriver, observations: ObservationEngine
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -42,7 +42,7 @@ class ElementActionContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="test-administrator",
@@ -66,18 +66,18 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots)):
+            with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = snapshots.active_refs("workspace-1", "tab-1")
+                active_before = observations.active_refs("workspace-1", "tab-1")
                 cases = (
                     (("click", "@e1"), ("click", "tab-1", target)),
                     (("hover", "@e1"), ("hover", "tab-1", target)),
@@ -134,7 +134,7 @@ class ElementActionContractTests(unittest.TestCase):
                             self.assertEqual(expected_calls, driver.action_calls)
                             self.assertEqual(
                                 active_before,
-                                snapshots.active_refs("workspace-1", "tab-1"),
+                                observations.active_refs("workspace-1", "tab-1"),
                             )
 
         self.assertEqual(0, observed.returncode)
@@ -187,14 +187,14 @@ class ElementActionContractTests(unittest.TestCase):
             ("scroll", "@e1", "down", "125"),
         )
         driver = FakeDriver()
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots)):
+            with RunningBroker(self.broker(root, driver, observations)):
                 for arguments in commands:
                     with self.subTest(arguments=arguments):
                         completed = run_cli(
@@ -234,14 +234,14 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots)):
+            with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
@@ -260,7 +260,7 @@ class ElementActionContractTests(unittest.TestCase):
         for failed in (first, second):
             self.assertEqual(1, failed.returncode)
             self.assertEqual("stale_ref", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
         self.assertEqual([("click", "tab-1", target)], driver.action_calls)
 
     def test_page_scroll_route_exhaustion_is_a_sanitized_driver_failure(self) -> None:
@@ -282,14 +282,14 @@ class ElementActionContractTests(unittest.TestCase):
                 )
 
         driver = RouteExhaustedDriver()
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots)):
+            with RunningBroker(self.broker(root, driver, observations)):
                 failed = run_cli(
                     root,
                     ("scroll", "down", "125", "--json"),
@@ -349,14 +349,14 @@ class ElementActionContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots)):
+            with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )

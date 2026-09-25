@@ -62,7 +62,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: ObservationEngine | None = None,
+        observations: ObservationEngine | None = None,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
     ) -> Broker:
         return Broker(
@@ -82,7 +82,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
         )
 
     def request(
@@ -510,10 +510,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                 ),
             )
-            snapshots = ObservationEngine(driver)
+            observations = ObservationEngine(driver)
             snapshot_gate = driver.block_snapshot()
             with RunningBroker(
-                self.broker(root, driver, snapshots=snapshots), start_browser=False
+                self.broker(root, driver, observations=observations),
+                start_browser=False,
             ):
                 self.request(
                     root,
@@ -580,7 +581,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
         self.assertEqual("succeeded", stop_result["status"])
-        self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
         tab_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
@@ -612,13 +613,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                 ),
             )
-            snapshots = ObservationEngine(driver)
+            observations = ObservationEngine(driver)
             snapshot_gate = driver.block_snapshot()
             with RunningBroker(
                 self.broker(
                     root,
                     driver,
-                    snapshots=snapshots,
+                    observations=observations,
                     credentials=credentials,
                 ),
                 start_browser=False,
@@ -687,7 +688,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("browser_state_changed", snapshot_error["code"])
         crash_error = cast("Mapping[str, object]", crash_result["error"])
         self.assertEqual("browser_crashed", crash_error["code"])
-        self.assertEqual({}, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
         tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tab_items])
@@ -927,7 +928,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             start_gate = driver.block_start()
-            with RunningBroker(  # noqa: SIM117 - client connects after broker binds
+            with RunningBroker(  # noqa: SIM117
                 self.broker(root, driver), start_browser=False
             ):
                 with open_command_request(
@@ -1106,6 +1107,76 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", failed_result["browser_state"])
         self.assertEqual([None, None], driver.recover_calls)
         self.assertEqual([], driver.stop_calls)
+
+    def test_external_page_close_invalidates_in_flight_observation_and_replaces_tab(
+        self,
+    ) -> None:
+        driver = FakeDriver()
+        target = object()
+        driver.page_snapshot = DriverPageSnapshot(
+            "about:blank",
+            DriverSnapshotDocument(
+                (DriverAccessibilityNode("button", "Save", target=target),)
+            ),
+        )
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver, observations=observations),
+                start_browser=False,
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-external-close",
+                )
+                initial = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.snapshot",
+                    request_id="snapshot-before-external-close",
+                )
+                capture_gate = driver.block_capture()
+                with open_command_request(
+                    root / "broker.sock",
+                    self.workspace_credential,
+                    request_id="snapshot-racing-external-close",
+                    operation="page.snapshot",
+                    arguments={},
+                ) as snapshot_request:
+                    self.assertEqual(
+                        {
+                            "type": "accepted",
+                            "request_id": "snapshot-racing-external-close",
+                        },
+                        receive_message(snapshot_request),
+                    )
+                    self.assertTrue(capture_gate.entered.wait(2))
+                    asyncio.run_coroutine_threadsafe(
+                        driver.emit_page_closed("tab-1"), running.loop
+                    ).result(2)
+                    capture_gate.release()
+                    racing = receive_message(snapshot_request)
+                replacement = self.request(
+                    root,
+                    self.workspace_credential,
+                    "page.get_url",
+                    request_id="get-replacement-after-external-close",
+                )
+
+        self.assertEqual("succeeded", initial["status"])
+        self.assertEqual("failed", racing["status"])
+        self.assertEqual(
+            "browser_state_changed",
+            cast("Mapping[str, object]", racing["error"])["code"],
+        )
+        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
+        self.assertEqual("succeeded", replacement["status"])
+        self.assertEqual("about:blank", replacement["result"]["url"])
+        self.assertEqual(2, driver.create_tab_calls)
 
     def test_non_browser_operations_remain_available_while_stopped(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

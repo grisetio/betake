@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 
 from .driver import (
-    NAMED_REF_ROLES,
     DiagnosticStage,
     DocumentChangedHandler,
     DriverChildFrame,
@@ -33,19 +32,24 @@ from .driver import (
     ElementWaitState,
     HistoryDirection,
     LoadState,
+    PageClosedHandler,
     PageOpenedHandler,
     SanitizedCause,
     ScrollDirection,
     VisibleInputMarker,
+    parse_observation_lookup_kind,
 )
 from .observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationDocument,
     ObservationFrame,
+    ObservationLookupKind,
     ObservationMatch,
     ObservationNode,
     ObservationPage,
+    is_interactive_role,
+    target_required,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
 from .profile_lock import ProfileLock
@@ -110,6 +114,7 @@ class CamoufoxLaunch:
 class _CamoufoxTarget:
     element: CamoufoxElement
     ref: str
+    scope: object | None = None
 
 
 class CamoufoxElement(Protocol):
@@ -574,28 +579,6 @@ _VISIBILITY_SCRIPT = r"""
 }
 """
 
-_WIDGET_ROLES = frozenset(
-    {
-        "button",
-        "checkbox",
-        "combobox",
-        "link",
-        "listbox",
-        "menuitem",
-        "menuitemcheckbox",
-        "menuitemradio",
-        "option",
-        "radio",
-        "scrollbar",
-        "searchbox",
-        "slider",
-        "spinbutton",
-        "switch",
-        "tab",
-        "textbox",
-        "treeitem",
-    }
-)
 _LABEL_CONTROL_ROLES = frozenset(
     {
         "button",
@@ -984,11 +967,11 @@ async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bo
 
     try:
         connected = await target.element.evaluate("element => element.isConnected")
-    except Exception:  # noqa: BLE001 - use a page-level liveness probe below
+    except Exception:  # noqa: BLE001
         try:
             text = await page.aria_snapshot(mode="ai")
             return not _contains_ref(_parse_ai_snapshot(text), target.ref)
-        except Exception:  # noqa: BLE001 - a failed page probe is a browser failure
+        except Exception:  # noqa: BLE001
             return False
     return connected is False
 
@@ -1018,7 +1001,7 @@ async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> No
         raise error
     try:
         connected = await target.element.evaluate("element => element.isConnected")
-    except Exception:  # noqa: BLE001 - preserve the original engine failure
+    except Exception:  # noqa: BLE001
         raise error
     if connected is False:
         raise ProtocolError(STALE_REF, "element is detached") from error
@@ -1279,7 +1262,7 @@ class _ObservationFailure(Exception):
     failure: ObservationAdapterFailure
 
     def __init__(self, failure: ObservationAdapterFailure) -> None:
-        self.failure = failure
+        self.failure = ObservationAdapterFailure(failure)
         super().__init__()
 
 
@@ -1365,7 +1348,7 @@ class _ObservationConverter:
             if self._needs_target(entry) and entry.ref is not None:
                 element = await _resolve_observation_ref(operation.scope, entry.ref)
                 if element is not None:
-                    target = _CamoufoxTarget(element, entry.ref)
+                    target = _CamoufoxTarget(element, entry.ref, operation.scope)
             node_children = list(children)
             if entry.value is not None:
                 node_children.append(ObservationNode(role="text", name=entry.value))
@@ -1375,7 +1358,7 @@ class _ObservationConverter:
                     name=entry.name,
                     states=entry.states,
                     target=target,
-                    interactive=entry.role in _WIDGET_ROLES,
+                    interactive=is_interactive_role(entry.role),
                     children=tuple(node_children),
                 )
             )
@@ -1387,7 +1370,7 @@ class _ObservationConverter:
         roots = await _observation_roots(self._page)
         found = await self._find_exact(roots, self._page, target)
         if found is None:
-            await _observation_target_connected(target)
+            await _observation_target_connected(self._page, target)
             return ()
         entry, scope = found
         return await self.document_parts([entry], scope)
@@ -1410,7 +1393,10 @@ class _ObservationConverter:
                     entry_scope, entry.ref
                 )
                 if frame_target is not None and await _same_observation_element(
-                    target.element, frame_target.element
+                    target.element,
+                    frame_target.element,
+                    retained_scope=target.scope,
+                    candidate_scope=frame_target.scope,
                 ):
                     return entry, entry_scope
                 if frame is not None:
@@ -1422,7 +1408,10 @@ class _ObservationConverter:
             if entry.ref is not None:
                 candidate = await _resolve_observation_ref(entry_scope, entry.ref)
                 if candidate is not None and await _same_observation_element(
-                    target.element, candidate
+                    target.element,
+                    candidate,
+                    retained_scope=target.scope,
+                    candidate_scope=entry_scope,
                 ):
                     return entry, entry_scope
             work.extend((child, entry_scope) for child in reversed(entry.children))
@@ -1430,15 +1419,13 @@ class _ObservationConverter:
 
     @staticmethod
     def _needs_target(entry: _AriaEntry) -> bool:
-        return entry.role in _WIDGET_ROLES or (
-            entry.name is not None and entry.role in NAMED_REF_ROLES
-        )
+        return target_required(entry.role, entry.name, is_interactive_role(entry.role))
 
 
 async def _observation_roots(page: CamoufoxPage) -> list[_AriaEntry]:
     try:
         text = await page.aria_snapshot(mode="ai")
-    except Exception:  # noqa: BLE001 - close browser capture failures
+    except Exception:  # noqa: BLE001
         raise _ObservationFailure(
             ObservationAdapterFailure.ACCESSIBILITY_CAPTURE
         ) from None
@@ -1446,71 +1433,18 @@ async def _observation_roots(page: CamoufoxPage) -> list[_AriaEntry]:
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     try:
         return _unwrap_anonymous_generic(_parse_ai_snapshot(text))
-    except Exception:  # noqa: BLE001 - sanitize parser failures
+    except Exception:  # noqa: BLE001
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE) from None
 
 
 def _observation_url(page: CamoufoxPage) -> str:
     try:
         url = page.url
-    except Exception:  # noqa: BLE001 - close page property failures
+    except Exception:  # noqa: BLE001
         raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
     if not isinstance(url, str):
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     return url
-
-
-def _observation_transport_error(error: Exception) -> bool:
-    values = f"{type(error).__name__} {error}".lower()
-    return any(
-        marker in values
-        for marker in (
-            "browser has been closed",
-            "browser closed",
-            "browser_crashed",
-            "connection closed",
-            "connection reset",
-            "disconnected",
-            "juggler",
-            "protocol error",
-            "target closed",
-            "target page",
-            "transport",
-        )
-    )
-
-
-def _observation_detached_error(error: Exception) -> bool:
-    if _observation_transport_error(error):
-        return False
-    values = f"{type(error).__name__} {error}".lower()
-    return any(
-        marker in values
-        for marker in (
-            "detached",
-            "not attached",
-            "not connected",
-            "no longer attached",
-            "stale",
-        )
-    )
-
-
-def _observation_context_mismatch(error: Exception) -> bool:
-    values = f"{type(error).__name__} {error}".lower()
-    return any(
-        marker in values
-        for marker in (
-            "different context",
-            "different frame",
-            "execution context",
-            "context they were created",
-            "can not be adopted",
-            "cannot be adopted",
-            "belongs to another",
-            "belongs to a different",
-        )
-    )
 
 
 async def _resolve_observation_ref(
@@ -1525,10 +1459,8 @@ async def _resolve_observation_ref(
         raise
     except TimeoutError:
         return None
-    except Exception as error:  # noqa: BLE001 - unresolved refs are local misses
-        if _observation_transport_error(error):
-            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
-        return None
+    except Exception:  # noqa: BLE001
+        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
 
 
 async def _resolve_observation_frame(
@@ -1539,20 +1471,18 @@ async def _resolve_observation_frame(
         return None, None
     try:
         frame = await element.content_frame()
-    except Exception as error:  # noqa: BLE001 - unavailable frames are local
-        if _observation_transport_error(error):
-            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
-        return _CamoufoxTarget(element, ref), None
-    return _CamoufoxTarget(element, ref), frame
+    except Exception:  # noqa: BLE001
+        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    return _CamoufoxTarget(element, ref, scope), frame
 
 
-async def _observation_target_connected(target: _CamoufoxTarget) -> None:
+async def _observation_target_connected(
+    page: CamoufoxPage, target: _CamoufoxTarget
+) -> None:
     try:
         connected = await target.element.evaluate("element => element.isConnected")
-    except Exception as error:  # noqa: BLE001 - exact target liveness is unavailable
-        if _observation_transport_error(error):
-            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
-        if _observation_detached_error(error):
+    except Exception:  # noqa: BLE001
+        if await _target_is_detached(page, target):
             raise _ObservationFailure(
                 ObservationAdapterFailure.TARGET_DETACHED
             ) from None
@@ -1564,21 +1494,25 @@ async def _observation_target_connected(target: _CamoufoxTarget) -> None:
 
 
 async def _same_observation_element(
-    retained: CamoufoxElement, candidate: CamoufoxElement
+    retained: CamoufoxElement,
+    candidate: CamoufoxElement,
+    *,
+    retained_scope: object | None = None,
+    candidate_scope: object | None = None,
 ) -> bool:
+    if (
+        retained_scope is not None
+        and candidate_scope is not None
+        and retained_scope is not candidate_scope
+    ):
+        return False
     try:
         matrix = await retained.evaluate(
             "(probe, both) => both.entries.map("
             "(entry) => both.candidates.map((candidate) => candidate === entry))",
             {"entries": [retained], "candidates": [candidate]},
         )
-    except Exception as error:  # noqa: BLE001 - sanitize identity failures
-        if _observation_context_mismatch(error):
-            return False
-        if _observation_detached_error(error):
-            raise _ObservationFailure(
-                ObservationAdapterFailure.TARGET_DETACHED
-            ) from None
+    except Exception:  # noqa: BLE001
         raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
     if not _is_bool_matrix(matrix, 1, 1):
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
@@ -1592,7 +1526,7 @@ async def _observation_locator_candidates(
     for locator in locators:
         try:
             located = await locator.all()
-        except Exception:  # noqa: BLE001 - locator failures are transport errors
+        except Exception:  # noqa: BLE001
             raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
         if not isinstance(located, Sequence) or isinstance(located, (str, bytes)):
             raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
@@ -1603,12 +1537,8 @@ async def _observation_locator_candidates(
                 candidate = await item.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
             except TimeoutError:
                 continue
-            except Exception as error:  # noqa: BLE001 - unresolved candidates are local
-                if _observation_transport_error(error):
-                    raise _ObservationFailure(
-                        ObservationAdapterFailure.TRANSPORT
-                    ) from None
-                continue
+            except Exception:  # noqa: BLE001
+                raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
             if candidate is not None:
                 candidates.append(candidate)
     return candidates
@@ -1679,6 +1609,7 @@ class CamoufoxDriver:
         )
         self._handler: PageOpenedHandler | None = None
         self._document_changed_handler: DocumentChangedHandler | None = None
+        self._page_closed_handler: PageClosedHandler | None = None
         self._context: CamoufoxContext | None = None
         self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
@@ -1688,6 +1619,7 @@ class CamoufoxDriver:
         self._pending_created_pages: list[CamoufoxPage] = []
         self._event_pages: set[CamoufoxPage] = set()
         self._event_tasks: set[asyncio.Task[None]] = set()
+        self._expected_page_closes: set[CamoufoxPage] = set()
         self._next_tab_number = 1
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
@@ -1697,6 +1629,10 @@ class CamoufoxDriver:
     def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None:
 
         self._document_changed_handler = handler
+
+    def set_page_closed_handler(self, handler: PageClosedHandler) -> None:
+
+        self._page_closed_handler = handler
 
     async def start(self) -> None:
 
@@ -1880,8 +1816,8 @@ class CamoufoxDriver:
             if page is None or page.is_closed():
                 continue
             try:
-                await page.close()
-            except Exception as error:  # noqa: BLE001 - report once after all
+                await self._close_page_without_event(page)
+            except Exception as error:  # noqa: BLE001
                 failure = error
                 continue
             self._forget(tab_id, page)
@@ -1905,7 +1841,7 @@ class CamoufoxDriver:
         async def visible() -> bool:
             try:
                 result = await element.evaluate(_VISIBILITY_SCRIPT)
-            except Exception as error:  # noqa: BLE001 - translate engine failures
+            except Exception as error:  # noqa: BLE001
                 await _raise_observation_error(
                     error,
                     page=page,
@@ -1950,7 +1886,7 @@ class CamoufoxDriver:
                 raise ProtocolError(STALE_REF, "element is detached")
             try:
                 return await self._read_rendered_root(target.element)
-            except Exception as error:  # noqa: BLE001 - translate engine failures
+            except Exception as error:  # noqa: BLE001
                 await _raise_observation_error(
                     error,
                     page=page,
@@ -1960,7 +1896,7 @@ class CamoufoxDriver:
         try:
             root = await page.locator("body").element_handle()
             return await self._read_rendered_root(root)
-        except Exception as error:  # noqa: BLE001 - translate engine failures
+        except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
                 error,
                 page=page,
@@ -2005,7 +1941,7 @@ class CamoufoxDriver:
             if not isinstance(value, str):
                 return DriverElementAttributeMissing(input_type=input_type)
             return DriverElementAttributeInspection(input_type=input_type, value=value)
-        except Exception as error:  # noqa: BLE001 - translate engine failures
+        except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
                 error,
                 page=page,
@@ -2042,31 +1978,33 @@ class CamoufoxDriver:
             raise ObservationAdapterError(error.failure) from None
         except ObservationAdapterError:
             raise
-        except Exception:  # noqa: BLE001 - adapters expose closed failures
+        except Exception:  # noqa: BLE001
             raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
 
     async def find(
         self,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
     ) -> tuple[ObservationMatch, ...]:
-        if not isinstance(kind, str) or kind not in {"role", "label", "text"}:
+        selected_kind = parse_observation_lookup_kind(kind)
+        if selected_kind is None:
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        kind = selected_kind
         if not isinstance(query, str) or (
             name is not None and not isinstance(name, str)
         ):
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
         wanted_role = " ".join(query.split()).lower()
         wanted_name = None if name is None else " ".join(name.split()).lower()
-        if kind == "role" and wanted_role not in _ARIA_ROLES:
+        if kind is ObservationLookupKind.ROLE and wanted_role not in _ARIA_ROLES:
             return ()
 
         entry_matches: Callable[[_AriaEntry], bool]
         locators: Callable[[_AriaRefScope], tuple[CamoufoxLocator, ...]]
-        if kind == "role":
+        if kind is ObservationLookupKind.ROLE:
 
             def role_matches(entry: _AriaEntry) -> bool:
                 if entry.role != wanted_role:
@@ -2084,7 +2022,7 @@ class CamoufoxDriver:
 
             entry_matches = role_matches
             locators = role_locators
-        elif kind == "label":
+        elif kind is ObservationLookupKind.LABEL:
 
             def label_matches(entry: _AriaEntry) -> bool:
                 return entry.role in _LABEL_CONTROL_ROLES
@@ -2143,7 +2081,9 @@ class CamoufoxDriver:
                     for equal, candidate in zip(row, candidates):
                         if equal:
                             assert entry.ref is not None
-                            targets[id(entry)] = _CamoufoxTarget(candidate, entry.ref)
+                            targets[id(entry)] = _CamoufoxTarget(
+                                candidate, entry.ref, scope
+                            )
                             break
 
             found: list[ObservationMatch] = []
@@ -2152,10 +2092,10 @@ class CamoufoxDriver:
                 if target_value is not None:
                     found.append(ObservationMatch(entry.role, entry.name, target_value))
                 elif (
-                    kind == "role"
-                    or (kind == "label" and entry.name == query)
+                    kind is ObservationLookupKind.ROLE
+                    or (kind is ObservationLookupKind.LABEL and entry.name == query)
                     or (
-                        kind == "text"
+                        kind is ObservationLookupKind.TEXT
                         and _observation_entry_contains_text(entry, query)
                     )
                 ):
@@ -2165,7 +2105,7 @@ class CamoufoxDriver:
             raise ObservationAdapterError(error.failure) from None
         except ObservationAdapterError:
             raise
-        except Exception:  # noqa: BLE001 - adapters expose closed failures
+        except Exception:  # noqa: BLE001
             raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
 
     async def _run_element_input(
@@ -2180,12 +2120,12 @@ class CamoufoxDriver:
         scoped_target = self._scoped_target(target)
         try:
             await prepare(scoped_target.element)
-        except Exception as error:  # noqa: BLE001 - broker types raw input failures
+        except Exception as error:  # noqa: BLE001
             await _raise_input_error(error, target=scoped_target)
         mark_visible_input()
         try:
             await send(scoped_target.element)
-        except Exception as error:  # noqa: BLE001 - broker types raw input failures
+        except Exception as error:  # noqa: BLE001
             await _raise_input_error(error, target=scoped_target)
 
     async def click(
@@ -2408,7 +2348,7 @@ class CamoufoxDriver:
                             timeout=_FRAME_READY_TIMEOUT_MS
                         )
                         document = await self._read_rendered_root(frame_root)
-                except Exception:  # noqa: BLE001 - one unavailable frame is local
+                except Exception:  # noqa: BLE001
                     document = None
             parts.append(DriverChildFrame(document))
         return DriverRenderedText(tuple(parts))
@@ -2451,8 +2391,14 @@ class CamoufoxDriver:
     def _on_page_closed(self, page: CamoufoxPage) -> None:
 
         tab_id = self._tab_ids.pop(page, None)
-        if tab_id is not None:
-            self._pages.pop(tab_id, None)
+        if tab_id is None:
+            return
+        self._pages.pop(tab_id, None)
+        if (
+            page not in self._expected_page_closes
+            and self._page_closed_handler is not None
+        ):
+            self._page_closed_handler(tab_id)
 
     def _on_context_page(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
 
@@ -2489,7 +2435,7 @@ class CamoufoxDriver:
             title = ""
             try:
                 title = await page.title()
-            except Exception:  # noqa: BLE001,S110 - a dying popup still needs broker tracking
+            except Exception:  # noqa: BLE001,S110
                 pass
             tab = DriverTab(tab_id, page.url, title)
             if self._handler is not None:
@@ -2497,9 +2443,9 @@ class CamoufoxDriver:
                     await self._handler(
                         DriverPageOpened(tab=tab, opener_tab_id=opener_tab_id)
                     )
-                except Exception:  # noqa: BLE001 - page cannot remain untracked
+                except Exception:  # noqa: BLE001
                     try:
-                        await page.close()
+                        await self._close_page_without_event(page)
                     except Exception:  # noqa: BLE001,S110
                         pass
                     self._forget(tab_id, page)
@@ -2554,11 +2500,18 @@ class CamoufoxDriver:
 
     async def _close_page(self, page: CamoufoxPage) -> None:
         try:
-            await page.close()
+            await self._close_page_without_event(page)
         except Exception as error:
             raise ProtocolError(
                 BROWSER_CRASHED, "a browser page failed to close"
             ) from error
+
+    async def _close_page_without_event(self, page: CamoufoxPage) -> None:
+        self._expected_page_closes.add(page)
+        try:
+            await page.close()
+        finally:
+            self._expected_page_closes.discard(page)
 
     async def _cancel_page_events(self) -> None:
         tasks = tuple(self._event_tasks)
@@ -2574,5 +2527,6 @@ class CamoufoxDriver:
         self._startup_pages.clear()
         self._pending_created_pages.clear()
         self._event_pages.clear()
+        self._expected_page_closes.clear()
         self._explicit_page_creation = False
         self._next_tab_number = 1

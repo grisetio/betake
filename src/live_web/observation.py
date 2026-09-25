@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, NoReturn, Protocol, cast
 
+from .driver import ObservationLookupKind, parse_observation_lookup_kind
 from .frames import FrameMarkers
 from .output_bounds import (
     DEFAULT_CONTENT_BYTES,
@@ -32,6 +33,46 @@ NAMED_REF_ROLES: Final[frozenset[str]] = frozenset(
         "region",
     }
 )
+
+INTERACTIVE_ROLES: Final[frozenset[str]] = frozenset(
+    {
+        "button",
+        "checkbox",
+        "combobox",
+        "link",
+        "listbox",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "option",
+        "radio",
+        "scrollbar",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "switch",
+        "tab",
+        "textbox",
+        "treeitem",
+    }
+)
+
+
+def is_interactive_role(role: str) -> bool:
+    return role in INTERACTIVE_ROLES
+
+
+def target_required(role: str, name: str | None, interactive: bool) -> bool:
+    return interactive or (name is not None and role in NAMED_REF_ROLES)
+
+
+def ref_eligible(
+    role: str,
+    name: str | None,
+    interactive: bool,
+    target: object | None,
+) -> bool:
+    return target is not None or target_required(role, name, interactive)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +194,7 @@ class ObservationAdapter(Protocol):
     async def find(
         self,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
@@ -167,7 +208,10 @@ class InMemoryObservationAdapter:
         *,
         pages: Mapping[str, ObservationPage] | None = None,
         tab_id: str = "tab-1",
-        matches: Mapping[tuple[str, str, str | None], Sequence[ObservationMatch]]
+        matches: Mapping[
+            tuple[ObservationLookupKind, str, str | None],
+            Sequence[ObservationMatch],
+        ]
         | None = None,
     ) -> None:
         if pages is not None and page is not None:
@@ -183,11 +227,11 @@ class InMemoryObservationAdapter:
         else:
             self._pages = {tab_id: page}
         self.capture_calls: list[tuple[str, object | None]] = []
-        self.find_calls: list[tuple[str, str, str, str | None]] = []
+        self.find_calls: list[tuple[str, ObservationLookupKind, str, str | None]] = []
         self.capture_failure: ObservationAdapterFailure | None = None
         self.find_failure: ObservationAdapterFailure | None = None
         self.find_results: dict[
-            tuple[str, str, str | None], tuple[ObservationMatch, ...]
+            tuple[ObservationLookupKind, str, str | None], tuple[ObservationMatch, ...]
         ] = {
             key: tuple(value)
             for key, value in ({} if matches is None else matches).items()
@@ -212,7 +256,7 @@ class InMemoryObservationAdapter:
 
     def set_matches(
         self,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         matches: Sequence[ObservationMatch],
         *,
@@ -233,7 +277,7 @@ class InMemoryObservationAdapter:
             return page
         try:
             found = _find_target(page.document, target)
-        except Exception:  # noqa: BLE001 - adapters expose closed failures
+        except Exception:  # noqa: BLE001
             raise ObservationAdapterError(
                 ObservationAdapterFailure.MALFORMED_CAPTURE
             ) from None
@@ -244,16 +288,18 @@ class InMemoryObservationAdapter:
     async def find(
         self,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
     ) -> tuple[ObservationMatch, ...]:
-        self.find_calls.append((tab_id, kind, query, name))
+        selected_kind = parse_observation_lookup_kind(kind)
         if self.find_failure is not None:
             raise ObservationAdapterError(self.find_failure)
-        if not isinstance(kind, str) or kind not in {"role", "label", "text"}:
+        if selected_kind is None:
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
+        self.find_calls.append((tab_id, selected_kind, query, name))
+        kind = selected_kind
         if not isinstance(query, str) or (
             name is not None and not isinstance(name, str)
         ):
@@ -267,7 +313,7 @@ class InMemoryObservationAdapter:
         try:
             results: list[ObservationMatch] = []
             for node in _nodes_in_order(page.document):
-                if kind == "role":
+                if kind is ObservationLookupKind.ROLE:
                     matched = node.role == query
                 else:
                     matched = node.name is not None and query in node.name
@@ -277,7 +323,7 @@ class InMemoryObservationAdapter:
             return tuple(results)
         except ObservationAdapterError:
             raise
-        except Exception:  # noqa: BLE001 - adapters expose closed failures
+        except Exception:  # noqa: BLE001
             raise ObservationAdapterError(
                 ObservationAdapterFailure.MALFORMED_CAPTURE
             ) from None
@@ -374,7 +420,7 @@ class ObservationEngine:
             )
         except ObservationEngineError:
             raise
-        except Exception:  # noqa: BLE001 - sanitize malformed observations
+        except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
                 "observation representation failed",
@@ -384,15 +430,17 @@ class ObservationEngine:
         self,
         workspace_id: str,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
         limit: int | None = None,
         full: bool = False,
     ) -> PreparedFind:
-        if kind not in {"role", "label", "text"}:
+        selected_kind = parse_observation_lookup_kind(kind)
+        if selected_kind is None:
             raise ValueError("unsupported observation lookup kind")
+        kind = selected_kind
         if full and limit is not None:
             raise ValueError("full lookup cannot use a limit")
         selected_limit = self._find_limit if limit is None else limit
@@ -448,7 +496,7 @@ class ObservationEngine:
             )
         except ObservationEngineError:
             raise
-        except Exception:  # noqa: BLE001 - sanitize malformed observations
+        except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
                 "observation result was not representable",
@@ -477,7 +525,7 @@ class ObservationEngine:
         self,
         workspace_id: str,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
@@ -566,20 +614,24 @@ class ObservationEngine:
             return await self._adapter.capture(tab_id, target=target)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
-        except Exception:  # noqa: BLE001 - adapters have a closed failure seam
+        except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
                 "observation adapter failed",
             ) from None
 
     async def _find(
-        self, tab_id: str, kind: str, query: str, name: str | None
+        self,
+        tab_id: str,
+        kind: ObservationLookupKind,
+        query: str,
+        name: str | None,
     ) -> tuple[ObservationMatch, ...]:
         try:
             return await self._adapter.find(tab_id, kind, query, name=name)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
-        except Exception:  # noqa: BLE001 - adapters have a closed failure seam
+        except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
                 "observation adapter failed",
@@ -785,11 +837,7 @@ class _FrameEnd:
 
 
 def _ref_eligible(node: ObservationNode) -> bool:
-    return (
-        node.target is not None
-        or node.interactive
-        or (node.name is not None and node.role in NAMED_REF_ROLES)
-    )
+    return ref_eligible(node.role, node.name, node.interactive, node.target)
 
 
 def _replace_surrogates(value: str) -> str:

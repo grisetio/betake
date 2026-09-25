@@ -10,7 +10,6 @@ from unittest import mock
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import (
-    NAMED_REF_ROLES,
     DiagnosticStage,
     DriverChildFrame,
     DriverFailureError,
@@ -21,10 +20,12 @@ from live_web.driver import (
     SanitizedCause,
 )
 from live_web.observation import (
+    NAMED_REF_ROLES,
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationFrame,
     ObservationNode,
+    target_required,
 )
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED, STALE_REF, WAIT_TIMEOUT
@@ -81,7 +82,7 @@ class FakeLocator:
     async def element_handle(self, *, timeout: float | None = None) -> FakeElement:
         self.timeouts.append(timeout)
         if self.element is None:
-            raise RuntimeError("element missing")
+            raise TimeoutError
         return self.element
 
 
@@ -222,7 +223,9 @@ class CamoufoxSnapshotParserTests(unittest.TestCase):
                 )
 
     def test_named_ref_roles_have_one_shared_policy_source(self) -> None:
-        self.assertIs(NAMED_REF_ROLES, camoufox_driver.NAMED_REF_ROLES)
+        self.assertIn("heading", NAMED_REF_ROLES)
+        self.assertTrue(target_required("heading", "Title", False))
+        self.assertFalse(target_required("paragraph", "Body", False))
 
 
 class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
@@ -346,19 +349,20 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
             ObservationAdapterFailure.TARGET_DETACHED, caught.exception.failure
         )
 
-    async def test_scoped_target_liveness_classifies_detached_handle_errors(
-        self,
-    ) -> None:
-        for message, expected in (
-            ("ElementHandle is detached", ObservationAdapterFailure.TARGET_DETACHED),
-            ("Juggler connection closed", ObservationAdapterFailure.TRANSPORT),
+    async def test_scoped_target_liveness_uses_a_closed_probe(self) -> None:
+        for snapshot, expected in (
+            ("- document:", ObservationAdapterFailure.TARGET_DETACHED),
+            (
+                '- document:\n  - button "Save" [ref=save]',
+                ObservationAdapterFailure.TRANSPORT,
+            ),
         ):
-            with self.subTest(message=message):
-                page = FakePage('- document:\n  - button "Save" [ref=save]')
+            with self.subTest(expected=expected):
+                page = FakePage(snapshot)
                 page.refs["save"] = FakeElement()
                 driver, tab_id = self.driver_with_page(page)
                 retained = FakeElement()
-                retained.evaluate_failure = RuntimeError(message)
+                retained.evaluate_failure = RuntimeError("opaque engine failure")
                 target = camoufox_driver._CamoufoxTarget(retained, "save")
 
                 with self.assertRaises(ObservationAdapterError) as caught:
@@ -615,16 +619,19 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
     async def test_scoped_read_distinguishes_detachment_from_driver_failure(
         self,
     ) -> None:
-        engine_message = "Target page, context or browser has been closed"
         cases = (
-            ("- document:", STALE_REF),
-            ('- document:\n  - button "Save" [ref=target]', BROWSER_CRASHED),
+            ("detached handle", "- document:", STALE_REF),
+            (
+                "detached handle",
+                '- document:\n  - button "Save" [ref=target]',
+                BROWSER_CRASHED,
+            ),
         )
-        for snapshot_text, expected_code in cases:
+        for failure_detail, snapshot_text, expected_code in cases:
             with self.subTest(expected_code=expected_code):
                 page = FakePage(snapshot_text)
                 element = FakeElement()
-                element.evaluate_failure = RuntimeError(engine_message)
+                element.evaluate_failure = RuntimeError(failure_detail)
                 driver, tab_id = self.driver_with_page(page)
                 target = camoufox_driver._CamoufoxTarget(element, "target")
 
@@ -632,15 +639,14 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                     await driver.read_rendered_text(tab_id, target=target)
 
                 self.assertEqual(expected_code, caught.exception.code)
-                self.assertNotIn(engine_message, caught.exception.detail)
+                self.assertNotIn(failure_detail, caught.exception.detail)
 
     async def test_all_scoped_observations_report_detached_targets(self) -> None:
-        engine_message = "Element is not attached to the DOM"
         for operation in self.scoped_operations:
             with self.subTest(operation=operation):
                 page = FakePage("- document:")
                 element = FakeElement()
-                element.evaluate_failure = RuntimeError(engine_message)
+                element.evaluate_failure = RuntimeError("detached handle")
                 driver, tab_id = self.driver_with_page(page)
                 target = camoufox_driver._CamoufoxTarget(element, "missing")
 
@@ -648,7 +654,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                     await self.run_scoped_observation(driver, tab_id, target, operation)
 
                 self.assertEqual(STALE_REF, caught.exception.code)
-                self.assertNotIn(engine_message, caught.exception.detail)
+                self.assertNotIn("detached handle", caught.exception.detail)
 
         page = FakePage("- document:")
         element = FakeElement()
@@ -664,12 +670,11 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_scoped_observations_map_live_target_failures_to_browser_crashed(
         self,
     ) -> None:
-        engine_message = "Juggler connection closed"
         for operation in self.scoped_operations:
             with self.subTest(operation=operation):
                 page = FakePage('- document:\n  - button "Save" [ref=target]')
                 element = FakeElement()
-                element.evaluate_failure = RuntimeError(engine_message)
+                element.evaluate_failure = RuntimeError("transport failure")
                 page.refs["target"] = element
                 driver, tab_id = self.driver_with_page(page)
                 target = camoufox_driver._CamoufoxTarget(element, "target")
@@ -678,7 +683,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                     await self.run_scoped_observation(driver, tab_id, target, operation)
 
                 self.assertEqual(BROWSER_CRASHED, caught.exception.code)
-                self.assertNotIn(engine_message, caught.exception.detail)
+                self.assertNotIn("transport failure", caught.exception.detail)
                 self.assertEqual(DiagnosticStage.TRANSPORT, caught.exception.stage)
                 self.assertEqual(
                     SanitizedCause.ENGINE_TRANSPORT_FAILURE,
@@ -686,7 +691,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         page = FakePage('- document:\n  - button "Save" [ref=target]')
-        page.snapshot_failure = RuntimeError(engine_message)
+        page.snapshot_failure = RuntimeError("transport failure")
         element = FakeElement()
         page.refs["target"] = element
         driver, tab_id = self.driver_with_page(page)

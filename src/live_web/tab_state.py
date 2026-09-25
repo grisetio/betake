@@ -250,6 +250,17 @@ class TabState:
             self._workspace_tab_ids.setdefault(workspace_id, []).append(tab_id)
             self._current_tabs.setdefault(workspace_id, tab_id)
 
+    async def external_page_closed(self, tab_id: str) -> None:
+        async with self._lock:
+            record = self._records.pop(tab_id, None)
+            if record is None or record.owner is None:
+                return
+            owner = record.owner
+            self._remove_owned_id(owner, tab_id)
+            needs_replacement = not self._workspace_tab_ids.get(owner)
+        if needs_replacement:
+            await self.create(owner)
+
     async def release(self, tab_id: str) -> str:
         async with self._lock:
             record = self._records.get(tab_id)

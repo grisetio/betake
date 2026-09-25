@@ -53,7 +53,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        snapshots: ObservationEngine | None = None,
+        observations: ObservationEngine | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -65,7 +65,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 ),
             ),
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="test-administrator",
@@ -243,21 +243,21 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
                 tabs_before = run_cli(
                     root, ("tab", "list", "--json"), credential_path=credential_path
                 )
-                active_before = snapshots.active_refs("workspace-1", "tab-1")
+                active_before = observations.active_refs("workspace-1", "tab-1")
                 completed = run_cli(
                     root,
                     (
@@ -282,7 +282,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
             json.loads(tabs_before.stdout)["result"],
             json.loads(tabs_after.stdout)["result"],
         )
-        self.assertEqual(active_before, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual(
+            active_before, observations.active_refs("workspace-1", "tab-1")
+        )
         self.assertEqual([], driver.activated_tabs)
         self.assertEqual([], driver.closed_tabs)
 
@@ -444,18 +446,18 @@ class WaitAndInspectContractTests(unittest.TestCase):
             ),
         )
         driver.element_input_types[hidden_target] = "hidden"
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = snapshots.active_refs("workspace-1", "tab-1")
+                active_before = observations.active_refs("workspace-1", "tab-1")
                 terminal = self.wire_request(
                     root,
                     "page.get_attribute",
@@ -480,7 +482,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
         self.assertIsInstance(hidden_error, dict)
         assert isinstance(hidden_error, dict)
         self.assertEqual("sensitive_input", hidden_error["code"])
-        self.assertEqual(active_before, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual(
+            active_before, observations.active_refs("workspace-1", "tab-1")
+        )
 
     def test_wrong_driver_inspection_payload_returns_a_typed_terminal_error(
         self,
@@ -551,18 +555,18 @@ class WaitAndInspectContractTests(unittest.TestCase):
             {hidden_target: "hidden-secret", password_target: "password-secret"}
         )
         driver.element_attributes[(hidden_target, "value")] = "hidden-secret"
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = snapshots.active_refs("workspace-1", "tab-1")
+                active_before = observations.active_refs("workspace-1", "tab-1")
                 results = [
                     run_cli(
                         root,
@@ -586,7 +590,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 self.assertEqual("sensitive_input", output["error"]["code"])
                 self.assertNotIn("hidden-secret", completed.stdout)
                 self.assertNotIn("password-secret", completed.stdout)
-        self.assertEqual(active_before, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual(
+            active_before, observations.active_refs("workspace-1", "tab-1")
+        )
         self.assertEqual([], driver.activated_tabs)
         self.assertEqual([], driver.closed_tabs)
 
@@ -606,18 +612,18 @@ class WaitAndInspectContractTests(unittest.TestCase):
             ),
         )
         driver.element_visibility[target] = True
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = snapshots.active_refs("workspace-1", "tab-1")
+                active_before = observations.active_refs("workspace-1", "tab-1")
                 visible = run_cli(
                     root, ("wait", "@e1", "--json"), credential_path=credential_path
                 )
@@ -631,7 +637,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
         self.assertEqual(0, observed.returncode)
         self.assertEqual(0, visible.returncode)
         self.assertEqual(0, hidden.returncode)
-        self.assertEqual(active_before, snapshots.active_refs("workspace-1", "tab-1"))
+        self.assertEqual(
+            active_before, observations.active_refs("workspace-1", "tab-1")
+        )
         self.assertEqual(
             [
                 ("tab-1", target, ElementWaitState.VISIBLE, 30_000),

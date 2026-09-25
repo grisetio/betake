@@ -124,7 +124,21 @@ def __getattr__(name: str) -> object:
 
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 DocumentChangedHandler = Callable[[str], None]
+PageClosedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
+
+
+class ObservationLookupKind(StrEnum):
+    ROLE = "role"
+    LABEL = "label"
+    TEXT = "text"
+
+
+def parse_observation_lookup_kind(value: object) -> ObservationLookupKind | None:
+    try:
+        return ObservationLookupKind(value)
+    except (TypeError, ValueError):
+        return None
 
 
 class LoadState(StrEnum):
@@ -162,7 +176,7 @@ class SemanticDriver(Protocol):
     async def find(
         self,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
@@ -171,6 +185,8 @@ class SemanticDriver(Protocol):
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None: ...
 
     def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None: ...
+
+    def set_page_closed_handler(self, handler: PageClosedHandler) -> None: ...
 
     async def start(self) -> None: ...
 

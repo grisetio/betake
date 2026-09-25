@@ -10,10 +10,10 @@ This document separates responsibilities. It intentionally leaves implementation
 
 The implementation has seven conceptual parts.
 
-1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events.
+1. The browser owner launches and recovers the persistent Camoufox context. It owns pages, profiles, popup attribution, and browser events, including the lifecycle signal for an externally closed page.
 2. Browser observation adapters capture ordered neutral nodes and frame parts, addressability, opaque exact targets, and closed failure categories. Camoufox and in-memory adapters implement this contract. They do not render public text, mint refs, apply presentation bounds, or emit protocol errors.
 3. One observation engine renders snapshots, filters interactive output, applies snapshot and find bounds, reserves and publishes refs, resolves exact targets, and invalidates refs. Diagnostic capture uses this engine without creating another ref table.
-4. The broker applies workspace ownership, takeover epochs, lifecycle gates, command ordering, visible-input serialization, input execution, and browser recovery.
+4. The broker applies workspace ownership, takeover epochs, lifecycle gates, command ordering, visible-input serialization, input execution, and browser recovery. It reconciles external page closure with tab state and ref invalidation.
 5. The local transport accepts authenticated clients through a private Unix socket.
 6. The `live-web` CLI maps compact commands to broker requests and returns bounded plain-text or JSON output. One command registry drives argument validation, observation or action classification, CLI help, and the generated command reference consumed by Pi.
 7. The operational journal stores typed, sanitized broker events and answers scope-checked history queries. It is diagnostic history, not an authority for restoring broker or browser state. A separate private capture directory holds short-lived failed-operation artifacts; the journal records only capture metadata and opaque IDs.

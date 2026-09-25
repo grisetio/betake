@@ -29,9 +29,11 @@ from live_web.driver import (
     ElementWaitState,
     HistoryDirection,
     LoadState,
+    ObservationLookupKind,
     PageOpenedHandler,
     ScrollDirection,
     VisibleInputMarker,
+    parse_observation_lookup_kind,
 )
 from live_web.observation import ObservationAdapterError, ObservationAdapterFailure
 from live_web.output_bounds import normalize_rendered_text, render_page_text
@@ -121,6 +123,7 @@ class FakeDriver:
         self.workspace_dispositions: list[tuple[str, str]] = []
         self.page_opened_handler: PageOpenedHandler | None = None
         self.document_changed_handler: Callable[[str], None] | None = None
+        self.page_closed_handler: Callable[[str], None] | None = None
         self.popup_on_next_create_from: str | None = None
         self.block_navigation = False
         self.navigation_started = threading.Event()
@@ -133,10 +136,20 @@ class FakeDriver:
     def set_document_changed_handler(self, handler: Callable[[str], None]) -> None:
         self.document_changed_handler = handler
 
+    def set_page_closed_handler(self, handler: Callable[[str], None]) -> None:
+        self.page_closed_handler = handler
+
     def emit_document_changed(self, tab_id: str) -> None:
         if self.document_changed_handler is None:
             raise RuntimeError("document-changed handler was not registered")
         self.document_changed_handler(tab_id)
+
+    async def emit_page_closed(self, tab_id: str) -> None:
+        self.tabs.pop(tab_id, None)
+        if self.page_closed_handler is None:
+            raise RuntimeError("page-closed handler was not registered")
+        self.page_closed_handler(tab_id)
+        await asyncio.sleep(0)
 
     def block_create_tab(self) -> _DriverGate:
         self.create_tab_gate = _DriverGate()
@@ -326,19 +339,20 @@ class FakeDriver:
     async def find(
         self,
         tab_id: str,
-        kind: str,
+        kind: ObservationLookupKind,
         query: str,
         *,
         name: str | None = None,
     ) -> tuple[DriverElementMatch, ...]:
-        self.find_calls.append((kind, tab_id, query, name))
+        selected_kind = parse_observation_lookup_kind(kind)
+        self.find_calls.append((selected_kind, tab_id, query, name))
         if self.find_failure is not None:
             raise ObservationAdapterError(self.find_failure)
-        if kind == "role":
+        if selected_kind is ObservationLookupKind.ROLE:
             return self.role_matches
-        if kind == "label":
+        if selected_kind is ObservationLookupKind.LABEL:
             return self.label_matches
-        if kind == "text":
+        if selected_kind is ObservationLookupKind.TEXT:
             return self.text_matches
         raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
 

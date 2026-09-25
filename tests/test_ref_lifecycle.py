@@ -43,7 +43,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         driver: FakeDriver,
         *,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
-        snapshots: ObservationEngine | None = None,
+        observations: ObservationEngine | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -57,7 +57,7 @@ class RefLifecycleContractTests(unittest.TestCase):
             if credentials is None
             else credentials,
             driver=driver,
-            snapshots=snapshots,
+            observations=observations,
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="local-administrator",
@@ -552,14 +552,14 @@ class RefLifecycleContractTests(unittest.TestCase):
                 )
             ),
         )
-        snapshots = ObservationEngine(driver)
+        observations = ObservationEngine(driver)
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             credential_path = seed_credential_file(
                 root / "workspace.credential", self.credential
             )
-            with RunningBroker(self.broker(root, driver, snapshots=snapshots)):
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 run_cli(root, ("snapshot",), credential_path=credential_path)
                 run_cli(root, ("tab", "new"), credential_path=credential_path)
                 run_cli(root, ("snapshot",), credential_path=credential_path)
@@ -575,7 +575,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         self.assertEqual(0, closed.returncode)
         for tab_id, public_ref in (("tab-1", "@e1"), ("tab-2", "@e2")):
             with self.assertRaises(ObservationEngineError) as raised:
-                snapshots.resolve("workspace-1", tab_id, public_ref)
+                observations.resolve("workspace-1", tab_id, public_ref)
             self.assertEqual("stale_ref", raised.exception.code)
 
     def test_ref_numbers_are_workspace_monotonic_and_lookup_is_private(self) -> None:

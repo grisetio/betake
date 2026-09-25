@@ -11,6 +11,7 @@ from live_web.driver import (
     DriverElementMatch,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    ObservationLookupKind,
     SemanticDriver,
 )
 from live_web.observation import (
@@ -510,7 +511,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             async def find(
                 self,
                 tab_id: str,
-                kind: str,
+                kind: ObservationLookupKind,
                 query: str,
                 *,
                 name: str | None = None,

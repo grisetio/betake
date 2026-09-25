@@ -54,6 +54,33 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("not_found", raised.exception.code)
         self.assertEqual({"tab-2"}, set(driver.tabs))
 
+    async def test_snapshots_wait_for_external_last_tab_replacement(self) -> None:
+        driver = FakeDriver()
+        tabs = TabState(
+            driver,
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        driver.tabs.pop("tab-1")
+        replacement_gate = driver.block_create_tab()
+        pending = tabs.begin_external_page_closed("tab-1")
+        self.assertIsNotNone(pending)
+        await asyncio.sleep(0)
+        self.assertTrue(await asyncio.to_thread(replacement_gate.entered.wait, 2))
+
+        snapshots = asyncio.create_task(tabs.snapshots())
+        await asyncio.sleep(0)
+        self.assertFalse(snapshots.done())
+        replacement_gate.release()
+
+        await pending
+        self.assertEqual(
+            ("tab-2",),
+            tuple(snapshot.tab.tab_id for snapshot in await snapshots),
+        )
+
     async def test_claim_waits_for_pending_external_close(self) -> None:
         driver = FakeDriver()
         tabs = TabState(
@@ -101,6 +128,8 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         assert pending is not None
         await pending
 
+        with self.assertRaisesRegex(RuntimeError, "fake tab creation failed"):
+            await tabs.snapshots()
         with self.assertRaisesRegex(RuntimeError, "fake tab creation failed"):
             await tabs.resolve("workspace-1", "tab-1")
         with self.assertRaises(ProtocolError) as raised:

@@ -1275,7 +1275,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with RunningBroker(self.broker(root, driver), start_browser=False):
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
                 self.request(
                     root,
                     self.administrator_credential,
@@ -1292,9 +1294,18 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ) as creation:
                     self.assertEqual("accepted", receive_message(creation)["type"])
                     self.assertTrue(creation_gate.entered.wait(2))
-                    time.sleep(0.05)
-                    creation_gate.release()
                     timed_out = receive_message(creation)
+
+                async def request_tasks_done() -> bool:
+                    return all(
+                        task.done() for task in running.broker._requests.values()
+                    )
+
+                self.assertTrue(
+                    asyncio.run_coroutine_threadsafe(
+                        request_tasks_done(), running.loop
+                    ).result(2)
+                )
 
         self.assertEqual("failed", timed_out["status"])
         self.assertEqual("unknown_outcome", timed_out["error"]["code"])
@@ -1652,6 +1663,43 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("about:blank", result["result"]["url"])
         self.assertEqual(2, driver.create_tab_calls)
 
+    def test_admin_tab_list_waits_for_external_last_tab_replacement(self) -> None:
+        driver = FakeDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(
+                self.broker(root, driver), start_browser=False
+            ) as running:
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.start",
+                    request_id="start-before-list-close-race",
+                )
+                replacement_gate = driver.block_create_tab()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.assertTrue(replacement_gate.entered.wait(2))
+                with open_command_request(
+                    root / "broker.sock",
+                    self.administrator_credential,
+                    request_id="list-during-external-replacement",
+                    operation="admin.tab.list",
+                    arguments={},
+                ) as listing:
+                    self.assertEqual("accepted", receive_message(listing)["type"])
+                    listing.settimeout(0.05)
+                    with self.assertRaises(TimeoutError):
+                        receive_message(listing)
+                    listing.settimeout(2)
+                    replacement_gate.release()
+                    listed = receive_message(listing)
+
+        self.assertEqual("succeeded", listed["status"])
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in listed["result"]["tabs"]])
+        self.assertEqual({"tab-2"}, set(driver.tabs))
+
     def test_stop_waits_for_external_replacement_before_resetting_tabs(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
@@ -1826,7 +1874,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("not_found", failed["error"]["code"])
         self.assertEqual("browser_crashed", owner_failure["error"]["code"])
 
-    def test_external_replacement_failure_is_surfaced_and_recovers(self) -> None:
+    def test_admin_tab_list_surfaces_external_replacement_failure_and_recovers(
+        self,
+    ) -> None:
         driver = FakeDriver()
         driver.create_tab_failure_on_call = 2
         with tempfile.TemporaryDirectory() as directory:
@@ -1845,8 +1895,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ).result(2)
                 failed = self.request(
                     root,
-                    self.workspace_credential,
-                    "page.get_url",
+                    self.administrator_credential,
+                    "admin.tab.list",
                     request_id="replacement-failure",
                 )
                 status = self.request(

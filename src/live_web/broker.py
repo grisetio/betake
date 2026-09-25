@@ -313,7 +313,13 @@ class _EncodedTerminal:
     terminal: TerminalResult
     frame: bytes
     debug: DebugTrace | None = None
-    debug_frame: bytes | None = None
+
+
+@dataclass(frozen=True)
+class _DebugTerminalEncoding:
+    terminal: TerminalResult
+    debug: DebugTrace
+    output_too_large: bool = False
 
 
 class _AsyncMessageReader:
@@ -1531,6 +1537,7 @@ class Broker:
                         writer,
                         await asyncio.shield(task),
                         include_debug=request.debug,
+                        workspace_id=workspace_id,
                     )
                     return
                 if not await self._reauthenticate_workspace(
@@ -1559,6 +1566,7 @@ class Broker:
                     writer,
                     await asyncio.shield(task),
                     include_debug=request.debug,
+                    workspace_id=workspace_id,
                 )
             else:
                 task = self._request_task(
@@ -1578,6 +1586,7 @@ class Broker:
                     writer,
                     await asyncio.shield(task),
                     include_debug=request.debug,
+                    workspace_id=workspace_id,
                 )
         except ProtocolViolation as error:
             await _send_message(writer, error.to_protocol_error().to_message())
@@ -1862,6 +1871,39 @@ class Broker:
         except FrameTooLargeError:
             return None
 
+    def _debug_terminal_with_fallback(
+        self,
+        terminal: TerminalResult,
+        debug: DebugTrace,
+        *,
+        workspace_id: str | None,
+    ) -> _DebugTerminalEncoding:
+        if self._encode_debug_terminal(terminal, debug) is not None:
+            return _DebugTerminalEncoding(terminal, debug)
+
+        minimal_debug = self._minimal_debug_trace(debug.trace_id, terminal)
+        if self._encode_debug_terminal(terminal, minimal_debug) is not None:
+            return _DebugTerminalEncoding(terminal, minimal_debug)
+
+        output_error = TerminalResult(
+            terminal.request_id,
+            error=ProtocolError(OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL),
+            warnings=terminal.warnings,
+        )
+        output_debug = self._minimal_debug_trace(debug.trace_id, output_error)
+        if self._encode_debug_terminal(output_error, output_debug) is not None:
+            return _DebugTerminalEncoding(output_error, output_debug, True)
+
+        if workspace_id is not None and output_error.warnings:
+            self._requeue_warnings(workspace_id, output_error.warnings)
+        output_error = TerminalResult(
+            terminal.request_id,
+            error=output_error.error,
+        )
+        output_debug = self._minimal_debug_trace(debug.trace_id, output_error)
+        assert self._encode_debug_terminal(output_error, output_debug) is not None
+        return _DebugTerminalEncoding(output_error, output_debug, True)
+
     def _attach_debug_trace(
         self,
         prepared: _EncodedTerminal,
@@ -1878,12 +1920,7 @@ class Broker:
             if prepared.debug is not None
             else self._debug_trace_for_terminal(collector.trace(), prepared.terminal)
         )
-        return _EncodedTerminal(
-            prepared.terminal,
-            prepared.frame,
-            debug,
-            prepared.debug_frame,
-        )
+        return _EncodedTerminal(prepared.terminal, prepared.frame, debug)
 
     def _record_terminal(
         self,
@@ -1931,56 +1968,20 @@ class Broker:
         recorded: _EncodedTerminal,
         *,
         include_debug: bool,
+        workspace_id: str | None,
     ) -> None:
         frame = recorded.frame
         if include_debug and recorded.debug is not None:
             debug_trace = self._debug_trace_for_terminal(
                 recorded.debug, recorded.terminal
             )
-            terminal = self._debug_terminal(recorded.terminal, debug_trace)
-            try:
-                frame = encode_frame(terminal.to_message())
-            except FrameTooLargeError:
-                minimal_trace = DebugTrace(
-                    recorded.debug.trace_id,
-                    (self._terminal_debug_event(recorded.terminal),),
-                    truncated=True,
-                )
-                minimal = self._debug_terminal(recorded.terminal, minimal_trace)
-                try:
-                    frame = encode_frame(minimal.to_message())
-                except FrameTooLargeError:
-                    output_error = TerminalResult(
-                        terminal.request_id,
-                        error=ProtocolError(
-                            OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL
-                        ),
-                        warnings=recorded.terminal.warnings,
-                    )
-                    output_debug = self._debug_terminal(
-                        output_error,
-                        DebugTrace(
-                            recorded.debug.trace_id,
-                            (self._terminal_debug_event(output_error),),
-                            truncated=True,
-                        ),
-                    )
-                    try:
-                        frame = encode_frame(output_debug.to_message())
-                    except FrameTooLargeError:
-                        frame = encode_frame(
-                            self._debug_terminal(
-                                TerminalResult(
-                                    terminal.request_id,
-                                    error=output_error.error,
-                                ),
-                                DebugTrace(
-                                    recorded.debug.trace_id,
-                                    (self._terminal_debug_event(output_error),),
-                                    truncated=True,
-                                ),
-                            ).to_message()
-                        )
+            encoded = self._debug_terminal_with_fallback(
+                recorded.terminal,
+                debug_trace,
+                workspace_id=workspace_id,
+            )
+            frame = self._encode_debug_terminal(encoded.terminal, encoded.debug)
+            assert frame is not None
         writer.write(frame)
         await writer.drain()
 
@@ -2249,20 +2250,18 @@ class Broker:
                         journal_request, terminal.terminal
                     )
                     if preview is not None:
-                        debug_frame = self._encode_debug_terminal(
-                            terminal.terminal, preview
+                        encoded = self._debug_terminal_with_fallback(
+                            terminal.terminal,
+                            preview,
+                            workspace_id=(
+                                credential.workspace_id
+                                if isinstance(credential, WorkspaceCredential)
+                                else None
+                            ),
                         )
-                        if debug_frame is None:
-                            minimal = self._minimal_debug_trace(
-                                preview.trace_id, terminal.terminal
-                            )
-                            debug_frame = self._encode_debug_terminal(
-                                terminal.terminal, minimal
-                            )
-                        if debug_frame is None:
-                            operation_error = ProtocolError(
-                                OUTPUT_TOO_LARGE, _FRAME_OUTPUT_TOO_LARGE_DETAIL
-                            )
+                        if encoded.output_too_large:
+                            assert encoded.terminal.error is not None
+                            operation_error = encoded.terminal.error
                             self._record_driver_failure(
                                 event_context,
                                 request.operation,
@@ -2272,38 +2271,11 @@ class Broker:
                             self._record_warning(
                                 WarningKind.OUTPUT_BOUND, event_context
                             )
-                            output_terminal = TerminalResult(
-                                request.request_id,
-                                error=operation_error,
-                                warnings=terminal.terminal.warnings,
-                            )
-                            output_debug = self._minimal_debug_trace(
-                                preview.trace_id, output_terminal
-                            )
-                            debug_frame = self._encode_debug_terminal(
-                                output_terminal, output_debug
-                            )
-                            if debug_frame is None and output_terminal.warnings:
-                                self._requeue_warnings(
-                                    cast(
-                                        "WorkspaceCredential", credential
-                                    ).workspace_id,
-                                    output_terminal.warnings,
-                                )
-                                output_terminal = TerminalResult(
-                                    request.request_id,
-                                    error=operation_error,
-                                )
-                                debug_frame = self._encode_debug_terminal(
-                                    output_terminal, output_debug
-                                )
-                            no_debug_frame = encode_frame(output_terminal.to_message())
-                            assert debug_frame is not None
+                            no_debug_frame = encode_frame(encoded.terminal.to_message())
                             terminal = _EncodedTerminal(
-                                output_terminal,
+                                encoded.terminal,
                                 no_debug_frame,
-                                output_debug,
-                                debug_frame,
+                                encoded.debug,
                             )
                             await self._capture_failure(
                                 credential,
@@ -2317,8 +2289,7 @@ class Broker:
                             terminal = _EncodedTerminal(
                                 terminal.terminal,
                                 terminal.frame,
-                                preview,
-                                debug_frame,
+                                encoded.debug,
                             )
                             debug_frame_ready = True
                 if operation_error is None:

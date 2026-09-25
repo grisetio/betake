@@ -436,6 +436,66 @@ class RequestLifecycleContractTests(unittest.TestCase):
         self.assertTrue(debugged["debug"]["truncated"])
         self.assertIn("debug", debugged)
 
+    def test_debug_replay_requeues_warnings_when_output_error_cannot_fit(self) -> None:
+        driver = _CrashingTitleDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)) as running:
+                for index in range(7):
+                    with open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id=f"warning-replay-tab-{index}",
+                        operation="tab.new",
+                        arguments={},
+                    ) as new_tab:
+                        self.assertEqual("accepted", receive_message(new_tab)["type"])
+                        self.assertEqual(
+                            "succeeded", receive_message(new_tab)["status"]
+                        )
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page("tab-1"), running.loop
+                ).result(2)
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="warning-replay-too-large",
+                    operation="page.get_title",
+                    arguments={},
+                ) as first:
+                    self.assertEqual("accepted", receive_message(first)["type"])
+                    initial = receive_message(first)
+
+                with (
+                    mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 400),
+                    open_command_request(
+                        root / "broker.sock",
+                        self.credential,
+                        request_id="warning-replay-too-large",
+                        operation="page.get_title",
+                        arguments={},
+                        debug=True,
+                    ) as replay,
+                ):
+                    self.assertEqual("accepted", receive_message(replay)["type"])
+                    debugged = receive_message(replay)
+
+                with open_command_request(
+                    root / "broker.sock",
+                    self.credential,
+                    request_id="warning-after-replay",
+                    operation="page.get_url",
+                    arguments={},
+                ) as next_command:
+                    self.assertEqual("accepted", receive_message(next_command)["type"])
+                    following = receive_message(next_command)
+
+        self.assertEqual("failed", initial["status"])
+        self.assertEqual("output_too_large", debugged["error"]["code"])
+        self.assertNotIn("warnings", debugged)
+        self.assertEqual(initial["warnings"], following["warnings"])
+        self.assertEqual("succeeded", following["status"])
+
     def test_fresh_debug_observation_publishes_refs_only_after_fallback_fits(
         self,
     ) -> None:

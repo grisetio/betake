@@ -362,18 +362,29 @@ class TabState:
         return result
 
     async def snapshots(self) -> tuple[TabSnapshot, ...]:
-        async with self._lock:
-            return tuple(
-                TabSnapshot(
-                    owner=record.owner,
-                    tab=record.tab,
-                    current=(
-                        record.owner is not None
-                        and self._current_tabs.get(record.owner) == record.tab.tab_id
-                    ),
+        while True:
+            async with self._creation_lock, self._lock:
+                pending = tuple(
+                    task
+                    for task in self._external_page_close_tasks.values()
+                    if not task.done()
                 )
-                for record in self._records.values()
-            )
+                if not pending:
+                    if self._external_replacement_failures:
+                        raise next(iter(self._external_replacement_failures.values()))
+                    return tuple(
+                        TabSnapshot(
+                            owner=record.owner,
+                            tab=record.tab,
+                            current=(
+                                record.owner is not None
+                                and self._current_tabs.get(record.owner)
+                                == record.tab.tab_id
+                            ),
+                        )
+                        for record in self._records.values()
+                    )
+            await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
     async def owner(self, tab_id: str) -> str | None:
         async with self._lock:
@@ -448,43 +459,20 @@ class TabState:
 
     async def external_page_closed(self, tab_id: str) -> TabCloseResult | None:
         async with self._creation_lock:
-            async with self._lock:
-                record = self._records.pop(tab_id, None)
-                if record is None:
-                    return None
-                owner = record.owner
-                if owner is None:
-                    return TabCloseResult(tab_id, None, None, False, False)
-                previous_current_id = self._current_tabs.get(owner)
-                self._remove_owned_id(owner, tab_id)
-                needs_replacement = not self._workspace_tab_ids.get(owner)
-                current_id = self._current_tabs.get(owner)
-            if not needs_replacement:
-                assert current_id is not None
-                return TabCloseResult(
-                    tab_id,
-                    owner,
-                    current_id,
-                    False,
-                    current_id != previous_current_id,
-                )
-            try:
-                replacement = await self._create_locked(owner)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:  # noqa: BLE001
+            result = await self._reconcile_closed(tab_id)
+            if result is None:
+                return None
+            if result.replacement_error is not None:
+                assert result.workspace_id is not None
                 async with self._lock:
-                    self._external_replacement_failures[owner] = error
-                    self._external_page_close_failures[tab_id] = (owner, error)
-                return TabCloseResult(
-                    tab_id,
-                    owner,
-                    None,
-                    False,
-                    False,
-                    replacement_error=error,
-                )
-            return TabCloseResult(tab_id, owner, replacement.tab_id, True, False)
+                    self._external_replacement_failures[result.workspace_id] = (
+                        result.replacement_error
+                    )
+                    self._external_page_close_failures[tab_id] = (
+                        result.workspace_id,
+                        result.replacement_error,
+                    )
+            return result
 
     async def release(self, tab_id: str) -> str:
         while True:
@@ -585,6 +573,55 @@ class TabState:
                     )
             await self._await_external_page_close(tab_id, pending)
 
+    async def _reconcile_closed(
+        self,
+        tab_id: str,
+        *,
+        expected_owner: str | None = None,
+        require_record: bool = False,
+        on_owned_closed: Callable[[str, str], None] | None = None,
+    ) -> TabCloseResult | None:
+        async with self._lock:
+            record = self._records.get(tab_id)
+            if record is None or (
+                expected_owner is not None and record.owner != expected_owner
+            ):
+                if require_record:
+                    raise ProtocolError(NOT_FOUND, "tab was not found")
+                return None
+            self._records.pop(tab_id)
+            owner = record.owner
+            if owner is None:
+                return TabCloseResult(tab_id, None, None, False, False)
+            previous_current_id = self._current_tabs.get(owner)
+            self._remove_owned_id(owner, tab_id)
+            needs_replacement = not self._workspace_tab_ids.get(owner)
+            current_id = self._current_tabs.get(owner)
+
+        if on_owned_closed is not None:
+            on_owned_closed(owner, tab_id)
+        if not needs_replacement:
+            assert current_id is not None
+            return TabCloseResult(
+                tab_id,
+                owner,
+                current_id,
+                False,
+                current_id != previous_current_id,
+            )
+        try:
+            replacement = await self._create_locked(owner)
+        except Exception as error:  # noqa: BLE001
+            return TabCloseResult(
+                tab_id,
+                owner,
+                None,
+                False,
+                False,
+                replacement_error=error,
+            )
+        return TabCloseResult(tab_id, owner, replacement.tab_id, True, False)
+
     async def _close_locked(
         self,
         tab_id: str,
@@ -603,40 +640,14 @@ class TabState:
 
         async def close_and_reconcile() -> TabCloseResult:
             await self._driver.close_tab(tab_id)
-            async with self._lock:
-                current = self._records.get(tab_id)
-                if current is None or current.owner != owner:
-                    raise ProtocolError(NOT_FOUND, "tab was not found")
-                self._records.pop(tab_id)
-                if owner is None:
-                    return TabCloseResult(tab_id, None, None, False, False)
-                previous_current_id = self._current_tabs.get(owner)
-                self._remove_owned_id(owner, tab_id)
-                needs_replacement = not self._workspace_tab_ids.get(owner)
-                current_id = self._current_tabs.get(owner)
-
-            self._on_tab_invalidated(owner, tab_id)
-            if not needs_replacement:
-                assert current_id is not None
-                return TabCloseResult(
-                    tab_id,
-                    owner,
-                    current_id,
-                    False,
-                    current_id != previous_current_id,
-                )
-            try:
-                replacement = await self._create_locked(owner)
-            except Exception as error:  # noqa: BLE001
-                return TabCloseResult(
-                    tab_id,
-                    owner,
-                    None,
-                    False,
-                    False,
-                    replacement_error=error,
-                )
-            return TabCloseResult(tab_id, owner, replacement.tab_id, True, False)
+            result = await self._reconcile_closed(
+                tab_id,
+                expected_owner=owner,
+                require_record=True,
+                on_owned_closed=self._on_tab_invalidated,
+            )
+            assert result is not None
+            return result
 
         close_cancelled = False
         try:

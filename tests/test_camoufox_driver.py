@@ -1331,6 +1331,65 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(camoufox_driver.ProtocolError):
                 await driver.get_url("tab-1")
 
+    async def test_cancelled_page_creation_cancels_and_drains_new_page_task(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(root, transport, events)
+            assert transport.context is not None
+            context = transport.context
+            started = asyncio.Event()
+            release = asyncio.Event()
+            cancelled = asyncio.Event()
+            new_page_task: asyncio.Task[FakePage] | None = None
+            late_pages: list[FakePage] = []
+
+            async def never_new_page() -> FakePage:
+                nonlocal new_page_task
+                task = asyncio.current_task()
+                assert task is not None
+                new_page_task = task
+                started.set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    page = FakePage("about:blank", "")
+                    late_pages.append(page)
+                    context.pages.append(page)
+                    assert context.page_handler is not None
+                    asyncio.get_running_loop().call_soon(
+                        context.page_handler,  # type: ignore[arg-type]
+                        page,
+                    )
+                    cancelled.set()
+                    raise
+                return FakePage("about:blank", "")
+
+            context.new_page = never_new_page  # type: ignore[method-assign]
+            creation = asyncio.create_task(driver.create_tab())
+            await asyncio.wait_for(started.wait(), timeout=0.1)
+            creation.cancel()
+            finished, _ = await asyncio.wait((creation,), timeout=0.1)
+            if creation not in finished:
+                release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await creation
+
+            self.assertIn(creation, finished)
+            self.assertTrue(cancelled.is_set())
+            assert new_page_task is not None
+            self.assertTrue(new_page_task.done())
+            self.assertTrue(new_page_task.cancelled())
+            await asyncio.sleep(0)
+            self.assertEqual([], events)
+            self.assertEqual({}, driver._pages)
+            self.assertEqual([], driver._pending_created_pages)
+            self.assertEqual(1, len(late_pages))
+            self.assertTrue(late_pages[0].closed)
+
     async def test_cancelled_explicit_description_closes_the_created_page(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

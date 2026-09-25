@@ -1741,27 +1741,26 @@ class CamoufoxDriver:
             creation = asyncio.create_task(context.new_page())
             cancelled = False
             try:
-                while not creation.done():
-                    try:
-                        await asyncio.shield(creation)
-                    except asyncio.CancelledError:
-                        cancelled = True
-                    except Exception:  # noqa: BLE001
-                        break
                 try:
-                    page = creation.result()
-                except BaseException as error:
-                    if cancelled:
-                        raise asyncio.CancelledError from None
+                    page = await asyncio.shield(creation)
+                except asyncio.CancelledError:
+                    cancelled = True
+                    creation.cancel()
+                    await asyncio.gather(creation, return_exceptions=True)
+                    await asyncio.sleep(0)
+                    if not creation.cancelled() and creation.exception() is None:
+                        page = creation.result()
+                    raise
+                except Exception as error:
                     raise ProtocolError(
                         BROWSER_CRASHED, "the browser tab could not be created"
                     ) from error
-                if cancelled:
-                    await self._close_page_without_event(page)
-                    raise asyncio.CancelledError
             finally:
                 self._explicit_page_creation = False
-                self._release_pending_created_pages(page)
+                if cancelled:
+                    await self._discard_pending_created_pages(page)
+                else:
+                    self._release_pending_created_pages(page)
         assert page is not None
         tab_id = self._register(page)
         try:
@@ -2445,6 +2444,18 @@ class CamoufoxDriver:
         for page in pending:
             if page is not requested_page:
                 self._schedule_page_opened(page)
+
+    async def _discard_pending_created_pages(
+        self, requested_page: CamoufoxPage | None
+    ) -> None:
+        pending, self._pending_created_pages = self._pending_created_pages, []
+        if requested_page is not None and requested_page not in pending:
+            pending.append(requested_page)
+        for page in pending:
+            try:
+                await self._close_page_without_event(page)
+            except Exception:  # noqa: BLE001,S110
+                pass
 
     def _schedule_page_opened(self, page: CamoufoxPage) -> asyncio.Task[None] | None:
         if page in self._event_pages or page in self._tab_ids:

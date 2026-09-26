@@ -80,7 +80,6 @@ class RefLifecycleContractTests(unittest.TestCase):
             root,
             ("admin", *arguments),
             credential_path=credential_path,
-            administrator_tty=True,
         )
 
     def test_read_ref_uses_the_exact_observed_element(self) -> None:

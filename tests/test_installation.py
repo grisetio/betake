@@ -88,7 +88,6 @@ class InstallationCliTests(unittest.TestCase):
                     ["admin", "setup", "--json"],
                     stdout=stdout,
                     stderr=stderr,
-                    is_tty=lambda: True,
                 )
 
             identity_path = root / "data" / "profile" / "identity.json"
@@ -115,7 +114,6 @@ class InstallationCliTests(unittest.TestCase):
                     ["admin", "setup", "--json"],
                     stdout=stdout,
                     stderr=stderr,
-                    is_tty=lambda: True,
                 )
 
             result = json.loads(stdout.getvalue())["result"]
@@ -154,7 +152,6 @@ class InstallationCliTests(unittest.TestCase):
                     ["admin", "setup", "--json"],
                     stdout=stdout,
                     stderr=stderr,
-                    is_tty=lambda: True,
                 )
 
             self.assertEqual(1, status)
@@ -193,7 +190,6 @@ class InstallationCliTests(unittest.TestCase):
                     ["admin", "setup", "--json"],
                     stdout=stdout,
                     stderr=__import__("io").StringIO(),
-                    is_tty=lambda: True,
                 )
 
             self.assertEqual(0, status)
@@ -225,7 +221,6 @@ class InstallationCliTests(unittest.TestCase):
                     ["admin", "setup"],
                     stdout=__import__("io").StringIO(),
                     stderr=__import__("io").StringIO(),
-                    is_tty=lambda: True,
                 )
 
             self.assertEqual(0, status)
@@ -257,7 +252,6 @@ class InstallationCliTests(unittest.TestCase):
                         ["admin", "setup"],
                         stdout=__import__("io").StringIO(),
                         stderr=__import__("io").StringIO(),
-                        is_tty=lambda: True,
                     ),
                 )
 
@@ -291,7 +285,6 @@ class InstallationCliTests(unittest.TestCase):
                         root,
                         ("admin", "browser", "start", "--json"),
                         credential_path=root / "secrets" / "admin.credential",
-                        administrator_tty=True,
                     )
                 self.assertEqual(1, attempted.returncode)
                 self.assertEqual(
@@ -324,7 +317,6 @@ class InstallationCliTests(unittest.TestCase):
                         ["admin", "setup"],
                         stdout=__import__("io").StringIO(),
                         stderr=__import__("io").StringIO(),
-                        is_tty=lambda: True,
                     ),
                 )
 
@@ -342,7 +334,6 @@ class InstallationCliTests(unittest.TestCase):
                     root,
                     ("admin", "browser", "start", "--json"),
                     credential_path=root / "secrets" / "admin.credential",
-                    administrator_tty=True,
                 )
 
             self.assertEqual(1, attempted.returncode)
@@ -379,7 +370,6 @@ class InstallationCliTests(unittest.TestCase):
                         ["admin", "setup"],
                         stdout=__import__("io").StringIO(),
                         stderr=__import__("io").StringIO(),
-                        is_tty=lambda: True,
                     ),
                 )
 
@@ -399,13 +389,11 @@ class InstallationCliTests(unittest.TestCase):
                         root,
                         ("admin", "browser", "start", "--json"),
                         credential_path=credential_path,
-                        administrator_tty=True,
                     )
                     stopped = run_cli(
                         root,
                         ("admin", "browser", "stop", "--json"),
                         credential_path=credential_path,
-                        administrator_tty=True,
                     )
                 self.assertEqual(0, started.returncode, started.stderr)
                 self.assertEqual(0, stopped.returncode, stopped.stderr)

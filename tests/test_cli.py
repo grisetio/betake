@@ -293,7 +293,7 @@ class ParserContractTests(unittest.TestCase):
 
 
 class CliContractTests(unittest.TestCase):
-    def run_cli(self, argv: list[str], *, tty: bool = True):
+    def run_cli(self, argv: list[str]):
         sent: list[ParsedCommand] = []
         stdout = io.StringIO()
         stderr = io.StringIO()
@@ -302,7 +302,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda command: sent.append(command) or 0,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: tty,
         )
         return status, stdout.getvalue(), stderr.getvalue(), sent
 
@@ -337,7 +336,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=fail,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: True,
         )
         self.assertEqual(1, status)
         self.assertEqual("", stdout.getvalue())
@@ -372,7 +370,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: False,
         )
 
         self.assertEqual(0, status)
@@ -401,7 +398,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: False,
         )
 
         self.assertEqual(0, status)
@@ -435,7 +431,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: True,
         )
 
         self.assertEqual(0, status)
@@ -477,7 +472,6 @@ class CliContractTests(unittest.TestCase):
                     dispatch=lambda command: sent.append(command) or result,
                     stdout=stdout,
                     stderr=stderr,
-                    is_tty=lambda: False,
                 )
             redirected_stdout = stdout_path.read_text(encoding="utf-8")
             redirected_stderr = stderr_path.read_text(encoding="utf-8")
@@ -524,7 +518,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: False,
         )
 
         self.assertEqual(0, status)
@@ -564,7 +557,6 @@ class CliContractTests(unittest.TestCase):
                 dispatch=succeed,
                 stdout=plain_json,
                 stderr=io.StringIO(),
-                is_tty=lambda: False,
             ),
         )
         self.assertEqual(
@@ -574,7 +566,6 @@ class CliContractTests(unittest.TestCase):
                 dispatch=succeed,
                 stdout=explicit_json,
                 stderr=io.StringIO(),
-                is_tty=lambda: False,
             ),
         )
 
@@ -590,7 +581,6 @@ class CliContractTests(unittest.TestCase):
                 dispatch=fail,
                 stdout=failed_json,
                 stderr=io.StringIO(),
-                is_tty=lambda: False,
             ),
         )
 
@@ -629,7 +619,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: False,
         )
 
         self.assertEqual(0, status)
@@ -659,7 +648,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: False,
         )
 
         self.assertEqual(0, status)
@@ -684,7 +672,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=fail,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: True,
         )
         self.assertEqual(1, status)
         self.assertEqual("", stdout.getvalue())
@@ -706,7 +693,6 @@ class CliContractTests(unittest.TestCase):
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
-            is_tty=lambda: True,
         )
 
         self.assertEqual(0, status)
@@ -729,7 +715,6 @@ class CliContractTests(unittest.TestCase):
                     ),
                     stdout=stdout,
                     stderr=io.StringIO(),
-                    is_tty=lambda: True,
                 )
                 self.assertEqual(0, status)
                 self.assertEqual(expected, stdout.getvalue())
@@ -745,7 +730,6 @@ class CliContractTests(unittest.TestCase):
                 ["admin", "broker", "serve"],
                 stdout=stdout,
                 stderr=stderr,
-                is_tty=lambda: False,
             )
 
         self.assertEqual(0, status)
@@ -753,16 +737,8 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual("", stderr.getvalue())
         serve.assert_called_once_with()
 
-    def test_admin_request_requires_a_controlling_terminal_before_dispatch(
-        self,
-    ) -> None:
-        status, _, stderr, sent = self.run_cli(["admin", "status"], tty=False)
-        self.assertEqual(2, status)
-        self.assertIn("controlling terminal", stderr)
-        self.assertEqual([], sent)
-
     def test_help_never_dispatches(self) -> None:
-        status, stdout, stderr, sent = self.run_cli(["--help"], tty=False)
+        status, stdout, stderr, sent = self.run_cli(["--help"])
         self.assertEqual(0, status)
         self.assertIn("live-web open URL", stdout)
         self.assertEqual("", stderr)

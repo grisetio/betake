@@ -117,7 +117,7 @@ The broker returns each credential only in that operation result. Persistent bro
 
 `admin.workspace.list` returns `{"workspaces":[{"workspace_id":"workspace-example","principal":"principal-example"}]}` and never returns a credential or verifier. `admin.workspace.close` requires `tabs` to be `close` or `release`, revokes the credential, completes that tab disposition, and returns `{"workspace_id":"workspace-example"}`. Unknown workspace IDs return `not_found`. Closed credentials return `authentication_failed`, including after broker restart.
 
-The `live-web` CLI checks for a controlling terminal before opening the socket for interactive administrator commands. It exits locally with status 2 when no controlling terminal exists. Administrator help remains local and does not open a connection.
+The `live-web` CLI does not use controlling-terminal presence as authorization. An administrator credential authorizes administrator requests, including requests from noninteractive environments. Administrator help remains local and does not open a connection.
 
 `live-web admin setup` is local. It cannot use the socket because it creates the administrator credential required by the first handshake. The command creates or validates the installation identity and protected storage, checks that the profile is safe to use, and prepares the pinned browser artifact. `live-web admin broker serve` is the local, noninteractive process-supervision entry point. It reads the installation paths and `LIVE_WEB_SOCKET_PATH` from the environment, starts the broker with the browser stopped, and runs until terminated. Direct `admin.setup` and `admin.broker.serve` socket requests return `unsupported_operation`.
 

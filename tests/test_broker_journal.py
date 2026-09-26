@@ -903,13 +903,11 @@ class BrokerJournalContractTests(unittest.TestCase):
                     root,
                     ("admin", "logs", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 plain_history = run_cli(
                     root,
                     ("admin", "logs"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
 
         self.assertEqual(0, history.returncode, history.stderr)
@@ -974,7 +972,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                     root,
                     ("admin", "logs", "--before", str(old_cursor)),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
 
         result = expired["result"]
@@ -993,8 +990,8 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(exported.get("cursor_expired"))
         self.assertTrue(exported["content"])
         self.assertEqual(0, plain.returncode, plain.stderr)
-        self.assertIn("cursor_expired", plain.stdout)
-        self.assertIn("oldest retained sequence", plain.stdout)
+        self.assertIn("cursor_expired", plain.stderr)
+        self.assertIn("oldest retained sequence", plain.stderr)
         self.assertTrue(plain.stdout)
 
     def test_operational_transitions_are_sanitized_and_workspace_scoped(self) -> None:
@@ -1437,20 +1434,17 @@ class BrokerJournalContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 global_history = run_cli(
                     root,
                     ("admin", "logs", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 next_before = json.loads(global_history.stdout)["result"]["next_before"]
                 next_page = run_cli(
                     root,
                     ("admin", "logs", "--before", str(next_before), "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 filtered = run_cli(
                     root,
@@ -1467,7 +1461,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 expired = run_cli(
                     root,
@@ -1481,7 +1474,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 bounded_export = self.request(
                     root / "broker.sock",
@@ -1870,7 +1862,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 after_restart = run_cli(
@@ -1890,7 +1881,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
 
         self.assertEqual(0, before_restart.returncode)

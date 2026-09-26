@@ -631,7 +631,6 @@ def run_cli(
     arguments: Sequence[str],
     *,
     credential_path: Path,
-    administrator_tty: bool = False,
     start_new_session: bool = False,
     timeout: float = 10,
 ) -> subprocess.CompletedProcess[str]:
@@ -641,23 +640,12 @@ def run_cli(
     executable = shutil.which("live-web")
     if executable is None:
         raise RuntimeError("live-web executable was not found")
-    command = [executable, *arguments]
-    if administrator_tty:
-        command = ["/usr/bin/script", "-q", "/dev/null", *command]
-    completed = subprocess.run(
-        command,
+    return subprocess.run(
+        [executable, *arguments],
         text=True,
         capture_output=True,
         env=environment,
         check=False,
         start_new_session=start_new_session,
         timeout=timeout,
-    )
-    if not administrator_tty:
-        return completed
-    return subprocess.CompletedProcess(
-        completed.args,
-        completed.returncode,
-        completed.stdout.removeprefix("^D\b\b").replace("\r\n", "\n"),
-        completed.stderr.replace("\r\n", "\n"),
     )

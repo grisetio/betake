@@ -53,13 +53,11 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 listed = run_cli(
                     root,
                     ("admin", "tab", "list", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
 
         self.assertEqual(0, login.returncode, login.stdout + login.stderr)
@@ -100,7 +98,6 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 self.assertEqual(0, login.returncode, login.stdout + login.stderr)
                 parked = open_command_request(
@@ -120,7 +117,6 @@ class ManualLoginContractTests(unittest.TestCase):
                         root,
                         ("admin", "takeover", "release", "--json"),
                         credential_path=admin_path,
-                        administrator_tty=True,
                     )
                     resumed = receive_message(parked)
 
@@ -202,7 +198,6 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 self.assertEqual(1, login.returncode)
                 self.assertEqual(
@@ -233,7 +228,6 @@ class ManualLoginContractTests(unittest.TestCase):
                         root,
                         ("admin", "takeover", "release", "--json"),
                         credential_path=admin_path,
-                        administrator_tty=True,
                     )
                     resumed = receive_message(parked)
 
@@ -256,7 +250,6 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 self.assertEqual(1, login.returncode)
                 parked = open_command_request(
@@ -276,13 +269,11 @@ class ManualLoginContractTests(unittest.TestCase):
                         root,
                         ("admin", "takeover", "release", "--json"),
                         credential_path=admin_path,
-                        administrator_tty=True,
                     )
                     restarted = run_cli(
                         root,
                         ("admin", "browser", "start", "--json"),
                         credential_path=admin_path,
-                        administrator_tty=True,
                     )
                     parked.settimeout(0.05)
                     with self.assertRaises(socket.timeout):
@@ -292,7 +283,6 @@ class ManualLoginContractTests(unittest.TestCase):
                         root,
                         ("admin", "takeover", "release", "--json"),
                         credential_path=admin_path,
-                        administrator_tty=True,
                     )
                     resumed = receive_message(parked)
 
@@ -322,14 +312,12 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 self.assertEqual(0, login.returncode, login.stdout + login.stderr)
                 released_takeover = run_cli(
                     root,
                     ("admin", "takeover", "release", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 hidden_before_claim = run_cli(
                     root,
@@ -347,7 +335,6 @@ class ManualLoginContractTests(unittest.TestCase):
                         "--json",
                     ),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 visible_after_claim = run_cli(
                     root,
@@ -358,7 +345,6 @@ class ManualLoginContractTests(unittest.TestCase):
                     root,
                     ("admin", "tab", "release", "tab-2", "--json"),
                     credential_path=admin_path,
-                    administrator_tty=True,
                 )
                 hidden_after_release = run_cli(
                     root,

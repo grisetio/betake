@@ -219,13 +219,11 @@ class RenderedReadContractTests(unittest.TestCase):
                     root,
                     ("admin", "workspace", "list", "--json"),
                     credential_path=credential_path,
-                    administrator_tty=True,
                 )
                 full = run_cli(
                     root,
                     ("admin", "workspace", "list", "--full"),
                     credential_path=credential_path,
-                    administrator_tty=True,
                 )
 
         self.assertEqual(0, completed.returncode)
@@ -235,11 +233,11 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(True, result["truncated"])
         self.assertGreater(result["returned_bytes"], 16 * 1024 * 1024)
         self.assertEqual(1, full.returncode)
+        self.assertEqual("", full.stdout)
         self.assertEqual(
             "output_too_large: full output exceeds the 16 MiB ceiling; narrow the request\n",
-            full.stdout,
+            full.stderr,
         )
-        self.assertEqual("", full.stderr)
 
     def test_default_list_above_the_frame_limit_fails_and_records_failed_status(
         self,
@@ -360,13 +358,11 @@ class RenderedReadContractTests(unittest.TestCase):
                     root,
                     ("admin", "workspace", "list", "--json"),
                     credential_path=credential_path,
-                    administrator_tty=True,
                 )
                 full = run_cli(
                     root,
                     ("admin", "workspace", "list", "--full", "--json"),
                     credential_path=credential_path,
-                    administrator_tty=True,
                 )
 
         self.assertEqual(0, completed.returncode)

@@ -541,10 +541,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertTrue(all(tag in registry.RECOVERY_ARGUMENTS for tag in target_tags))
 
     def test_gate_contract_contains_only_v1_gates(self) -> None:
-        self.assertEqual(
-            {Gate.BROWSER_RUNNING, Gate.CONTROLLING_TERMINAL, Gate.HTTPS_URL},
-            set(Gate),
-        )
+        self.assertEqual({Gate.BROWSER_RUNNING, Gate.HTTPS_URL}, set(Gate))
 
     def test_runtime_browser_gate_matches_operations_that_require_a_context(
         self,
@@ -579,16 +576,8 @@ class RegistryContractTests(unittest.TestCase):
             },
         )
 
-    def test_administrator_commands_require_a_terminal_except_broker_serve(
-        self,
-    ) -> None:
+    def test_https_url_gate_is_limited_to_administrator_login(self) -> None:
         for command in REGISTRY:
-            if command.authority is not Authority.ADMINISTRATOR:
-                continue
-            if command.operation == "admin.broker.serve":
-                self.assertNotIn(Gate.CONTROLLING_TERMINAL, command.gates)
-            else:
-                self.assertIn(Gate.CONTROLLING_TERMINAL, command.gates)
             if command.operation == "admin.login":
                 self.assertIn(Gate.HTTPS_URL, command.gates)
             else:

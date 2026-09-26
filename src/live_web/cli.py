@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -21,7 +20,6 @@ from .registry import (
     ArgumentType,
     Audience,
     Command,
-    Gate,
     PlainResult,
 )
 
@@ -252,20 +250,6 @@ def _help_prefix(argv: Sequence[str], help_index: int) -> tuple[str, ...]:
         if tuple(before_help[: len(command.path)]) == command.path:
             return command.path
     return tuple(before_help)
-
-
-def _has_controlling_terminal() -> bool:
-    try:
-        descriptor = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
-    except OSError:
-        return False
-    try:
-        os.tcgetpgrp(descriptor)
-    except (AttributeError, OSError, ValueError):
-        return False
-    finally:
-        os.close(descriptor)
-    return True
 
 
 def _default_dispatch(command: ParsedCommand) -> ClientResult:
@@ -593,14 +577,12 @@ def main(
     dispatch: Callable[[ParsedCommand], int | ClientResult | None] | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
-    is_tty: Callable[[], bool] | None = None,
 ) -> int:
 
     args = list(sys.argv[1:] if argv is None else argv)
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
     send = _default_dispatch if dispatch is None else dispatch
-    terminal = _has_controlling_terminal if is_tty is None else is_tty
 
     help_index = _help_index(args)
     if help_index is not None:
@@ -615,12 +597,6 @@ def main(
         parsed = parse_command(args)
     except ValueError as error:
         err.write(f"live-web: error: {error}\n")
-        return 2
-
-    if Gate.CONTROLLING_TERMINAL in parsed.command.gates and not terminal():
-        err.write(
-            "live-web: error: administrator commands require a controlling terminal\n"
-        )
         return 2
 
     if dispatch is None and parsed.operation == "admin.setup":

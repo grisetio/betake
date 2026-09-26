@@ -79,7 +79,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
             root,
             ("admin", *arguments),
             credential_path=credential_path,
-            administrator_tty=True,
         )
 
     def test_open_waits_for_dom_content_loaded_and_returns_final_page(self) -> None:

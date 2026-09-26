@@ -645,20 +645,19 @@ class CamoufoxLiveHarness:
         self._temporary.cleanup()
 
     def cli(
-        self, credential_path: Path, *arguments: str, admin: bool = False
+        self, credential_path: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(
             self.root,
             arguments,
             credential_path=credential_path,
-            administrator_tty=admin,
             timeout=PROCESS_TIMEOUT,
         )
 
     def admin_cli(
         self, admin_path: Path, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        return self.cli(admin_path, "admin", *arguments, "--json", admin=True)
+        return self.cli(admin_path, "admin", *arguments, "--json")
 
     def start_browser(self, admin_path: Path) -> None:
         completed = self.admin_cli(

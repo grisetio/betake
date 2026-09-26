@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import json
-import socket
 import stat
 import subprocess
 import tempfile
@@ -95,28 +94,22 @@ class WorkspaceAdministrationContractTests(unittest.TestCase):
             root,
             ("admin", *arguments),
             credential_path=credential_path,
-            administrator_tty=True,
         )
 
-    def test_admin_cli_without_a_controlling_terminal_sends_no_request(self) -> None:
+    def test_authenticated_admin_cli_dispatches_without_a_controlling_terminal(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             admin_path = self.seed_admin_credential(root)
-            socket_path = root / "broker.sock"
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-                listener.bind(str(socket_path))
-                listener.listen()
-                listener.setblocking(False)
-
+            with RunningBroker(self.broker(root, FakeDriver())):
                 completed = self.run_cli(
                     root, admin_path, "admin", "workspace", "list", "--json"
                 )
-                with self.assertRaises(BlockingIOError):
-                    listener.accept()
 
-            self.assertEqual(2, completed.returncode)
-            self.assertEqual("", completed.stdout)
-            self.assertIn("controlling terminal", completed.stderr)
+            self.assertEqual(0, completed.returncode, completed.stderr)
+            self.assertEqual("", completed.stderr)
+            self.assertEqual({"workspaces": []}, json.loads(completed.stdout)["result"])
 
     def test_create_returns_one_random_secret_and_list_exposes_no_authority(
         self,

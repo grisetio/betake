@@ -164,6 +164,43 @@ class InstallationCliTests(unittest.TestCase):
                 json.loads(stdout.getvalue())["error"]["code"],
             )
 
+    def test_setup_uses_packaged_browser_and_addon_without_fetching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            environment = self.environment(root)
+            browser_dir = make_browser_dir(root)
+            addon_path = root / "ubo"
+            addon_path.mkdir()
+            (addon_path / "manifest.json").write_text("{}", encoding="utf-8")
+            environment["LIVE_WEB_CAMOUFOX_BROWSER_DIR"] = str(browser_dir)
+            environment["LIVE_WEB_CAMOUFOX_ADDON_PATH"] = str(addon_path)
+            stdout = __import__("io").StringIO()
+
+            with (
+                mock.patch.dict(os.environ, environment, clear=False),
+                mock.patch(
+                    "live_web.installation._run_artifact_command",
+                    side_effect=AssertionError(
+                        "packaged setup fetched browser artifacts"
+                    ),
+                ),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                status = main(
+                    ["admin", "setup", "--json"],
+                    stdout=stdout,
+                    stderr=__import__("io").StringIO(),
+                    is_tty=lambda: True,
+                )
+
+            self.assertEqual(0, status)
+            self.assertEqual(
+                str(addon_path), json.loads(stdout.getvalue())["result"]["addon_path"]
+            )
+
     def test_setup_prepares_the_exact_pinned_browser_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

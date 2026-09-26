@@ -99,6 +99,7 @@ class CamoufoxDriverConfig:
     browser_dir: Path
     identity_path: Path
     profile_authority_path: Path
+    addon_path: Path | None = None
     browser_build: str = PINNED_BROWSER_BUILD
     ignore_https_errors: bool = False
 
@@ -108,6 +109,8 @@ class CamoufoxLaunch:
     executable_path: str
     user_data_dir: Path
     identity: Mapping[str, object]
+    firefox_version: int | None = None
+    addon_path: Path | None = None
     ignore_https_errors: bool = False
 
 
@@ -250,9 +253,19 @@ class AsyncCamoufoxTransport:
                 / configured_executable.name
             )
         launch_options_fn = cast("Callable[..., dict[str, object]]", launch_options)
+        addon_options: dict[str, object] = {}
+        if launch.addon_path is not None:
+            from camoufox import DefaultAddons
+
+            addon_options = {
+                "addons": [str(launch.addon_path)],
+                "exclude_addons": [DefaultAddons.UBO],
+            }
         options = await asyncio.to_thread(
             launch_options_fn,
             executable_path=option_path,
+            ff_version=launch.firefox_version,
+            **addon_options,
             headless=False,
             main_world_eval=False,
             i_know_what_im_doing=True,
@@ -1665,7 +1678,7 @@ class CamoufoxDriver:
         if self._context is not None:
             raise RuntimeError("camoufox driver is already started")
         identity = _read_identity(self._config.identity_path)
-        self._verify_browser_build()
+        firefox_version = self._verify_browser_build()
         profile_lock = ProfileLock(
             self._config.profile_dir,
             self._config.profile_authority_path,
@@ -1676,6 +1689,8 @@ class CamoufoxDriver:
             executable_path=executable_path(self._config.browser_dir),
             user_data_dir=self._config.profile_dir,
             identity=identity,
+            firefox_version=firefox_version,
+            addon_path=self._config.addon_path,
             ignore_https_errors=self._config.ignore_https_errors,
         )
         try:
@@ -1715,7 +1730,7 @@ class CamoufoxDriver:
         await self._teardown_context(shutdown_failure_detail=None)
         await self.start()
 
-    def _verify_browser_build(self) -> None:
+    def _verify_browser_build(self) -> int:
         found = read_browser_build(self._config.browser_dir)
         if found != self._config.browser_build:
             raise ProtocolError(
@@ -1723,6 +1738,7 @@ class CamoufoxDriver:
                 f"browser build {found} at {self._config.browser_dir} does not "
                 f"match the tested pin {self._config.browser_build}",
             )
+        return int(found.partition(".")[0])
 
     async def _abandon_context(self) -> None:
         await self._teardown_context(shutdown_failure_detail=None)

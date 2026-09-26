@@ -12,6 +12,7 @@ import tomllib
 import types
 import unittest
 from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
 from typing import ClassVar, cast
 from unittest import mock
@@ -306,17 +307,23 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             option_call.update(kwargs)
             return dict(kwargs)
 
+        class StubDefaultAddons(Enum):
+            UBO = "ubo"
+
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")
         utils = types.ModuleType("camoufox.utils")
         async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
         utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
+        package.DefaultAddons = StubDefaultAddons  # type: ignore[attr-defined]
         package.async_api = async_api  # type: ignore[attr-defined]
         package.utils = utils  # type: ignore[attr-defined]
         launch = CamoufoxLaunch(
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
             identity=VALID_IDENTITY,
+            firefox_version=152,
+            addon_path=Path("/nix/store/ubo"),
         )
         with (
             mock.patch.dict(
@@ -347,6 +354,9 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, option_call["ignore_https_errors"])
         self.assertEqual("/runtime/profile", option_call["user_data_dir"])
         self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
+        self.assertEqual(152, option_call["ff_version"])
+        self.assertEqual(["/nix/store/ubo"], option_call["addons"])
+        self.assertEqual([StubDefaultAddons.UBO], option_call["exclude_addons"])
         preferences = option_call["firefox_user_prefs"]
         assert isinstance(preferences, dict)
         self.assertIs(False, preferences["signon.rememberSignons"])
@@ -445,6 +455,21 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("tab-1", tab.tab_id)
             self.assertNotIn(("new_page",), transport.context.calls)
             self.assertNotIn(("close",), initial.calls)
+
+    async def test_start_uses_packaged_browser_version_and_addon(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            addon_path = root / "ubo"
+            addon_path.mkdir()
+            transport = FakeTransport()
+            config = dataclasses.replace(self.config(root), addon_path=addon_path)
+            driver = CamoufoxDriver(config, transport=transport)
+
+            await driver.start()
+
+            self.assertEqual(1, len(transport.launches))
+            self.assertEqual(152, transport.launches[0].firefox_version)
+            self.assertEqual(addon_path, transport.launches[0].addon_path)
 
     async def test_start_rejects_a_browser_build_outside_the_pin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

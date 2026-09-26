@@ -45,6 +45,7 @@ class InstallationPaths:
     runtime_dir: Path
     browser_dir: Path
     credential_path: Path
+    addon_path: Path | None = None
 
     @classmethod
     def from_environment(cls) -> InstallationPaths:
@@ -58,6 +59,11 @@ class InstallationPaths:
             runtime_dir=Path(os.environ["LIVE_WEB_RUNTIME_DIR"]),
             browser_dir=Path(os.environ["LIVE_WEB_CAMOUFOX_BROWSER_DIR"]),
             credential_path=Path(os.environ["LIVE_WEB_CREDENTIAL_PATH"]),
+            addon_path=(
+                Path(value)
+                if (value := os.environ.get("LIVE_WEB_CAMOUFOX_ADDON_PATH"))
+                else None
+            ),
         )
 
     @property
@@ -155,6 +161,13 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
 
 def setup_installation(paths: InstallationPaths) -> dict[str, object]:
 
+    if paths.addon_path is not None and not (
+        paths.addon_path.is_dir() and (paths.addon_path / "manifest.json").is_file()
+    ):
+        raise ProtocolError(
+            BROWSER_CRASHED,
+            f"the Camoufox addon at {paths.addon_path} is missing or invalid",
+        )
     try:
         ensure_private_directory(paths.data_dir)
         ensure_private_directory(paths.runtime_dir)
@@ -188,6 +201,7 @@ def setup_installation(paths: InstallationPaths) -> dict[str, object]:
         "data_dir": str(paths.data_dir),
         "runtime_dir": str(paths.runtime_dir),
         "browser_dir": str(paths.browser_dir),
+        "addon_path": None if paths.addon_path is None else str(paths.addon_path),
         "profile_dir": str(paths.profile_dir),
         "credential_path": str(paths.credential_path),
     }
@@ -252,6 +266,7 @@ def create_production_broker(
             browser_dir=paths.browser_dir,
             identity_path=paths.identity_path,
             profile_authority_path=paths.profile_authority_path,
+            addon_path=paths.addon_path,
         ),
         transport=transport,
     )

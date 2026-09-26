@@ -32,10 +32,11 @@ Runtime files do not belong in either Git repository or in immutable Nix store p
 
 - `LIVE_WEB_RUNTIME_DIR` holds the profile authority record. The deployment supplies the socket path separately through `LIVE_WEB_SOCKET_PATH`.
 - `LIVE_WEB_DATA_DIR` holds the persistent browser profile, stable identity, authority verifiers, and the private operational journal directory.
-- `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the Camoufox-managed browser cache.
+- `LIVE_WEB_CAMOUFOX_BROWSER_DIR` names the browser directory or Camoufox-managed browser cache.
+- `LIVE_WEB_CAMOUFOX_ADDON_PATH` optionally names a deployment-provided extracted addon directory. When set, launch uses that addon and excludes Camoufox's downloadable default.
 - `LIVE_WEB_CREDENTIAL_PATH` names the administrator credential file created by setup.
 
-Deployments choose the concrete paths. `live-web admin setup` creates or verifies their contents. `nix-hosts` declares the environment and supervises `live-web-broker` through the executable boundary. That supervisor entry point and `live-web admin broker serve` call the same installation service operation.
+Deployments choose the concrete paths. Immutable browser and addon files may live in a package store; profiles, credentials, sockets, journals, and captures must remain writable and private. `live-web admin setup` creates or verifies their contents. `nix-hosts` declares the environment and supervises `live-web-broker` through the executable boundary. That supervisor entry point and `live-web admin broker serve` call the same installation service operation.
 
 ## Settled constraints
 

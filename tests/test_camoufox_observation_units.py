@@ -675,6 +675,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page = FakePage(
             "- document:\n"
             '  - link "Before" [ref=before]\n'
+            '  - link "Observed only"\n'
             "  - iframe [ref=frame]:\n"
             "    - generic:\n"
             '      - link "Child one" [ref=child-one]\n'
@@ -701,9 +702,10 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         matches = await driver.find(tab_id, "role", "link", limit=3)
 
         self.assertEqual(
-            ["Before", "Child one", "Child two"],
+            ["Before", "Observed only", "Child one", "Child two"],
             [match.name for match in matches],
         )
+        self.assertIsNone(matches[1].target)
 
     async def test_resolve_url_returns_exact_native_destination_or_null(self) -> None:
         page = FakePage("- document:")

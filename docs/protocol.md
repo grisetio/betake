@@ -236,13 +236,13 @@ Navigation, history movement, reload, document replacement, and tab closure make
 
 ## Semantic lookup output
 
-`page.find_role` finds elements by accessibility role and an optional accessible name. `page.find_label` finds controls by associated label, and `page.find_text` finds elements by literal text. Each accepts a positive `limit`, which defaults to 100. `full` and `limit` are mutually exclusive. A bounded adapter query may stop after one match beyond the selected limit. Results preserve document order across frames.
+`page.find_role` finds elements by accessibility role and an optional accessible name. `page.find_label` finds controls by associated label, and `page.find_text` finds elements by literal text. Each accepts a positive `limit`, which defaults to 100. `full` and `limit` are mutually exclusive. For a bounded query, the engine asks the adapter for one extra addressable match. The adapter may stop collection there while retaining targetless candidates observed before that stop. Results preserve document order across frames.
 
 ```json
 {"matches":[{"ref":"@e4","role":"button","name":"Save"},{"ref":"@e5","role":"separator","name":null}],"has_more":true}
 ```
 
-Each match has a public `ref`, its accessibility `role`, and a string or null `name`. An observed candidate without a retained exact target is omitted. The adapter and engine never recover a candidate by role, name, ordinal, or selector. A bounded result adds `has_more: true` only when the adapter observed another retained match beyond the selected limit. Complete and empty results omit `has_more`. Find results never include exact item totals, byte totals, generic truncation metadata, recovery commands, or offset cursors.
+Each match has a public `ref`, its accessibility `role`, and a string or null `name`. An observed candidate without a retained exact target is omitted by the engine. The adapter and engine never recover a candidate by role, name, ordinal, or selector. A bounded result adds `has_more: true` only when the engine observed another addressable match beyond the selected limit. Complete and empty results omit `has_more`. Find results never include exact item totals, byte totals, generic truncation metadata, recovery commands, or offset cursors.
 
 `page.find_role` accepts `with_url: true` only when `role` is `link`. Each returned row then includes `url`, which is an absolute string resolved from that exact native link in its own document or frame, or null when it has no native destination. URL projection is opt-in. Other find operations and roles reject it. URLs count toward the 16 MiB hard output ceiling and the final protocol-frame limit. The broker does not redact projected URLs or write them to operational journals or diagnostics.
 

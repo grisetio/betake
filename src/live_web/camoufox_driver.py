@@ -48,6 +48,7 @@ from .observation import (
     ObservationMatch,
     ObservationNode,
     ObservationPage,
+    collect_find_matches,
     is_interactive_role,
     target_required,
 )
@@ -2165,9 +2166,7 @@ class CamoufoxDriver:
                     )
                 ):
                     found.append(ObservationMatch(entry.role, entry.name, None))
-            if limit is None:
-                return tuple(found)
-            return tuple(match for match in found if match.target is not None)[:limit]
+            return collect_find_matches(found, limit)
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None
         except ObservationAdapterError:

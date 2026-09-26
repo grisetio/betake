@@ -362,7 +362,15 @@ class FakeDriver:
             raise ObservationAdapterError(ObservationAdapterFailure.MALFORMED_CAPTURE)
         if limit is None:
             return matches
-        return tuple(match for match in matches if match.target is not None)[:limit]
+        collected: list[DriverElementMatch] = []
+        addressable = 0
+        for match in matches:
+            collected.append(match)
+            if match.target is not None:
+                addressable += 1
+                if addressable == limit:
+                    break
+        return tuple(collected)
 
     async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
         self.resolve_url_calls.append((tab_id, target))

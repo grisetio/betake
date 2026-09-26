@@ -394,6 +394,24 @@ FLAG = lambda name, flag: Argument(
 OPTION = lambda name, flag, kind, metavar, **kwargs: Argument(
     name, kind, metavar, flags=(flag,), **kwargs
 )
+
+_FIND_LIMIT: Final = OPTION(
+    "limit",
+    "--limit",
+    ArgumentType.POSITIVE_INTEGER,
+    "N",
+    required=False,
+    default=100,
+)
+_FIND_MUTUALLY_EXCLUSIVE: Final = (frozenset({"limit", "full"}),)
+
+
+def _semantic_find_arguments(
+    *arguments: Argument, suffix: tuple[Argument, ...] = ()
+) -> tuple[Argument, ...]:
+    return (*arguments, _FIND_LIMIT, *suffix)
+
+
 CHOICE = lambda name, metavar, choices: Argument(
     name, ArgumentType.CHOICE, metavar, choices=choices
 )
@@ -611,68 +629,40 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.find_role",
         "Find elements by accessibility role.",
         OBS,
-        arguments=(
+        arguments=_semantic_find_arguments(
             TEXT("role", "ROLE"),
             OPTION("name", "--name", ArgumentType.TEXT, "NAME", required=False),
-            OPTION(
-                "limit",
-                "--limit",
-                ArgumentType.POSITIVE_INTEGER,
-                "N",
-                required=False,
-                default=100,
-            ),
-            FLAG("with_url", "--with-url"),
+            suffix=(FLAG("with_url", "--with-url"),),
         ),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
-        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
+        mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
     _workspace(
         ("find", "label"),
         "page.find_label",
         "Find elements by label.",
         OBS,
-        arguments=(
-            TEXT("label", "LABEL"),
-            OPTION(
-                "limit",
-                "--limit",
-                ArgumentType.POSITIVE_INTEGER,
-                "N",
-                required=False,
-                default=100,
-            ),
-        ),
+        arguments=_semantic_find_arguments(TEXT("label", "LABEL")),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
-        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
+        mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
     _workspace(
         ("find", "text"),
         "page.find_text",
         "Find elements by literal text.",
         OBS,
-        arguments=(
-            TEXT("text", "TEXT"),
-            OPTION(
-                "limit",
-                "--limit",
-                ArgumentType.POSITIVE_INTEGER,
-                "N",
-                required=False,
-                default=100,
-            ),
-        ),
+        arguments=_semantic_find_arguments(TEXT("text", "TEXT")),
         output_bound=OutputBound.LIST,
         output_bound_field="matches",
         plain_result=PlainResult.MATCH_LIST,
         recovery_tags=frozenset({"semantic_lookup"}),
-        mutually_exclusive_arguments=(frozenset({"limit", "full"}),),
+        mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
     _workspace(
         ("click",),

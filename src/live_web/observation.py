@@ -310,7 +310,7 @@ class InMemoryObservationAdapter:
         key = (kind, query, name)
         if key in self.find_results:
             stored_results = self.find_results[key]
-            return _bounded_adapter_matches(stored_results, limit)
+            return collect_find_matches(stored_results, limit)
         page = self._pages.get(tab_id)
         if page is None:
             raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT)
@@ -324,7 +324,7 @@ class InMemoryObservationAdapter:
                 if not matched or (name is not None and node.name != name):
                     continue
                 results.append(ObservationMatch(node.role, node.name, node.target))
-            return _bounded_adapter_matches(results, limit)
+            return collect_find_matches(results, limit)
         except ObservationAdapterError:
             raise
         except Exception:  # noqa: BLE001
@@ -457,8 +457,6 @@ class ObservationEngine:
         selected_limit = self._find_limit if limit is None else limit
         if not full and selected_limit <= 0:
             raise ValueError("lookup limit must be positive")
-        if with_url and (kind is not ObservationLookupKind.ROLE or query != "link"):
-            raise ValueError("URL projection requires a role link lookup")
         key = (workspace_id, tab_id)
         lifecycle_token = self._generation_token(key)
         matches = await self._find(
@@ -933,20 +931,20 @@ def _nodes_in_order(document: ObservationDocument) -> list[ObservationNode]:
     return nodes
 
 
-def _bounded_adapter_matches(
+def collect_find_matches(
     matches: Sequence[ObservationMatch], limit: int | None
 ) -> tuple[ObservationMatch, ...]:
-    selected = tuple(matches)
     if limit is None:
-        return selected
-    bounded: list[ObservationMatch] = []
-    for match in selected:
-        if match.target is None:
-            continue
-        bounded.append(match)
-        if len(bounded) == limit:
-            break
-    return tuple(bounded)
+        return tuple(matches)
+    collected: list[ObservationMatch] = []
+    addressable = 0
+    for match in matches:
+        collected.append(match)
+        if match.target is not None:
+            addressable += 1
+            if addressable == limit:
+                break
+    return tuple(collected)
 
 
 def _find_target(

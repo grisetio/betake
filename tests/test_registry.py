@@ -271,6 +271,33 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             label.validate_wire_arguments({"label": "Email", "limit": 0, "full": False})
 
+    def test_semantic_find_commands_share_find_option_policy(self) -> None:
+        commands = [
+            registry.command_for_operation(operation)
+            for operation in (
+                "page.find_role",
+                "page.find_label",
+                "page.find_text",
+            )
+        ]
+        self.assertTrue(all(command is not None for command in commands))
+        declared = [command for command in commands if command is not None]
+        limits = [
+            next(argument for argument in command.arguments if argument.name == "limit")
+            for command in declared
+        ]
+
+        self.assertIs(limits[0], limits[1])
+        self.assertIs(limits[1], limits[2])
+        self.assertIs(
+            declared[0].mutually_exclusive_arguments,
+            declared[1].mutually_exclusive_arguments,
+        )
+        self.assertIs(
+            declared[1].mutually_exclusive_arguments,
+            declared[2].mutually_exclusive_arguments,
+        )
+
     def test_scroll_directions_match_the_driver_contract(self) -> None:
         command = registry.command_for_operation("page.scroll")
         assert command is not None

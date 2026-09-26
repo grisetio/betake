@@ -64,6 +64,8 @@ class FixturePages:
         self._mutation_event_log: list[str] = []
         pages = root / "fixture-pages"
         pages.mkdir()
+        frame_pages = pages / "frame-local"
+        frame_pages.mkdir()
         (pages / "index.html").write_text(
             "<html><head><title>Fixture Index</title></head>"
             "<body><h1>index</h1><p>before frame</p>"
@@ -79,15 +81,15 @@ class FixturePages:
             "<html><body>"
             '<a href="next.html">Top relative</a>'
             '<div role="link">No destination</div>'
-            '<iframe src="url-links-frame.html"></iframe>'
+            '<iframe src="frame-local/url-links-frame.html"></iframe>'
             "</body></html>",
             encoding="utf-8",
         )
-        (pages / "url-links-frame.html").write_text(
+        (frame_pages / "url-links-frame.html").write_text(
             '<html><body><a href="frame-target.html">Frame relative</a></body></html>',
             encoding="utf-8",
         )
-        (pages / "frame-target.html").write_text(
+        (frame_pages / "frame-target.html").write_text(
             "<html><body><p>frame target</p></body></html>",
             encoding="utf-8",
         )
@@ -417,7 +419,7 @@ class FixturePages:
     @property
     def frame_target_url(self) -> str:
         host, port = self._server.server_address[:2]
-        return f"http://{host}:{port}/frame-target.html"
+        return f"http://{host}:{port}/frame-local/frame-target.html"
 
     @property
     def replacement_url(self) -> str:

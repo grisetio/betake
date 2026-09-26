@@ -239,6 +239,28 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(result.total_bytes, result.returned_bytes)
         self.assertEqual({}, result.refs)
 
+    async def test_bounded_adapter_collection_keeps_observed_only_matches(self) -> None:
+        first = object()
+        second = object()
+        adapter = InMemoryObservationAdapter()
+        adapter.find_results[(ObservationLookupKind.TEXT, "match", None)] = (
+            ObservationMatch("button", "Observed only"),
+            ObservationMatch("button", "First", first),
+            ObservationMatch("button", "Second", second),
+        )
+
+        matches = await adapter.find(
+            "tab-1", ObservationLookupKind.TEXT, "match", limit=2
+        )
+
+        self.assertEqual(
+            ("Observed only", "First", "Second"),
+            tuple(match.name for match in matches),
+        )
+        self.assertIsNone(matches[0].target)
+        self.assertIs(first, matches[1].target)
+        self.assertIs(second, matches[2].target)
+
     async def test_find_reports_has_more_and_hints_adapter_with_n_plus_one(
         self,
     ) -> None:

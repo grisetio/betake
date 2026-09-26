@@ -191,6 +191,14 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 "--tab",
                 replacement_tab_id,
             )
+            replaced_ref = self.workspace_error(
+                workspace_path,
+                "read",
+                before_ref,
+                "--tab",
+                replacement_tab_id,
+            )
+            self.assertEqual("stale_ref", replaced_ref["code"])
             after = self.workspace_result(
                 workspace_path,
                 "find",
@@ -201,14 +209,6 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 replacement_tab_id,
             )
             self.assertEqual(self.pages.after_target_url, after["matches"][0]["url"])
-            replaced_ref = self.workspace_error(
-                workspace_path,
-                "read",
-                before_ref,
-                "--tab",
-                replacement_tab_id,
-            )
-            self.assertEqual("stale_ref", replaced_ref["code"])
 
             self.stop_browser(admin_path)
 

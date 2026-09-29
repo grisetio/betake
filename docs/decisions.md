@@ -1,6 +1,12 @@
 # Local browser decisions
 
-## Goal
+## Long-term goal
+
+live-web should give agents every capability of human web browsing while being fast and efficient for both the computer and the agent. On the computer, that means low CPU and memory use. For the agent, it means efficient context, tool calls, and tokens. It should match or beat standard search and fetch APIs while offering human-quality browsing in parallel through subagents.
+
+Any decision in this document, including every V1 decision, may be reversed when evidence shows that the change moves live-web closer to this goal. The decisions below remain in force until a replacing decision is recorded here. Recommendations under `docs/research/` do not replace them.
+
+## V1 goal
 
 Use one local, headed, authenticated Camoufox browser for live research. Frontier agents interact through a compact CLI, accessibility snapshots, rendered text, and ordinary shell tools such as `rg`.
 

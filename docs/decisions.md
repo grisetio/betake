@@ -4,6 +4,10 @@
 
 live-web should give agents every capability of human web browsing while being fast and efficient for both the computer and the agent. On the computer, that means low CPU and memory use. For the agent, it means efficient context, tool calls, and tokens. It should match or beat standard search and fetch APIs while offering human-quality browsing in parallel through subagents.
 
+Human-quality browsing means capability, not imitation. live-web does not need to behave like a person. It must browse without triggering protection mechanisms that hinder browsing or lead to restrictions or bans on logged-in accounts. This constraint holds while everything else is optimized. An efficiency gain that increases challenges, blocks, or account risk does not advance the goal. Detection outcomes are measured and reported by target, never claimed universally.
+
+The means are open. The model-facing interface, the backend, and the browser engine are chosen by how well they serve this goal and how much room they leave for optimization. The interface is currently a CLI; an MCP server or another form may replace it if it proves more efficient for agents. The engine is currently Camoufox; it remains only while it best enables unhindered browsing and leaves the most room for optimization.
+
 Any decision in this document, including every V1 decision, may be reversed when evidence shows that the change moves live-web closer to this goal. The decisions below remain in force until a replacing decision is recorded here. Recommendations under `docs/research/` do not replace them.
 
 ## V1 goal

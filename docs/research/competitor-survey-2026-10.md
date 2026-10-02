@@ -34,7 +34,7 @@ These reuse a real Chrome identity and allow natural human takeover. They drive 
 
 ### Local agent browsers with human handoff
 
-- **MultiZen** ([multizenteam/multizen-browser](https://github.com/multizenteam/multizen-browser)), `verified`: MIT, 165 stars, 184 commits, v0.3.1 released 2026-07-26 for macOS, Linux, and Windows. A desktop app runs isolated headed CloakBrowser profiles with persistent cookies, fingerprint, and proxy. A local MCP server on `127.0.0.1:7777` with bearer tokens drives them. A person takes over in the same window for CAPTCHA or 2FA, then the agent continues. It states that the patched engine is open source; this survey did not verify that statement.
+- **MultiZen** ([multizenteam/multizen-browser](https://github.com/multizenteam/multizen-browser)), `verified`: MIT, 165 stars, 184 commits, v0.3.1 released 2026-07-26 for macOS, Linux, and Windows. A desktop app runs isolated headed CloakBrowser profiles with persistent cookies, fingerprint, and proxy. A local MCP server on `127.0.0.1:7777` with bearer tokens drives them. A person takes over in the same window for CAPTCHA or 2FA, then the agent continues. It states that the patched engine is open source; CloakHQ's binary license says the patches and binary are proprietary. See [Engine and agent-browser matrix](engine-matrix-2026-10.md#buildability).
 - **agent-browser-runtime** ([energypantry/agent-browser-runtime](https://github.com/energypantry/agent-browser-runtime)), `verified`: Apache-2.0, 212 stars, 34 commits, last pushed 2026-08-30. A Node broker leases each agent a real Chrome tab group with a persistent profile. Chrome runs in Docker under Xvfb with noVNC for human handoff. A companion extension owns tabs and performs debugger and CDP calls, screenshots, and humanized input. A CLI exposes status, fetch, session probes, extractor jobs, artifacts, and leases. Its documentation tells agents to hand off login, consent, payment, CAPTCHA, and MFA checkpoints to a person.
 - **Ego-Lite** and **BrowserOS neo**, `search summary`: local browsers that let several agents share logins in one browser. Not verified.
 
@@ -62,7 +62,7 @@ Both point toward classifying agent behavior and agent identity, not only browse
 
 No surveyed tool combines a non-Chromium stealth engine, enforced multi-agent ownership, takeover epochs, ref validity, and a bounded CLI. MultiZen and agent-browser-runtime come closest and could serve one user's authenticated workflows today. Both drive Chromium through CDP or extension debugger APIs, which leaves the automation channel exposed to detection unless their engines hide it.
 
-agent-browser-runtime shares most of live-web's architecture: broker, per-agent leases, persistent profile, human handoff, pacing, and a CLI. It is a working reference for decisions live-web has not settled, such as pacing and handoff transport. Running it requires a container runtime this Mac does not have.
+agent-browser-runtime shares most of live-web's architecture: broker, per-agent leases, persistent profile, human handoff, pacing, and a CLI. It is a working reference for decisions live-web has not settled, such as pacing and handoff transport. [Engine and agent-browser matrix](engine-matrix-2026-10.md) records it running under OrbStack.
 
 ## Limits
 

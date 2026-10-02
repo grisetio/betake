@@ -84,7 +84,7 @@ La Centrale and Indeed therefore challenged Camoufox without the live-web profil
 | Tesla Model 3 | 10 radios; 8 `[no-ref]`, including every named radio | page loaded without an Akamai block; 3 trim radios, all named |
 | Ford Explorer | every radio has a ref and no name | 21 radios, all named: trims "Style", "Select", "Pack Premium", "Pack Collection", the battery, colours, and interiors |
 
-Chromium's accessibility tree names Ford's radios, so the page supplies accessible names. Live-web's Camoufox and Playwright snapshot path loses them. This narrows #78.
+Chromium's accessibility tree names Ford's radios, so the page supplies accessible names. A later two-mode capture showed Camoufox names them too: Playwright's `ai` snapshot mode, which live-web uses, drops the names on both engines. See [Engine and agent-browser matrix](engine-matrix-2026-10.md#configurators) and #78.
 
 MultiZen cannot act on its accessibility nodes. `click` and `type` take CSS selectors, and the agent must derive selectors itself or use `evaluate_js` or `cdp_send`.
 
@@ -100,7 +100,7 @@ MultiZen cannot act on its accessibility nodes. `click` and `type` take CSS sele
 
 CloakBrowser through MultiZen reached two targets that Camoufox could not reach from a clean profile, La Centrale and Indeed, and failed one that Camoufox reached, Google Search. Neither engine dominates. Exposed CDP control did not prevent MultiZen from passing DataDome on La Centrale or Cloudflare on Indeed; CreepJS rated it 31% like-headless without that blocking either target.
 
-The accepted decision that Camoufox remains only while it best enables unhindered browsing now has a measured counterexample on specific targets. Two follow-ups would make the comparison decisive: repeating the La Centrale and Indeed isolation on other days and networks, and testing whether a Chromium engine behind live-web's broker keeps the observation advantage shown on the configurators.
+The accepted decision that Camoufox remains only while it best enables unhindered browsing now has a measured counterexample on specific targets. Repeating the La Centrale and Indeed isolation on other days and networks would make the comparison decisive. The configurator difference turned out not to depend on the engine; see [Engine and agent-browser matrix](engine-matrix-2026-10.md).
 
 MultiZen itself does not replace live-web: its interface hands the agent unbounded trees and CSS-selector actions, it has no multi-agent authority, and its CDP port is open to local processes.
 

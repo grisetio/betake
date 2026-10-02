@@ -33,6 +33,49 @@ For S5, record the fixture's locally assigned `rich.html` URL and original tab I
 
 E2 and E3 are candidates, not claims that these public pages currently expose the required controls to Camoufox. E4 cannot be compared fairly to another browser unless the user separately authorizes a login there. A canvas or map task can follow only if the first sessions show a concrete navigation need that accessibility output cannot cover.
 
+## Detection and observation targets
+
+These targets measure whether a browser stack reaches a page and whether its observations support action. They complement the tasks above and come from engine comparisons and research sessions. Runs stay explicit and opt-in.
+
+For each run, record date, network, tool versions, profile state, and pass order before comparing outcomes. Run each target at least twice with the tool order reversed, keep targets at least 10 seconds apart, and classify detection with the classes in [V1 target observations](research/v1-target-observations.md). A target marked rate-sensitive gets one request per tool per run. Never retry a blocked target in bulk. Results are observations for that target and date, not claims about detection generally.
+
+The S1, S3, and E1 pages serve as controls: a failure there means the tool broke, not that a target blocked it.
+
+### Reachability targets
+
+| ID | Target and entry URL | Protection observed | Why it belongs | Latest record |
+| --- | --- | --- | --- | --- |
+| T1 | [Google Search](https://www.google.com/search?q=mdn+html+a+download+attribute) | Google unusual-traffic CAPTCHA | Discriminated Obscura and MultiZen from Camoufox | [Obscura](research/obscura-comparison.md), [MultiZen](research/multizen-comparison.md) |
+| T2 | [Leboncoin `velo`](https://www.leboncoin.fr/recherche?text=velo) | None observed in 2026-10 runs | Listings target from S4 | [MultiZen](research/multizen-comparison.md) |
+| T3 | [IKEA US `desk`](https://www.ikea.com/us/en/search/?q=desk) | None observed | Script-rendered commerce from E2 | [MultiZen](research/multizen-comparison.md) |
+| T4 | [Google Flights](https://www.google.com/travel/flights) | Consent page for profiles without Google consent | Heavy single-page app from E3 | [MultiZen](research/multizen-comparison.md) |
+| T5 | [Promoneuve Ford Explorer](https://www.promoneuve.fr/resultats?marque=FORD&modele=EXPLORER) | DataDome | Car broker that challenged live-web in 2026-09 and admitted it in 2026-10 | [MultiZen](research/multizen-comparison.md) |
+| T6 | [La Centrale Kia e-Niro](https://www.lacentrale.fr/listing?makesModelsCommercialNames=KIA%3AE-NIRO&yearMin=2021&yearMax=2021) | DataDome | Blocks Camoufox from a clean profile; admitted CloakBrowser | [MultiZen](research/multizen-comparison.md) |
+| T7 | [EV Database Tesla Model 3 Premium RWD](https://ev-database.org/car/3404/Tesla-Model-3-Premium-RWD) | Anomaly block after about 36 fetches | Rate-sensitive; one request per tool | [MultiZen](research/multizen-comparison.md) |
+| T8 | [Vinted `velo`](https://www.vinted.fr/catalog?search_text=velo) | Cloudflare challenge for plain HTTP clients | Cloudflare marketplace control | [MultiZen](research/multizen-comparison.md) |
+| T9 | [PAP Paris apartment sales](https://www.pap.fr/annonce/vente-appartement-paris-75-g439) | Cloudflare challenge for plain HTTP clients | Cloudflare listings | [MultiZen](research/multizen-comparison.md) |
+| T10 | [Indeed France `developpeur`](https://fr.indeed.com/emplois?q=developpeur&l=Paris) | Cloudflare | Challenges Camoufox from a clean profile; admitted CloakBrowser | [MultiZen](research/multizen-comparison.md) |
+| T11 | [Stack Overflow `python`](https://stackoverflow.com/questions/tagged/python) | Cloudflare | Challenged Obscura; admitted Camoufox after a non-interactive challenge | [MultiZen](research/multizen-comparison.md) |
+| T12 | [DuckDuckGo HTML](https://html.duckduckgo.com/html/?q=camoufox) | Reported blocked in a 2026-09 research session; results returned in the same session's transcript | Unconfirmed; run once before relying on it | None |
+
+### Observation targets
+
+| ID | Target and entry URL | Failure observed | Check | Tracking |
+| --- | --- | --- | --- | --- |
+| O1 | [Tesla Model 3 configurator](https://www.tesla.com/fr_fr/model3/design) | Named radios `[no-ref]`; snapshot invalidated by `#overview` with a takeover message; Akamai blocked Obscura | Select a trim and reach its cash price without positional guessing | #73, #79 |
+| O2 | [Ford Explorer configurator](https://www.ford.fr/achat-voiture/buy-online/build-your-ford/mec?catalogId=WAEFX-CFU-2024-ExplorerEVFRA202725&series=ACMAA_VS-DA&paint=PN4LS) | Radios have refs without names; clicks returned `wait_timeout` after taking effect | Choose trim and battery by name and read "Prix Total" | #78 |
+| O3 | [Stellantis media library](https://www.media.stellantis.com/ch-fr/citroen/media-library/press-images/645051) | Three clicks failed with `browser_crashed: action failed before visible input started` | Open a model gallery and list its images | None |
+
+### Fingerprint diagnostics
+
+These pages explain target outcomes. They are never scored as targets.
+
+| ID | Page |
+| --- | --- |
+| X1 | [CreepJS](https://abrahamjuliot.github.io/creepjs/) |
+| X2 | [bot.sannysoft.com](https://bot.sannysoft.com/) |
+| X3 | [BrowserScan bot detection](https://www.browserscan.net/bot-detection) |
+
 ## Why this is smaller than a benchmark suite
 
 The initial sample tests a long source page, search, threaded navigation, live listings, and deterministic controls. It checks both whether an agent finishes and whether it needed repeated `get attribute` calls or shell orchestration to finish. [Agent-browser's runtime scenarios](research/browser-benchmark-survey.md) help compare CLI overhead; [WebArena and Stagehand's fixed tasks](research/browser-benchmark-survey.md) motivate the fixture control; changing public sites expose failures those fixtures cannot. The expanded candidates cover nested threads, filters, dates, and authentication only when an initial result shows that the added session is worth running.

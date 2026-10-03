@@ -1,6 +1,6 @@
 # Engine and agent-browser matrix, October 2026
 
-Date: 2026-10-02
+Dates: 2026-10-02 to 2026-10-03
 
 Issues: [#78](https://github.com/iluvshiwoon/live-web/issues/78), [#80](https://github.com/iluvshiwoon/live-web/issues/80)
 
@@ -136,20 +136,77 @@ Observations for #80:
 
 ## Balanced rounds
 
+### Method
+
 The DataDome result shows that one egress reaching a target many times in minutes changes the outcome for every engine. The balanced rounds reduce that bias on a single egress:
 
 - Each round visits six targets: La Centrale, Indeed, Google Search, Promoneuve, Stack Overflow, and Vinted as a Cloudflare control.
-- Engine order follows a Williams design, so engines rotate through early, middle, and late positions across rounds. Each target uses a different row.
+- All fourteen engines run in every round. Engine order follows a Williams design, so engines rotate through early, middle, and late positions across rounds. Each target uses a different row.
 - Visits to the same target are at least 150 seconds apart, and visits to the same protection vendor at least 25 seconds apart, with a 20-second gap after every visit.
-- Each engine keeps one persistent profile across rounds. Each profile declines Google's consent once through the page before the first round.
-- live-web serves as a sentinel at the start and end of each round. Before each round, live-web loads Promoneuve once; if DataDome challenges it, the round waits two hours, up to three times.
+- Each engine keeps one persistent profile across rounds. Before the first round, each profile declined Google's consent through the page. The SeleniumBase UC profile found no consent page during setup and showed Google's consent overlay in every round. Obscura is stateless, so its consent could not persist.
+- live-web serves as a sentinel at the start and end of each round. Before each round, live-web loads Promoneuve once; if DataDome challenges it, the round waits 45 minutes, up to three times. Every pre-check passed on the first attempt.
 - After three consecutive challenges from one vendor, that vendor pauses for 15 minutes.
-- Six rounds run 8 hours apart, starting 2026-10-02 22:15 UTC.
 
-Results are recorded per engine and target as counts across rounds.
+Four rounds were planned three hours apart. Rounds 0 to 2 completed between 2026-10-02 22:05 and 2026-10-03 06:11 UTC. Round 3 started at 06:49 and was stopped at 08:05 after 72 of its 84 visits. DataDome backoffs stretched each round to about two and a half hours: 8, 7, 8, and 4 DataDome pauses per round, plus 2 Google pauses in round 0.
+
+### Results
+
+Cells give visits without an observed challenge over visits, then the per-round sequence: `o` no challenge observed, `c` challenge, `k` consent, `b` blocked, `i` inconclusive, `e` error. Where an engine has three visits, its round 3 slot was not reached.
+
+| Engine | La Centrale | Promoneuve | Indeed | Stack Overflow | Vinted | Google Search |
+| --- | --- | --- | --- | --- | --- | --- |
+| live-web | 0/4 `bcic` | 0/3 `ccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| camoufox | 0/4 `cccc` | 0/3 `ccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| chrome-cdp | 0/4 `cccc` | 0/3 `ccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| fpc-148 | 1/4 `cocc` | 0/3 `ccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| nodriver | 0/3 `ccc` | 0/4 `cccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| abr-chromium | 1/4 `ccco` | 0/4 `cccc` | 4/4 | 4/4 | 4/4 | 4/4 |
+| abr-fpc | 0/4 `cccc` | 3/4 `cooo` | 4/4 | 4/4 | 4/4 | 4/4 |
+| patchright-chrome | 0/3 `ccc` | 1/4 `occc` | 4/4 | 4/4 | 4/4 | 2/4 `ccoo` |
+| cloak-145 | 0/4 `cccc` | 1/3 `coc` | 4/4 | 3/4 `eooo` | 3/4 `eooo` | 3/4 `cooo` |
+| multizen | 0/3 `ccc` | 1/3 `occ` | 4/4 | 4/4 | 3/4 `eooo` | 2/4 `ccoo` |
+| seleniumbase-uc | 1/3 `occ` | 1/4 `cocc` | 4/4 | 4/4 | 4/4 | 0/4 `kkkk` |
+| pw-chromium | 0/3 `ccc` | 1/4 `ccco` | 1/4 `occc` | 4/4 | 4/4 | 0/4 `cccc` |
+| agent-browser | 0/4 `cccc` | 1/4 `cocc` | 1/4 `occc` | 4/4 | 4/4 | 0/4 `cccc` |
+| obscura | 0/3 `ccc` | 0/4 `cccc` | 0/4 `cccc` | 0/4 `cccc` | 4/4 | 0/4 `cccc` |
+
+Sentinel, live-web at the start and end of each round:
+
+| Round | La Centrale, start | La Centrale, end | Promoneuve, start | Promoneuve, end | Other targets |
+| --- | --- | --- | --- | --- | --- |
+| 0 | ok | blocked | ok | ok | ok |
+| 1 | blocked | challenge | ok | challenge | ok |
+| 2 | challenge | inconclusive | ok | challenge | ok |
+| 3 | inconclusive | not reached | ok | not reached | ok |
+
+DataDome challenged 87 of 100 scored visits. By position in the round it challenged 36 of 40 visits in positions 0 to 4, 29 of 36 in positions 5 to 9, and 22 of 24 in positions 10 to 13. Google challenged 17 of 56, spread across positions.
+
+### Readings
+
+- **DataDome** did not separate engines from this egress. Challenges did not depend on position: the first scored visit of a round was challenged as often as the last. Live-web's pre-check and starting Promoneuve visit passed in every round, so DataDome admitted the first request after a pause of at least 35 minutes and challenged most requests that followed within minutes, whatever the engine. The twelve passes are scattered over seven engines and all positions. The only repeated pass is `abr-fpc` on Promoneuve, three of four, which four visits cannot establish. On La Centrale no engine passed twice. The user's own browser reaches La Centrale from the same egress, so the IP alone does not explain the challenges; profile history and how the session reaches the page are the open variables.
+- **Indeed, Stack Overflow, and Vinted** admitted every engine with a persistent profile, except those that expose `navigator.webdriver = true` (`pw-chromium`, `agent-browser`) on Indeed, and Obscura everywhere except Vinted. Persistent Camoufox passed Indeed four times; only the empty Camoufox profile in the screen was challenged.
+- **Google Search** admitted seven engines in all four rounds: live-web, Camoufox, `chrome-cdp`, `fpc-148`, nodriver, and both agent-browser-runtime configurations. `chrome-cdp` and `fpc-148`, challenged with empty profiles in the screen, passed every round once their profiles had declined consent. Patchright, which the screen admitted, was challenged in two rounds. The webdriver-exposing engines and Obscura were challenged every round. On Google the profile's state mattered at least as much as the control channel, which revises the screen's reading.
+- **CloakBrowser** gave no advantage over open builds. `cloak-145` and MultiZen matched or trailed stock Chrome and fingerprint-chromium on every target, and both had page or navigation errors.
+- **Control channel.** `chrome-cdp`, `fpc-148`, and `cloak-145` were driven by Playwright over CDP, which sends `Runtime.enable`, so their results combine the browser build with Playwright's driver. A source check shows MultiZen's CDP session enables only the `Page` domain, nodriver enables `Page` and `DOM` without `Runtime.enable`, and agent-browser's Rust CDP client sends `Runtime.enable`. Patchright removes it. The rounds did not isolate this variable.
+
+### Engine assessment
+
+On the targets that separated engines, live-web on Camoufox tied the best Chromium configurations: 16 of 16 visits outside DataDome, with the lowest CreepJS like-headless score. No engine, CloakBrowser included, passed DataDome reliably from this egress. Nothing measured here shows Camoufox blocking the product today.
+
+The Chromium options leave more room once live-web needs to change the engine itself:
+
+- fingerprint-chromium is BSD-3-licensed, patchable, and matched stock Chrome on every target. Paired with a minimal CDP driver that live-web owns, which avoids `Runtime.enable` and `navigator.webdriver`, it has the highest ceiling of the engines tested.
+- Changing Camoufox means maintaining patches on a Firefox fork. Changing fingerprint-chromium means maintaining patches on the Chromium base that the other tested engines share, with an established CDP ecosystem for the driver.
+- CloakBrowser's license forbids modification, and agent-browser and Obscura trailed on Google, Indeed, or both. agent-browser-runtime is a design reference for #80 rather than an engine.
+
+The project decision based on this note is recorded in [decisions](../decisions.md#browser-and-authentication).
+
+### Open question
+
+The user's browser reaches La Centrale from this egress while every automated engine was challenged. A follow-up can compare, on one engine and one profile, a deep link to the listing, navigation from the site's home page through the UI, and a warmed profile with earlier ordinary browsing. That separates profile history and navigation path from the engine.
 
 ## Limits
 
-One egress, one Mac, one day for the screen and diagnostics. The screen used new profiles except live-web's. The IP effect contaminates every DataDome result in the screen. CreepJS, sannysoft, and BrowserScan are diagnostics, not targets. Detection outcomes describe these targets at these times only.
+One egress and one Mac. The screen used new profiles except live-web's; the balanced rounds used one persistent profile per engine for four rounds over ten hours. Four visits per engine and target separate only large differences in pass rate. The IP effect contaminates every DataDome result in the screen and most in the rounds. CreepJS, sannysoft, and BrowserScan are diagnostics, not targets. Detection outcomes describe these targets at these times only.
 
 Profiles, page text, downloaded browsers, Docker volumes, and credentials were kept outside Git.

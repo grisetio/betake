@@ -6,7 +6,7 @@ live-web should give agents every capability of human web browsing while being f
 
 Human-quality browsing means capability, not imitation. live-web does not need to behave like a person. It must browse without triggering protection mechanisms that hinder browsing or lead to restrictions or bans on logged-in accounts. This constraint holds while everything else is optimized. An efficiency gain that increases challenges, blocks, or account risk does not advance the goal. Detection outcomes are measured and reported by target, never claimed universally.
 
-The means are open. The model-facing interface, the backend, and the browser engine are chosen by how well they serve this goal and how much room they leave for optimization. The interface is currently a CLI; an MCP server or another form may replace it if it proves more efficient for agents. The engine is currently Camoufox; it remains only while it best enables unhindered browsing and leaves the most room for optimization.
+The means are open. The model-facing interface, the backend, and the browser engine are chosen by how well they serve this goal and how much room they leave for optimization. The interface is currently a CLI; an MCP server or another form may replace it if it proves more efficient for agents. The engine is currently Camoufox. It remains the short-term engine while live-web validates the broker, ownership, takeover, and observation stack around it. When a requirement needs changes to browser-engine code, live-web switches to an open Chromium build rather than patching Camoufox.
 
 Any decision in this document, including every V1 decision, may be reversed when evidence shows that the change moves live-web closer to this goal. The decisions below remain in force until a replacing decision is recorded here. Recommendations under `docs/research/` do not replace them.
 
@@ -68,6 +68,7 @@ The MVP supports a Pi parent and workers through separate workspace credentials.
 - Cookie import is a post-v1 candidate.
 - Password saving and autofill for credentials, addresses, and payments remain disabled.
 - Keep official Camoufox as an unchanged dependency. Record copied or adapted upstream code with its license and an `UPSTREAM.md` entry.
+- Do not patch Camoufox. The first requirement that needs browser-engine changes starts the switch to an open, patchable Chromium build, such as fingerprint-chromium, driven by a minimal CDP driver that live-web owns. Proprietary builds whose licenses forbid modification, such as CloakBrowser, are excluded. [Engine and agent-browser matrix](research/engine-matrix-2026-10.md) records the evidence: on the targets that separated engines, Camoufox tied the best Chromium configurations, and no engine passed DataDome reliably from one egress.
 
 ## Workspaces and coordination
 

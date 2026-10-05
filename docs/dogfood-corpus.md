@@ -1,6 +1,6 @@
 # Browser navigation dogfood corpus
 
-Status: accepted v0 task set under [issue #67](https://github.com/iluvshiwoon/live-web/issues/67). The local fixture task is routine real-browser evidence for observation-stack changes. Public-site tasks remain explicit and opt-in; they are target-specific observations, not a general release gate or a claim about a percentage of human browsing. [The benchmark survey](research/browser-benchmark-survey.md) records what other browser agents test; [the first live-web dogfood audit](research/mvp-dogfood-audit.md) records the missing snapshot and per-link URL extraction problems this corpus must catch.
+Status: accepted v0 task set under [issue #67](https://github.com/grisetio/live-web/issues/67). The local fixture task is routine real-browser evidence for observation-stack changes. Public-site tasks remain explicit and opt-in; they are target-specific observations, not a general release gate or a claim about a percentage of human browsing. [The benchmark survey](research/browser-benchmark-survey.md) records what other browser agents test; [the first live-web dogfood audit](research/mvp-dogfood-audit.md) records the missing snapshot and per-link URL extraction problems this corpus must catch.
 
 ## How to use it
 

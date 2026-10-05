@@ -2,7 +2,7 @@
 
 Date: 2026-09-23
 
-Ticket: [#49](https://github.com/iluvshiwoon/live-web/issues/49)
+Ticket: [#49](https://github.com/grisetio/live-web/issues/49)
 
 ## Scope
 

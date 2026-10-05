@@ -2,7 +2,7 @@
 
 Date: 2026-09-23
 
-Issue: [#59](https://github.com/iluvshiwoon/live-web/issues/59)
+Issue: [#59](https://github.com/grisetio/live-web/issues/59)
 
 ## Test environment
 
@@ -118,7 +118,7 @@ This record contains classifications and aggregate measurements only. It contain
 
 Date: 2026-09-25
 
-Issue: [#69](https://github.com/iluvshiwoon/live-web/issues/69)
+Issue: [#69](https://github.com/grisetio/live-web/issues/69)
 
 The controlled S5 task and public S1 through S4 tasks from `docs/dogfood-corpus.md` ran with the issue #69 working tree based on `cb94d0b1adc74ff480fdc978d8e9b2283ccc2da4`. The run used the pinned Camoufox set above, one new anonymous temporary profile, the identity's default locale, and the same Mac and direct network. Each browser step used a separate public CLI request. No task used a compound broker operation.
 

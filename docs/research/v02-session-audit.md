@@ -141,7 +141,7 @@ The click debug trace reached execution and terminated with `wait_timeout`. The 
 
 A worker used `select` on a `button[role="combobox"]` rather than a native `select`. The operation was classified as an engine transport failure, automatic recovery killed the healthy browser, and replacement startup failed, leaving the browser failed.
 
-This is tracked by [issue #77](https://github.com/iluvshiwoon/live-web/issues/77). The audit did not intentionally repeat this destructive case against the shared persistent browser.
+This is tracked by [issue #77](https://github.com/grisetio/live-web/issues/77). The audit did not intentionally repeat this destructive case against the shared persistent browser.
 
 ### Plain uncertain-outcome recovery lacked a request ID
 
@@ -153,17 +153,17 @@ live-web request status REQUEST_ID
 
 It did not substitute the actual request ID. This occurred in a research worker and in the controlled click reproduction. JSON mode returned the request ID, and querying it correctly returned terminal `failed`.
 
-This supplies the reproduced evidence requested by [issue #55](https://github.com/iluvshiwoon/live-web/issues/55).
+This supplies the reproduced evidence requested by [issue #55](https://github.com/grisetio/live-web/issues/55).
 
 ### Running state did not guarantee tab creation
 
 Across two days, administrator status reported `browser_state=running` while workspace tab creation returned `browser_crashed`. `admin browser start` alone did not recover. A complete stop followed by start was required, invalidating all workspace tabs and refs and risking disruption to other agents.
 
-This is evidence for [issue #47](https://github.com/iluvshiwoon/live-web/issues/47) and [issue #61](https://github.com/iluvshiwoon/live-web/issues/61).
+This is evidence for [issue #47](https://github.com/grisetio/live-web/issues/47) and [issue #61](https://github.com/grisetio/live-web/issues/61).
 
 ### Visual-only evidence remained inaccessible
 
-A Claude session reported that live-web could not take screenshots and substituted review evidence for visual equipment icons. Image CAPTCHAs, canvases, charts, maps, and layout-dependent evidence remain inaccessible through text and accessibility observations. This is tracked by [issue #72](https://github.com/iluvshiwoon/live-web/issues/72).
+A Claude session reported that live-web could not take screenshots and substituted review evidence for visual equipment icons. Image CAPTCHAs, canvases, charts, maps, and layout-dependent evidence remain inaccessible through text and accessibility observations. This is tracked by [issue #72](https://github.com/grisetio/live-web/issues/72).
 
 ### Search required repeated shell glue
 

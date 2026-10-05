@@ -2,7 +2,7 @@
 
 Date: 2026-10-02
 
-Issues: [#78](https://github.com/iluvshiwoon/live-web/issues/78), [#80](https://github.com/iluvshiwoon/live-web/issues/80)
+Issues: [#78](https://github.com/grisetio/live-web/issues/78), [#80](https://github.com/grisetio/live-web/issues/80)
 
 ## Question
 

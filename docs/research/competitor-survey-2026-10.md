@@ -66,4 +66,4 @@ agent-browser-runtime shares most of live-web's architecture: broker, per-agent 
 
 ## Limits
 
-Search summaries were not treated as evidence for capability claims. Obscura and MultiZen were run against targets; see [Obscura target comparison](obscura-comparison.md) and [MultiZen target comparison](multizen-comparison.md). agent-browser-runtime is tracked for study in [#80](https://github.com/iluvshiwoon/live-web/issues/80).
+Search summaries were not treated as evidence for capability claims. Obscura and MultiZen were run against targets; see [Obscura target comparison](obscura-comparison.md) and [MultiZen target comparison](multizen-comparison.md). agent-browser-runtime is tracked for study in [#80](https://github.com/grisetio/live-web/issues/80).

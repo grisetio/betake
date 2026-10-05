@@ -56,10 +56,10 @@ Playwright has no public API for creating a Firefox tab. Creating one through `w
 
 - `CamoufoxDriver._goto` converts every navigation exception, including DNS, TLS, aborted, and timed-out navigation, to `browser_crashed`. That starts automatic browser recovery for every workspace.
 - Playwright's 30-second default timeout is not bound to the request deadline. `open` also defaults to a 30-second deadline, so the two race. With a longer `--timeout`, Playwright's timeout wins and becomes `browser_crashed`.
-- An untyped exception around input starts recovery. The `select` incident under [issue #77](https://github.com/iluvshiwoon/live-web/issues/77) is one case. Code inspection suggests `check` on a non-checkbox takes the same path; this was not tested.
+- An untyped exception around input starts recovery. The `select` incident under [issue #77](https://github.com/grisetio/live-web/issues/77) is one case. Code inspection suggests `check` on a non-checkbox takes the same path; this was not tested.
 - One automatic recovery is allowed per administrator start. After that attempt is spent, `Broker._attempt_automatic_recovery` returns without changing state, so the browser stays `running`.
 
-The journal shows this pattern after the automatic recoveries into browser generations 4, 7, and 10. Later `open`, `read`, `click`, and `tab list` requests returned `browser_crashed` for hours while the state remained `running`. Twice, an administrator stop itself failed with `browser_crashed` before a start succeeded. This is evidence for [issue #47](https://github.com/iluvshiwoon/live-web/issues/47) and [issue #61](https://github.com/iluvshiwoon/live-web/issues/61).
+The journal shows this pattern after the automatic recoveries into browser generations 4, 7, and 10. Later `open`, `read`, `click`, and `tab list` requests returned `browser_crashed` for hours while the state remained `running`. Twice, an administrator stop itself failed with `browser_crashed` before a start succeeded. This is evidence for [issue #47](https://github.com/grisetio/live-web/issues/47) and [issue #61](https://github.com/grisetio/live-web/issues/61).
 
 The sanitized journal records both navigation errors and transport loss as `engine_transport_failure`, so it cannot say which later failures were real crashes.
 
@@ -67,7 +67,7 @@ The earlier `select` incident followed the same path. `unknown_outcome` started 
 
 ### Uncertain-outcome continuation
 
-`format_recovery` prints the `REQUEST_ID` placeholder from the registry instead of the actual request ID ([issue #55](https://github.com/iluvshiwoon/live-web/issues/55)).
+`format_recovery` prints the `REQUEST_ID` placeholder from the registry instead of the actual request ID ([issue #55](https://github.com/grisetio/live-web/issues/55)).
 
 Substituting the ID would still give a weak continuation. When the client has received an `unknown_outcome` terminal, `request status` returns the same failed terminal. Confirming the URL and taking a fresh snapshot is the useful continuation. `request status` helps only when the client lost the connection before receiving a terminal.
 

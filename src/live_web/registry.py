@@ -316,12 +316,6 @@ class Command:
         )
         return f"{self.syntax} {common}" if common else self.syntax
 
-    @property
-    def model_reference_syntax(self) -> str:
-        return self._syntax_with_common_options(
-            self.accepted_common_options - {CommonOption.DEBUG}
-        )
-
     def accepted_syntax(self) -> str:
         return self._syntax_with_common_options(self.accepted_common_options)
 

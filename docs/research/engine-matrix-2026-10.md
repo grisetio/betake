@@ -6,11 +6,11 @@ Issues: [#78](https://github.com/grisetio/live-web/issues/78), [#80](https://git
 
 ## Question
 
-[MultiZen target comparison](multizen-comparison.md) found that MultiZen's CloakBrowser profile reached La Centrale and Indeed where Camoufox could not. That left three questions:
+[MultiZen target comparison](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/research/multizen-comparison.md) found that MultiZen's CloakBrowser profile reached La Centrale and Indeed where Camoufox could not. That left three questions:
 
 - Is the advantage CloakBrowser's proprietary patches, or any Chromium identity?
 - Which open engines could live-web build on instead?
-- How do agent-browser-runtime and the other agent browsers from [the October competitor survey](competitor-survey-2026-10.md) behave on the same targets?
+- How do agent-browser-runtime and the other agent browsers from [the October competitor survey](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/research/competitor-survey-2026-10.md) behave on the same targets?
 
 ## Buildability
 
@@ -50,7 +50,7 @@ All runs used one Mac (macOS 26.5, arm64, Apple M4 Pro) on one French residentia
 
 ### Method
 
-The first eight engines ran the reachability targets from [the dogfood corpus](../dogfood-corpus.md) on 2026-10-02 between 18:32 and 19:05 UTC. For each target, every engine loaded the URL, waited 5 seconds, and recorded URL, title, and body text. Engines were 10 seconds apart. Pass 2 reversed the engine order. EV Database ran once.
+The first eight engines ran the reachability targets from [the dogfood corpus](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/dogfood-corpus.md) on 2026-10-02 between 18:32 and 19:05 UTC. For each target, every engine loaded the URL, waited 5 seconds, and recorded URL, title, and body text. Engines were 10 seconds apart. Pass 2 reversed the engine order. EV Database ran once.
 
 The screen was stopped after pass 1 and the first three targets of pass 2, because DataDome had begun challenging every engine from this egress (see [IP effect](#ip-effect)).
 
@@ -122,7 +122,7 @@ After the screen, the fourteen engines loaded CreepJS, bot.sannysoft.com, and Br
 
 Ford's Explorer configurator was captured in each engine with an accessibility interface. Excluding the carousel's slide radios, Camoufox, Chrome, Patchright, fingerprint-chromium, CloakBrowser, MultiZen, and agent-browser all exposed named trim, battery, colour, and interior radios: "Style", "Select", "Pack Premium", "Pack Collection", "RWD Standard Range 58kWh", "Jaune Vivid".
 
-live-web's `snapshot -i --full` returned the same radios without names. A two-mode capture isolated the cause: on both Camoufox and Chrome, Playwright 1.62.0's default `aria_snapshot()` names the radios, and `aria_snapshot(mode="ai")`, which live-web uses, omits the names. The loss is in Playwright's `ai` snapshot mode, not in Firefox or Camoufox. This corrects the attribution in [MultiZen target comparison](multizen-comparison.md) and is recorded on #78.
+live-web's `snapshot -i --full` returned the same radios without names. A two-mode capture isolated the cause: on both Camoufox and Chrome, Playwright 1.62.0's default `aria_snapshot()` names the radios, and `aria_snapshot(mode="ai")`, which live-web uses, omits the names. The loss is in Playwright's `ai` snapshot mode, not in Firefox or Camoufox. This corrects the attribution in [MultiZen target comparison](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/research/multizen-comparison.md) and is recorded on #78.
 
 ## agent-browser-runtime
 
@@ -199,7 +199,7 @@ The Chromium options leave more room once live-web needs to change the engine it
 - Changing Camoufox means maintaining patches on a Firefox fork. Changing fingerprint-chromium means maintaining patches on the Chromium base that the other tested engines share, with an established CDP ecosystem for the driver.
 - CloakBrowser's license forbids modification, and agent-browser and Obscura trailed on Google, Indeed, or both. agent-browser-runtime is a design reference for #80 rather than an engine.
 
-The project decision based on this note is recorded in [decisions](../decisions.md#browser-and-authentication).
+The project decision based on this note is recorded in [decisions](../decisions.md#choosing-the-means).
 
 ### Open question
 

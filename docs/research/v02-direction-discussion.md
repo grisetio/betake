@@ -12,7 +12,7 @@ Date: 2026-09-29
 
 ## Purpose
 
-This report records the discussion that followed the [v0.2 session audit](v02-session-audit.md). It explains the root causes of the audited failures, records measurements taken during the discussion, and lists the direction proposed for v0.2. It is evidence and recommendation, not a product decision. The long-term goal agreed during the discussion is recorded in [Accepted decisions](../decisions.md).
+This report records the discussion that followed the [v0.2 session audit](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/research/v02-session-audit.md). It explains the root causes of the audited failures, records measurements taken during the discussion, and lists the direction proposed for v0.2. It is evidence and recommendation, not a product decision. The long-term goal agreed during the discussion is recorded in [Accepted decisions](../decisions.md).
 
 ## Method
 
@@ -42,7 +42,7 @@ Playwright's `stable` actionability check polls `requestAnimationFrame`. Playwri
 
 This matches the audit's click and scroll failures, its successful `fill` and `press Enter` on the same fixture, and the 50 `unknown_outcome` results in 56 scroll requests. The deterministic Camoufox suite passes because its windows are visible while it runs.
 
-Setting `layout.throttled_frame_rate` or `layout.frame_rate` to 60 had no effect. The compiled macOS build exposes no occlusion preference. Windows covered by other applications and windows on another Space were not tested directly; they use the same macOS occlusion state. This resolves the untested occlusion item in [the engine report](camoufox-engine.md).
+Setting `layout.throttled_frame_rate` or `layout.frame_rate` to 60 had no effect. The compiled macOS build exposes no occlusion preference. Windows covered by other applications and windows on another Space were not tested directly; they use the same macOS occlusion state. This resolves the untested occlusion item in [the engine report](https://github.com/grisetio/live-web/blob/f443773d262c758fb226b5c9b716cefdf79243d9/docs/research/camoufox-engine.md).
 
 ### Tabs reduce self-occlusion but not desktop occlusion
 
@@ -59,7 +59,7 @@ Playwright has no public API for creating a Firefox tab. Creating one through `w
 - An untyped exception around input starts recovery. The `select` incident under [issue #77](https://github.com/grisetio/live-web/issues/77) is one case. Code inspection suggests `check` on a non-checkbox takes the same path; this was not tested.
 - One automatic recovery is allowed per administrator start. After that attempt is spent, `Broker._attempt_automatic_recovery` returns without changing state, so the browser stays `running`.
 
-The journal shows this pattern after the automatic recoveries into browser generations 4, 7, and 10. Later `open`, `read`, `click`, and `tab list` requests returned `browser_crashed` for hours while the state remained `running`. Twice, an administrator stop itself failed with `browser_crashed` before a start succeeded. This is evidence for [issue #47](https://github.com/grisetio/live-web/issues/47) and [issue #61](https://github.com/grisetio/live-web/issues/61).
+The journal shows this pattern after the automatic recoveries into browser generations 4, 7, and 10. Later `open`, `read`, `click`, and `tab list` requests returned `browser_crashed` for hours while the state remained `running`. Twice, an administrator stop itself failed with `browser_crashed` before a start succeeded.
 
 The sanitized journal records both navigation errors and transport loss as `engine_transport_failure`, so it cannot say which later failures were real crashes.
 
@@ -67,7 +67,7 @@ The earlier `select` incident followed the same path. `unknown_outcome` started 
 
 ### Uncertain-outcome continuation
 
-`format_recovery` prints the `REQUEST_ID` placeholder from the registry instead of the actual request ID ([issue #55](https://github.com/grisetio/live-web/issues/55)).
+`format_recovery` prints the `REQUEST_ID` placeholder from the registry instead of the actual request ID.
 
 Substituting the ID would still give a weak continuation. When the client has received an `unknown_outcome` terminal, `request status` returns the same failed terminal. Confirming the URL and taking a fresh snapshot is the useful continuation. `request status` helps only when the client lost the connection before receiving a terminal.
 

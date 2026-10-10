@@ -1,25 +1,10 @@
 from __future__ import annotations
 
-import io
-import tempfile
 import unittest
-from pathlib import Path
 from typing import ClassVar
 
 from live_web.cli import parse_command, render_help
-from live_web.generate_reference import DEFAULT_REFERENCE
-from live_web.generate_reference import main as generate_main
-from live_web.output_bounds import (
-    DEFAULT_CONTENT_BYTES,
-    DEFAULT_LIST_ITEMS,
-    HARD_OUTPUT_BYTES,
-)
-from live_web.protocol import MAX_FRAME_BYTES
-from live_web.reference import (
-    bounded_output_recovery,
-    format_recovery,
-    render_command_reference,
-)
+from live_web.reference import bounded_output_recovery, format_recovery
 from live_web.registry import REGISTRY, Audience, CommonOption
 
 
@@ -67,6 +52,19 @@ class HelpContractTests(unittest.TestCase):
         self.assertIn("--debug", admin_list_help)
         self.assertNotIn("--debug", render_help(("logs",)))
         self.assertNotIn("--debug", render_help(("admin", "broker", "shutdown")))
+
+    def test_model_help_shows_accepted_syntax_for_debug_commands(self) -> None:
+        help_text = render_help()
+        debug_commands = [
+            command
+            for command in REGISTRY
+            if command.audience is Audience.MODEL
+            and CommonOption.DEBUG in command.accepted_common_options
+        ]
+        self.assertTrue(debug_commands)
+        for command in debug_commands:
+            with self.subTest(command=command.path):
+                self.assertIn(command.accepted_syntax(), help_text)
 
 
 class RecoveryContractTests(unittest.TestCase):
@@ -144,88 +142,6 @@ class RecoveryContractTests(unittest.TestCase):
             text.splitlines()[0],
         )
         self.assertNotIn("  live-web admin", text)
-
-
-class GeneratedReferenceContractTests(unittest.TestCase):
-    def test_model_synopses_omit_debug_while_cli_help_keeps_accepted_syntax(
-        self,
-    ) -> None:
-        help_text = render_help()
-        debug_commands = [
-            command
-            for command in REGISTRY
-            if command.audience is Audience.MODEL
-            and CommonOption.DEBUG in command.accepted_common_options
-        ]
-        self.assertTrue(debug_commands)
-        for command in debug_commands:
-            with self.subTest(command=command.path):
-                self.assertIn(command.accepted_syntax(), help_text)
-
-        reference = render_command_reference()
-        synopses = [
-            line for line in reference.splitlines() if line.startswith("`live-web ")
-        ]
-        self.assertTrue(synopses)
-        self.assertFalse(
-            [synopsis for synopsis in synopses if "--debug" in synopsis],
-            "model command synopses must not repeat the common --debug option",
-        )
-        self.assertEqual(1, reference.count("`--debug`"))
-        self.assertIn(
-            "`--debug` is accepted by every command above except "
-            "`live-web logs` and `live-web logs export`.",
-            reference,
-        )
-
-    def test_committed_reference_is_fresh(self) -> None:
-        self.assertEqual(render_command_reference(), DEFAULT_REFERENCE.read_text())
-
-    def test_reference_scopes_output_bounds_to_commands_with_full(self) -> None:
-        reference = render_command_reference()
-        self.assertIn("Commands that show `[--full]`", reference)
-        self.assertIn("16,384 UTF-8 bytes", reference)
-        self.assertIn("100 items", reference)
-        self.assertIn("16 MiB hard ceiling", reference)
-        self.assertIn("64 MiB protocol frame limit", reference)
-
-    def test_reference_has_model_commands_and_no_administrator_operations(self) -> None:
-        reference = render_command_reference()
-        self.assertIn("live-web open URL", reference)
-        self.assertIn("live-web request status REQUEST_ID", reference)
-        self.assertNotIn("live-web admin", reference)
-        self.assertNotIn("broker shutdown", reference)
-
-    def test_protocol_output_bounds_match_runtime_constants(self) -> None:
-        protocol = (DEFAULT_REFERENCE.parents[1] / "protocol.md").read_text()
-        self.assertIn(
-            f"Content defaults to {DEFAULT_CONTENT_BYTES:,} UTF-8 bytes.", protocol
-        )
-        self.assertIn(
-            f"return at most {DEFAULT_LIST_ITEMS} complete items by default", protocol
-        )
-        self.assertIn(f"capped at {HARD_OUTPUT_BYTES // (1024 * 1024)} MiB", protocol)
-        self.assertIn(
-            f"complete encoded terminal result exceeds "
-            f"{MAX_FRAME_BYTES // (1024 * 1024)} MiB",
-            protocol,
-        )
-
-    def test_browser_free_check_fails_for_stale_artifact(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "command-reference.md"
-            path.write_text("stale\n")
-            stderr = io.StringIO()
-            status = generate_main(["--check", str(path)], stderr=stderr)
-        self.assertEqual(1, status)
-        self.assertIn("stale generated command reference", stderr.getvalue())
-
-    def test_generator_writes_an_artifact_that_passes_freshness_check(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "nested" / "command-reference.md"
-            self.assertEqual(0, generate_main(["--write", str(path)]))
-            self.assertEqual(0, generate_main(["--check", str(path)]))
-            self.assertEqual(render_command_reference(), path.read_text())
 
 
 if __name__ == "__main__":

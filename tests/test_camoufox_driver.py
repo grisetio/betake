@@ -590,7 +590,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         ):
             camoufox_driver.verify_pinned_distributions()
 
-    def test_project_extra_and_readme_match_the_driver_pins(self) -> None:
+    def test_project_extra_matches_the_driver_pins(self) -> None:
         repository = Path(__file__).parents[1]
         project = tomllib.loads((repository / "pyproject.toml").read_text())
         self.assertEqual(
@@ -600,13 +600,6 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             },
             set(project["project"]["optional-dependencies"]["camoufox"]),
         )
-        readme = (repository / "README.md").read_text(encoding="utf-8")
-        for pin in (
-            f"camoufox=={PINNED_CAMOUFOX_VERSION}",
-            f"playwright=={PINNED_PLAYWRIGHT_VERSION}",
-            PINNED_BROWSER_BUILD,
-        ):
-            self.assertIn(pin, readme)
 
     async def test_missing_identity_fails_closed_without_launching(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

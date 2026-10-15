@@ -627,6 +627,7 @@ class HttpsLoginFixture:
 
 class CamoufoxLiveHarness:
     admin_credential = ADMIN_CREDENTIAL
+    disable_addons = False
     ignore_https_errors = False
 
     def setUp(self) -> None:
@@ -703,6 +704,7 @@ class CamoufoxLiveHarness:
                 identity_path=self.profile_dir / "identity.json",
                 profile_authority_path=self.root / "profile-authority.json",
                 ignore_https_errors=self.ignore_https_errors,
+                disable_addons=self.disable_addons,
             )
         )
         return Broker(

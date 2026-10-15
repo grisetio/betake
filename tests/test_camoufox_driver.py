@@ -366,6 +366,61 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])
         self.assertIs(True, captured["closed"])
 
+    async def test_official_transport_excludes_all_addons_when_disabled(self) -> None:
+        option_call: dict[str, object] = {}
+        context = FakeContext()
+
+        class StubAsyncCamoufox:
+            def __init__(self, **kwargs: object) -> None:
+                self.options = kwargs
+
+            async def __aenter__(self) -> FakeContext:
+                return context
+
+            async def __aexit__(self, *args: object) -> None:
+                pass
+
+        def stub_launch_options(**kwargs: object) -> dict[str, object]:
+            option_call.update(kwargs)
+            return dict(kwargs)
+
+        class StubDefaultAddons(Enum):
+            UBO = "ubo"
+
+        package = types.ModuleType("camoufox")
+        async_api = types.ModuleType("camoufox.async_api")
+        utils = types.ModuleType("camoufox.utils")
+        async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
+        utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
+        package.DefaultAddons = StubDefaultAddons  # type: ignore[attr-defined]
+        package.async_api = async_api  # type: ignore[attr-defined]
+        package.utils = utils  # type: ignore[attr-defined]
+        launch = CamoufoxLaunch(
+            executable_path="/runtime/camoufox",
+            user_data_dir=Path("/runtime/profile"),
+            identity=VALID_IDENTITY,
+            addon_path=Path("/nix/store/ubo"),
+            disable_addons=True,
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "camoufox": package,
+                    "camoufox.async_api": async_api,
+                    "camoufox.utils": utils,
+                },
+            ),
+            install_browserforge_stub(),
+            mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
+        ):
+            transport = camoufox_driver.AsyncCamoufoxTransport()
+            launched = await transport.launch(launch)
+            await transport.shutdown(launched)
+
+        self.assertEqual([], option_call["addons"])
+        self.assertEqual([StubDefaultAddons.UBO], option_call["exclude_addons"])
+
     async def test_official_transport_remaps_macos_executable_for_launch_options(
         self,
     ) -> None:
@@ -470,6 +525,24 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(transport.launches))
             self.assertEqual(152, transport.launches[0].firefox_version)
             self.assertEqual(addon_path, transport.launches[0].addon_path)
+
+    async def test_start_carries_addon_disable_setting_to_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            addon_path = root / "ubo"
+            transport = FakeTransport()
+            config = dataclasses.replace(
+                self.config(root),
+                addon_path=addon_path,
+                disable_addons=True,
+            )
+            driver = CamoufoxDriver(config, transport=transport)
+
+            await driver.start()
+
+            self.assertEqual(1, len(transport.launches))
+            self.assertEqual(addon_path, transport.launches[0].addon_path)
+            self.assertIs(True, transport.launches[0].disable_addons)
 
     async def test_start_rejects_a_browser_build_outside_the_pin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

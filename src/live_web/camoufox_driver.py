@@ -102,6 +102,7 @@ class CamoufoxDriverConfig:
     addon_path: Path | None = None
     browser_build: str = PINNED_BROWSER_BUILD
     ignore_https_errors: bool = False
+    disable_addons: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,7 @@ class CamoufoxLaunch:
     firefox_version: int | None = None
     addon_path: Path | None = None
     ignore_https_errors: bool = False
+    disable_addons: bool = False
 
 
 class CamoufoxElement(Protocol):
@@ -254,11 +256,11 @@ class AsyncCamoufoxTransport:
             )
         launch_options_fn = cast("Callable[..., dict[str, object]]", launch_options)
         addon_options: dict[str, object] = {}
-        if launch.addon_path is not None:
+        if launch.disable_addons or launch.addon_path is not None:
             from camoufox import DefaultAddons
 
             addon_options = {
-                "addons": [str(launch.addon_path)],
+                "addons": ([] if launch.disable_addons else [str(launch.addon_path)]),
                 "exclude_addons": [DefaultAddons.UBO],
             }
         options = await asyncio.to_thread(
@@ -1692,6 +1694,7 @@ class CamoufoxDriver:
             firefox_version=firefox_version,
             addon_path=self._config.addon_path,
             ignore_https_errors=self._config.ignore_https_errors,
+            disable_addons=self._config.disable_addons,
         )
         try:
             context = await self._transport.launch(launch)

@@ -21,6 +21,7 @@ from live_web.installation import (
     InstallationPaths,
     _serve_broker,
     create_production_broker,
+    setup_installation,
 )
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
@@ -65,6 +66,95 @@ class InstallationCliTests(unittest.TestCase):
             "LIVE_WEB_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
             "LIVE_WEB_CREDENTIAL_PATH": str(root / "secrets" / "admin.credential"),
         }
+
+    def test_from_environment_parses_addon_disable_setting(self) -> None:
+        for value, expected in ((None, False), ("0", False), ("1", True)):
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/live-web-installation"))
+                if value is not None:
+                    environment["LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"] = value
+                with mock.patch.dict(os.environ, environment, clear=True):
+                    self.assertIs(
+                        expected,
+                        InstallationPaths.from_environment().disable_addons,
+                    )
+
+        for value in ("", "true", "2"):
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/live-web-installation"))
+                environment["LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"] = value
+                with (
+                    mock.patch.dict(os.environ, environment, clear=True),
+                    self.assertRaisesRegex(
+                        RuntimeError,
+                        "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS must be unset, '0', or '1'",
+                    ),
+                ):
+                    InstallationPaths.from_environment()
+
+    def test_setup_does_not_require_addon_when_addons_are_disabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = InstallationPaths(
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=root / "browser",
+                credential_path=root / "secrets" / "admin.credential",
+                addon_path=root / "missing-ubo",
+                disable_addons=True,
+            )
+
+            with (
+                mock.patch("live_web.installation.prepare_browser_artifacts"),
+                mock.patch(
+                    "live_web.camoufox_driver._generate_identity",
+                    return_value=VALID_IDENTITY,
+                ),
+            ):
+                result = setup_installation(paths)
+
+            self.assertFalse(paths.addon_path.exists())
+            self.assertEqual(str(paths.addon_path), result["addon_path"])
+
+    def test_production_broker_carries_addon_opt_out_to_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = InstallationPaths(
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=make_browser_dir(root),
+                credential_path=root / "secrets" / "admin.credential",
+                addon_path=root / "missing-ubo",
+                disable_addons=True,
+            )
+            with mock.patch(
+                "live_web.camoufox_driver._generate_identity",
+                return_value=VALID_IDENTITY,
+            ):
+                setup_installation(paths)
+
+            transport = FakeTransport()
+            broker = create_production_broker(
+                root / "broker.sock",
+                paths,
+                transport=cast("CamoufoxTransport", transport),
+            )
+            with RunningBroker(broker, start_browser=False):
+                started = run_cli(
+                    root,
+                    ("admin", "browser", "start", "--json"),
+                    credential_path=paths.credential_path,
+                )
+                stopped = run_cli(
+                    root,
+                    ("admin", "browser", "stop", "--json"),
+                    credential_path=paths.credential_path,
+                )
+
+            self.assertEqual(0, started.returncode, started.stdout + started.stderr)
+            self.assertEqual(0, stopped.returncode, stopped.stdout + stopped.stderr)
+            self.assertEqual(1, len(transport.launches))
+            self.assertIs(True, transport.launches[0].disable_addons)
 
     def test_setup_resumes_after_artifact_preparation_is_interrupted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

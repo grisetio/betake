@@ -424,5 +424,52 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.stop_browser(admin_path)
 
 
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
+)
+class CamoufoxDisabledAddonsTests(CamoufoxLiveHarness, unittest.TestCase):
+    disable_addons = True
+
+    def test_disabled_addons_allow_repeated_local_navigation_and_tab_closure(
+        self,
+    ) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            workspace_path = self.create_workspace(admin_path)
+            tab_id = str(self.workspace_result(workspace_path, "tab", "new")["tab_id"])
+
+            for url, expected_text in (
+                (self.pages.index_url, "index"),
+                (self.pages.next_url, "next"),
+                (self.pages.index_url, "index"),
+            ):
+                self.workspace_result(workspace_path, "open", url)
+                self.assertEqual(
+                    {"url": url}, self.workspace_result(workspace_path, "get", "url")
+                )
+                self.assertIn(
+                    expected_text,
+                    str(self.workspace_result(workspace_path, "read")["content"]),
+                )
+
+            self.workspace_result(workspace_path, "tab", "close", tab_id)
+            tabs = self.workspace_result(workspace_path, "tab", "list")["tabs"]
+            self.assertIsInstance(tabs, list)
+            self.assertEqual(1, len(tabs))
+            current = cast("list[dict[str, object]]", tabs)[0]
+            self.assertTrue(current["current"])
+            self.assertEqual("about:blank", current["url"])
+            self.workspace_result(workspace_path, "open", self.pages.next_url)
+            self.assertEqual(
+                "next",
+                self.workspace_result(workspace_path, "read")["content"],
+            )
+            self.stop_browser(admin_path)
+
+
 if __name__ == "__main__":
     unittest.main()

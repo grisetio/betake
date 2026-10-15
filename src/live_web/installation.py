@@ -46,6 +46,7 @@ class InstallationPaths:
     browser_dir: Path
     credential_path: Path
     addon_path: Path | None = None
+    disable_addons: bool = False
 
     @classmethod
     def from_environment(cls) -> InstallationPaths:
@@ -53,6 +54,11 @@ class InstallationPaths:
         if missing:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
+            )
+        disable_addons_value = os.environ.get("LIVE_WEB_CAMOUFOX_DISABLE_ADDONS")
+        if disable_addons_value not in (None, "0", "1"):
+            raise RuntimeError(
+                "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS must be unset, '0', or '1'"
             )
         return cls(
             data_dir=Path(os.environ["LIVE_WEB_DATA_DIR"]),
@@ -64,6 +70,7 @@ class InstallationPaths:
                 if (value := os.environ.get("LIVE_WEB_CAMOUFOX_ADDON_PATH"))
                 else None
             ),
+            disable_addons=disable_addons_value == "1",
         )
 
     @property
@@ -161,8 +168,12 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
 
 def setup_installation(paths: InstallationPaths) -> dict[str, object]:
 
-    if paths.addon_path is not None and not (
-        paths.addon_path.is_dir() and (paths.addon_path / "manifest.json").is_file()
+    if (
+        not paths.disable_addons
+        and paths.addon_path is not None
+        and not (
+            paths.addon_path.is_dir() and (paths.addon_path / "manifest.json").is_file()
+        )
     ):
         raise ProtocolError(
             BROWSER_CRASHED,
@@ -267,6 +278,7 @@ def create_production_broker(
             identity_path=paths.identity_path,
             profile_authority_path=paths.profile_authority_path,
             addon_path=paths.addon_path,
+            disable_addons=paths.disable_addons,
         ),
         transport=transport,
     )

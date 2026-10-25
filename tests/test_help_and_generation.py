@@ -19,6 +19,10 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("live-web admin", help_text)
         self.assertNotIn("broker shutdown", help_text)
 
+    def test_model_help_announces_the_one_time_restart_warning(self) -> None:
+        self.assertIn("browser_restarted", render_help())
+        self.assertNotIn("browser_restarted", render_help(("admin",)))
+
     def test_administrator_help_is_available_only_on_explicit_topic(self) -> None:
         help_text = render_help(("admin",))
         self.assertIn("live-web admin setup", help_text)

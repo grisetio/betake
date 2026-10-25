@@ -11,6 +11,7 @@ from live_web.protocol import (
     MAX_REQUEST_ID_BYTES,
     PROTOCOL_MAJOR,
     STABLE_ERROR_CODES,
+    STABLE_WARNING_CODES,
     SUPPORTED_MINORS,
     Acceptance,
     FrameDecoder,
@@ -51,6 +52,7 @@ class ProtocolFixtureTests(unittest.TestCase):
         self.assertEqual(manifest["frame_limit_bytes"], MAX_FRAME_BYTES)
         self.assertEqual(manifest["request_id_limit_bytes"], MAX_REQUEST_ID_BYTES)
         self.assertEqual(set(manifest["stable_error_codes"]), STABLE_ERROR_CODES)
+        self.assertEqual(set(manifest["stable_warning_codes"]), STABLE_WARNING_CODES)
 
     def test_manifest_indexes_every_fixture_file(self) -> None:
         manifest = load(MANIFEST_PATH)
@@ -132,6 +134,27 @@ class ProtocolFixtureTests(unittest.TestCase):
                 seen.add(fixture["code"])
 
         self.assertEqual(seen, STABLE_ERROR_CODES)
+
+    def test_warning_code_fixtures_cover_every_stable_v1_warning(self) -> None:
+        seen: set[str] = set()
+        for path in fixture_files():
+            fixture = load(path)
+            if fixture["kind"] != "warning-code":
+                continue
+            with self.subTest(code=fixture["code"]):
+                frame = bytes.fromhex(fixture["bytes_hex"])
+                message = decode_frame(frame)
+
+                self.assertEqual(fixture["message"], message)
+                self.assertEqual(frame, encode_frame(message))
+                result = TerminalResult.parse(message)
+                self.assertEqual(
+                    [fixture["code"]], [warning["code"] for warning in result.warnings]
+                )
+                self.assertIn(fixture["code"], STABLE_WARNING_CODES)
+                seen.add(fixture["code"])
+
+        self.assertEqual(seen, STABLE_WARNING_CODES)
 
     def test_request_lifecycle_fixtures_replay_byte_for_byte(self) -> None:
         seen: set[str] = set()

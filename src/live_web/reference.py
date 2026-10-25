@@ -6,6 +6,7 @@ from .registry import (
     RECOVERY_ARGUMENTS,
     RECOVERY_RULES,
     REGISTRY,
+    WARNING_RECOVERY_RULES,
     ArgumentType,
     Audience,
     Command,
@@ -32,6 +33,10 @@ def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...
     tags = RECOVERY_RULES.get(
         (error_code, operation), RECOVERY_RULES.get((error_code, None), ())
     )
+    return _commands_for_tags(tags)
+
+
+def _commands_for_tags(tags: Iterable[str]) -> tuple[str, ...]:
     invocations: list[str] = []
     for tag in tags:
         for command in REGISTRY:
@@ -83,6 +88,15 @@ def format_recovery(error_code: str, failure: str, operation: str | None = None)
     concrete_failure = " ".join(failure.split())
     lines = [f"{error_code}: {concrete_failure}"]
     commands = _recovery_commands(error_code, operation)
+    if commands:
+        lines.append("Try:")
+        lines.extend(f"  {command}" for command in commands)
+    return "\n".join(lines) + "\n"
+
+
+def format_warning(code: str, detail: str) -> str:
+    lines = [f"{code}: {' '.join(detail.split())}"]
+    commands = _commands_for_tags(WARNING_RECOVERY_RULES.get(code, ()))
     if commands:
         lines.append("Try:")
         lines.extend(f"  {command}" for command in commands)

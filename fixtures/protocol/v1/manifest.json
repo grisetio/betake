@@ -28,6 +28,10 @@
     "unsupported_operation",
     "wait_timeout"
   ],
+  "stable_warning_codes": [
+    "browser_restarted",
+    "popup_closed_tab_limit"
+  ],
   "fixtures": [
     "v1.0/errors/browser_crashed.json",
     "v1.0/errors/browser_state_changed.json",
@@ -76,6 +80,8 @@
     "v1.0/requests/find-role-link.json",
     "v1.0/requests/invalid-arguments.json",
     "v1.0/requests/request.json",
-    "v1.0/requests/succeeded.json"
+    "v1.0/requests/succeeded.json",
+    "v1.0/warnings/browser_restarted.json",
+    "v1.0/warnings/popup_closed_tab_limit.json"
   ]
 }

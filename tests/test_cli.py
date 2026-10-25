@@ -389,6 +389,74 @@ class CliContractTests(unittest.TestCase):
                     f"{code}: {detail}\nTry:\n{continuation}", stderr.getvalue()
                 )
 
+    def test_restart_warning_prints_to_stderr_with_the_recovery_hint(self) -> None:
+        warning = {
+            "code": "browser_restarted",
+            "detail": "the browser restarted at 2026-10-25T12:00:00Z; every earlier ref is invalid",
+            "restarted_at": "2026-10-25T12:00:00Z",
+            "lost_tab_ids": ["tab-1"],
+            "tab_id": "tab-2",
+        }
+        result = ClientResult("request-1", {"url": "about:blank"}, (warning,))
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["get", "url"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual("about:blank\n", stdout.getvalue())
+        self.assertEqual(
+            f"browser_restarted: {warning['detail']}\n"
+            "Try:\n"
+            "  live-web get url\n"
+            "  live-web snapshot\n",
+            stderr.getvalue(),
+        )
+
+    def test_restart_warning_is_part_of_the_json_document(self) -> None:
+        warning = {
+            "code": "browser_restarted",
+            "detail": "the browser restarted",
+            "restarted_at": "2026-10-25T12:00:00Z",
+            "lost_tab_ids": ["tab-1"],
+            "tab_id": "tab-2",
+        }
+        result = ClientResult("request-1", {"url": "about:blank"}, (warning,))
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        status = main(
+            ["get", "url", "--json"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual("", stderr.getvalue())
+        self.assertEqual([warning], json.loads(stdout.getvalue())["warnings"])
+
+    def test_warnings_without_a_recovery_rule_print_only_their_message(self) -> None:
+        warning = {"code": "popup_closed_tab_limit", "detail": "popup tab-9 closed"}
+        result = ClientResult("request-1", {"url": "about:blank"}, (warning,))
+        stderr = io.StringIO()
+
+        main(
+            ["get", "url"],
+            dispatch=lambda _command: result,
+            stdout=io.StringIO(),
+            stderr=stderr,
+        )
+
+        self.assertEqual(
+            "popup_closed_tab_limit: popup tab-9 closed\n", stderr.getvalue()
+        )
+
     def test_find_url_rows_render_four_json_aware_columns_and_more_notice(self) -> None:
         result = ClientResult(
             "request-1",

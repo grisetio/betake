@@ -1148,6 +1148,10 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
 }
 
+WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {
+    "browser_restarted": ("confirm_url", "fresh_snapshot"),
+}
+
 
 def commands_for(audience: Audience) -> tuple[Command, ...]:
     return tuple(command for command in REGISTRY if command.audience is audience)

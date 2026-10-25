@@ -25,6 +25,7 @@ from .version import (
     negotiate,
     negotiate_handshake,
 )
+from .warning_codes import STABLE_WARNING_CODES
 
 __all__ = [
     "BROKER_PROTOCOL_RANGE",
@@ -34,6 +35,7 @@ __all__ = [
     "PROTOCOL_MAJOR",
     "PROTOCOL_VIOLATION",
     "STABLE_ERROR_CODES",
+    "STABLE_WARNING_CODES",
     "SUPPORTED_MINORS",
     "Acceptance",
     "ConnectionRole",

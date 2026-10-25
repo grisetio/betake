@@ -5,6 +5,7 @@ import unittest
 from live_web import registry
 from live_web.cli import parse_command
 from live_web.driver import ScrollDirection
+from live_web.protocol import STABLE_WARNING_CODES
 from live_web.registry import (
     REGISTRY,
     Audience,
@@ -539,6 +540,15 @@ class RegistryContractTests(unittest.TestCase):
         rule_tags = {tag for tags in registry.RECOVERY_RULES.values() for tag in tags}
         self.assertEqual(target_tags, rule_tags)
         self.assertTrue(all(tag in registry.RECOVERY_ARGUMENTS for tag in target_tags))
+
+    def test_every_warning_recovery_rule_names_a_stable_warning_and_declared_tags(
+        self,
+    ) -> None:
+        target_tags = {tag for command in REGISTRY for tag in command.recovery_tags}
+        for code, tags in registry.WARNING_RECOVERY_RULES.items():
+            with self.subTest(code=code):
+                self.assertIn(code, STABLE_WARNING_CODES)
+                self.assertTrue(set(tags) <= target_tags)
 
     def test_gate_contract_contains_only_v1_gates(self) -> None:
         self.assertEqual({Gate.BROWSER_RUNNING, Gate.HTTPS_URL}, set(Gate))

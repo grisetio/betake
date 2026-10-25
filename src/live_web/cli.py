@@ -12,7 +12,8 @@ from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .protocol import ProtocolError
-from .reference import format_recovery
+from .protocol.warning_codes import BROWSER_RESTARTED
+from .reference import format_recovery, format_warning
 from .registry import (
     COMMON_ARGUMENTS,
     REGISTRY,
@@ -230,6 +231,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
                 "",
                 "Durations use ms, s, m, or h units. Element actions accept broker refs only.",
                 "Each workspace owns at most eight tabs; overflow popups close with a warning.",
+                f"After a browser restart, the next response warns once with {BROWSER_RESTARTED}: every earlier ref and tab is invalid.",
             ]
         )
     return "\n".join(lines) + "\n"
@@ -286,7 +288,7 @@ def _warning_message(warning: Mapping[str, object]) -> str:
     detail = warning.get("detail")
     if not isinstance(code, str) or not isinstance(detail, str):
         raise RuntimeError("broker returned an invalid warning")
-    return f"{code}: {detail}\n"
+    return format_warning(code, detail)
 
 
 def _render_debug(trace: DebugTrace, err: TextIO) -> None:

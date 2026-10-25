@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
+from live_web.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
     SMOKE_ENV,
@@ -109,6 +110,71 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             self.workspace_result(workspace_path, "wait", "--text", "selected-two")
             self.assertEqual(generation, running.broker._browser_generation)
             self.stop_browser(admin_path)
+
+    def profile_browser_tree(self) -> dict[int, str]:
+        records = [
+            record for record in PsProcessTable().snapshot() if not record.defunct
+        ]
+        arguments = {
+            f" -profile {path}"
+            for path in (str(self.profile_dir), str(self.profile_dir.resolve()))
+        }
+        children: dict[int, list[ProcessRecord]] = {}
+        for record in records:
+            children.setdefault(record.parent_pid, []).append(record)
+        pending = [
+            record
+            for record in records
+            if any(
+                record.command.endswith(argument) or f"{argument} " in record.command
+                for argument in arguments
+            )
+        ]
+        tree: dict[int, str] = {}
+        while pending:
+            record = pending.pop()
+            if record.pid not in tree:
+                tree[record.pid] = record.started
+                pending.extend(children.get(record.pid, ()))
+        return tree
+
+    def alive(self, tree: dict[int, str]) -> set[int]:
+        return {
+            record.pid
+            for record in PsProcessTable().snapshot()
+            if not record.defunct and tree.get(record.pid) == record.started
+        }
+
+    def test_closing_the_broker_without_a_stop_removes_the_browser_and_frees_the_profile(
+        self,
+    ) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            tree = self.profile_browser_tree()
+            self.assertTrue(tree)
+            self.assertEqual(set(tree), self.alive(tree))
+
+        self.assertEqual(set(), self.alive(tree))
+        self.assertEqual({}, self.profile_browser_tree())
+        self.assertFalse((self.root / "profile-authority.json").exists())
+
+        workspace_path = None
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            workspace_path = self.create_workspace(admin_path)
+            self.workspace_result(workspace_path, "open", self.pages.index_url)
+            self.assertEqual(
+                {"url": self.pages.index_url},
+                self.workspace_result(workspace_path, "get", "url"),
+            )
+            second = self.profile_browser_tree()
+
+        self.assertTrue(second)
+        self.assertEqual(set(), self.alive(second))
+        self.assertEqual(set(), set(second) & set(tree))
 
 
 if __name__ == "__main__":

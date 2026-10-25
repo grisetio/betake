@@ -312,6 +312,7 @@ class SnapshotContractTests(unittest.TestCase):
                 preserved = run_cli(
                     root, ("read", "@e1", "--json"), credential_path=credential_path
                 )
+                active_refs = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual(
@@ -319,9 +320,7 @@ class SnapshotContractTests(unittest.TestCase):
         )
         self.assertEqual(0, preserved.returncode)
         self.assertEqual([], driver.recover_calls)
-        self.assertEqual(
-            {"@e1": target}, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual({"@e1": target}, active_refs)
 
     def test_transport_observation_recovers_and_invalidates_refs(self) -> None:
         target = object()
@@ -401,15 +400,14 @@ class SnapshotContractTests(unittest.TestCase):
                     ("read", "@e1", "--json"),
                     credential_path=credential_path,
                 )
+                active_refs = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
         self.assertEqual(0, remaining.returncode)
         self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
         self.assertEqual([], driver.recover_calls)
-        self.assertEqual(
-            {"@e2": second}, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual({"@e2": second}, active_refs)
 
     def test_unknown_scoped_snapshot_ref_returns_not_found(self) -> None:
         driver = FakeDriver()
@@ -608,6 +606,7 @@ class SnapshotContractTests(unittest.TestCase):
                     ("snapshot", "--full"),
                     credential_path=credential_path,
                 )
+                active_refs = dict(state.active_refs("workspace-1", "tab-1"))
 
         bounded_result = json.loads(bounded.stdout)["result"]
         self.assertEqual(0, bounded.returncode)
@@ -633,10 +632,7 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(1, oversized.returncode)
         self.assertEqual("", oversized.stdout)
         self.assertTrue(oversized.stderr.startswith("output_too_large:"))
-        self.assertIs(
-            active_target,
-            state.active_refs("workspace-1", "tab-1")["@e2"],
-        )
+        self.assertIs(active_target, active_refs["@e2"])
 
     def test_debug_frame_failure_does_not_publish_observation_refs(self) -> None:
         driver = FakeDriver()
@@ -669,11 +665,12 @@ class SnapshotContractTests(unittest.TestCase):
                 )
                 with mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 5_000):
                     failed = request(root, "debug-frame-too-large", debug=True)
+                active_ref_count = len(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual("succeeded", first["status"])
         self.assertEqual("failed", failed["status"])
         self.assertEqual("output_too_large", failed["error"]["code"])
-        self.assertEqual(1, len(observations.active_refs("workspace-1", "tab-1")))
+        self.assertEqual(1, active_ref_count)
 
 
 if __name__ == "__main__":

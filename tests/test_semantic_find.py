@@ -314,6 +314,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     ("find", "text", "Match", "--full", "--json"),
                     credential_path=credential_path,
                 )
+                full_active = set(observations.active_refs("workspace-1", "tab-1"))
 
         result = json.loads(completed.stdout)["result"]
         self.assertEqual(0, completed.returncode)
@@ -336,7 +337,7 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertNotIn("truncated", full_result)
         self.assertEqual(
             {f"@e{number}" for number in range(102, 203)},
-            set(observations.active_refs("workspace-1", "tab-1")),
+            full_active,
         )
 
     def test_targetless_match_is_omitted_without_recovery(self) -> None:

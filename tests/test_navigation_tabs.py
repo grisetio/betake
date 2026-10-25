@@ -458,6 +458,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     self.assertEqual(0, created.returncode)
                 rejected = self.run_cli(root, "tab", "new", "--json")
                 listed = self.run_cli(root, "tab", "list", "--json")
+                open_tab_count = len(driver.tabs)
 
         self.assertEqual(1, rejected.returncode)
         self.assertEqual(
@@ -467,7 +468,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
             },
             json.loads(rejected.stdout)["error"],
         )
-        self.assertEqual(8, len(driver.tabs))
+        self.assertEqual(8, open_tab_count)
         self.assertEqual(8, json.loads(listed.stdout)["result"]["count"])
 
     def test_popup_opened_during_tab_creation_warns_on_the_triggering_command(

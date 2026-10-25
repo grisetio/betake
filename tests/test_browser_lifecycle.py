@@ -240,10 +240,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="tabs-after-start-retry",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("succeeded", started["status"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_recovery_retries_a_tab_closed_before_ownership_assignment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -268,9 +269,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="tabs-after-recovery-retry",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, set(driver.tabs))
+        self.assertEqual({"tab-3"}, open_tabs)
 
     def test_administrator_start_launches_and_seeds_each_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -482,6 +484,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "page.get_url",
                     request_id="page-after-explicit-restart",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         crash_error = cast("Mapping[str, object]", crashed["error"])
         self.assertEqual("browser_crashed", crash_error["code"])
@@ -493,7 +496,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("succeeded", restarted["status"])
         self.assertEqual("succeeded", after_restart["status"])
         self.assertEqual([None], driver.recover_calls)
-        self.assertEqual([], driver.stop_calls)
+        self.assertEqual([], stop_calls_at_close)
         self.assertEqual([None, None], driver.start_calls)
 
     def test_stop_clears_browser_state_and_restart_creates_a_fresh_tab(self) -> None:
@@ -554,6 +557,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="list-after-restart",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         snapshot_result = cast("Mapping[str, object]", snapshot["result"])
         self.assertIn("[ref=e1]", cast("str", snapshot_result["content"]))
@@ -565,7 +569,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         tabs_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tabs_result["tabs"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
-        self.assertEqual([None], driver.stop_calls)
+        self.assertEqual([None], stop_calls_at_close)
         self.assertEqual([None, None], driver.start_calls)
         self.assertEqual([], driver.action_calls)
 
@@ -819,11 +823,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="second-tabs-after-seeding-retry",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         self.assertEqual("failed", failed_start["status"])
         status_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", status_result["browser_state"])
-        self.assertEqual([None], driver.stop_calls)
+        self.assertEqual([None], stop_calls_at_close)
         self.assertEqual("succeeded", retried["status"])
         first_result = cast("Mapping[str, object]", first_tabs["result"])
         first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
@@ -977,6 +982,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.status",
                     request_id="status-stop-failed",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         stopped_error = cast("Mapping[str, object]", stop_while_stopped["error"])
         self.assertEqual("not_running", stopped_error["code"])
@@ -995,7 +1001,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         )
         self.assertEqual("failed", failed_stop_status_result["browser_state"])
         self.assertEqual([None, None, None], driver.start_calls)
-        self.assertEqual([None, None, None], driver.stop_calls)
+        self.assertEqual([None, None, None], stop_calls_at_close)
 
     def test_starting_is_observable_and_conflicting_transitions_do_not_overlap(
         self,
@@ -1039,6 +1045,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     )
                     start_gate.release()
                     started = receive_message(blocked_start)
+                stop_calls_at_close = list(driver.stop_calls)
 
         status_result = cast("Mapping[str, object]", status["result"])
         self.assertEqual("starting", status_result["browser_state"])
@@ -1047,7 +1054,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             self.assertEqual("browser_state_changed", error["code"])
         self.assertEqual("succeeded", started["status"])
         self.assertEqual([None], driver.start_calls)
-        self.assertEqual([], driver.stop_calls)
+        self.assertEqual([], stop_calls_at_close)
 
     def test_stop_in_progress_rejects_other_lifecycle_requests(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1166,6 +1173,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.status",
                     request_id="status-recovery-failed",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         status_result = cast("Mapping[str, object]", status["result"])
         self.assertEqual("recovering", status_result["browser_state"])
@@ -1182,7 +1190,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         failed_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", failed_result["browser_state"])
         self.assertEqual([None, None], driver.recover_calls)
-        self.assertEqual([], driver.stop_calls)
+        self.assertEqual([], stop_calls_at_close)
 
     def test_external_page_close_during_starting_replaces_the_closed_tab(self) -> None:
         second_credential = "browser-lifecycle-second-workspace"
@@ -1223,6 +1231,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="second-tabs-after-start-close",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("succeeded", started["status"])
         self.assertEqual(
@@ -1231,7 +1240,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual(
             ["tab-2"], [tab["tab_id"] for tab in second_tabs["result"]["tabs"]]
         )
-        self.assertEqual({"tab-2", "tab-3"}, set(driver.tabs))
+        self.assertEqual({"tab-2", "tab-3"}, open_tabs)
 
     def test_timed_out_owned_creation_preserves_timeout_behavior(self) -> None:
         driver = FakeDriver()
@@ -1268,10 +1277,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         request_tasks_done(), running.loop
                     ).result(2)
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("failed", timed_out["status"])
         self.assertEqual("unknown_outcome", timed_out["error"]["code"])
-        self.assertEqual({"tab-1"}, set(driver.tabs))
+        self.assertEqual({"tab-1"}, open_tabs)
 
     def test_timed_out_workspace_disposition_reconciles_after_physical_close(
         self,
@@ -1361,12 +1371,14 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.status",
                     request_id="status-after-timed-out-stop",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("failed", stopped["status"])
         self.assertEqual("unknown_outcome", stopped["error"]["code"])
         self.assertEqual("failed", status["result"]["browser_state"])
-        self.assertEqual([], driver.stop_calls)
-        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual([], stop_calls_at_close)
+        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_cancelled_broker_close_drains_external_replacement_without_stopping_browser(
         self,
@@ -1460,10 +1472,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="tabs-after-recovery-close-failure",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("running", status["result"]["browser_state"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_requested_close_timeout_reconciles_after_physical_close(self) -> None:
         driver = _GatedCloseDriver()
@@ -1495,11 +1508,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.tab.list",
                     request_id="tabs-after-requested-close-timeout",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("failed", closed["status"])
         self.assertEqual("unknown_outcome", closed["error"]["code"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_external_page_close_during_recovery_replaces_the_closed_tab(self) -> None:
         second_credential = "browser-lifecycle-second-workspace"
@@ -1544,6 +1558,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="second-tabs-after-recovery-close",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual(
             ["tab-5"], [tab["tab_id"] for tab in first_tabs["result"]["tabs"]]
@@ -1551,7 +1566,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual(
             ["tab-4"], [tab["tab_id"] for tab in second_tabs["result"]["tabs"]]
         )
-        self.assertEqual({"tab-4", "tab-5"}, set(driver.tabs))
+        self.assertEqual({"tab-4", "tab-5"}, open_tabs)
 
     def test_broker_requested_close_does_not_duplicate_ref_invalidation(self) -> None:
         driver = _CloseEventDriver()
@@ -1588,9 +1603,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="requested-close",
                     arguments={"tab_id": "tab-1"},
                 )
+                generation = observations.generation("workspace-1", "tab-1")
 
         self.assertEqual("succeeded", closed["status"])
-        self.assertEqual(1, observations.generation("workspace-1", "tab-1"))
+        self.assertEqual(1, generation)
 
     def test_external_page_close_and_resolve_create_one_replacement(self) -> None:
         driver = FakeDriver()
@@ -1657,10 +1673,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     listing.settimeout(2)
                     replacement_gate.release()
                     listed = receive_message(listing)
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("succeeded", listed["status"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in listed["result"]["tabs"]])
-        self.assertEqual({"tab-2"}, set(driver.tabs))
+        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_stop_waits_for_external_replacement_before_resetting_tabs(self) -> None:
         driver = FakeDriver()
@@ -1704,11 +1721,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="tabs-after-stop-close-race",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual("succeeded", stopped["status"])
         self.assertEqual("succeeded", started["status"])
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, set(driver.tabs))
+        self.assertEqual({"tab-3"}, open_tabs)
 
     def test_recovery_waits_for_external_replacement_before_resetting_tabs(
         self,
@@ -1743,10 +1761,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id="tabs-after-recovery-close-race",
                 )
+                open_tabs = set(driver.tabs)
 
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, set(driver.tabs))
+        self.assertEqual({"tab-3"}, open_tabs)
 
     def test_stop_surfaces_external_replacement_failure(self) -> None:
         driver = FakeDriver()
@@ -1777,11 +1796,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.status",
                     request_id="status-after-stop-replacement-failure",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
 
         self.assertEqual("failed", stopped["status"])
         self.assertEqual("unknown_outcome", stopped["error"]["code"])
         self.assertEqual("failed", status["result"]["browser_state"])
-        self.assertEqual([None], driver.stop_calls)
+        self.assertEqual([None], stop_calls_at_close)
 
     def test_external_replacement_failure_is_scoped_to_the_owning_workspace(
         self,

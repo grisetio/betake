@@ -257,7 +257,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 tabs_before = run_cli(
                     root, ("tab", "list", "--json"), credential_path=credential_path
                 )
-                active_before = observations.active_refs("workspace-1", "tab-1")
+                active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 completed = run_cli(
                     root,
                     (
@@ -273,6 +273,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 tabs_after = run_cli(
                     root, ("tab", "list", "--json"), credential_path=credential_path
                 )
+                active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual(1, completed.returncode)
@@ -282,9 +283,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
             json.loads(tabs_before.stdout)["result"],
             json.loads(tabs_after.stdout)["result"],
         )
-        self.assertEqual(
-            active_before, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual(active_before, active_after)
         self.assertEqual([], driver.activated_tabs)
         self.assertEqual([], driver.closed_tabs)
 
@@ -457,7 +456,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = observations.active_refs("workspace-1", "tab-1")
+                active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 terminal = self.wire_request(
                     root,
                     "page.get_attribute",
@@ -470,6 +469,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                     {"ref": "@e2", "name": "data-missing"},
                     request_id="missing-hidden-attribute",
                 )
+                active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual("result", terminal["type"])
@@ -482,9 +482,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         self.assertIsInstance(hidden_error, dict)
         assert isinstance(hidden_error, dict)
         self.assertEqual("sensitive_input", hidden_error["code"])
-        self.assertEqual(
-            active_before, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual(active_before, active_after)
 
     def test_wrong_driver_inspection_payload_returns_a_typed_terminal_error(
         self,
@@ -567,7 +565,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = observations.active_refs("workspace-1", "tab-1")
+                active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 results = [
                     run_cli(
                         root,
@@ -581,6 +579,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                         ("get", "value", "@e2"),
                     )
                 ]
+                active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         for completed in results:
@@ -591,9 +590,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 self.assertEqual("sensitive_input", output["error"]["code"])
                 self.assertNotIn("hidden-secret", completed.stdout)
                 self.assertNotIn("password-secret", completed.stdout)
-        self.assertEqual(
-            active_before, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual(active_before, active_after)
         self.assertEqual([], driver.activated_tabs)
         self.assertEqual([], driver.closed_tabs)
 
@@ -624,7 +621,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 observed = run_cli(
                     root, ("snapshot", "--json"), credential_path=credential_path
                 )
-                active_before = observations.active_refs("workspace-1", "tab-1")
+                active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 visible = run_cli(
                     root, ("wait", "@e1", "--json"), credential_path=credential_path
                 )
@@ -634,13 +631,12 @@ class WaitAndInspectContractTests(unittest.TestCase):
                     ("wait", "@e1", "--state", "hidden", "--json"),
                     credential_path=credential_path,
                 )
+                active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual(0, visible.returncode)
         self.assertEqual(0, hidden.returncode)
-        self.assertEqual(
-            active_before, observations.active_refs("workspace-1", "tab-1")
-        )
+        self.assertEqual(active_before, active_after)
         self.assertEqual(
             [
                 ("tab-1", target, ElementWaitState.VISIBLE, 30_000),

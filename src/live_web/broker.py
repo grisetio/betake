@@ -1155,6 +1155,10 @@ class Broker:
             )
             cancelled = cancelled or was_cancelled
             self._journal_failure_task = None
+        stop_error, was_cancelled = await self._await_cleanup(
+            self._stop_browser_for_close()
+        )
+        cancelled = cancelled or was_cancelled
         journal = self._journal
         self._journal = None
         if journal is not None:
@@ -1180,8 +1184,19 @@ class Broker:
         self._capture_store = None
         if cancelled:
             raise asyncio.CancelledError
+        if stop_error is not None:
+            raise stop_error
         if page_close_error is not None:
             raise page_close_error
+
+    async def _stop_browser_for_close(self) -> Exception | None:
+        if self._browser_state not in {BrowserState.RUNNING, BrowserState.FAILED}:
+            return None
+        try:
+            await self._stop_browser(None)
+        except Exception as error:  # noqa: BLE001
+            return error
+        return None
 
     def _capture_event(
         self, operation: str, phase: CapturePhase, artifact_id: str | None = None

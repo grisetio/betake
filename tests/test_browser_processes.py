@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -18,11 +19,16 @@ from tests.browser_process_fakes import (
     BROWSER_TREE,
     BYSTANDERS,
     FAST,
+    LEFTOVER_TREE,
     OWNER,
+    PINNED_EXECUTABLE,
+    PROFILE,
     FakeProcessTable,
     browser_command,
     browser_tree,
     fake_processes,
+    leftover_command,
+    leftover_records,
     record,
 )
 
@@ -239,6 +245,232 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({301, 302}, {pid for pid, _ in table.sent})
 
 
+def leftover_table(*extra: object) -> FakeProcessTable:
+    table = browser_tree()
+    for item in leftover_records():
+        table.records[item.pid] = item
+    for item in extra:
+        table.records[item.pid] = item  # type: ignore[attr-defined]
+    return table
+
+
+class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
+    async def reap(
+        self,
+        table: FakeProcessTable,
+        *,
+        lock_held: bool = True,
+        profile: Path = PROFILE,
+        executable: str = PINNED_EXECUTABLE,
+    ) -> tuple[bool, BrowserProcesses]:
+        processes = fake_processes(table, profile)
+        cleared = await asyncio.wait_for(
+            processes.reap_leftovers(executable, profile_lock_held=lock_held), 5
+        )
+        return cleared, processes
+
+    async def test_an_orphaned_pinned_browser_on_this_profile_is_terminated(
+        self,
+    ) -> None:
+        table = leftover_table()
+
+        cleared, processes = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual(
+            {(pid, signal.SIGTERM) for pid in LEFTOVER_TREE}, set(table.sent)
+        )
+        for pid in LEFTOVER_TREE:
+            self.assertNotIn(pid, table.records)
+        for pid in (*BROWSER_TREE, *BYSTANDERS):
+            self.assertIn(pid, table.records)
+        self.assertFalse(processes.tracking)
+
+    async def test_a_leftover_that_ignores_terminate_is_killed(self) -> None:
+        table = leftover_table()
+        table.immune = {(400, signal.SIGTERM)}
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertIn((400, signal.SIGKILL), table.sent)
+        self.assertNotIn((401, signal.SIGKILL), table.sent)
+        self.assertNotIn(400, table.records)
+
+    async def test_a_leftover_that_survives_kill_fails_the_reap_and_is_not_tracked(
+        self,
+    ) -> None:
+        table = leftover_table()
+        table.immune = {(400, signal.SIGTERM), (400, signal.SIGKILL)}
+
+        cleared, processes = await self.reap(table)
+
+        self.assertFalse(cleared)
+        self.assertIn(400, table.records)
+        self.assertFalse(processes.tracking)
+
+    async def test_orphaned_helpers_of_a_dead_leftover_root_are_terminated(
+        self,
+    ) -> None:
+        table = leftover_table()
+        table.exits_after_snapshots[400] = 2
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual({401, 402}, {pid for pid, _ in table.sent} - {400})
+        self.assertNotIn(401, table.records)
+
+    async def test_nothing_is_signalled_without_the_profile_lock(self) -> None:
+        table = leftover_table()
+
+        cleared, _ = await self.reap(table, lock_held=False)
+
+        self.assertFalse(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_a_leftover_with_a_live_non_lock_holding_parent_is_not_signalled(
+        self,
+    ) -> None:
+        table = browser_tree()
+        table.records[700] = record(700, 1, "/bin/zsh")
+        for item in leftover_records(parent_pid=700):
+            table.records[item.pid] = item
+        for item in leftover_records(base=500):
+            table.records[item.pid] = item
+
+        cleared, _ = await self.reap(table)
+
+        self.assertFalse(cleared)
+        self.assertEqual([], table.sent)
+        for pid in (*LEFTOVER_TREE, 500, 501, 502):
+            self.assertIn(pid, table.records)
+
+    async def test_a_same_profile_process_with_another_executable_is_not_signalled(
+        self,
+    ) -> None:
+        table = leftover_table()
+        for pid in LEFTOVER_TREE:
+            table.records.pop(pid)
+        for item in leftover_records(executable="/other/firefox"):
+            table.records[item.pid] = item
+        table.records[420] = record(
+            420, 1, f"{PINNED_EXECUTABLE}-evil -profile {PROFILE}"
+        )
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual([], table.sent)
+        self.assertIn(400, table.records)
+        self.assertIn(420, table.records)
+
+    async def test_profiles_that_only_share_a_prefix_are_not_signalled(self) -> None:
+        table = browser_tree()
+        for profile in (Path("/profiles/live-web-2"), Path("/profiles/live-web/sub")):
+            base = 400 + 10 * len(table.records)
+            for item in leftover_records(profile, base=base):
+                table.records[item.pid] = item
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_the_profile_must_be_the_argument_not_a_substring_of_another(
+        self,
+    ) -> None:
+        table = browser_tree()
+        table.records[400] = record(
+            400, 1, f"{PINNED_EXECUTABLE} --note -profile={PROFILE} {PROFILE}/x"
+        )
+        table.records[401] = record(
+            401, 1, f"{PINNED_EXECUTABLE} -no-remote {PROFILE} -profile /elsewhere"
+        )
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_the_owners_own_browser_tree_is_left_to_the_normal_teardown(
+        self,
+    ) -> None:
+        table = browser_tree()
+        table.records[450] = record(450, OWNER, leftover_command())
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual([], table.sent)
+        self.assertIn(450, table.records)
+
+    async def test_an_unavailable_process_table_signals_nothing_and_fails(self) -> None:
+        table = leftover_table()
+        table.failing = True
+
+        cleared, _ = await self.reap(table)
+
+        self.assertFalse(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_an_unbounded_ancestry_is_uncertain_and_signals_nothing(self) -> None:
+        table = browser_tree()
+        for depth in range(100):
+            table.records[1000 + depth] = record(1000 + depth, 1001 + depth, "wrapper")
+        table.records[1100] = record(1100, 1099, "wrapper")
+        table.records[400] = record(400, 1000, leftover_command())
+
+        cleared, _ = await self.reap(table)
+
+        self.assertFalse(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_a_profile_path_with_whitespace_is_ambiguous_and_signals_nothing(
+        self,
+    ) -> None:
+        profile = Path("/profiles/live web")
+        table = browser_tree()
+        for item in leftover_records(profile):
+            table.records[item.pid] = item
+
+        cleared, _ = await self.reap(table, profile=profile)
+
+        self.assertFalse(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_a_clean_profile_clears_without_signals(self) -> None:
+        table = browser_tree()
+
+        cleared, _ = await self.reap(table)
+
+        self.assertTrue(cleared)
+        self.assertEqual([], table.sent)
+
+    async def test_a_pid_reused_after_the_first_survey_is_not_signalled(
+        self,
+    ) -> None:
+        table = leftover_table()
+        processes = fake_processes(table)
+        original = table.snapshot
+        swapped = False
+
+        def snapshot():
+            nonlocal swapped
+            records = original()
+            if table.snapshots == 1 and not swapped:
+                swapped = True
+                table.records[401] = record(401, 1, "unrelated", started="t9")
+            return records
+
+        table.snapshot = snapshot  # type: ignore[method-assign]
+
+        await processes.reap_leftovers(PINNED_EXECUTABLE, profile_lock_held=True)
+
+        self.assertNotIn((401, signal.SIGTERM), table.sent)
+        self.assertIn(401, table.records)
+
+
 class RealProcessTests(unittest.IsolatedAsyncioTestCase):
     def spawn(self, profile: Path, program: str) -> subprocess.Popen[bytes]:
         process = subprocess.Popen(
@@ -293,6 +525,159 @@ class RealProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first.started, second.started)
         self.assertEqual(os.getppid(), first.parent_pid)
         self.assertFalse(first.defunct)
+
+
+ORPHAN_LAUNCHER = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen(\n"
+    "    [sys.argv[1], '-c', sys.argv[2], '-profile', sys.argv[3]],\n"
+    "    stdin=subprocess.DEVNULL,\n"
+    "    stdout=subprocess.PIPE,\n"
+    "    stderr=subprocess.DEVNULL,\n"
+    "    start_new_session=True,\n"
+    ")\n"
+    "assert child.stdout.readline() == b'ready\\n'\n"
+    "print(child.pid, flush=True)\n"
+)
+SLEEPER = "import time; print('ready', flush=True); time.sleep(60)"
+
+
+class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.pinned = self.link("camoufox")
+        self.other = self.link("other-browser")
+        self.profile = self.root / "profile"
+        self.pids: list[int] = []
+        self.addCleanup(self.kill_all)
+
+    def link(self, name: str) -> Path:
+        path = self.root / name
+        path.symlink_to(sys.executable)
+        return path
+
+    def kill_all(self) -> None:
+        for pid in self.pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def alive(self, pid: int) -> bool:
+        return any(
+            item.pid == pid and not item.defunct for item in PsProcessTable().snapshot()
+        )
+
+    def spawn_orphan(self, executable: Path, profile: Path) -> int:
+        launcher = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                ORPHAN_LAUNCHER,
+                str(executable),
+                SLEEPER,
+                str(profile),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        pid = int(launcher.stdout.strip())
+        self.pids.append(pid)
+        deadline = time.monotonic() + 5
+        while (
+            next(
+                item.parent_pid
+                for item in PsProcessTable().snapshot()
+                if item.pid == pid
+            )
+            != 1
+        ):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        return pid
+
+    def spawn_child_of_a_live_parent(self, executable: Path, profile: Path) -> int:
+        parent = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                ORPHAN_LAUNCHER + "import time; time.sleep(60)",
+                str(executable),
+                SLEEPER,
+                str(profile),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert parent.stdout is not None
+        self.addCleanup(parent.stdout.close)
+        self.addCleanup(parent.wait)
+        self.addCleanup(parent.kill)
+        pid = int(parent.stdout.readline())
+        self.pids.append(pid)
+        return pid
+
+    async def test_reaps_a_real_orphaned_pinned_browser_and_nothing_else(self) -> None:
+        leftover = self.spawn_orphan(self.pinned, self.profile)
+        other_profile = self.spawn_orphan(self.pinned, self.root / "other-profile")
+        other_executable = self.spawn_orphan(self.other, self.profile)
+        prefix_profile = self.spawn_orphan(self.pinned, self.root / "profile-2")
+        processes = BrowserProcesses(self.profile, policy=FAST)
+
+        cleared = await asyncio.wait_for(
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+        )
+
+        self.assertTrue(cleared)
+        self.assertFalse(self.alive(leftover))
+        for survivor in (other_profile, other_executable, prefix_profile):
+            self.assertTrue(self.alive(survivor))
+
+    async def test_reaps_a_real_leftover_that_ignores_terminate(self) -> None:
+        stubborn = (
+            "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print('ready', flush=True); time.sleep(60)"
+        )
+        launcher = ORPHAN_LAUNCHER.replace("sys.argv[2]", repr(stubborn))
+        started = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                launcher,
+                str(self.pinned),
+                "unused",
+                str(self.profile),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        leftover = int(started.stdout.strip())
+        self.pids.append(leftover)
+        processes = BrowserProcesses(self.profile, policy=FAST)
+
+        cleared = await asyncio.wait_for(
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+        )
+
+        self.assertTrue(cleared)
+        self.assertFalse(self.alive(leftover))
+
+    async def test_signals_nothing_for_a_real_browser_under_a_live_parent(self) -> None:
+        child = self.spawn_child_of_a_live_parent(self.pinned, self.profile)
+        processes = BrowserProcesses(self.profile, policy=FAST, owner_pid=lambda: 2**22)
+
+        cleared = await asyncio.wait_for(
+            processes.reap_leftovers(str(self.pinned), profile_lock_held=True), 10
+        )
+
+        self.assertFalse(cleared)
+        self.assertTrue(self.alive(child))
 
 
 class ShutdownPolicyTests(unittest.TestCase):

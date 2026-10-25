@@ -120,8 +120,9 @@ class BrowserProcesses:
         owner_pid: Callable[[], int] = os.getpid,
     ) -> None:
         profile = Path(profile_dir)
+        self._profile_paths = frozenset((str(profile), str(profile.resolve())))
         self._profile_arguments = frozenset(
-            f" -profile {path}" for path in (str(profile), str(profile.resolve()))
+            f" -profile {path}" for path in self._profile_paths
         )
         self._table: ProcessTable = table if table is not None else PsProcessTable()
         self._policy = policy if policy is not None else ShutdownPolicy()
@@ -162,6 +163,142 @@ class BrowserProcesses:
         if exited:
             self._members.clear()
         return CloseOutcome(exited, shutdown_error)
+
+    async def reap_leftovers(self, executable: str, *, profile_lock_held: bool) -> bool:
+        try:
+            records = await asyncio.to_thread(self._table.snapshot)
+        except ProcessTableError:
+            return False
+        live = {record.pid: record for record in records if not record.defunct}
+        owner = self._owner_pid()
+        executables = frozenset((executable, os.path.realpath(executable)))
+        ambiguous = self._paths_are_ambiguous(executables)
+        mentions = [
+            record for record in live.values() if self._launches_profile(record)
+        ]
+        roots: list[ProcessRecord] = []
+        for record in mentions:
+            descends_from_owner = self._descends_from(record, live, owner)
+            if descends_from_owner is None:
+                return False
+            if descends_from_owner:
+                continue
+            if ambiguous:
+                return False
+            if not self._is_pinned_browser(record, executables):
+                continue
+            if not self._names_profile_exactly(record):
+                continue
+            if not self._is_orphan(record, live):
+                return False
+            roots.append(record)
+        if not roots:
+            return True
+        if not profile_lock_held:
+            return False
+        known = {record.pid: record.started for record in roots}
+        self._grow_tree(live, known)
+        return await self._terminate_leftovers(known)
+
+    async def _terminate_leftovers(self, known: dict[int, str]) -> bool:
+        stages = (
+            (signal.SIGTERM, self._policy.terminate_timeout),
+            (signal.SIGKILL, self._policy.kill_timeout),
+        )
+        for signal_number, timeout in stages:
+            try:
+                tree = await self._leftover_tree(known)
+            except ProcessTableError:
+                return False
+            if not tree:
+                return True
+            for record in tree:
+                try:
+                    self._table.send(record.pid, signal_number)
+                except OSError:
+                    continue
+            if await self._leftovers_exited(known, timeout):
+                return True
+        return False
+
+    async def _leftovers_exited(self, known: dict[int, str], timeout: float) -> bool:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            try:
+                if not await self._leftover_tree(known):
+                    return True
+            except ProcessTableError:
+                pass
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return False
+            await asyncio.sleep(min(self._policy.poll_interval, remaining))
+
+    async def _leftover_tree(self, known: dict[int, str]) -> tuple[ProcessRecord, ...]:
+        records = await asyncio.to_thread(self._table.snapshot)
+        live = {record.pid: record for record in records if not record.defunct}
+        return self._grow_tree(live, known)
+
+    @staticmethod
+    def _grow_tree(
+        live: dict[int, ProcessRecord], known: dict[int, str]
+    ) -> tuple[ProcessRecord, ...]:
+        children: dict[int, list[int]] = defaultdict(list)
+        for record in live.values():
+            children[record.parent_pid].append(record.pid)
+        pending = [
+            pid
+            for pid, started in known.items()
+            if pid in live and live[pid].started == started
+        ]
+        visited: set[int] = set()
+        while pending:
+            pid = pending.pop()
+            if pid in visited:
+                continue
+            visited.add(pid)
+            known[pid] = live[pid].started
+            pending.extend(children[pid])
+        return tuple(live[pid] for pid in visited)
+
+    def _paths_are_ambiguous(self, executables: frozenset[str]) -> bool:
+        return any(
+            any(character.isspace() for character in path)
+            for path in (*executables, *self._profile_paths)
+        )
+
+    @staticmethod
+    def _is_pinned_browser(record: ProcessRecord, executables: frozenset[str]) -> bool:
+        return any(
+            record.command == path or record.command.startswith(f"{path} ")
+            for path in executables
+        )
+
+    def _names_profile_exactly(self, record: ProcessRecord) -> bool:
+        tokens = record.command.split()
+        return any(
+            token == "-profile" and following in self._profile_paths
+            for token, following in zip(tokens, tokens[1:], strict=False)
+        )
+
+    @staticmethod
+    def _is_orphan(record: ProcessRecord, live: dict[int, ProcessRecord]) -> bool:
+        return record.parent_pid <= 1 or record.parent_pid not in live
+
+    @staticmethod
+    def _descends_from(
+        record: ProcessRecord, live: dict[int, ProcessRecord], owner: int
+    ) -> bool | None:
+        parent_pid = record.parent_pid
+        for _depth in range(_MAX_LINEAGE_DEPTH):
+            if parent_pid == owner:
+                return True
+            parent = live.get(parent_pid)
+            if parent is None or parent_pid <= 1:
+                return False
+            parent_pid = parent.parent_pid
+        return None
 
     async def _settle(self, task: asyncio.Future[None]) -> None:
         if not task.done():

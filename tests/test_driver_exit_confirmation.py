@@ -14,9 +14,10 @@ from live_web.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxLaunch,
+    executable_path,
 )
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import BROWSER_CRASHED
+from live_web.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -29,6 +30,8 @@ from tests.browser_process_fakes import (
     browser_pids,
     browser_records,
     fake_processes,
+    leftover_records,
+    record,
 )
 from tests.test_browser_supervision import _ManualClock
 from tests.test_camoufox_driver import (
@@ -236,6 +239,120 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual([], self.table.sent)
 
 
+LEFTOVER_PIDS = (400, 401, 402)
+
+
+class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
+    def add_leftover(
+        self, driver: CamoufoxDriver, parent_pid: int = 1, base: int = 400
+    ) -> None:
+        config = driver._config
+        for item in leftover_records(
+            config.profile_dir,
+            base=base,
+            parent_pid=parent_pid,
+            executable=executable_path(config.browser_dir),
+        ):
+            self.table.records[item.pid] = item
+
+    async def test_start_terminates_an_orphaned_leftover_before_launching(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, transport = self.make(Path(directory))
+            self.add_leftover(driver)
+            alive_at_launch: list[set[int]] = []
+            original = transport.launch
+
+            async def observed_launch(launch: CamoufoxLaunch) -> FakeContext:
+                alive_at_launch.append(set(LEFTOVER_PIDS) & set(self.table.records))
+                return await original(launch)
+
+            transport.launch = observed_launch  # type: ignore[method-assign]
+
+            await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual([set()], alive_at_launch)
+            self.assertEqual(
+                {(pid, signal.SIGTERM) for pid in LEFTOVER_PIDS}, set(self.table.sent)
+            )
+            self.assertTrue(self.authority.exists())
+            self.assertEqual(1, len(transport.launches))
+
+    async def test_start_leaves_a_leftover_under_a_live_parent_alone_and_reports_the_profile_in_use(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, transport = self.make(Path(directory))
+            self.table.records[700] = record(700, 1, "/bin/zsh")
+            self.add_leftover(driver, parent_pid=700)
+
+            with self.assertRaises(ProtocolError) as caught:
+                await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual([], self.table.sent)
+            self.assertEqual([], transport.launches)
+            self.assertFalse(self.authority.exists())
+            for pid in LEFTOVER_PIDS:
+                self.assertIn(pid, self.table.records)
+
+    async def test_start_reports_the_profile_in_use_when_the_leftover_survives(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, transport = self.make(Path(directory))
+            self.add_leftover(driver)
+            self.table.immune = {(400, signal.SIGTERM), (400, signal.SIGKILL)}
+
+            with self.assertRaises(ProtocolError) as caught:
+                await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual([], transport.launches)
+            self.assertFalse(self.authority.exists())
+
+            self.table.immune.clear()
+            await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual(1, len(transport.launches))
+            self.assertTrue(self.authority.exists())
+
+    async def test_start_signals_nothing_when_the_process_table_is_unavailable(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, transport = self.make(Path(directory))
+            self.add_leftover(driver)
+            self.table.failing = True
+
+            with self.assertRaises(ProtocolError) as caught:
+                await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertEqual([], self.table.sent)
+            self.assertEqual([], transport.launches)
+            self.assertFalse(self.authority.exists())
+
+    async def test_start_does_not_touch_the_browsers_of_other_profiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver, transport = self.make(root)
+            self.add_leftover(driver)
+            for item in leftover_records(
+                root / "managed-profile",
+                base=500,
+                executable=executable_path(driver._config.browser_dir),
+            ):
+                self.table.records[item.pid] = item
+
+            await asyncio.wait_for(driver.start(), 5)
+
+            self.assertEqual({400, 401, 402}, {pid for pid, _ in self.table.sent})
+            for pid in (500, 501, 502):
+                self.assertIn(pid, self.table.records)
+
+
 UNRESPONSIVE_BROWSER = SupervisionPolicy(
     initial_delay=0.0,
     backoff_base=2.0,
@@ -313,6 +430,58 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
 
             self.assertEqual(2, len(transport.launches))
             self.assertNotIn(300, self.table.records)
+
+    def test_a_leftover_that_cannot_be_reaped_fails_the_start_and_the_supervisor_retries(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver, transport = self.make(root)
+            clock = _ManualClock()
+            self.table.records[700] = record(700, 1, "/bin/zsh")
+            for item in leftover_records(
+                driver._config.profile_dir,
+                parent_pid=700,
+                executable=executable_path(driver._config.browser_dir),
+            ):
+                self.table.records[item.pid] = item
+            broker = Broker(
+                root / "broker.sock",
+                credentials=(),
+                administrator_credentials=(
+                    AdministratorCredential.create(
+                        principal="administrator",
+                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                    ),
+                ),
+                driver=driver,
+                supervision=UNRESPONSIVE_BROWSER,
+                clock=clock,
+            )
+            with RunningBroker(broker, start_browser=False) as running:
+                failed = self.administrator_request(root, "admin.browser.start")
+                state = self.status(root)
+                for pid in (400, 401, 402, 700):
+                    self.table.records.pop(pid)
+                self.advance(running, clock, running.broker._next_restart_at)
+                self.wait_until(lambda: self.status(root) == "running")
+
+        self.assertEqual("failed", failed["status"])
+        self.assertEqual("profile_in_use", failed["error"]["code"])
+        self.assertEqual("failed", state)
+        self.assertEqual([], self.table.sent)
+        self.assertEqual(1, len(transport.launches))
+
+    def administrator_request(self, root: Path, operation: str) -> dict[str, object]:
+        with open_command_request(
+            root / "broker.sock",
+            DEFAULT_ADMINISTRATOR_CREDENTIAL,
+            request_id=f"{operation}-{time.monotonic_ns()}",
+            operation=operation,
+            arguments={},
+        ) as connection:
+            receive_message(connection)
+            return receive_message(connection)
 
     def kill_attempts(self) -> int:
         return sum(

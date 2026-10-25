@@ -35,6 +35,31 @@ def browser_command(profile: Path = PROFILE) -> str:
     return f"/camoufox -no-remote -profile {profile} -juggler-pipe about:blank"
 
 
+PINNED_EXECUTABLE = "/pinned/camoufox"
+
+
+def leftover_command(
+    profile: Path = PROFILE, executable: str = PINNED_EXECUTABLE
+) -> str:
+    return f"{executable} -no-remote -profile {profile} -juggler-pipe about:blank"
+
+
+def leftover_records(
+    profile: Path = PROFILE,
+    base: int = 400,
+    parent_pid: int = 1,
+    executable: str = PINNED_EXECUTABLE,
+) -> list[ProcessRecord]:
+    return [
+        record(base, parent_pid, leftover_command(profile, executable)),
+        record(base + 1, base, "plugin-container -contentproc"),
+        record(base + 2, base, "plugin-container -isForBrowser"),
+    ]
+
+
+LEFTOVER_TREE = (400, 401, 402)
+
+
 def browser_records(profile: Path = PROFILE, base: int = 300) -> list[ProcessRecord]:
     return [
         record(base - 100, OWNER, "node cli.js run-driver"),

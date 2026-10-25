@@ -72,6 +72,7 @@ from .protocol.errors import (
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
     OBSERVATION_FAILED,
+    PROFILE_IN_USE,
     STALE_REF,
     WAIT_TIMEOUT,
 )
@@ -1853,14 +1854,21 @@ class CamoufoxDriver:
             )
         identity = _read_identity(self._config.identity_path)
         firefox_version = self._verify_browser_build()
+        browser_executable = executable_path(self._config.browser_dir)
         profile_lock = ProfileLock(
             self._config.profile_dir,
             self._config.profile_authority_path,
         )
-        profile_lock.acquire()
+        profile_lock.claim()
+        try:
+            await self._clear_leftover_browsers(browser_executable, profile_lock)
+            profile_lock.assert_native_lock_safe()
+        except BaseException:
+            profile_lock.release()
+            raise
         self._profile_lock = profile_lock
         launch = CamoufoxLaunch(
-            executable_path=executable_path(self._config.browser_dir),
+            executable_path=browser_executable,
             user_data_dir=self._config.profile_dir,
             identity=identity,
             firefox_version=firefox_version,
@@ -1901,6 +1909,18 @@ class CamoufoxDriver:
             await self._abandon_context()
             raise
         context.on("page", lambda page: self._on_context_page(context, page))
+
+    async def _clear_leftover_browsers(
+        self, browser_executable: str, profile_lock: ProfileLock
+    ) -> None:
+        cleared = await self._processes.reap_leftovers(
+            browser_executable, profile_lock_held=profile_lock.held
+        )
+        if not cleared:
+            raise ProtocolError(
+                PROFILE_IN_USE,
+                "a browser outside this broker's control is using the profile",
+            )
 
     def _mark_context_lost(self, context: CamoufoxContext) -> None:
         if self._context is context:

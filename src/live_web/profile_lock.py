@@ -169,7 +169,25 @@ class ProfileLock:
         self._authority_path = Path(authority_path)
         self._identity: tuple[int, int] | None = None
 
+    @property
+    def held(self) -> bool:
+        if self._identity is None:
+            return False
+        try:
+            metadata = self._authority_path.lstat()
+        except OSError:
+            return False
+        return (metadata.st_dev, metadata.st_ino) == self._identity
+
     def acquire(self) -> None:
+        self.claim()
+        try:
+            self.assert_native_lock_safe()
+        except ProtocolError:
+            self.release()
+            raise
+
+    def claim(self) -> None:
         if self._identity is not None:
             raise RuntimeError("profile lock is already acquired")
         try:
@@ -213,11 +231,6 @@ class ProfileLock:
             except OSError as error:
                 self.release()
                 raise _profile_in_use() from error
-            try:
-                self.assert_native_lock_safe()
-            except ProtocolError:
-                self.release()
-                raise
             return
         raise _profile_in_use()
 

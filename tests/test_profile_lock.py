@@ -300,6 +300,50 @@ class ProfileLockAuthorityTests(unittest.TestCase):
             successor.release()
             self.assertFalse(authority_path.exists())
 
+    def test_claim_holds_the_authority_without_the_native_lock_that_acquire_demands(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            with mock.patch.object(
+                profile_lock, "_native_lock_is_safe", return_value=False
+            ):
+                claimed = ProfileLock(profile_dir, authority_path)
+                claimed.claim()
+                held_after_claim = claimed.held
+                with self.assertRaises(ProtocolError) as caught:
+                    claimed.assert_native_lock_safe()
+                claimed.release()
+
+                refused = ProfileLock(profile_dir, authority_path)
+                with self.assertRaises(ProtocolError):
+                    refused.acquire()
+
+            self.assertTrue(held_after_claim)
+            self.assertEqual(PROFILE_IN_USE, caught.exception.code)
+            self.assertFalse(authority_path.exists())
+            self.assertFalse(refused.held)
+
+    def test_held_follows_the_authority_record_this_lock_created(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profile_dir, authority_path = _workspace(root)
+            lock = ProfileLock(profile_dir, authority_path)
+            before = lock.held
+            lock.acquire()
+            held = lock.held
+            replacement = root / "replacement.json"
+            _install(replacement, b"{}", 0o600)
+            os.replace(replacement, authority_path)
+            replaced = lock.held
+            lock.release()
+
+            self.assertFalse(before)
+            self.assertTrue(held)
+            self.assertFalse(replaced)
+            self.assertFalse(lock.held)
+
 
 if __name__ == "__main__":
     unittest.main()

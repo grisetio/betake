@@ -8,7 +8,7 @@ Build the standalone `live-web` broker and CLI. Keep Pi configuration, Home Mana
 
 - Runtime code and executable contract tests define shipped behavior.
 - `docs/decisions.md` defines accepted product and safety direction. Update it when an accepted decision changes, not when implementation details change.
-- The two reports under `docs/research/` contain dated evidence and recommendations, not requirements.
+- Reports under `docs/research/` contain dated evidence and recommendations, not requirements.
 - Keep prose for intent, constraints, rationale, and evidence unavailable from code. Do not duplicate command syntax, constants, or shipped behavior in documentation.
 
 ## Code

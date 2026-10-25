@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, NoReturn, Protocol, cast
 
+from .deadlines import DeadlineExpired
 from .driver import ObservationLookupKind, parse_observation_lookup_kind
 from .frames import FrameMarkers
 from .output_bounds import (
@@ -22,6 +23,8 @@ from .protocol.errors import (
     OUTPUT_TOO_LARGE,
     STALE_REF,
 )
+
+PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
 
 NAMED_REF_ROLES: Final[frozenset[str]] = frozenset(
     {
@@ -428,7 +431,7 @@ class ObservationEngine:
                 total_bytes=bounded.total_bytes,
                 _lifecycle_token=lifecycle_token,
             )
-        except ObservationEngineError:
+        except (ObservationEngineError, DeadlineExpired):
             raise
         except Exception:  # noqa: BLE001
             raise ObservationEngineError(
@@ -516,7 +519,7 @@ class ObservationEngine:
                 has_more=not full and len(candidates) > selected_limit,
                 _lifecycle_token=lifecycle_token,
             )
-        except ObservationEngineError:
+        except (ObservationEngineError, DeadlineExpired):
             raise
         except Exception:  # noqa: BLE001
             raise ObservationEngineError(
@@ -638,6 +641,8 @@ class ObservationEngine:
             return await self._adapter.capture(tab_id, target=target)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
+        except DeadlineExpired:
+            raise
         except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
@@ -657,6 +662,8 @@ class ObservationEngine:
             return await self._adapter.find(tab_id, kind, query, name=name, limit=limit)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
+        except DeadlineExpired:
+            raise
         except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
@@ -668,6 +675,8 @@ class ObservationEngine:
             url = await self._adapter.resolve_url(tab_id, target=target)
         except ObservationAdapterError as error:
             self._raise_adapter_error(error)
+        except DeadlineExpired:
+            raise
         except Exception:  # noqa: BLE001
             raise ObservationEngineError(
                 ObservationErrorCode.OBSERVATION_FAILED,
@@ -682,13 +691,15 @@ class ObservationEngine:
             raise ObservationEngineError(
                 ObservationErrorCode.STALE_REF, "ref is stale"
             ) from None
-        if error.failure in {
-            ObservationAdapterFailure.TRANSPORT,
-            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE,
-        }:
+        if error.failure is ObservationAdapterFailure.TRANSPORT:
             raise ObservationEngineError(
                 ObservationErrorCode.BROWSER_CRASHED,
                 "browser observation failed",
+            ) from None
+        if error.failure is ObservationAdapterFailure.ACCESSIBILITY_CAPTURE:
+            raise ObservationEngineError(
+                ObservationErrorCode.OBSERVATION_FAILED,
+                PAGE_NOT_OBSERVABLE_DETAIL,
             ) from None
         raise ObservationEngineError(
             ObservationErrorCode.OBSERVATION_FAILED,

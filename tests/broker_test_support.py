@@ -39,9 +39,17 @@ from live_web.observation import ObservationAdapterError, ObservationAdapterFail
 from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
+from live_web.supervision import SupervisionPolicy
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
+
+
+FIRST_RESTART_ONLY = SupervisionPolicy(
+    backoff_base=3600.0,
+    backoff_cap=3600.0,
+    watchdog_interval=3600.0,
+)
 
 
 class _DriverGate:
@@ -77,8 +85,12 @@ class FakeDriver:
         self.start_failures = 0
         self.stop_failures = 0
         self.recover_failures = 0
+        self.healthy = True
+        self.health_calls = 0
+        self.health_gate: _DriverGate | None = None
         self.create_tab_calls = 0
         self.create_tab_failure_on_call: int | None = None
+        self.create_tab_failure_kills_browser = True
         self.create_tab_gate: _DriverGate | None = None
         self.start_gate: _DriverGate | None = None
         self.stop_gate: _DriverGate | None = None
@@ -184,6 +196,19 @@ class FakeDriver:
         if self.start_failures:
             self.start_failures -= 1
             raise RuntimeError("fake browser start failed")
+        self.healthy = True
+
+    async def check_health(self) -> None:
+        self.health_calls += 1
+        if self.health_gate is not None:
+            await self.health_gate.wait()
+        if not self.healthy:
+            raise ProtocolError(
+                "browser_crashed", "the browser failed its liveness probe"
+            )
+
+    def crash(self) -> None:
+        self.healthy = False
 
     async def stop(self) -> None:
         self.stop_calls.append(None)
@@ -201,6 +226,7 @@ class FakeDriver:
         if self.recover_failures:
             self.recover_failures -= 1
             raise RuntimeError("fake browser recovery failed")
+        self.healthy = True
         self.tabs.clear()
 
     async def emit_page(self, opener_tab_id: str | None) -> DriverTab:
@@ -213,6 +239,8 @@ class FakeDriver:
     async def create_tab(self, url: str | None = None) -> DriverTab:
         self.create_tab_calls += 1
         if self.create_tab_calls == self.create_tab_failure_on_call:
+            if self.create_tab_failure_kills_browser:
+                self.crash()
             raise RuntimeError("fake tab creation failed")
         if self.create_tab_gate is not None:
             await self.create_tab_gate.wait()
@@ -332,6 +360,8 @@ class FakeDriver:
     ) -> DriverPageSnapshot:
         self.capture_calls.append((tab_id, target))
         if self.capture_failure is not None:
+            if self.capture_failure is ObservationAdapterFailure.TRANSPORT:
+                self.crash()
             raise ObservationAdapterError(self.capture_failure)
         if self.capture_gate is not None:
             gate = self.capture_gate
@@ -351,6 +381,8 @@ class FakeDriver:
         selected_kind = parse_observation_lookup_kind(kind)
         self.find_calls.append((selected_kind, tab_id, query, name, limit))
         if self.find_failure is not None:
+            if self.find_failure is ObservationAdapterFailure.TRANSPORT:
+                self.crash()
             raise ObservationAdapterError(self.find_failure)
         if selected_kind is ObservationLookupKind.ROLE:
             matches = self.role_matches
@@ -375,6 +407,8 @@ class FakeDriver:
     async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
         self.resolve_url_calls.append((tab_id, target))
         if self.resolve_url_failure is not None:
+            if self.resolve_url_failure is ObservationAdapterFailure.TRANSPORT:
+                self.crash()
             raise ObservationAdapterError(self.resolve_url_failure)
         return self.element_urls.get(target)
 

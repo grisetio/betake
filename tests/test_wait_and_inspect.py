@@ -524,7 +524,8 @@ class WaitAndInspectContractTests(unittest.TestCase):
         error = terminal["error"]
         self.assertIsInstance(error, dict)
         assert isinstance(error, dict)
-        self.assertEqual("browser_crashed", error["code"])
+        self.assertEqual("observation_failed", error["code"])
+        self.assertEqual([], driver.recover_calls)
 
     def test_sensitive_input_inspections_are_rejected_without_exposing_values(
         self,

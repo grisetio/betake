@@ -628,7 +628,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_closed_adapter_failures_map_to_closed_engine_codes(self) -> None:
         expected = {
             ObservationAdapterFailure.TRANSPORT: "browser_crashed",
-            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE: "browser_crashed",
+            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE: "observation_failed",
             ObservationAdapterFailure.MALFORMED_CAPTURE: "observation_failed",
             ObservationAdapterFailure.TARGET_DETACHED: "stale_ref",
         }

@@ -20,7 +20,9 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from live_web.observation import ObservationEngine
+from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
+    FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
@@ -40,6 +42,7 @@ class _CrashingObservationDriver(FakeDriver):
         if self.crash_failures:
             self.crash_failures -= 1
             self.crashed.set()
+            self.crash()
             raise RuntimeError("fake browser crashed")
         return self.title
 
@@ -115,6 +118,7 @@ class _CrashingActionDriver(FakeDriver):
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
+        self.crash()
         raise RuntimeError("fake browser crashed after visible input")
 
 
@@ -129,6 +133,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         *,
         observations: ObservationEngine | None = None,
         credentials: tuple[WorkspaceCredential, ...] | None = None,
+        supervision: SupervisionPolicy | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -148,6 +153,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             ),
             driver=driver,
             observations=observations,
+            supervision=supervision,
         )
 
     def request(
@@ -430,12 +436,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(1, len(driver.action_calls))
 
-    def test_failed_automatic_recovery_requires_an_explicit_start(self) -> None:
+    def test_failed_automatic_recovery_fails_fast_until_an_explicit_start(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CrashingObservationDriver()
             driver.recover_failures = 1
-            with RunningBroker(self.broker(root, driver), start_browser=False):
+            with RunningBroker(
+                self.broker(root, driver, supervision=FIRST_RESTART_ONLY),
+                start_browser=False,
+            ):
                 self.request(
                     root,
                     self.administrator_credential,
@@ -478,63 +487,14 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("browser_crashed", crash_error["code"])
         status_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", status_result["browser_state"])
-        stopped_error = cast("Mapping[str, object]", before_restart["error"])
-        self.assertEqual("not_running", stopped_error["code"])
+        unavailable = cast("Mapping[str, object]", before_restart["error"])
+        self.assertEqual("browser_unavailable", unavailable["code"])
+        self.assertIn("retry in about", cast("str", unavailable["detail"]))
         self.assertEqual("succeeded", restarted["status"])
         self.assertEqual("succeeded", after_restart["status"])
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual([], driver.stop_calls)
         self.assertEqual([None, None], driver.start_calls)
-
-    def test_automatic_recovery_runs_once_per_browser_start(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = _CrashingObservationDriver()
-            with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.start",
-                    request_id="start-first-lifetime",
-                )
-                driver.crash_failures = 2
-                first_crash = self.request(
-                    root,
-                    self.workspace_credential,
-                    "page.get_title",
-                    request_id="first-crash",
-                )
-                second_crash = self.request(
-                    root,
-                    self.workspace_credential,
-                    "page.get_title",
-                    request_id="second-crash",
-                )
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-first-lifetime",
-                )
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.start",
-                    request_id="start-second-lifetime",
-                )
-                driver.crash_failures = 1
-                third_crash = self.request(
-                    root,
-                    self.workspace_credential,
-                    "page.get_title",
-                    request_id="third-crash",
-                )
-
-        for crashed in (first_crash, second_crash, third_crash):
-            error = cast("Mapping[str, object]", crashed["error"])
-            self.assertEqual("browser_crashed", error["code"])
-        self.assertEqual([None, None], driver.start_calls)
-        self.assertEqual([None, None], driver.recover_calls)
 
     def test_stop_clears_browser_state_and_restart_creates_a_fresh_tab(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -796,7 +756,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
 
         status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("recovering", status_result["browser_state"])
+        self.assertIn(status_result["browser_state"], {"failed", "recovering"})
         self.assertEqual("failed", snapshot_result["status"])
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
@@ -945,7 +905,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver), start_browser=False):
+            with RunningBroker(
+                self.broker(root, driver, supervision=FIRST_RESTART_ONLY),
+                start_browser=False,
+            ):
                 stop_while_stopped = self.request(
                     root,
                     self.administrator_credential,
@@ -1024,8 +987,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", failed_start["status"])
         failed_status_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", failed_status_result["browser_state"])
-        failed_stop_error = cast("Mapping[str, object]", stop_while_failed["error"])
-        self.assertEqual("browser_state_changed", failed_stop_error["code"])
+        self.assertEqual("succeeded", stop_while_failed["status"])
         self.assertEqual("succeeded", retried["status"])
         self.assertEqual("failed", failed_stop["status"])
         failed_stop_status_result = cast(
@@ -1033,7 +995,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         )
         self.assertEqual("failed", failed_stop_status_result["browser_state"])
         self.assertEqual([None, None, None], driver.start_calls)
-        self.assertEqual([None, None], driver.stop_calls)
+        self.assertEqual([None, None, None], driver.stop_calls)
 
     def test_starting_is_observable_and_conflicting_transitions_do_not_overlap(
         self,

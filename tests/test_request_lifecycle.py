@@ -110,6 +110,7 @@ class _BlockingTitleDriver(FakeDriver):
 class _CrashingTitleDriver(FakeDriver):
     async def get_title(self, tab_id: str) -> str:
         self.get_title_calls.append(tab_id)
+        self.crash()
         raise RuntimeError("engine socket disconnected")
 
 
@@ -138,6 +139,7 @@ class _BeforeBoundaryFailingClickDriver(FakeDriver):
     ) -> None:
         self.click_calls += 1
         await self.actionability_gate.wait()
+        self.crash()
         raise RuntimeError("driver failed before sending input")
 
 
@@ -166,6 +168,7 @@ class _BoundaryFailingClickDriver(FakeDriver):
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
         await self.visible_input_gate.wait()
+        self.crash()
         raise RuntimeError("driver lost the action result")
 
 

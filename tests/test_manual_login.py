@@ -10,6 +10,7 @@ from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -39,6 +40,7 @@ class ManualLoginContractTests(unittest.TestCase):
                     credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
+            supervision=FIRST_RESTART_ONLY,
         )
 
     def test_admin_login_opens_an_unowned_https_tab(self) -> None:
@@ -289,7 +291,7 @@ class ManualLoginContractTests(unittest.TestCase):
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(1, release_while_failed.returncode)
         self.assertEqual(
-            "not_running",
+            "browser_unavailable",
             json.loads(release_while_failed.stdout)["error"]["code"],
         )
         self.assertEqual(0, restarted.returncode, restarted.stdout + restarted.stderr)

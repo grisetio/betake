@@ -34,7 +34,6 @@ class SanitizedCause(StrEnum):
     NAVIGATION_FAILURE = "navigation_failure"
     INVALID_TARGET = "invalid_target"
     DEADLINE_EXPIRED = "deadline_expired"
-    LIVENESS_PROBE_FAILURE = "liveness_probe_failure"
     OUTPUT_LIMIT_EXCEEDED = "output_limit_exceeded"
     RECOVERY_FAILURE = "recovery_failure"
 

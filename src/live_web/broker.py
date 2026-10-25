@@ -24,7 +24,13 @@ from .authority import (
     load_administrator_authority,
 )
 from .capture_store import CaptureStore, CaptureStoreError
-from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
+from .deadlines import (
+    Deadline,
+    DeadlineClock,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline,
+)
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
     DebugEvent,
@@ -87,6 +93,7 @@ from .journal import (
     project_record,
 )
 from .observation import (
+    PAGE_NOT_OBSERVABLE_DETAIL,
     ObservationEngine,
     ObservationEngineError,
     ObservationErrorCode,
@@ -122,10 +129,13 @@ from .protocol.errors import (
     AUTHENTICATION_FAILED,
     BROWSER_CRASHED,
     BROWSER_STATE_CHANGED,
+    BROWSER_UNAVAILABLE,
     INVALID_HANDSHAKE,
     JOURNAL_FAILED,
+    NAVIGATION_FAILED,
     NOT_FOUND,
     NOT_RUNNING,
+    OBSERVATION_FAILED,
     OUTPUT_TOO_LARGE,
     QUEUE_TIMEOUT,
     SENSITIVE_INPUT,
@@ -150,6 +160,7 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
+from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -187,12 +198,22 @@ _JOURNAL_FAILURE_ALLOWED = frozenset(
         "admin.logs.export",
     }
 )
+_LIFECYCLE_CONFLICT_RETRY_SECONDS = 0.05
+_LOGIN_TAKEOVER_REMAINS_DETAIL = (
+    "takeover remains active; run admin status, then release takeover"
+)
 _FAILED_LOGIN_TAKEOVER_DETAIL = (
     "manual login tab creation failed; takeover remains active; run admin status, "
     "start the browser if needed, then release takeover"
 )
 _AuthenticatedCredential = WorkspaceCredential | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
+
+
+class _ProbeOutcome(StrEnum):
+    HEALTHY = "healthy"
+    DEAD = "dead"
+    UNRESPONSIVE = "unresponsive"
 
 
 class BrowserState(StrEnum):
@@ -364,6 +385,7 @@ class Broker:
         ) = None,
         journal_factory: Callable[[], OperationalJournal] | None = None,
         capture_dir: Path | None = None,
+        supervision: SupervisionPolicy | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -432,7 +454,16 @@ class Broker:
         self._page_close_drain: asyncio.Task[BaseException | None] | None = None
         self._browser_generation = 0
         self._browser_state = BrowserState.STOPPED
-        self._recovery_attempted = False
+        self._supervision = SupervisionPolicy() if supervision is None else supervision
+        self._desired_running = False
+        self._driver_possibly_open = False
+        self._failure_streak = 0
+        self._running_since: float | None = None
+        self._next_restart_at = 0.0
+        self._restart_attempt_done = asyncio.Event()
+        self._supervisor_task: asyncio.Task[None] | None = None
+        self._supervisor_wake = asyncio.Event()
+        self._probe_task: asyncio.Task[bool] | None = None
         self._takeover_active = False
         self._takeover_epoch = 0
         self._takeover_released = asyncio.Event()
@@ -540,6 +571,7 @@ class Broker:
                 await body()
             except BaseException as error:
                 self._browser_state = BrowserState.FAILED
+                self._browser_state_changed()
                 error_code = (
                     error.code if isinstance(error, ProtocolError) else BROWSER_CRASHED
                 )
@@ -553,11 +585,14 @@ class Broker:
                 )
                 raise
             self._browser_state = completed_state
+            if completed_state is BrowserState.RUNNING:
+                self._running_since = self._clock.time()
             self._record_browser_transition(
                 completed_phase,
                 event_context,
                 generation=generation,
             )
+            self._browser_state_changed()
 
     def _clear_browser_tab_state(self) -> None:
         self._observations.invalidate_all()
@@ -617,11 +652,20 @@ class Broker:
         finally:
             if context_known_open:
                 await self._driver.stop()
+            self._driver_possibly_open = False
 
     async def _start_browser(self, event_context: EventContext | None) -> None:
+        attempted = False
+
         async def start() -> None:
+            nonlocal attempted
+            attempted = True
+            self._desired_running = True
+            self._failure_streak = 0
             context_known_open = False
             try:
+                if self._driver_possibly_open:
+                    await self._release_unhealthy_driver()
                 await self._driver.start()
                 context_known_open = True
                 await self._tabs.open()
@@ -629,36 +673,53 @@ class Broker:
                 page_close_error = await self._drain_page_close_tasks()
                 if page_close_error is not None:
                     raise page_close_error
-                self._recovery_attempted = False
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
                 )
                 raise
 
-        await self._transition_browser(
-            allowed_states=frozenset({BrowserState.STOPPED, BrowserState.FAILED}),
-            transition_state=BrowserState.STARTING,
-            completed_state=BrowserState.RUNNING,
-            body=start,
-            event_context=event_context,
-            starting_phase=BrowserPhase.STARTING,
-            completed_phase=BrowserPhase.STARTED,
-            failure_from=StateValue.STARTING,
-        )
+        try:
+            await self._transition_browser(
+                allowed_states=frozenset({BrowserState.STOPPED, BrowserState.FAILED}),
+                transition_state=BrowserState.STARTING,
+                completed_state=BrowserState.RUNNING,
+                body=start,
+                event_context=event_context,
+                starting_phase=BrowserPhase.STARTING,
+                completed_phase=BrowserPhase.STARTED,
+                failure_from=StateValue.STARTING,
+            )
+        except BaseException:
+            if attempted and self._browser_state is BrowserState.FAILED:
+                self._note_restart_failed()
+            raise
+
+    async def _release_unhealthy_driver(self) -> None:
+        try:
+            await self._driver.stop()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        finally:
+            self._driver_possibly_open = False
 
     async def _stop_browser(self, event_context: EventContext | None) -> None:
         async def stop() -> None:
+            self._desired_running = False
+            self._failure_streak = 0
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
             await self._tabs.clear()
             await self._driver.stop()
+            self._driver_possibly_open = False
             if page_close_error is not None:
                 raise page_close_error
 
         await self._transition_browser(
-            allowed_states=frozenset({BrowserState.RUNNING}),
+            allowed_states=frozenset({BrowserState.RUNNING, BrowserState.FAILED}),
             transition_state=BrowserState.STOPPED,
             completed_state=BrowserState.STOPPED,
             body=stop,
@@ -679,10 +740,12 @@ class Broker:
         propagate_page_close_error: bool = True,
     ) -> None:
         page_close_error: BaseException | None = None
+        attempted = False
 
         async def recover() -> None:
-            nonlocal page_close_error
-            await self._browser_requests_idle.wait()
+            nonlocal page_close_error, attempted
+            attempted = True
+            await self._drain_browser_requests()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
             await self._tabs.clear()
@@ -701,32 +764,128 @@ class Broker:
                 )
                 raise
 
-        await self._transition_browser(
-            allowed_states=frozenset({BrowserState.RUNNING}),
-            transition_state=BrowserState.RECOVERING,
-            completed_state=BrowserState.RUNNING,
-            body=recover,
-            event_context=event_context,
-            starting_phase=BrowserPhase.RECOVERY_STARTED,
-            completed_phase=BrowserPhase.RECOVERED,
-            failure_from=StateValue.RECOVERING,
-        )
+        try:
+            await self._transition_browser(
+                allowed_states=frozenset({BrowserState.RUNNING, BrowserState.FAILED}),
+                transition_state=BrowserState.RECOVERING,
+                completed_state=BrowserState.RUNNING,
+                body=recover,
+                event_context=event_context,
+                starting_phase=BrowserPhase.RECOVERY_STARTED,
+                completed_phase=BrowserPhase.RECOVERED,
+                failure_from=StateValue.RECOVERING,
+            )
+        except BaseException:
+            if attempted and self._browser_state is BrowserState.FAILED:
+                self._note_restart_failed()
+            raise
         if propagate_page_close_error and page_close_error is not None:
             raise page_close_error
 
-    async def _attempt_automatic_recovery(
+    def _browser_state_changed(self) -> None:
+        self._restart_attempt_done.set()
+        self._supervisor_wake.set()
+
+    def _schedule_restart(self) -> None:
+        self._next_restart_at = self._clock.time() + self._supervision.restart_delay(
+            self._failure_streak
+        )
+        self._restart_attempt_done = asyncio.Event()
+        self._supervisor_wake.set()
+
+    def _note_restart_failed(self) -> None:
+        self._failure_streak = max(self._failure_streak + 1, 2)
+        self._schedule_restart()
+
+    def _restart_guidance(self) -> str:
+        wait = (
+            0.0
+            if self._browser_state is BrowserState.RECOVERING
+            else max(0.0, self._next_restart_at - self._clock.time())
+        )
+        seconds = self._supervision.retry_hint_seconds(wait)
+        return f"the browser is restarting; retry in about {seconds} seconds"
+
+    def _browser_gate_error(self) -> ProtocolError:
+        if (
+            self._browser_state in {BrowserState.FAILED, BrowserState.RECOVERING}
+            and self._desired_running
+        ):
+            return ProtocolError(BROWSER_UNAVAILABLE, self._restart_guidance())
+        return ProtocolError(
+            NOT_RUNNING,
+            "the browser is stopped; ask the administrator to start it",
+        )
+
+    async def _drain_browser_requests(self) -> None:
+        deadline = Deadline(
+            self._clock, max(1, round(self._supervision.drain_timeout * 1000))
+        )
+        try:
+            await deadline.run(self._browser_requests_idle.wait())
+        except DeadlineExpired:
+            return
+
+    async def _browser_is_healthy(self) -> bool:
+        task = self._probe_task
+        if task is None or task.done():
+            task = asyncio.ensure_future(self._probe_browser())
+            self._probe_task = task
+        return await asyncio.shield(task)
+
+    async def _probe_browser(self) -> bool:
+        policy = self._supervision
+        timeout_ms = max(1, round(policy.probe_timeout * 1000))
+        for attempt in range(policy.probe_attempts):
+            if attempt:
+                await self._clock.sleep_until(
+                    self._clock.time() + policy.probe_retry_pause
+                )
+            outcome = await self._probe_once(timeout_ms)
+            if outcome is not _ProbeOutcome.UNRESPONSIVE:
+                return outcome is _ProbeOutcome.HEALTHY
+        return False
+
+    async def _probe_once(self, timeout_ms: int) -> _ProbeOutcome:
+        try:
+            await Deadline(self._clock, timeout_ms).run(self._driver.check_health())
+        except DeadlineExpired:
+            return _ProbeOutcome.UNRESPONSIVE
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return _ProbeOutcome.DEAD
+        return _ProbeOutcome.HEALTHY
+
+    async def _browser_failure_is_confirmed(self) -> tuple[bool, int]:
+        generation = self._browser_generation
+        if self._browser_state is not BrowserState.RUNNING:
+            return True, generation
+        return not await self._browser_is_healthy(), generation
+
+    def _mark_browser_unhealthy(
         self,
         event_context: EventContext | None,
         cause_code: str,
-        operation: str,
-    ) -> None:
+        expected_generation: int,
+    ) -> bool:
         if (
-            self._journal_failed
+            self._closing
+            or self._journal_failed
             or self._browser_state is not BrowserState.RUNNING
-            or self._recovery_attempted
+            or self._browser_generation != expected_generation
+            or self._browser_lifecycle_lock.locked()
         ):
-            return
-        self._recovery_attempted = True
+            return False
+        now = self._clock.time()
+        stable = (
+            self._running_since is not None
+            and now - self._running_since >= self._supervision.stable_after
+        )
+        self._failure_streak = 1 if stable else self._failure_streak + 1
+        self._browser_generation += 1
+        self._browser_state = BrowserState.FAILED
+        self._driver_possibly_open = True
         self._record_browser_transition(
             BrowserPhase.FAILED,
             event_context,
@@ -735,17 +894,121 @@ class Broker:
             error_code=cause_code,
             previous_state=StateValue.RUNNING,
         )
+        self._schedule_restart()
+        return True
+
+    async def _await_immediate_restart(
+        self, event_context: EventContext | None, operation: str
+    ) -> None:
+        if (
+            self._supervisor_task is None
+            or not self._desired_running
+            or self._browser_state not in {BrowserState.FAILED, BrowserState.RECOVERING}
+        ):
+            return
+        if self._browser_state is BrowserState.RECOVERING:
+            await self._restart_attempt_done.wait()
+            return
+        if self._next_restart_at > self._clock.time():
+            return
+        await self._attempt_restart(event_context, operation)
+
+    async def _sleep_or_wake(self, until: float | None) -> bool:
+        wake = asyncio.ensure_future(self._supervisor_wake.wait())
+        waits: set[asyncio.Future[object]] = {wake}
+        timer: asyncio.Future[None] | None = None
+        if until is not None:
+            timer = asyncio.ensure_future(self._clock.sleep_until(until))
+            waits.add(timer)
+        try:
+            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            self._supervisor_wake.clear()
+        finally:
+            pending = tuple(task for task in waits if not task.done())
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        return timer is not None and timer in done and wake not in done
+
+    async def _supervise_browser(self) -> None:
+        while not self._closing:
+            state = self._browser_state
+            if (
+                state is BrowserState.FAILED
+                and self._desired_running
+                and not self._journal_failed
+            ):
+                await self._sleep_or_wake(self._next_restart_at)
+                if (
+                    not self._closing
+                    and self._browser_state is BrowserState.FAILED
+                    and self._desired_running
+                    and self._clock.time() >= self._next_restart_at
+                ):
+                    await self._attempt_restart()
+            elif state is BrowserState.RUNNING:
+                timed_out = await self._sleep_or_wake(
+                    self._clock.time() + self._supervision.watchdog_interval
+                )
+                if timed_out and not self._closing:
+                    await self._probe_running_browser()
+            else:
+                await self._sleep_or_wake(None)
+
+    async def _probe_running_browser(self) -> None:
+        if self._browser_state is not BrowserState.RUNNING:
+            return
+        generation = self._browser_generation
+        if await self._browser_is_healthy():
+            return
+        self._mark_browser_unhealthy(None, BROWSER_CRASHED, generation)
+
+    async def _attempt_restart(
+        self, event_context: EventContext | None = None, operation: str | None = None
+    ) -> None:
+        if self._browser_state is not BrowserState.FAILED:
+            return
         try:
             await self._recover_browser(event_context, propagate_page_close_error=False)
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001
-            self._record_driver_failure(
-                event_context,
-                operation,
-                DiagnosticStage.BROWSER_RECOVERY,
-                SanitizedCause.RECOVERY_FAILURE,
+        except Exception as error:  # noqa: BLE001
+            if isinstance(error, ProtocolError) and error.code == BROWSER_STATE_CHANGED:
+                await self._sleep_or_wake(
+                    self._clock.time() + _LIFECYCLE_CONFLICT_RETRY_SECONDS
+                )
+            elif operation is not None:
+                self._record_driver_failure(
+                    event_context,
+                    operation,
+                    DiagnosticStage.BROWSER_RECOVERY,
+                    SanitizedCause.RECOVERY_FAILURE,
+                )
+
+    def _start_supervisor(self) -> None:
+        self._supervisor_wake.clear()
+        self._supervisor_task = asyncio.create_task(
+            self._supervise_browser(), name="browser-supervisor"
+        )
+
+    async def _stop_supervisor(self) -> bool:
+        task, self._supervisor_task = self._supervisor_task, None
+        probe, self._probe_task = self._probe_task, None
+        self._supervisor_wake.set()
+        self._restart_attempt_done.set()
+        cancelled = False
+        if probe is not None and not probe.done():
+            probe.cancel()
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(probe, return_exceptions=True)
             )
+            cancelled = cancelled or was_cancelled
+        if task is not None:
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        return cancelled
 
     async def wait_for_shutdown(self) -> None:
         await self._shutdown_requested.wait()
@@ -787,6 +1050,7 @@ class Broker:
                 self._capture_retention_task = asyncio.create_task(
                     self._capture_retention_loop(), name="capture-retention"
                 )
+            self._start_supervisor()
         except BaseException:
             self._journal = None
             if journal is not None:
@@ -810,6 +1074,7 @@ class Broker:
             return
         cancelled = False
         self._closing = True
+        cancelled = await self._stop_supervisor()
         self._stop_capture(CapturePhase.STOPPED)
         retention_task = self._capture_retention_task
         self._capture_retention_task = None
@@ -1676,10 +1941,7 @@ class Broker:
             yield
             return
         if self._browser_state is not BrowserState.RUNNING:
-            raise ProtocolError(
-                NOT_RUNNING,
-                "the browser is stopped; ask the administrator to start it",
-            )
+            raise self._browser_gate_error()
         self._active_browser_requests += 1
         self._browser_requests_idle.clear()
         try:
@@ -1703,13 +1965,14 @@ class Broker:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
         progress.takeover_epoch = self._takeover_epoch
         async with self._browser_request_turn(command):
-            return await self._execute(
-                credential,
-                command.operation,
-                arguments,
-                visible_input=visible_input,
-                event_context=event_context,
-            )
+            with engine_deadline(execution_deadline):
+                return await self._execute(
+                    credential,
+                    command.operation,
+                    arguments,
+                    visible_input=visible_input,
+                    event_context=event_context,
+                )
 
     async def _acquire_before_deadline(
         self, lock: asyncio.Lock, deadline: Deadline
@@ -2054,7 +2317,8 @@ class Broker:
     ) -> _EncodedTerminal:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
-        attempt_automatic_recovery = False
+        browser_unhealthy = False
+        probed_generation = self._browser_generation
         command: Command | None = None
         visible_input = _VisibleInputState()
         progress = _RequestProgress()
@@ -2117,21 +2381,7 @@ class Broker:
                     if execution_deadline is None:
                         execution = await execution_call
                     else:
-                        try:
-                            execution = await execution_deadline.run(execution_call)
-                        except DeadlineExpired as error:
-                            code = (
-                                UNKNOWN_OUTCOME
-                                if _action_may_have_started(command, visible_input)
-                                else WAIT_TIMEOUT
-                            )
-                            detail = (
-                                _TIMED_OUT_LOGIN_TAKEOVER_DETAIL
-                                if request.operation == "admin.login"
-                                and self._takeover_active
-                                else _EXECUTION_TIMEOUT_DETAIL
-                            )
-                            raise ProtocolError(code, detail) from error
+                        execution = await execution_deadline.run(execution_call)
             if isinstance(execution, (PreparedSnapshot, PreparedFind)):
                 prepared_observation = execution
                 if self._capture_operation == request.operation and isinstance(
@@ -2153,18 +2403,38 @@ class Broker:
                     BROWSER_STATE_CHANGED,
                     "browser state changed during the request; re-observe before acting",
                 )
+        except DeadlineExpired:
+            operation_error = self._deadline_error(
+                request.operation, command, visible_input
+            )
+            self._record_driver_failure(
+                event_context,
+                request.operation,
+                DiagnosticStage.DEADLINE,
+                SanitizedCause.DEADLINE_EXPIRED,
+            )
         except ObservationEngineError as error:
             operation_error = self._protocol_error_for_observation(error)
-            if error.code in {
-                ObservationErrorCode.BROWSER_CRASHED,
-            }:
-                self._record_driver_failure(
+            if error.code is ObservationErrorCode.BROWSER_CRASHED:
+                (
+                    browser_unhealthy,
+                    probed_generation,
+                ) = await self._confirm_suspect_failure(
                     event_context,
                     request.operation,
                     DiagnosticStage.TRANSPORT,
                     SanitizedCause.ENGINE_TRANSPORT_FAILURE,
                 )
-                attempt_automatic_recovery = True
+            elif (
+                error.code is ObservationErrorCode.OBSERVATION_FAILED
+                and error.detail == PAGE_NOT_OBSERVABLE_DETAIL
+            ):
+                self._record_driver_failure(
+                    event_context,
+                    request.operation,
+                    DiagnosticStage.SNAPSHOT_CAPTURE,
+                    SanitizedCause.ENGINE_PAGE_FAILURE,
+                )
             elif error.code is ObservationErrorCode.OUTPUT_TOO_LARGE:
                 self._record_driver_failure(
                     event_context,
@@ -2175,31 +2445,38 @@ class Broker:
                 self._record_warning(WarningKind.OUTPUT_BOUND, event_context)
         except ProtocolError as error:
             operation_error = error
-            if isinstance(error, DriverFailureError):
+            if error.code == BROWSER_CRASHED or isinstance(
+                error, _AutomaticRecoveryOperationError
+            ):
+                stage, cause = (
+                    (error.stage, error.cause)
+                    if isinstance(error, DriverFailureError)
+                    else (
+                        DiagnosticStage.TRANSPORT,
+                        SanitizedCause.ENGINE_TRANSPORT_FAILURE,
+                    )
+                )
+                (
+                    browser_unhealthy,
+                    probed_generation,
+                ) = await self._confirm_suspect_failure(
+                    event_context, request.operation, stage, cause
+                )
+            elif isinstance(error, DriverFailureError):
                 self._record_driver_failure(
                     event_context, request.operation, error.stage, error.cause
                 )
-            elif error.code == BROWSER_CRASHED or isinstance(
-                error, _AutomaticRecoveryOperationError
-            ):
-                self._record_driver_failure(
-                    event_context,
-                    request.operation,
-                    DiagnosticStage.TRANSPORT,
-                    SanitizedCause.ENGINE_TRANSPORT_FAILURE,
-                )
-            attempt_automatic_recovery = error.code == BROWSER_CRASHED or isinstance(
-                error, _AutomaticRecoveryOperationError
-            )
         except Exception:  # noqa: BLE001
             if command is not None and Gate.BROWSER_RUNNING in command.gates:
-                self._record_driver_failure(
+                (
+                    browser_unhealthy,
+                    probed_generation,
+                ) = await self._confirm_suspect_failure(
                     event_context,
                     request.operation,
                     DiagnosticStage.TRANSPORT,
                     SanitizedCause.ENGINE_TRANSPORT_FAILURE,
                 )
-            attempt_automatic_recovery = True
             code = (
                 UNKNOWN_OUTCOME
                 if command is not None
@@ -2306,13 +2583,15 @@ class Broker:
                         operation_error = self._protocol_error_for_observation(error)
                         debug_frame_ready = False
                         if error.code is ObservationErrorCode.BROWSER_CRASHED:
-                            self._record_driver_failure(
+                            (
+                                browser_unhealthy,
+                                probed_generation,
+                            ) = await self._confirm_suspect_failure(
                                 event_context,
                                 request.operation,
                                 DiagnosticStage.TRANSPORT,
                                 SanitizedCause.ENGINE_TRANSPORT_FAILURE,
                             )
-                            attempt_automatic_recovery = True
                         await self._capture_failure(
                             credential,
                             request.operation,
@@ -2341,15 +2620,53 @@ class Broker:
                             journal_finished = True
         if not journal_finished:
             self._finish_request_journal(journal_request, terminal.terminal)
-        if attempt_automatic_recovery:
-            await self._attempt_automatic_recovery(
+        if browser_unhealthy:
+            self._mark_browser_unhealthy(
                 event_context,
                 BROWSER_CRASHED if operation_error is None else operation_error.code,
-                request.operation,
+                probed_generation,
             )
+            await self._await_immediate_restart(event_context, request.operation)
         if debug_frame_ready:
             return terminal
         return self._attach_debug_trace(terminal, journal_request)
+
+    def _deadline_error(
+        self,
+        operation: str,
+        command: Command | None,
+        visible_input: _VisibleInputState,
+    ) -> ProtocolError:
+        code = (
+            UNKNOWN_OUTCOME
+            if command is not None and _action_may_have_started(command, visible_input)
+            else WAIT_TIMEOUT
+        )
+        detail = (
+            _TIMED_OUT_LOGIN_TAKEOVER_DETAIL
+            if operation == "admin.login" and self._takeover_active
+            else _EXECUTION_TIMEOUT_DETAIL
+        )
+        return ProtocolError(code, detail)
+
+    async def _confirm_suspect_failure(
+        self,
+        event_context: EventContext | None,
+        operation: str,
+        stage: DiagnosticStage,
+        cause: SanitizedCause,
+    ) -> tuple[bool, int]:
+        unhealthy, generation = await self._browser_failure_is_confirmed()
+        if unhealthy:
+            self._record_driver_failure(event_context, operation, stage, cause)
+        else:
+            self._record_driver_failure(
+                event_context,
+                operation,
+                DiagnosticStage.TRANSPORT,
+                SanitizedCause.ENGINE_PAGE_FAILURE,
+            )
+        return unhealthy, generation
 
     @asynccontextmanager
     async def _queue_turn(
@@ -2467,7 +2784,10 @@ class Broker:
     ) -> ProtocolError:
         if error.code is ObservationErrorCode.OBSERVATION_FAILED:
             return ProtocolError(
-                error.code.value, "captured observation data was malformed"
+                error.code.value,
+                PAGE_NOT_OBSERVABLE_DETAIL
+                if error.detail == PAGE_NOT_OBSERVABLE_DETAIL
+                else "captured observation data was malformed",
             )
         if error.code is ObservationErrorCode.BROWSER_CRASHED:
             return ProtocolError(error.code.value, "browser observation failed")
@@ -2529,7 +2849,7 @@ class Broker:
                     attribute_name=attribute_name,
                 ),
             )
-        except ProtocolError:
+        except (ProtocolError, DeadlineExpired):
             raise
         except Exception as error:
             raise ProtocolError(BROWSER_CRASHED, "element inspection failed") from error
@@ -2543,7 +2863,8 @@ class Broker:
             ),
         ) or not isinstance(inspection.input_type, (str, type(None))):
             raise ProtocolError(
-                BROWSER_CRASHED, "browser driver returned an invalid element inspection"
+                OBSERVATION_FAILED,
+                "browser driver returned an invalid element inspection",
             )
         input_type = inspection.input_type.lower() if inspection.input_type else None
         if input_type == "hidden" or (
@@ -2621,7 +2942,7 @@ class Broker:
                     public_ref,
                     drive_after_gate,
                 )
-        except ProtocolError:
+        except (ProtocolError, DeadlineExpired):
             raise
         except Exception as error:
             if not visible_input.started:
@@ -2998,10 +3319,7 @@ class Broker:
             Gate.BROWSER_RUNNING in command.gates
             and self._browser_state is not BrowserState.RUNNING
         ):
-            raise ProtocolError(
-                NOT_RUNNING,
-                "the browser is stopped; ask the administrator to start it",
-            )
+            raise self._browser_gate_error()
         workspace_action_target: _WorkspaceActionTarget | None = None
         if command.targets_existing_tab:
             workspace_action_target = await self._resolve_workspace_action_target(
@@ -3225,7 +3543,7 @@ class Broker:
             )
             if not isinstance(inspection, DriverElementTextInspection):
                 raise ProtocolError(
-                    BROWSER_CRASHED,
+                    OBSERVATION_FAILED,
                     "browser driver returned an invalid element inspection",
                 )
             return {
@@ -3260,7 +3578,7 @@ class Broker:
             )
             if not isinstance(inspection, expected_type):
                 raise ProtocolError(
-                    BROWSER_CRASHED,
+                    OBSERVATION_FAILED,
                     "browser driver returned an invalid element inspection",
                 )
             return {"value": inspection.value}
@@ -3417,6 +3735,19 @@ class Broker:
             self._begin_takeover(event_context)
             try:
                 tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
+            except DeadlineExpired:
+                raise
+            except DriverFailureError as error:
+                if error.code != NAVIGATION_FAILED:
+                    raise _AutomaticRecoveryOperationError(
+                        BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL
+                    ) from error
+                raise DriverFailureError(
+                    error.stage,
+                    error.cause,
+                    f"{error.detail}; {_LOGIN_TAKEOVER_REMAINS_DETAIL}",
+                    NAVIGATION_FAILED,
+                ) from error
             except Exception as error:
                 raise _AutomaticRecoveryOperationError(
                     BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL

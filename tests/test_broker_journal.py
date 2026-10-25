@@ -37,6 +37,7 @@ from live_web.journal import (
 )
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
@@ -66,6 +67,7 @@ class _CrashOnceTitleDriver(FakeDriver):
     async def get_title(self, tab_id: str) -> str:
         if self.fail_next_title:
             self.fail_next_title = False
+            self.crash()
             raise RuntimeError("private driver failure")
         return await super().get_title(tab_id)
 
@@ -141,6 +143,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 ),
             ),
             journal_factory=journal_factory,
+            supervision=FIRST_RESTART_ONLY,
         )
 
     def request(

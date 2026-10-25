@@ -10,7 +10,6 @@ from typing import Final, Protocol, TypeVar
 _Result = TypeVar("_Result")
 
 UNBOUND_ENGINE_TIMEOUT_MS: Final[int] = 30_000
-DEFAULT_BROWSER_REQUEST_TIMEOUT_MS: Final[int] = 30_000
 
 
 class DeadlineClock(Protocol):

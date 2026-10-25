@@ -22,6 +22,10 @@ The broker owns restarts. A browser that is not healthy is never reported as run
 
 A frozen browser can still own its profile, so live-web releases a profile only after the browser's process tree is confirmed gone, escalating from a graceful close to termination when it hangs. A restart that cannot confirm the exit counts as failed and never launches a second browser on the same profile.
 
+A restart discards every tab and ref, and an idle workspace would otherwise read a blank page without knowing why. The first response each workspace receives after a restart therefore says once that its earlier refs and tabs are gone, and repeated restarts before that response collapse into one notice. The notice names tabs by ID only and never carries page data.
+
+The broker is the browser's owner, so a broker shutdown ends the browser with the same confirmed exit, within the same bounds. A broker that died without cleaning up can still leave a browser holding the profile. The next broker terminates such a leftover only when it is provably this installation's browser on this profile, orphaned, and the broker holds the profile lock. Anything less certain fails the start as a profile in use and leaves the process alone, because a wrong signal costs more than a delayed start and supervision retries anyway.
+
 ## Changing direction
 
 A requirement needs an observed failure, a real consumer, or a measured cost. Architectural completeness alone is not evidence.

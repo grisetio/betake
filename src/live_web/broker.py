@@ -146,6 +146,7 @@ from .protocol.errors import (
 )
 from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
+from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
 from .reference import bounded_output_recovery
 from .registry import (
     COMMON_ARGUMENTS,
@@ -442,6 +443,8 @@ class Broker:
             before_ownership_assignment=before_tab_ownership_assignment,
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
+        self._restart_pending = False
+        self._restart_lost_tab_ids: dict[str, list[str]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
         self._visible_input_lock = asyncio.Lock()
@@ -515,15 +518,58 @@ class Broker:
 
     async def _seed_workspace_tabs(
         self, event_context: EventContext | None = None
-    ) -> None:
+    ) -> dict[str, str]:
+        seeded: dict[str, str] = {}
         for workspace in self._workspace_authority.list():
-            await self._tabs.create(workspace.workspace_id)
+            tab = await self._tabs.create(workspace.workspace_id)
+            seeded[workspace.workspace_id] = tab.tab_id
             self._record_ownership(
                 OwnershipKind.TAB_OPENED,
                 event_context,
                 workspace_id=workspace.workspace_id,
                 browser_generation=self._browser_generation,
             )
+        return seeded
+
+    async def _discard_tabs_for_restart(self) -> None:
+        discarded = await self._tabs.clear()
+        self._restart_pending = True
+        for workspace_id, tab_ids in discarded.items():
+            lost = self._restart_lost_tab_ids.setdefault(workspace_id, [])
+            lost.extend(tab_id for tab_id in tab_ids if tab_id not in lost)
+
+    def _announce_restart(self, seeded: Mapping[str, str]) -> None:
+        if not self._restart_pending:
+            return
+        restarted_at = self._wall_clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for workspace_id, tab_id in seeded.items():
+            queue = self._workspace_warnings.setdefault(workspace_id, deque())
+            lost = list(self._restart_lost_tab_ids.get(workspace_id, ()))
+            for earlier in tuple(queue):
+                if earlier.get("code") != BROWSER_RESTARTED:
+                    continue
+                queue.remove(earlier)
+                earlier_lost = cast("list[str]", earlier["lost_tab_ids"])
+                lost = [
+                    *earlier_lost,
+                    *(item for item in lost if item not in earlier_lost),
+                ]
+            listed = ", ".join(lost) if lost else "none"
+            queue.append(
+                {
+                    "code": BROWSER_RESTARTED,
+                    "detail": (
+                        f"the browser restarted at {restarted_at}; every earlier "
+                        f"ref is invalid; lost tabs: {listed}; the workspace now "
+                        f"has tab {tab_id}; tab IDs may be reused"
+                    ),
+                    "restarted_at": restarted_at,
+                    "lost_tab_ids": lost,
+                    "tab_id": tab_id,
+                }
+            )
+        self._restart_pending = False
+        self._restart_lost_tab_ids.clear()
 
     def _require_idle_lifecycle(self) -> None:
         if self._browser_lifecycle_lock.locked():
@@ -669,10 +715,11 @@ class Broker:
                 await self._driver.start()
                 context_known_open = True
                 await self._tabs.open()
-                await self._seed_workspace_tabs(event_context)
+                seeded = await self._seed_workspace_tabs(event_context)
                 page_close_error = await self._drain_page_close_tasks()
                 if page_close_error is not None:
                     raise page_close_error
+                self._announce_restart(seeded)
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -712,7 +759,7 @@ class Broker:
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
-            await self._tabs.clear()
+            await self._discard_tabs_for_restart()
             await self._driver.stop()
             self._driver_possibly_open = False
             if page_close_error is not None:
@@ -748,16 +795,17 @@ class Broker:
             await self._drain_browser_requests()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
-            await self._tabs.clear()
+            await self._discard_tabs_for_restart()
             context_known_open = False
             try:
                 await self._driver.recover()
                 context_known_open = True
                 await self._tabs.open()
-                await self._seed_workspace_tabs(event_context)
+                seeded = await self._seed_workspace_tabs(event_context)
                 replacement_error = await self._drain_page_close_tasks()
                 if replacement_error is not None:
                     raise replacement_error
+                self._announce_restart(seeded)
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -2734,7 +2782,7 @@ class Broker:
             f"{overflow.limit} tabs"
         )
         warning: dict[str, object] = {
-            "code": "popup_closed_tab_limit",
+            "code": POPUP_CLOSED_TAB_LIMIT,
             "detail": detail,
             "tab_id": overflow.tab_id,
             "opener_tab_id": overflow.opener_tab_id,

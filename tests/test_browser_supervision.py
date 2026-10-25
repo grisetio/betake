@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -195,6 +196,7 @@ class _SupervisionTestCase(unittest.TestCase):
         supervision: SupervisionPolicy,
         clock: _ManualClock | None = None,
         journal_directory: Path | None = None,
+        wall_clock: Callable[[], datetime] | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
@@ -218,6 +220,7 @@ class _SupervisionTestCase(unittest.TestCase):
             driver=driver,
             supervision=supervision,
             clock=clock,
+            wall_clock=wall_clock,
             journal_factory=(
                 None
                 if journal_directory is None

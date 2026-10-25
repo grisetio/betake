@@ -391,8 +391,12 @@ class TabState:
             record = self._records.get(tab_id)
             return record.owner if record is not None else None
 
-    async def clear(self) -> None:
+    async def clear(self) -> dict[str, tuple[str, ...]]:
         async with self._creation_lock, self._lock:
+            discarded = {
+                workspace_id: tuple(tab_ids)
+                for workspace_id, tab_ids in self._workspace_tab_ids.items()
+            }
             self._accepting_pages = False
             self._records.clear()
             self._workspace_tab_ids.clear()
@@ -404,6 +408,7 @@ class TabState:
             self._external_page_close_tasks.clear()
             self._external_replacement_failures.clear()
             self._external_page_close_failures.clear()
+            return discarded
 
     async def claim(self, tab_id: str, workspace_id: str) -> None:
         while True:

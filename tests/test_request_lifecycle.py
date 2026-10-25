@@ -496,7 +496,12 @@ class RequestLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", initial["status"])
         self.assertEqual("output_too_large", debugged["error"]["code"])
         self.assertNotIn("warnings", debugged)
-        self.assertEqual(initial["warnings"], following["warnings"])
+        requeued = following["warnings"][: len(initial["warnings"])]
+        self.assertEqual(initial["warnings"], requeued)
+        self.assertEqual(
+            ["browser_restarted"],
+            [w["code"] for w in following["warnings"][len(initial["warnings"]) :]],
+        )
         self.assertEqual("succeeded", following["status"])
 
     def test_fresh_debug_observation_publishes_refs_only_after_fallback_fits(

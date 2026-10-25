@@ -28,6 +28,25 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
             "workspace already owns the maximum of 2 tabs", raised.exception.detail
         )
 
+    async def test_clear_reports_the_owned_tab_ids_it_discards(self) -> None:
+        tabs = TabState(
+            FakeDriver(),
+            workspace_limit=3,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        await tabs.create("workspace-2")
+        await tabs.create("workspace-1")
+
+        discarded = await tabs.clear()
+        again = await tabs.clear()
+
+        self.assertEqual(
+            {"workspace-1": ("tab-1", "tab-3"), "workspace-2": ("tab-2",)}, discarded
+        )
+        self.assertEqual({}, again)
+
     async def test_release_waits_for_pending_external_close(self) -> None:
         driver = FakeDriver()
         tabs = TabState(

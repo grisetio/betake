@@ -14,6 +14,12 @@ Camoufox remains the short-term engine while live-web validates the broker, owne
 
 The [October 3 engine assessment](research/engine-matrix-2026-10.md#engine-assessment) supports this choice. On the targets that separated engines, Camoufox tied the best Chromium configurations. No engine passed DataDome reliably from the tested egress. Chromium leaves more room when live-web needs engine changes, but the measurements do not justify switching today.
 
+## Browser failure and recovery
+
+Recovery discards every workspace's tabs and refs, so it needs proof that the browser is gone. A failed request is attributed to the page, the target, the deadline, or the transport, and each has its own stable error. Only a failed liveness probe turns a suspect failure into a browser restart. Otherwise the typed error returns and the browser, tabs, and refs stay as they were.
+
+The broker owns restarts. A browser that is not healthy is never reported as running, requests fail fast with retry guidance instead of queueing behind a restart, and repeated failures back off without ever giving up. A crash loop costs a bounded restart rate rather than a permanently dead browser that only an operator can revive, and agents never need an administrator command to continue. An operator stop is an instruction that supervision must not undo.
+
 ## Changing direction
 
 A requirement needs an observed failure, a real consumer, or a measured cost. Architectural completeness alone is not evidence.

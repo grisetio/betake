@@ -23,6 +23,9 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "not_running",
         "observation_failed",
         "browser_crashed",
+        "browser_unavailable",
+        "navigation_failed",
+        "invalid_target",
         "unknown_outcome",
         "stale_ref",
         "not_found",
@@ -39,9 +42,12 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
 BROWSER_CRASHED: Final[str] = "browser_crashed"
 BROWSER_STATE_CHANGED: Final[str] = "browser_state_changed"
+BROWSER_UNAVAILABLE: Final[str] = "browser_unavailable"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 IDENTITY_INCOMPATIBLE: Final[str] = "identity_incompatible"
+INVALID_TARGET: Final[str] = "invalid_target"
 JOURNAL_FAILED: Final[str] = "journal_failed"
+NAVIGATION_FAILED: Final[str] = "navigation_failed"
 NOT_FOUND: Final[str] = "not_found"
 NOT_RUNNING: Final[str] = "not_running"
 OBSERVATION_FAILED: Final[str] = "observation_failed"

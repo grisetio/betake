@@ -120,12 +120,37 @@ class RecoveryContractTests(unittest.TestCase):
             text,
         )
 
+    def test_typed_failures_have_registry_valid_continuations(self) -> None:
+        expected = {
+            "navigation_failed": ("live-web get url",),
+            "invalid_target": (
+                "live-web snapshot -i",
+                "live-web find role ROLE",
+                "live-web find label LABEL",
+                "live-web find text TEXT",
+            ),
+            "browser_unavailable": ("live-web get url", "live-web snapshot"),
+        }
+        for code, commands in expected.items():
+            with self.subTest(code=code):
+                text = format_recovery(code, "failed", "page.open")
+                self.assertEqual(
+                    f"{code}: failed\nTry:\n"
+                    + "".join(f"  {command}\n" for command in commands),
+                    text,
+                )
+                for command in commands:
+                    parse_command(self.concrete(command))
+
     def test_recovery_never_exposes_administrator_syntax(self) -> None:
         for code in (
             "output_too_large",
             "unknown_outcome",
             "browser_state_changed",
             "stale_ref",
+            "navigation_failed",
+            "invalid_target",
+            "browser_unavailable",
         ):
             self.assertNotIn(
                 "live-web admin", format_recovery(code, "failed", "page.snapshot")

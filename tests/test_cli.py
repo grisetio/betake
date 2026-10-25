@@ -346,6 +346,49 @@ class CliContractTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    def test_new_typed_failures_exit_1_with_registry_recovery(self) -> None:
+        cases = (
+            (
+                ["open", "http://localhost:1/"],
+                "navigation_failed",
+                "navigation failed: connection_refused",
+                "  live-web get url\n",
+            ),
+            (
+                ["select", "@e1", "US"],
+                "invalid_target",
+                "select requires a native <select> element",
+                (
+                    "  live-web snapshot -i\n"
+                    "  live-web find role ROLE\n"
+                    "  live-web find label LABEL\n"
+                    "  live-web find text TEXT\n"
+                ),
+            ),
+            (
+                ["read"],
+                "browser_unavailable",
+                "the browser is restarting; retry in about 5 seconds",
+                "  live-web get url\n  live-web snapshot\n",
+            ),
+        )
+        for argv, code, detail, continuation in cases:
+            with self.subTest(code=code):
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+
+                def fail(
+                    _command: ParsedCommand, code: str = code, detail: str = detail
+                ) -> int:
+                    raise OperationError(code, detail)
+
+                status = main(argv, dispatch=fail, stdout=stdout, stderr=stderr)
+                self.assertEqual(1, status)
+                self.assertEqual("", stdout.getvalue())
+                self.assertEqual(
+                    f"{code}: {detail}\nTry:\n{continuation}", stderr.getvalue()
+                )
+
     def test_find_url_rows_render_four_json_aware_columns_and_more_notice(self) -> None:
         result = ClientResult(
             "request-1",

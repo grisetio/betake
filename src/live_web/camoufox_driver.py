@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import importlib.metadata
 import json
 import random
@@ -14,6 +15,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 
+from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
     DiagnosticStage,
@@ -108,6 +110,7 @@ class CamoufoxDriverConfig:
     browser_build: str = PINNED_BROWSER_BUILD
     ignore_https_errors: bool = False
     disable_addons: bool = False
+    shutdown_policy: ShutdownPolicy = dataclasses.field(default_factory=ShutdownPolicy)
 
 
 @dataclass(frozen=True)
@@ -1800,8 +1803,14 @@ class CamoufoxDriver:
         config: CamoufoxDriverConfig,
         *,
         transport: CamoufoxTransport | None = None,
+        processes: BrowserProcesses | None = None,
     ) -> None:
         self._config = config
+        self._processes = (
+            processes
+            if processes is not None
+            else BrowserProcesses(config.profile_dir, policy=config.shutdown_policy)
+        )
         self._transport: CamoufoxTransport = (
             transport if transport is not None else AsyncCamoufoxTransport()
         )
@@ -1838,6 +1847,10 @@ class CamoufoxDriver:
 
         if self._context is not None:
             raise RuntimeError("camoufox driver is already started")
+        if self._profile_lock is not None or self._processes.tracking:
+            await self._teardown_context(
+                shutdown_failure_detail=None, require_exit=True
+            )
         identity = _read_identity(self._config.identity_path)
         firefox_version = self._verify_browser_build()
         profile_lock = ProfileLock(
@@ -1858,9 +1871,14 @@ class CamoufoxDriver:
         try:
             context = await self._transport.launch(launch)
         except ProtocolError:
-            self._release_profile_lock()
+            await self._release_after_failed_launch()
             raise
         except Exception as error:
+            if not await self._release_after_failed_launch(release_lock=False):
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "the pinned browser failed to start and its process did not exit",
+                ) from error
             try:
                 profile_lock.assert_native_lock_safe()
             except ProtocolError as lock_error:
@@ -1872,6 +1890,7 @@ class CamoufoxDriver:
             ) from error
         self._context = context
         self._context_lost = False
+        await self._processes.adopt()
         context.on("close", lambda _closed: self._mark_context_lost(context))
         try:
             startup_pages = [page for page in context.pages if not page.is_closed()]
@@ -1901,12 +1920,13 @@ class CamoufoxDriver:
     async def stop(self) -> None:
 
         await self._teardown_context(
-            shutdown_failure_detail="the browser context failed to close"
+            shutdown_failure_detail="the browser context failed to close",
+            require_exit=True,
         )
 
     async def recover(self) -> None:
 
-        await self._teardown_context(shutdown_failure_detail=None)
+        await self._teardown_context(shutdown_failure_detail=None, require_exit=True)
         await self.start()
 
     def _verify_browser_build(self) -> int:
@@ -1920,20 +1940,43 @@ class CamoufoxDriver:
         return int(found.partition(".")[0])
 
     async def _abandon_context(self) -> None:
-        await self._teardown_context(shutdown_failure_detail=None)
+        await self._teardown_context(shutdown_failure_detail=None, require_exit=False)
 
-    async def _teardown_context(self, *, shutdown_failure_detail: str | None) -> None:
+    async def _teardown_context(
+        self, *, shutdown_failure_detail: str | None, require_exit: bool
+    ) -> None:
         context, self._context = self._context, None
         await self._cancel_page_events()
         self._reset_pages()
-        try:
-            if context is not None:
-                await self._transport.shutdown(context)
-        except Exception as error:
-            if shutdown_failure_detail is not None:
-                raise ProtocolError(BROWSER_CRASHED, shutdown_failure_detail) from error
-        finally:
+        if (
+            context is None
+            and self._profile_lock is None
+            and not self._processes.tracking
+        ):
+            return
+        shutdown = (
+            None
+            if context is None
+            else functools.partial(self._transport.shutdown, context)
+        )
+        outcome = await self._processes.close(shutdown)
+        if outcome.exited:
             self._release_profile_lock()
+        elif require_exit:
+            raise ProtocolError(
+                BROWSER_CRASHED,
+                "the browser process did not exit; its profile is still in use",
+            )
+        if shutdown_failure_detail is not None and outcome.shutdown_error is not None:
+            raise ProtocolError(
+                BROWSER_CRASHED, shutdown_failure_detail
+            ) from outcome.shutdown_error
+
+    async def _release_after_failed_launch(self, *, release_lock: bool = True) -> bool:
+        outcome = await self._processes.close(None)
+        if outcome.exited and release_lock:
+            self._release_profile_lock()
+        return outcome.exited
 
     def _release_profile_lock(self) -> None:
         profile_lock, self._profile_lock = self._profile_lock, None

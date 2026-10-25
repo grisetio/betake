@@ -362,6 +362,25 @@ class FixturePages:
             "<html><body><p>after target</p></body></html>",
             encoding="utf-8",
         )
+        (pages / "recovery.html").write_text(
+            "<html><head><title>Fixture Recovery</title></head><body>"
+            '<p id="ready">recovery ready</p>'
+            '<label for="native">Native choice</label>'
+            '<select id="native"><option value="one">One</option>'
+            '<option value="two">Two</option></select>'
+            '<button id="custom" type="button" role="combobox"'
+            ' aria-label="Custom choice" aria-expanded="false">Custom choice</button>'
+            '<button id="plain" type="button">Plain button</button>'
+            '<p id="status">idle</p>'
+            "<script>"
+            "document.getElementById('native').addEventListener('change',event=>{"
+            "document.getElementById('status').textContent="
+            "'selected-'+event.target.value;});"
+            "document.getElementById('custom').addEventListener('click',()=>{"
+            "document.getElementById('status').textContent='custom-clicked';});"
+            "</script></body></html>",
+            encoding="utf-8",
+        )
         (pages / "frameset-frame.html").write_text(
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
@@ -545,6 +564,11 @@ class FixturePages:
     def closed_shadow_route_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/closed-shadow-route.html"
+
+    @property
+    def recovery_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/recovery.html"
 
     @property
     def detach_url(self) -> str:

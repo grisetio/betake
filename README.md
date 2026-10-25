@@ -6,6 +6,7 @@
 
 - [September 29 direction discussion](docs/research/v02-direction-discussion.md)
 - [October 3 engine assessment](docs/research/engine-matrix-2026-10.md)
+- [October 25 headless detectability](docs/research/headless-detection-2026-10.md)
 
 ## Contributing
 

@@ -20,6 +20,8 @@ Recovery discards every workspace's tabs and refs, so it needs proof that the br
 
 The broker owns restarts. A browser that is not healthy is never reported as running, requests fail fast with retry guidance instead of queueing behind a restart, and repeated failures back off without ever giving up. A crash loop costs a bounded restart rate rather than a permanently dead browser that only an operator can revive, and agents never need an administrator command to continue. An operator stop is an instruction that supervision must not undo.
 
+A frozen browser can still own its profile, so live-web releases a profile only after the browser's process tree is confirmed gone, escalating from a graceful close to termination when it hangs. A restart that cannot confirm the exit counts as failed and never launches a second browser on the same profile.
+
 ## Changing direction
 
 A requirement needs an observed failure, a real consumer, or a measured cost. Architectural completeness alone is not evidence.

@@ -71,6 +71,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(tabs, self.tab_ids(workspace_path))
             self.assertEqual(generation, running.broker._browser_generation)
+            self.stop_browser(admin_path)
 
     def test_select_and_check_reject_wrong_targets_without_recovery(self) -> None:
         admin_path = seed_credential_file(
@@ -107,6 +108,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.workspace_result(workspace_path, "wait", "--text", "selected-two")
             self.assertEqual(generation, running.broker._browser_generation)
+            self.stop_browser(admin_path)
 
 
 if __name__ == "__main__":

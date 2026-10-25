@@ -24,6 +24,7 @@ else:
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.deadlines import DeadlineExpired
 from live_web.driver import (
     DiagnosticStage,
     DriverChildFrame,
@@ -44,6 +45,11 @@ from live_web.observation import (
 )
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED, STALE_REF, WAIT_TIMEOUT
+from tests.playwright_fakes import (
+    PlaywrightError,
+    PlaywrightTargetClosedError,
+    PlaywrightTimeoutError,
+)
 
 
 class FakeElement:
@@ -165,7 +171,7 @@ class FakePage(FakeScope):
     def is_closed(self) -> bool:
         return self.closed
 
-    async def aria_snapshot(self, *, mode: str) -> str:
+    async def aria_snapshot(self, *, mode: str, timeout: float | None = None) -> str:
         assert mode == "ai"
         if self.snapshot_failure is not None:
             raise self.snapshot_failure
@@ -630,6 +636,28 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(labeled[0].target)
         self.assertEqual((("generic", None),), tuple((m.role, m.name) for m in text))
         self.assertIsNone(text[0].target)
+
+    async def test_capture_distinguishes_deadline_and_transport_from_page_errors(
+        self,
+    ) -> None:
+        page = FakePage("- document:")
+        driver, tab_id = self.driver_with_page(page)
+
+        page.snapshot_failure = PlaywrightTimeoutError("Timeout 30000ms exceeded")
+        with self.assertRaises(DeadlineExpired):
+            await driver.capture(tab_id)
+
+        page.snapshot_failure = PlaywrightTargetClosedError("Target closed")
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture(tab_id)
+        self.assertEqual(ObservationAdapterFailure.TRANSPORT, caught.exception.failure)
+
+        page.snapshot_failure = PlaywrightError("Protocol error: page is busy")
+        with self.assertRaises(ObservationAdapterError) as caught:
+            await driver.capture(tab_id)
+        self.assertEqual(
+            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE, caught.exception.failure
+        )
 
     async def test_observation_adapter_translates_find_failures(self) -> None:
         page = FakePage("not an accessibility node")

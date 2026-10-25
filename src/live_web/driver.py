@@ -6,7 +6,12 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from .diagnostics import DiagnosticStage, SanitizedCause
-from .protocol.errors import BROWSER_CRASHED, ProtocolError
+from .protocol.errors import (
+    BROWSER_CRASHED,
+    INVALID_TARGET,
+    NAVIGATION_FAILED,
+    ProtocolError,
+)
 
 
 class DriverFailureError(ProtocolError):
@@ -18,10 +23,43 @@ class DriverFailureError(ProtocolError):
         stage: DiagnosticStage,
         cause: SanitizedCause,
         detail: str,
+        code: str = BROWSER_CRASHED,
     ) -> None:
-        super().__init__(BROWSER_CRASHED, detail)
+        super().__init__(code, detail)
         self.stage = stage
         self.cause = cause
+
+
+class NavigationFailureReason(StrEnum):
+    NAME_NOT_RESOLVED = "name_not_resolved"
+    CONNECTION_REFUSED = "connection_refused"
+    CONNECTION_RESET = "connection_reset"
+    CONNECTION_TIMED_OUT = "connection_timed_out"
+    CONNECTION_FAILED = "connection_failed"
+    TLS_FAILED = "tls_failed"
+    ABORTED = "aborted"
+    REDIRECT_LOOP = "redirect_loop"
+    BLOCKED = "blocked"
+    DOWNLOAD_STARTED = "download_started"
+    FAILED = "failed"
+
+
+def navigation_failure(reason: NavigationFailureReason) -> DriverFailureError:
+    return DriverFailureError(
+        DiagnosticStage.NAVIGATION,
+        SanitizedCause.NAVIGATION_FAILURE,
+        f"navigation failed: {reason.value}",
+        NAVIGATION_FAILED,
+    )
+
+
+def invalid_target(detail: str) -> DriverFailureError:
+    return DriverFailureError(
+        DiagnosticStage.TARGET_VALIDATION,
+        SanitizedCause.INVALID_TARGET,
+        detail,
+        INVALID_TARGET,
+    )
 
 
 @dataclass(frozen=True)
@@ -196,6 +234,8 @@ class SemanticDriver(Protocol):
     async def stop(self) -> None: ...
 
     async def recover(self) -> None: ...
+
+    async def check_health(self) -> None: ...
 
     async def create_tab(self, url: str | None = None) -> DriverTab: ...
 

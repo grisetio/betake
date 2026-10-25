@@ -14,6 +14,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
 
+from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
     DiagnosticStage,
     DocumentChangedHandler,
@@ -32,11 +33,14 @@ from .driver import (
     ElementWaitState,
     HistoryDirection,
     LoadState,
+    NavigationFailureReason,
     PageClosedHandler,
     PageOpenedHandler,
     SanitizedCause,
     ScrollDirection,
     VisibleInputMarker,
+    invalid_target,
+    navigation_failure,
     parse_observation_lookup_kind,
 )
 from .observation import (
@@ -65,6 +69,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
+    OBSERVATION_FAILED,
     STALE_REF,
     WAIT_TIMEOUT,
 )
@@ -198,17 +203,27 @@ class CamoufoxPage(Protocol):
 
     async def title(self) -> str: ...
 
-    async def goto(self, url: str, *, wait_until: str) -> object: ...
+    async def goto(
+        self, url: str, *, wait_until: str, timeout: float | None = None
+    ) -> object: ...
 
-    async def go_back(self, *, wait_until: str) -> object: ...
+    async def go_back(
+        self, *, wait_until: str, timeout: float | None = None
+    ) -> object: ...
 
-    async def go_forward(self, *, wait_until: str) -> object: ...
+    async def go_forward(
+        self, *, wait_until: str, timeout: float | None = None
+    ) -> object: ...
 
-    async def reload(self, *, wait_until: str) -> object: ...
+    async def reload(
+        self, *, wait_until: str, timeout: float | None = None
+    ) -> object: ...
 
     async def close(self) -> None: ...
 
-    async def aria_snapshot(self, *, mode: str) -> str: ...
+    async def aria_snapshot(
+        self, *, mode: str, timeout: float | None = None
+    ) -> str: ...
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
 
@@ -224,7 +239,9 @@ class CamoufoxPage(Protocol):
 class CamoufoxContext(Protocol):
     pages: Sequence[CamoufoxPage]
 
-    def on(self, event: str, handler: Callable[[CamoufoxPage], object]) -> None: ...
+    def on(self, event: str, handler: Callable[[Any], object]) -> None: ...
+
+    async def cookies(self, urls: str) -> object: ...
 
     async def new_page(self) -> CamoufoxPage: ...
 
@@ -985,7 +1002,7 @@ async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bo
         connected = await target.element.evaluate("element => element.isConnected")
     except Exception:  # noqa: BLE001
         try:
-            text = await page.aria_snapshot(mode="ai")
+            text = await page.aria_snapshot(mode="ai", timeout=engine_timeout_ms())
             return not _contains_ref(_parse_ai_snapshot(text), target.ref)
         except Exception:  # noqa: BLE001
             return False
@@ -1002,8 +1019,16 @@ async def _raise_observation_error(
 
     if isinstance(error, ProtocolError):
         raise error
+    _raise_if_timeout(error)
     if target is not None and await _target_is_detached(page, target):
         raise ProtocolError(STALE_REF, "element is detached") from error
+    if _is_page_level_error(error):
+        raise DriverFailureError(
+            DiagnosticStage.TRANSPORT,
+            SanitizedCause.ENGINE_PAGE_FAILURE,
+            failure_detail,
+            OBSERVATION_FAILED,
+        ) from error
     raise DriverFailureError(
         DiagnosticStage.TRANSPORT,
         SanitizedCause.ENGINE_TRANSPORT_FAILURE,
@@ -1011,18 +1036,37 @@ async def _raise_observation_error(
     ) from error
 
 
-async def _raise_input_error(error: Exception, *, target: _CamoufoxTarget) -> NoReturn:
-
+async def _raise_input_error(
+    error: Exception,
+    *,
+    target: _CamoufoxTarget,
+    after_boundary: bool,
+    invalid_detail: str,
+) -> NoReturn:
     if isinstance(error, ProtocolError):
+        raise error
+    _raise_if_timeout(error)
+    if _is_target_closed(error):
         raise error
     try:
         connected = await target.element.evaluate("element => element.isConnected")
     except Exception:  # noqa: BLE001
-        raise error
+        raise error from None
     if connected is False:
         raise ProtocolError(STALE_REF, "element is detached") from error
+    if not after_boundary and _is_page_level_error(error):
+        raise invalid_target(invalid_detail) from None
     raise error
 
+
+_INVALID_INPUT_TARGET_DETAIL = "the element cannot receive this input"
+_INVALID_CHECK_TARGET_DETAIL = "check and uncheck require a checkbox or radio button"
+_INVALID_SELECT_TARGET_DETAIL = "select requires a native <select> element"
+
+_NATIVE_SELECT_SCRIPT = r"""
+(element) => element.localName === 'select'
+  && element.namespaceURI === 'http://www.w3.org/1999/xhtml'
+"""
 
 _EDITABLE_INPUT_STATES = ("visible", "enabled", "editable")
 _ENABLED_INPUT_STATES = ("visible", "enabled")
@@ -1032,14 +1076,20 @@ _ELEMENT_SCROLL_STATES = ("visible", "stable")
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
 
     for state in states:
-        await element.wait_for_element_state(state)
+        await element.wait_for_element_state(state, timeout=engine_timeout_ms())
+
+
+async def _prepare_select(element: CamoufoxElement) -> None:
+    if await element.evaluate(_NATIVE_SELECT_SCRIPT) is not True:
+        raise invalid_target(_INVALID_SELECT_TARGET_DETAIL)
+    await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
 
 
 async def _append_text(element: CamoufoxElement, text: str) -> None:
 
     end_key = "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End"
-    await element.press(end_key)
-    await element.type(text)
+    await element.press(end_key, timeout=engine_timeout_ms())
+    await element.type(text, timeout=engine_timeout_ms())
 
 
 def _scroll_delta(direction: ScrollDirection, pixels: int) -> tuple[int, int]:
@@ -1059,7 +1109,7 @@ async def _wheel_over_element(
     delta_y: int,
 ) -> None:
 
-    await element.hover()
+    await element.hover(timeout=engine_timeout_ms())
     await page.mouse.wheel(delta_x, delta_y)
 
 
@@ -1450,13 +1500,24 @@ class _ObservationConverter:
         return target_required(entry.role, entry.name, is_interactive_role(entry.role))
 
 
+def _observation_failure(error: BaseException) -> _ObservationFailure:
+    _raise_if_timeout(error)
+    if _is_page_level_error(error):
+        return _ObservationFailure(ObservationAdapterFailure.ACCESSIBILITY_CAPTURE)
+    return _ObservationFailure(ObservationAdapterFailure.TRANSPORT)
+
+
 async def _observation_roots(page: CamoufoxPage) -> list[_AriaEntry]:
     try:
-        text = await page.aria_snapshot(mode="ai")
-    except Exception:  # noqa: BLE001
-        raise _ObservationFailure(
-            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE
-        ) from None
+        text = await page.aria_snapshot(mode="ai", timeout=engine_timeout_ms())
+    except Exception as error:  # noqa: BLE001
+        _raise_if_timeout(error)
+        failure = (
+            ObservationAdapterFailure.TRANSPORT
+            if _is_target_closed(error)
+            else ObservationAdapterFailure.ACCESSIBILITY_CAPTURE
+        )
+        raise _ObservationFailure(failure) from None
     if not isinstance(text, str):
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     try:
@@ -1468,19 +1529,112 @@ async def _observation_roots(page: CamoufoxPage) -> list[_AriaEntry]:
 def _observation_url(page: CamoufoxPage) -> str:
     try:
         url = page.url
-    except Exception:  # noqa: BLE001
-        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    except Exception as error:  # noqa: BLE001
+        raise _observation_failure(error) from None
     if not isinstance(url, str):
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     return url
 
 
+def _playwright_error_names(error: BaseException) -> frozenset[str]:
+    return frozenset(
+        cls.__name__
+        for cls in type(error).__mro__
+        if cls.__module__.startswith("playwright")
+    )
+
+
+def _is_engine_timeout(error: BaseException) -> bool:
+    return isinstance(error, TimeoutError) or "TimeoutError" in (
+        _playwright_error_names(error)
+    )
+
+
+def _is_target_closed(error: BaseException) -> bool:
+    return "TargetClosedError" in _playwright_error_names(error)
+
+
+def _is_page_level_error(error: BaseException) -> bool:
+    return "Error" in _playwright_error_names(error) and not (
+        _is_engine_timeout(error) or _is_target_closed(error)
+    )
+
+
 def _is_playwright_timeout(error: BaseException) -> bool:
-    try:
-        from playwright._impl._errors import TimeoutError as PlaywrightTimeoutError
-    except ImportError:
-        return False
-    return isinstance(error, PlaywrightTimeoutError)
+    return "TimeoutError" in _playwright_error_names(error)
+
+
+_NAVIGATION_REASON_PATTERNS: tuple[
+    tuple[re.Pattern[str], NavigationFailureReason], ...
+] = (
+    (
+        re.compile(r"NS_ERROR_UNKNOWN_(?:PROXY_)?HOST|ERR_NAME_NOT_RESOLVED"),
+        NavigationFailureReason.NAME_NOT_RESOLVED,
+    ),
+    (
+        re.compile(r"NS_ERROR_CONNECTION_REFUSED|ERR_CONNECTION_REFUSED"),
+        NavigationFailureReason.CONNECTION_REFUSED,
+    ),
+    (
+        re.compile(
+            r"NS_ERROR_NET_(?:RESET|INTERRUPT|PARTIAL_TRANSFER)"
+            r"|ERR_CONNECTION_(?:RESET|CLOSED)|ERR_EMPTY_RESPONSE"
+        ),
+        NavigationFailureReason.CONNECTION_RESET,
+    ),
+    (
+        re.compile(
+            r"NS_ERROR_NET_TIMEOUT(?:_EXTERNAL)?|ERR_TIMED_OUT"
+            r"|ERR_CONNECTION_TIMED_OUT"
+        ),
+        NavigationFailureReason.CONNECTION_TIMED_OUT,
+    ),
+    (
+        re.compile(
+            r"SSL_ERROR_|MOZILLA_PKIX_ERROR_|SEC_ERROR_|SEC_E_|NS_ERROR_SSL"
+            r"|ERR_CERT_|ERR_SSL_"
+        ),
+        NavigationFailureReason.TLS_FAILED,
+    ),
+    (
+        re.compile(r"NS_ERROR_REDIRECT_LOOP|ERR_TOO_MANY_REDIRECTS"),
+        NavigationFailureReason.REDIRECT_LOOP,
+    ),
+    (
+        re.compile(
+            r"NS_ERROR_(?:BLOCKED|CSP|MALWARE|PHISHING|UNWANTED|HARMFUL|TRACKING)"
+            r"|ERR_BLOCKED_BY_"
+        ),
+        NavigationFailureReason.BLOCKED,
+    ),
+    (
+        re.compile(r"NS_BINDING_ABORTED|ERR_ABORTED|interrupted by another navigation"),
+        NavigationFailureReason.ABORTED,
+    ),
+    (
+        re.compile(r"Download is starting"),
+        NavigationFailureReason.DOWNLOAD_STARTED,
+    ),
+    (
+        re.compile(r"NS_ERROR_(?:NET|PROXY|OFFLINE|NETWORK)|net::ERR_"),
+        NavigationFailureReason.CONNECTION_FAILED,
+    ),
+)
+
+
+def classify_navigation_failure(error: BaseException) -> NavigationFailureReason:
+    message = str(error)
+    for pattern, reason in _NAVIGATION_REASON_PATTERNS:
+        if pattern.search(message):
+            return reason
+    return NavigationFailureReason.FAILED
+
+
+def _raise_if_timeout(error: BaseException) -> None:
+    if isinstance(error, DeadlineExpired):
+        raise error
+    if _is_engine_timeout(error):
+        raise DeadlineExpired from error
 
 
 async def _resolve_observation_ref(
@@ -1490,7 +1644,9 @@ async def _resolve_observation_ref(
         locator = scope.locator(f"aria-ref={ref}")
         if not hasattr(locator, "element_handle"):
             raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
-        return await locator.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
+        return await locator.element_handle(
+            timeout=engine_timeout_ms(_REF_RESOLVE_TIMEOUT_MS)
+        )
     except _ObservationFailure:
         raise
     except TimeoutError:
@@ -1498,7 +1654,7 @@ async def _resolve_observation_ref(
     except Exception as error:  # noqa: BLE001
         if _is_playwright_timeout(error):
             return None
-        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        raise _observation_failure(error) from None
 
 
 async def _resolve_observation_frame(
@@ -1509,8 +1665,8 @@ async def _resolve_observation_frame(
         return None, None
     try:
         frame = await element.content_frame()
-    except Exception:  # noqa: BLE001
-        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    except Exception as error:  # noqa: BLE001
+        raise _observation_failure(error) from None
     return _CamoufoxTarget(element, ref, scope), frame
 
 
@@ -1519,12 +1675,12 @@ async def _observation_target_connected(
 ) -> None:
     try:
         connected = await target.element.evaluate("element => element.isConnected")
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
         if await _target_is_detached(page, target):
             raise _ObservationFailure(
                 ObservationAdapterFailure.TARGET_DETACHED
             ) from None
-        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        raise _observation_failure(error) from None
     if type(connected) is not bool:
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     if not connected:
@@ -1550,8 +1706,8 @@ async def _same_observation_element(
             "(entry) => both.candidates.map((candidate) => candidate === entry))",
             {"entries": [retained], "candidates": [candidate]},
         )
-    except Exception:  # noqa: BLE001
-        raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+    except Exception as error:  # noqa: BLE001
+        raise _observation_failure(error) from None
     if not _is_bool_matrix(matrix, 1, 1):
         raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
     return cast("list[list[bool]]", matrix)[0][0]
@@ -1564,21 +1720,23 @@ async def _observation_locator_candidates(
     for locator in locators:
         try:
             located = await locator.all()
-        except Exception:  # noqa: BLE001
-            raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+        except Exception as error:  # noqa: BLE001
+            raise _observation_failure(error) from None
         if not isinstance(located, Sequence) or isinstance(located, (str, bytes)):
             raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
         for item in located:
             if not hasattr(item, "element_handle"):
                 raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
             try:
-                candidate = await item.element_handle(timeout=_REF_RESOLVE_TIMEOUT_MS)
+                candidate = await item.element_handle(
+                    timeout=engine_timeout_ms(_REF_RESOLVE_TIMEOUT_MS)
+                )
             except TimeoutError:
                 continue
             except Exception as error:  # noqa: BLE001
                 if _is_playwright_timeout(error):
                     continue
-                raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+                raise _observation_failure(error) from None
             if candidate is not None:
                 candidates.append(candidate)
     return candidates
@@ -1651,6 +1809,7 @@ class CamoufoxDriver:
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._context: CamoufoxContext | None = None
+        self._context_lost = False
         self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
         self._tab_ids: dict[CamoufoxPage, str] = {}
@@ -1712,6 +1871,8 @@ class CamoufoxDriver:
                 BROWSER_CRASHED, "the pinned browser failed to start"
             ) from error
         self._context = context
+        self._context_lost = False
+        context.on("close", lambda _closed: self._mark_context_lost(context))
         try:
             startup_pages = [page for page in context.pages if not page.is_closed()]
             self._startup_pages = startup_pages[:1]
@@ -1721,6 +1882,21 @@ class CamoufoxDriver:
             await self._abandon_context()
             raise
         context.on("page", lambda page: self._on_context_page(context, page))
+
+    def _mark_context_lost(self, context: CamoufoxContext) -> None:
+        if self._context is context:
+            self._context_lost = True
+
+    async def check_health(self) -> None:
+        context = self._context
+        if context is None or self._context_lost:
+            raise ProtocolError(BROWSER_CRASHED, "the browser context is not running")
+        try:
+            await context.cookies("about:blank")
+        except Exception as error:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the browser failed its liveness probe"
+            ) from error
 
     async def stop(self) -> None:
 
@@ -1845,24 +2021,24 @@ class CamoufoxDriver:
         page = self._page(tab_id)
         try:
             if direction is HistoryDirection.BACK:
-                await page.go_back(wait_until=wait_until.value)
+                await page.go_back(
+                    wait_until=wait_until.value, timeout=engine_timeout_ms()
+                )
             else:
-                await page.go_forward(wait_until=wait_until.value)
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "browser history traversal failed"
-            ) from error
+                await page.go_forward(
+                    wait_until=wait_until.value, timeout=engine_timeout_ms()
+                )
+        except Exception as error:  # noqa: BLE001
+            self._raise_navigation_error(error, page)
         return await self._describe(tab_id, page)
 
     async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
 
         page = self._page(tab_id)
         try:
-            await page.reload(wait_until=wait_until.value)
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page failed to reload"
-            ) from error
+            await page.reload(wait_until=wait_until.value, timeout=engine_timeout_ms())
+        except Exception as error:  # noqa: BLE001
+            self._raise_navigation_error(error, page)
         return await self._describe(tab_id, page)
 
     async def get_url(self, tab_id: str) -> str:
@@ -1871,13 +2047,7 @@ class CamoufoxDriver:
 
     async def get_title(self, tab_id: str) -> str:
 
-        page = self._page(tab_id)
-        try:
-            return await page.title()
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page title could not be read"
-            ) from error
+        return await self._read_title(self._page(tab_id))
 
     async def close_tab(self, tab_id: str) -> None:
 
@@ -1935,7 +2105,7 @@ class CamoufoxDriver:
             if result is False:
                 return state is ElementWaitState.HIDDEN
             raise ProtocolError(
-                BROWSER_CRASHED,
+                OBSERVATION_FAILED,
                 "the browser returned an invalid element state",
             )
 
@@ -1976,7 +2146,9 @@ class CamoufoxDriver:
                     failure_detail="rendered element text could not be read",
                 )
         try:
-            root = await page.locator("body").element_handle()
+            root = await page.locator("body").element_handle(
+                timeout=engine_timeout_ms()
+            )
             return await self._read_rendered_root(root)
         except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
@@ -2058,10 +2230,10 @@ class CamoufoxDriver:
             return ObservationPage(_observation_url(page), document)
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None
-        except ObservationAdapterError:
+        except (ObservationAdapterError, DeadlineExpired):
             raise
-        except Exception:  # noqa: BLE001
-            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
+        except Exception as error:  # noqa: BLE001
+            raise ObservationAdapterError(_observation_failure(error).failure) from None
 
     async def find(
         self,
@@ -2188,10 +2360,10 @@ class CamoufoxDriver:
             return collect_find_matches(found, limit)
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None
-        except ObservationAdapterError:
+        except (ObservationAdapterError, DeadlineExpired):
             raise
-        except Exception:  # noqa: BLE001
-            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
+        except Exception as error:  # noqa: BLE001
+            raise ObservationAdapterError(_observation_failure(error).failure) from None
 
     async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
         try:
@@ -2201,21 +2373,21 @@ class CamoufoxDriver:
             await _observation_target_connected(page, target)
             try:
                 result = await target.element.evaluate(_LINK_URL_SCRIPT)
-            except Exception:  # noqa: BLE001
+            except Exception as error:  # noqa: BLE001
                 if await _target_is_detached(page, target):
                     raise _ObservationFailure(
                         ObservationAdapterFailure.TARGET_DETACHED
                     ) from None
-                raise _ObservationFailure(ObservationAdapterFailure.TRANSPORT) from None
+                raise _observation_failure(error) from None
             if result is not None and not isinstance(result, str):
                 raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
             return result
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None
-        except ObservationAdapterError:
+        except (ObservationAdapterError, DeadlineExpired):
             raise
-        except Exception:  # noqa: BLE001
-            raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT) from None
+        except Exception as error:  # noqa: BLE001
+            raise ObservationAdapterError(_observation_failure(error).failure) from None
 
     async def _run_element_input(
         self,
@@ -2224,18 +2396,30 @@ class CamoufoxDriver:
         mark_visible_input: VisibleInputMarker,
         prepare: Callable[[CamoufoxElement], Awaitable[object]],
         send: Callable[[CamoufoxElement], Awaitable[object]],
+        *,
+        invalid_detail: str = _INVALID_INPUT_TARGET_DETAIL,
     ) -> None:
         self._page(tab_id)
         scoped_target = self._scoped_target(target)
         try:
             await prepare(scoped_target.element)
         except Exception as error:  # noqa: BLE001
-            await _raise_input_error(error, target=scoped_target)
+            await _raise_input_error(
+                error,
+                target=scoped_target,
+                after_boundary=False,
+                invalid_detail=invalid_detail,
+            )
         mark_visible_input()
         try:
             await send(scoped_target.element)
         except Exception as error:  # noqa: BLE001
-            await _raise_input_error(error, target=scoped_target)
+            await _raise_input_error(
+                error,
+                target=scoped_target,
+                after_boundary=True,
+                invalid_detail=invalid_detail,
+            )
 
     async def click(
         self,
@@ -2248,8 +2432,8 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.click(trial=True),
-            lambda element: element.click(),
+            lambda element: element.click(trial=True, timeout=engine_timeout_ms()),
+            lambda element: element.click(timeout=engine_timeout_ms()),
         )
 
     async def hover(
@@ -2263,8 +2447,8 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.hover(trial=True),
-            lambda element: element.hover(),
+            lambda element: element.hover(trial=True, timeout=engine_timeout_ms()),
+            lambda element: element.hover(timeout=engine_timeout_ms()),
         )
 
     async def check(
@@ -2278,8 +2462,9 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.check(trial=True),
-            lambda element: element.check(),
+            lambda element: element.check(trial=True, timeout=engine_timeout_ms()),
+            lambda element: element.check(timeout=engine_timeout_ms()),
+            invalid_detail=_INVALID_CHECK_TARGET_DETAIL,
         )
 
     async def uncheck(
@@ -2293,8 +2478,9 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.uncheck(trial=True),
-            lambda element: element.uncheck(),
+            lambda element: element.uncheck(trial=True, timeout=engine_timeout_ms()),
+            lambda element: element.uncheck(timeout=engine_timeout_ms()),
+            invalid_detail=_INVALID_CHECK_TARGET_DETAIL,
         )
 
     async def fill(
@@ -2310,7 +2496,7 @@ class CamoufoxDriver:
             target,
             mark_visible_input,
             lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
-            lambda element: element.fill(text),
+            lambda element: element.fill(text, timeout=engine_timeout_ms()),
         )
 
     async def type_text(
@@ -2342,7 +2528,7 @@ class CamoufoxDriver:
             target,
             mark_visible_input,
             lambda element: _wait_for_element_states(element, *_ENABLED_INPUT_STATES),
-            lambda element: element.press(key),
+            lambda element: element.press(key, timeout=engine_timeout_ms()),
         )
 
     async def select(
@@ -2357,8 +2543,9 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: _wait_for_element_states(element, *_ENABLED_INPUT_STATES),
-            lambda element: element.select_option(value),
+            _prepare_select,
+            lambda element: element.select_option(value, timeout=engine_timeout_ms()),
+            invalid_detail=_INVALID_SELECT_TARGET_DETAIL,
         )
 
     async def scroll(
@@ -2395,13 +2582,13 @@ class CamoufoxDriver:
         if isinstance(result, str):
             return result
         raise ProtocolError(
-            BROWSER_CRASHED, "the browser returned an invalid element inspection"
+            OBSERVATION_FAILED, "the browser returned an invalid element inspection"
         )
 
     @staticmethod
     def _inspection_payload(result: object) -> tuple[str | None, object | None]:
         invalid = ProtocolError(
-            BROWSER_CRASHED, "the browser returned an invalid element inspection"
+            OBSERVATION_FAILED, "the browser returned an invalid element inspection"
         )
         if not isinstance(result, Mapping):
             raise invalid
@@ -2454,7 +2641,7 @@ class CamoufoxDriver:
                     frame = await frame_elements[frame_index].content_frame()
                     if frame is not None:
                         frame_root = await frame.locator("body").element_handle(
-                            timeout=_FRAME_READY_TIMEOUT_MS
+                            timeout=engine_timeout_ms(_FRAME_READY_TIMEOUT_MS)
                         )
                         document = await self._read_rendered_root(frame_root)
                 except Exception:  # noqa: BLE001
@@ -2713,26 +2900,47 @@ class CamoufoxDriver:
     ) -> None:
         state = (wait_until or LoadState.DOM_CONTENT_LOADED).value
         try:
-            await page.goto(url, wait_until=state)
+            await page.goto(url, wait_until=state, timeout=engine_timeout_ms())
+        except Exception as error:  # noqa: BLE001
+            self._raise_navigation_error(error, page)
+
+    def _raise_navigation_error(self, error: Exception, page: CamoufoxPage) -> NoReturn:
+        if isinstance(error, ProtocolError):
+            raise error
+        _raise_if_timeout(error)
+        if _is_page_level_error(error):
+            raise navigation_failure(classify_navigation_failure(error)) from None
+        raise self._page_unavailable(
+            page, "the browser page failed to navigate"
+        ) from error
+
+    def _page_unavailable(self, page: CamoufoxPage, detail: str) -> ProtocolError:
+        if page.is_closed() and not self._context_lost:
+            return ProtocolError(NOT_FOUND, "tab was not found")
+        return ProtocolError(BROWSER_CRASHED, detail)
+
+    async def _read_title(self, page: CamoufoxPage) -> str:
+        try:
+            return await asyncio.wait_for(
+                page.title(), timeout=engine_timeout_ms() / 1000
+            )
         except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page failed to navigate"
+            if isinstance(error, ProtocolError):
+                raise
+            _raise_if_timeout(error)
+            raise self._page_unavailable(
+                page, "the browser page title could not be read"
             ) from error
 
     async def _describe(self, tab_id: str, page: CamoufoxPage) -> DriverTab:
         if page.is_closed():
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page could not be described"
+            raise self._page_unavailable(
+                page, "the browser page could not be described"
             )
-        try:
-            title = await page.title()
-        except Exception as error:
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page title could not be read"
-            ) from error
+        title = await self._read_title(page)
         if page.is_closed():
-            raise ProtocolError(
-                BROWSER_CRASHED, "the browser page could not be described"
+            raise self._page_unavailable(
+                page, "the browser page could not be described"
             )
         return DriverTab(tab_id, page.url, title)
 

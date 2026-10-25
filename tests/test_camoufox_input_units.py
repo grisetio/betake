@@ -8,8 +8,14 @@ from typing import cast
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.driver import ScrollDirection
+from live_web.deadlines import DeadlineExpired
+from live_web.driver import DriverFailureError, ScrollDirection
 from live_web.protocol import ProtocolError
+from tests.playwright_fakes import (
+    PlaywrightError,
+    PlaywrightTargetClosedError,
+    PlaywrightTimeoutError,
+)
 
 
 class FakeMouse:
@@ -34,7 +40,7 @@ class FakePage:
     def on(self, event: str, handler: object) -> None:
         pass
 
-    async def aria_snapshot(self, *, mode: str) -> str:
+    async def aria_snapshot(self, *, mode: str, timeout: float | None = None) -> str:
         raise AssertionError("an input action must not take a snapshot")
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
@@ -94,7 +100,7 @@ class FakeElement:
         return [value]
 
 
-class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
+class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
     def driver_with_target(
         self, element: FakeElement
     ) -> tuple[CamoufoxDriver, str, object]:
@@ -115,6 +121,8 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         return driver, tab_id, target
 
+
+class CamoufoxInputDriverTests(DriverTargetFixture):
     async def test_click_waits_for_actionability_before_marking_input(self) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
@@ -252,6 +260,7 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [
+                ("evaluate",),
                 ("wait", "visible"),
                 ("wait", "enabled"),
                 ("mark",),
@@ -497,6 +506,168 @@ class CamoufoxInputDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [("click", True), ("mark",), ("click", None), ("evaluate",)],
             events,
+        )
+
+
+class NonSelectElement(FakeElement):
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.events.append(("evaluate",))
+        return expression != camoufox_driver._NATIVE_SELECT_SCRIPT
+
+
+class InputFailureClassificationTests(DriverTargetFixture):
+    async def test_select_on_a_custom_combobox_is_invalid_before_visible_input(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(NonSelectElement(events))
+
+        with self.assertRaises(DriverFailureError) as caught:
+            await driver.select(
+                tab_id,
+                "option-2",
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual("invalid_target", caught.exception.code)
+        self.assertEqual(
+            "select requires a native <select> element", caught.exception.detail
+        )
+        self.assertEqual([("evaluate",)], events)
+
+    async def test_check_and_uncheck_reject_non_checkable_targets_before_input(
+        self,
+    ) -> None:
+        for name in ("check", "uncheck"):
+
+            class NotCheckable(FakeElement):
+                async def check(
+                    self, *, timeout: float | None = None, trial: bool | None = None
+                ) -> None:
+                    raise PlaywrightError("Error: Not a checkbox or radio button")
+
+                async def uncheck(
+                    self, *, timeout: float | None = None, trial: bool | None = None
+                ) -> None:
+                    raise PlaywrightError("Error: Not a checkbox or radio button")
+
+            with self.subTest(operation=name):
+                events: list[tuple[object, ...]] = []
+                driver, tab_id, target = self.driver_with_target(NotCheckable(events))
+
+                with self.assertRaises(DriverFailureError) as caught:
+                    await getattr(driver, name)(
+                        tab_id,
+                        target=target,
+                        mark_visible_input=lambda sink=events: sink.append(("mark",)),
+                    )
+
+                self.assertEqual("invalid_target", caught.exception.code)
+                self.assertNotIn("Not a checkbox", caught.exception.detail)
+                self.assertNotIn(("mark",), events)
+
+    async def test_native_select_failures_after_input_started_stay_untyped(
+        self,
+    ) -> None:
+        class FailingSelect(FakeElement):
+            async def select_option(
+                self, value: str, *, timeout: float | None = None
+            ) -> list[str]:
+                raise PlaywrightError("private engine diagnostic")
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(FailingSelect(events))
+
+        with self.assertRaises(PlaywrightError):
+            await driver.select(
+                tab_id,
+                "option-2",
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertIn(("mark",), events)
+
+    async def test_engine_timeouts_are_deadline_expiry_on_both_sides_of_input(
+        self,
+    ) -> None:
+        class TimingOut(FakeElement):
+            fail_trial = True
+
+            async def click(
+                self, *, timeout: float | None = None, trial: bool | None = None
+            ) -> None:
+                if bool(trial) is self.fail_trial:
+                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+
+        for fail_trial in (True, False):
+            with self.subTest(trial=fail_trial):
+                events: list[tuple[object, ...]] = []
+                element = TimingOut(events)
+                element.fail_trial = fail_trial
+                driver, tab_id, target = self.driver_with_target(element)
+
+                with self.assertRaises(DeadlineExpired):
+                    await driver.click(
+                        tab_id,
+                        target=target,
+                        mark_visible_input=lambda sink=events: sink.append(("mark",)),
+                    )
+
+    async def test_target_closed_during_input_is_left_for_the_health_probe(
+        self,
+    ) -> None:
+        class Closed(FakeElement):
+            async def click(
+                self, *, timeout: float | None = None, trial: bool | None = None
+            ) -> None:
+                raise PlaywrightTargetClosedError("Target closed")
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(Closed(events))
+
+        with self.assertRaises(PlaywrightTargetClosedError):
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+    async def test_every_element_call_carries_an_engine_timeout(self) -> None:
+        seen: list[float | None] = []
+
+        class Recording(FakeElement):
+            async def click(
+                self, *, timeout: float | None = None, trial: bool | None = None
+            ) -> None:
+                seen.append(timeout)
+
+            async def fill(self, value: str, *, timeout: float | None = None) -> None:
+                seen.append(timeout)
+
+            async def select_option(
+                self, value: str, *, timeout: float | None = None
+            ) -> list[str]:
+                seen.append(timeout)
+                return [value]
+
+            async def wait_for_element_state(
+                self, state: str, *, timeout: float | None = None
+            ) -> None:
+                seen.append(timeout)
+
+        events: list[tuple[object, ...]] = []
+        driver, tab_id, target = self.driver_with_target(Recording(events))
+        mark = lambda: events.append(("mark",))
+
+        await driver.click(tab_id, target=target, mark_visible_input=mark)
+        await driver.fill(tab_id, "x", target=target, mark_visible_input=mark)
+        await driver.select(tab_id, "v", target=target, mark_visible_input=mark)
+
+        self.assertTrue(seen)
+        self.assertTrue(
+            all(isinstance(timeout, int) and timeout > 0 for timeout in seen)
         )
 
 

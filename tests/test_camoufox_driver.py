@@ -55,6 +55,9 @@ class FakePage:
         self.closed = False
         self.close_failure: Exception | None = None
         self.goto_failure: Exception | None = None
+        self.navigation_failure: Exception | None = None
+        self.title_failure: Exception | None = None
+        self.timeouts: dict[str, float | None] = {}
 
     def is_closed(self) -> bool:
         return self.closed
@@ -65,22 +68,40 @@ class FakePage:
 
     async def title(self) -> str:
         self.calls.append(("title",))
+        if self.title_failure is not None:
+            raise self.title_failure
         return self.title_value
 
-    async def goto(self, url: str, *, wait_until: str) -> None:
+    async def goto(
+        self, url: str, *, wait_until: str, timeout: float | None = None
+    ) -> None:
         self.calls.append(("goto", url, wait_until))
+        self.timeouts["goto"] = timeout
         if self.goto_failure is not None:
             raise self.goto_failure
+        if self.navigation_failure is not None:
+            raise self.navigation_failure
         self.url = url
 
-    async def go_back(self, *, wait_until: str) -> None:
+    async def go_back(self, *, wait_until: str, timeout: float | None = None) -> None:
         self.calls.append(("go_back", wait_until))
+        self.timeouts["go_back"] = timeout
+        if self.navigation_failure is not None:
+            raise self.navigation_failure
 
-    async def go_forward(self, *, wait_until: str) -> None:
+    async def go_forward(
+        self, *, wait_until: str, timeout: float | None = None
+    ) -> None:
         self.calls.append(("go_forward", wait_until))
+        self.timeouts["go_forward"] = timeout
+        if self.navigation_failure is not None:
+            raise self.navigation_failure
 
-    async def reload(self, *, wait_until: str) -> None:
+    async def reload(self, *, wait_until: str, timeout: float | None = None) -> None:
         self.calls.append(("reload", wait_until))
+        self.timeouts["reload"] = timeout
+        if self.navigation_failure is not None:
+            raise self.navigation_failure
 
     async def bring_to_front(self) -> None:
         self.calls.append(("bring_to_front",))
@@ -150,11 +171,26 @@ class FakeContext:
         self.pages = list(initial_pages)
         self.page_handler: object | None = None
         self.calls: list[tuple[object, ...]] = []
+        self.close_handlers: list[object] = []
+        self.cookies_failure: Exception | None = None
+        self.cookies_calls: list[str] = []
 
     def on(self, event: str, handler: object) -> None:
         self.calls.append(("on", event))
         if event == "page":
             self.page_handler = handler
+        if event == "close":
+            self.close_handlers.append(handler)
+
+    def emit_close(self) -> None:
+        for handler in tuple(self.close_handlers):
+            handler(self)  # type: ignore[operator]
+
+    async def cookies(self, urls: str) -> list[object]:
+        self.cookies_calls.append(urls)
+        if self.cookies_failure is not None:
+            raise self.cookies_failure
+        return []
 
     async def new_page(self) -> FakePage:
         self.calls.append(("new_page",))

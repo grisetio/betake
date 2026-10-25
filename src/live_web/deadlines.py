@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
-from typing import Protocol, TypeVar
+import math
+from collections.abc import Awaitable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Final, Protocol, TypeVar
 
 _Result = TypeVar("_Result")
+
+UNBOUND_ENGINE_TIMEOUT_MS: Final[int] = 30_000
+DEFAULT_BROWSER_REQUEST_TIMEOUT_MS: Final[int] = 30_000
 
 
 class DeadlineClock(Protocol):
@@ -35,6 +41,10 @@ class Deadline:
     def check(self) -> None:
         if self._paused_at is None and self._clock.time() > self._expires_at:
             raise DeadlineExpired
+
+    def remaining_ms(self) -> int:
+        reference = self._clock.time() if self._paused_at is None else self._paused_at
+        return max(1, math.ceil((self._expires_at - reference) * 1000))
 
     def pause(self) -> None:
         if self._paused_at is None:
@@ -89,3 +99,25 @@ class Deadline:
                 task.cancel()
             for task in pending:
                 await asyncio.gather(task, return_exceptions=True)
+
+
+_ENGINE_DEADLINE: ContextVar[Deadline | None] = ContextVar(
+    "live_web_engine_deadline", default=None
+)
+
+
+@contextmanager
+def engine_deadline(deadline: Deadline | None) -> Iterator[None]:
+    token = _ENGINE_DEADLINE.set(deadline)
+    try:
+        yield
+    finally:
+        _ENGINE_DEADLINE.reset(token)
+
+
+def engine_timeout_ms(ceiling_ms: int | None = None) -> int:
+    deadline = _ENGINE_DEADLINE.get()
+    remaining = (
+        UNBOUND_ENGINE_TIMEOUT_MS if deadline is None else deadline.remaining_ms()
+    )
+    return remaining if ceiling_ms is None else min(remaining, ceiling_ms)

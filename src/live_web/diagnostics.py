@@ -17,6 +17,9 @@ class DiagnosticStage(StrEnum):
     TRANSPORT = "transport"
     REQUEST_OUTPUT_BOUNDING = "request_output_bounding"
     BROWSER_RECOVERY = "browser_recovery"
+    NAVIGATION = "navigation"
+    TARGET_VALIDATION = "target_validation"
+    DEADLINE = "deadline"
 
 
 class SanitizedCause(StrEnum):
@@ -27,6 +30,11 @@ class SanitizedCause(StrEnum):
     UNRESOLVED_FRAME = "unresolved_frame"
     UNRESOLVED_TARGET = "unresolved_target"
     ENGINE_TRANSPORT_FAILURE = "engine_transport_failure"
+    ENGINE_PAGE_FAILURE = "engine_page_failure"
+    NAVIGATION_FAILURE = "navigation_failure"
+    INVALID_TARGET = "invalid_target"
+    DEADLINE_EXPIRED = "deadline_expired"
+    LIVENESS_PROBE_FAILURE = "liveness_probe_failure"
     OUTPUT_LIMIT_EXCEEDED = "output_limit_exceeded"
     RECOVERY_FAILURE = "recovery_failure"
 

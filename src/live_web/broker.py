@@ -271,6 +271,7 @@ class _VisibleInputCall(TypedDict):
 @dataclass
 class _RequestProgress:
     takeover_epoch: int | None = None
+    browser_generation: int | None = None
 
 
 @dataclass
@@ -466,6 +467,7 @@ class Broker:
         self._supervision = SupervisionPolicy() if supervision is None else supervision
         self._desired_running = False
         self._operator_stopped = False
+        self._on_demand_start: asyncio.Task[None] | None = None
         self._driver_possibly_open = False
         self._failure_streak = 0
         self._running_since: float | None = None
@@ -896,6 +898,37 @@ class Broker:
         seconds = self._supervision.retry_hint_seconds(wait)
         return f"the browser is restarting; retry in about {seconds} seconds"
 
+    async def _start_browser_on_demand(self) -> None:
+        task = self._on_demand_start
+        if task is None or task.done():
+            if self._browser_state is not BrowserState.STOPPED or self._operator_stopped:
+                return
+            task = asyncio.create_task(
+                self._run_on_demand_start(), name="browser-on-demand-start"
+            )
+            task.add_done_callback(self._on_demand_start_done)
+            self._on_demand_start = task
+        try:
+            await asyncio.shield(task)
+        except Exception:  # noqa: BLE001
+            return
+
+    async def _run_on_demand_start(self) -> None:
+        async with self._browser_lifecycle_lock:
+            pass
+        if (
+            self._closing
+            or self._journal_failed
+            or self._operator_stopped
+            or self._browser_state is not BrowserState.STOPPED
+        ):
+            return
+        await self._start_browser(None)
+
+    def _on_demand_start_done(self, task: asyncio.Task[None]) -> None:
+        if not task.cancelled():
+            task.exception()
+
     def _browser_status(self) -> str:
         if self._browser_state is BrowserState.STOPPED:
             return "stopped_by_operator" if self._operator_stopped else "stopped_idle"
@@ -1171,6 +1204,13 @@ class Broker:
         cancelled = False
         self._closing = True
         cancelled = await self._stop_supervisor()
+        starting, self._on_demand_start = self._on_demand_start, None
+        if starting is not None and not starting.done():
+            starting.cancel()
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(starting, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
         self._stop_capture(CapturePhase.STOPPED)
         retention_task = self._capture_retention_task
         self._capture_retention_task = None
@@ -2040,6 +2080,11 @@ class Broker:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
+        if (
+            self._browser_state is not BrowserState.RUNNING
+            and command.authority is Authority.SESSION
+        ):
+            await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
             raise self._browser_gate_error()
         self._active_browser_requests += 1
@@ -2065,6 +2110,7 @@ class Broker:
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
         progress.takeover_epoch = self._takeover_epoch
         async with self._browser_request_turn(command):
+            progress.browser_generation = self._browser_generation
             with engine_deadline(execution_deadline):
                 return await self._execute(
                     caller,
@@ -2423,7 +2469,6 @@ class Broker:
         visible_input = _VisibleInputState()
         progress = _RequestProgress()
         event_context = None if journal_request is None else journal_request.context
-        browser_generation: int | None = None
         capture_candidate: bytes | None = None
         execution_deadline: Deadline | None = None
         prepared_observation: PreparedSnapshot | PreparedFind | None = None
@@ -2467,7 +2512,7 @@ class Broker:
                         else None
                     )
                     if Gate.BROWSER_RUNNING in command.gates:
-                        browser_generation = self._browser_generation
+                        progress.browser_generation = self._browser_generation
                     execution_call = self._execute_after_takeover(
                         caller,
                         command,
@@ -2496,7 +2541,7 @@ class Broker:
                     command, request.arguments, execution, event_context
                 )
             if prepared_observation is not None and (
-                browser_generation != self._browser_generation
+                progress.browser_generation != self._browser_generation
                 or progress.takeover_epoch != self._takeover_epoch
             ):
                 raise ProtocolError(

@@ -250,11 +250,17 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             cast("Mapping[str, object]", running_status["result"])["browser_state"],
         )
 
-    def test_workspace_browser_request_while_stopped_returns_not_running(self) -> None:
+    def test_workspace_browser_request_after_an_operator_stop_returns_not_running(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver("https://example.test/")
             with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="hold-stopped",
+                )
                 result = self.request(
                     root,
                     self.default_session,
@@ -1814,11 +1820,17 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("about:blank", replacement["result"]["url"])
         self.assertEqual(2, driver.create_tab_calls)
 
-    def test_non_browser_operations_remain_available_while_stopped(self) -> None:
+    def test_non_browser_operations_remain_available_after_an_operator_stop(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver), start_browser=False):
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="hold-stopped",
+                )
                 browser_request = self.request(
                     root,
                     self.default_session,

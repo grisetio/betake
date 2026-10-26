@@ -56,21 +56,9 @@ class _InputRecordingDriver(FakeDriver):
     ) -> None:
         mark_visible_input()
         self.input_order.append(f"{tab_id}:start")
-        if tab_id == "tab-1":
+        if tab_id == "tab-1" and not self.first_input_gate.entered.is_set():
             await self.first_input_gate.wait()
         self.input_order.append(f"{tab_id}:end")
-
-
-class _InputAndObservationDriver(_InputRecordingDriver):
-    def __init__(
-        self, first_input_gate: _DriverGate, observation_gate: _DriverGate
-    ) -> None:
-        super().__init__(first_input_gate)
-        self.observation_gate = observation_gate
-
-    async def get_title(self, tab_id: str) -> str:
-        await self.observation_gate.wait()
-        return await super().get_title(tab_id)
 
 
 class _PageCreationRecordingDriver(FakeDriver):
@@ -225,7 +213,9 @@ class CoordinationContractTests(unittest.TestCase):
         )
         self.assertEqual("succeeded", second_terminal["status"])
 
-    def test_visible_input_sequences_do_not_interleave_across_workspaces(self) -> None:
+    def test_input_in_one_workspace_neither_delays_another_nor_reorders_its_own(
+        self,
+    ) -> None:
         first_gate = _DriverGate()
         driver = _InputRecordingDriver(first_gate)
         with tempfile.TemporaryDirectory() as directory:
@@ -255,72 +245,39 @@ class CoordinationContractTests(unittest.TestCase):
                     credential_path=first_path,
                 )
                 self.assertTrue(first_gate.entered.wait(2))
-                with self.open_request(
-                    root,
-                    self.second_credential,
-                    "second-click",
-                    "page.click",
-                    {"ref": "@e1"},
-                ) as second:
+                with open_command_request(
+                    root / "broker.sock",
+                    self.first_credential,
+                    request_id="first-follow-up",
+                    operation="page.click",
+                    arguments={"ref": "@e1"},
+                ) as follow_up:
+                    second_result = run_cli(
+                        root,
+                        ("click", "@e1", "--json"),
+                        credential_path=second_path,
+                    )
                     self.wait_for_broker_turn(running)
                     order_while_first_is_blocked = list(driver.input_order)
                     first_gate.release()
                     first_result = first.result(5)
-                    second_result = receive_message(second)
-
-        self.assertEqual(["tab-1:start"], order_while_first_is_blocked)
-        self.assertEqual(
-            ["tab-1:start", "tab-1:end", "tab-2:start", "tab-2:end"],
-            driver.input_order,
-        )
-        self.assertEqual(0, first_result.returncode)
-        self.assertEqual("succeeded", second_result["status"])
-
-    def test_passive_observation_does_not_acquire_the_visible_input_lock(self) -> None:
-        input_gate = _DriverGate()
-        observation_gate = _DriverGate()
-        driver = _InputAndObservationDriver(input_gate, observation_gate)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.first_credential
-            )
-            second_path = seed_credential_file(
-                root / "second.credential", self.second_credential
-            )
-            with (
-                RunningBroker(self.broker(root, driver)),
-                ThreadPoolExecutor(max_workers=2) as executor,
-            ):
-                for credential_path in (first_path, second_path):
-                    observed = run_cli(
-                        root,
-                        ("snapshot", "--json"),
-                        credential_path=credential_path,
+                    self.assertEqual(
+                        {"type": "accepted", "request_id": "first-follow-up"},
+                        receive_message(follow_up),
                     )
-                    self.assertEqual(0, observed.returncode)
+                    follow_up_result = receive_message(follow_up)
 
-                action = executor.submit(
-                    run_cli,
-                    root,
-                    ("click", "@e1", "--json"),
-                    credential_path=first_path,
-                )
-                self.assertTrue(input_gate.entered.wait(2))
-                observation = executor.submit(
-                    run_cli,
-                    root,
-                    ("get", "title", "--json"),
-                    credential_path=second_path,
-                )
-                self.assertTrue(observation_gate.entered.wait(2))
-                observation_gate.release()
-                observed = observation.result(5)
-                input_gate.release()
-                acted = action.result(5)
-
-        self.assertEqual(0, observed.returncode)
-        self.assertEqual(0, acted.returncode)
+        self.assertEqual(
+            ["tab-1:start", "tab-2:start", "tab-2:end"],
+            order_while_first_is_blocked,
+        )
+        self.assertEqual(0, second_result.returncode)
+        self.assertEqual(0, first_result.returncode)
+        self.assertEqual("succeeded", follow_up_result["status"])
+        self.assertEqual(
+            ["tab-1:start", "tab-1:end", "tab-1:start", "tab-1:end"],
+            [entry for entry in driver.input_order if entry.startswith("tab-1")],
+        )
 
     def test_page_creation_finishes_ownership_assignment_before_the_next_creation(
         self,

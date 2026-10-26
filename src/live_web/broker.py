@@ -451,7 +451,6 @@ class Broker:
         self._restart_lost_tab_ids: dict[str, list[str]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
-        self._visible_input_lock = asyncio.Lock()
         self._browser_lifecycle_lock = asyncio.Lock()
         self._browser_requests_idle = asyncio.Event()
         self._browser_requests_idle.set()
@@ -2779,12 +2778,6 @@ class Broker:
         arguments: Mapping[str, object],
         queue_deadline: Deadline,
     ) -> AsyncIterator[None]:
-        if command.input_lane is InputLane.REQUIRED:
-            async with self._lock_before_deadline(
-                self._visible_input_lock, queue_deadline
-            ):
-                yield
-            return
         if command.coordination_turn is CoordinationTurn.WORKSPACE:
             workspace_id = cast("str", arguments["workspace_id"])
             async with self._administrator_workspace_turn(workspace_id, queue_deadline):

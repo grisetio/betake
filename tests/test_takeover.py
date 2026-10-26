@@ -430,7 +430,7 @@ class TakeoverContractTests(unittest.TestCase):
                 )
                 queued_before = open_command_request(
                     root / "broker.sock",
-                    self.second_credential,
+                    self.credential,
                     request_id="queued-before-takeover",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -438,7 +438,6 @@ class TakeoverContractTests(unittest.TestCase):
                 with started, queued_before:
                     self.assertEqual("accepted", receive_message(started)["type"])
                     self.assertTrue(driver.first_click_gate.entered.wait(2))
-                    self.assertEqual("accepted", receive_message(queued_before)["type"])
                     self.request(
                         root,
                         DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -464,6 +463,9 @@ class TakeoverContractTests(unittest.TestCase):
                         )
                         driver.first_click_gate.release()
                         started_terminal = receive_message(started)
+                        self.assertEqual(
+                            "accepted", receive_message(queued_before)["type"]
+                        )
                         before_terminal = receive_message(queued_before)
                         during_terminal = receive_message(queued_during)
 

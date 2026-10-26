@@ -23,7 +23,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("stopped", status["result"]["browser_state"])
+            self.assertEqual("stopped_idle", status["result"]["browser_state"])
 
             self.start_browser(admin_path)
             self.assertTrue(
@@ -82,7 +82,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.stop_browser(admin_path)
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("stopped", status["result"]["browser_state"])
+            self.assertEqual("stopped_by_operator", status["result"]["browser_state"])
 
             self.start_browser(admin_path)
             self.assertEqual(

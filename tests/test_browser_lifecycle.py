@@ -207,12 +207,48 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 "status": "succeeded",
                 "result": {
                     "broker_state": "running",
-                    "browser_state": "stopped",
+                    "browser_state": "stopped_idle",
                 },
             },
             status,
         )
         self.assertEqual([], driver.start_calls)
+
+    def test_stop_on_an_idle_stopped_browser_holds_it_down_until_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = FakeDriver()
+            with RunningBroker(self.broker(root, driver), start_browser=False):
+                held = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="hold-idle",
+                )
+                held_status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-held",
+                )
+                started = self.start(root, request_id="release-hold")
+                running_status = self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.status",
+                    request_id="status-running",
+                )
+
+        self.assertEqual("succeeded", held["status"])
+        self.assertEqual(
+            "stopped_by_operator",
+            cast("Mapping[str, object]", held_status["result"])["browser_state"],
+        )
+        self.assertEqual("succeeded", started["status"])
+        self.assertEqual(
+            "running",
+            cast("Mapping[str, object]", running_status["result"])["browser_state"],
+        )
 
     def test_workspace_browser_request_while_stopped_returns_not_running(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -642,7 +678,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
 
         status_result = cast("Mapping[str, object]", stopped_status["result"])
-        self.assertEqual("stopped", status_result["browser_state"])
+        self.assertEqual("stopped_by_operator", status_result["browser_state"])
         self.assertEqual("failed", snapshot_result["status"])
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
@@ -932,8 +968,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 stop_calls_at_close = list(driver.stop_calls)
 
-        stopped_error = cast("Mapping[str, object]", stop_while_stopped["error"])
-        self.assertEqual("not_running", stopped_error["code"])
+        self.assertEqual("succeeded", stop_while_stopped["status"])
         repeated_start_error = cast("Mapping[str, object]", repeated_start["error"])
         self.assertEqual("browser_state_changed", repeated_start_error["code"])
         repeated_stop_error = cast("Mapping[str, object]", repeated_stop["error"])
@@ -1044,7 +1079,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     stopped = receive_message(blocked_stop)
 
         status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("stopped", status_result["browser_state"])
+        self.assertEqual("stopped_by_operator", status_result["browser_state"])
         for result in (conflicting_start, conflicting_stop):
             conflict_error = cast("Mapping[str, object]", result["error"])
             self.assertEqual("browser_state_changed", conflict_error["code"])

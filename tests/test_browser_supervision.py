@@ -665,7 +665,7 @@ class OperatorControlTests(_SupervisionTestCase):
                 self.advance(running, clock, 1000.0)
                 state = self.status(root)
 
-        self.assertEqual("stopped", state)
+        self.assertEqual("stopped_by_operator", state)
         self.assertEqual([], driver.recover_calls)
         self.assertEqual(1, len(driver.start_calls))
 
@@ -690,7 +690,7 @@ class OperatorControlTests(_SupervisionTestCase):
 
         self.assertEqual("failed", failed)
         self.assertEqual("succeeded", stop["status"])
-        self.assertEqual("stopped", state)
+        self.assertEqual("stopped_by_operator", state)
         self.assertEqual(1, len(driver.recover_calls))
 
     def test_an_operator_start_resets_the_backoff_and_restarts_a_failed_browser(

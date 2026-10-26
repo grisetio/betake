@@ -508,12 +508,12 @@ class CaptureBrokerTests(unittest.TestCase):
                         status = None
                         for _attempt in range(100):
                             status = self.request(socket, admin, "admin.status")
-                            if status["result"]["browser_state"] == "stopped":  # type: ignore[index]
+                            if status["result"]["browser_state"] == "stopped_by_operator":  # type: ignore[index]
                                 break
                             threading.Event().wait(0.01)
                         self.assertIsNotNone(status)
                         self.assertEqual(
-                            "stopped",
+                            "stopped_by_operator",
                             status["result"]["browser_state"],  # type: ignore[index]
                         )
                         stop_calls_during_snapshot = tuple(driver.stop_calls)

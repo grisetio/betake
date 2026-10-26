@@ -465,6 +465,7 @@ class Broker:
         self._browser_state = BrowserState.STOPPED
         self._supervision = SupervisionPolicy() if supervision is None else supervision
         self._desired_running = False
+        self._operator_stopped = False
         self._driver_possibly_open = False
         self._failure_streak = 0
         self._running_since: float | None = None
@@ -746,6 +747,7 @@ class Broker:
             nonlocal attempted
             attempted = True
             self._desired_running = True
+            self._operator_stopped = False
             self._failure_streak = 0
             context_known_open = False
             try:
@@ -794,6 +796,7 @@ class Broker:
     async def _stop_browser(self, event_context: EventContext | None) -> None:
         async def stop() -> None:
             self._desired_running = False
+            self._operator_stopped = True
             self._failure_streak = 0
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
@@ -892,6 +895,11 @@ class Broker:
         )
         seconds = self._supervision.retry_hint_seconds(wait)
         return f"the browser is restarting; retry in about {seconds} seconds"
+
+    def _browser_status(self) -> str:
+        if self._browser_state is BrowserState.STOPPED:
+            return "stopped_by_operator" if self._operator_stopped else "stopped_idle"
+        return self._browser_state.value
 
     def _browser_gate_error(self) -> ProtocolError:
         if (
@@ -3877,7 +3885,7 @@ class Broker:
                 "broker_state": (
                     "journal_failed" if self._journal_failed else "running"
                 ),
-                "browser_state": self._browser_state.value,
+                "browser_state": self._browser_status(),
             }
         if operation == "admin.broker.shutdown":
             self._shutdown_requested.set()
@@ -3886,6 +3894,13 @@ class Broker:
             await self._start_browser(event_context)
             return {}
         if operation == "admin.browser.stop":
+            if (
+                self._browser_state is BrowserState.STOPPED
+                and not self._operator_stopped
+                and not self._browser_lifecycle_lock.locked()
+            ):
+                self._operator_stopped = True
+                return {}
             await self._stop_browser(event_context)
             return {}
         if operation == "admin.takeover.begin":

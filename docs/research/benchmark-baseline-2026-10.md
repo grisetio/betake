@@ -44,3 +44,41 @@ A separate loopback-only run of the same build also gave 11/11 successes and 65 
 5. One search-engine step used a `find` that returned nothing (11 characters) before the agent fell back to read.
 6. Public pages return 16 KB per read; public tasks carry 25 to 34 KB of tool output against 10 to 17 KB for loopback tasks.
 7. No command exited non-zero and no bypass was recorded; the agent batched several `live-web` invocations per bash call, so tool calls understate CLI invocations.
+
+## Action change reports, 2026-10-26
+
+Evidence for issue 88, "Actions report what they changed". Both runs used the loopback suite only (no `--public`), the same model, Pi binary, and pinned Camoufox as the baseline, one run each, on the build that reports changes in every input action result.
+
+- Run A kept the nix-hosts skill unchanged. That skill still says "Actions do not return a new observation" and tells the agent to read or snapshot after every action.
+- Run B used a scratch copy of the same skill whose only change replaced that sentence with a description of the action report. Nothing in nix-hosts was edited.
+
+| Task | Baseline calls | Run A calls | Run B calls | Run A tool output chars | Run B tool output chars |
+| --- | --- | --- | --- | --- | --- |
+| form-register | 6 | 6 | 5 | 16072 | 15946 |
+| form-shipping | 7 | 7 | 5 | 17015 | 10864 |
+| listing-lookup | 6 | 7 | 9 | 14626 | 12209 |
+| listing-count | 9 | 9 | 10 | 16407 | 13050 |
+| docs-retry | 6 | 6 | 6 | 10479 | 10904 |
+| docs-removed-flag | 5 | 5 | 5 | 9957 | 10160 |
+| article-detail | 3 | 4 | 3 | 10330 | 10744 |
+| search-then-read | 6 | 6 | 7 | 10677 | 11102 |
+| reviews-load-more | 6 | 6 | 6 | 11681 | 11742 |
+| shop-compare | 8 | 9 | 7 | 11347 | 11801 |
+| shop-in-stock | 3 | 3 | 3 | 9664 | 10089 |
+
+| Total | Baseline | Run A | Run B |
+| --- | --- | --- | --- |
+| Success | 11/11 | 11/11 | 11/11 |
+| Tool calls | 65 | 68 | 66 |
+| Prompt tokens | 271352 | 284199 | 268802 |
+| Tool output chars | 136713 | 138255 | 128611 |
+| Time (s) | 365.7 | 361.9 | 341.0 |
+
+Baseline figures are the loopback rows of the baseline table above. Neither run used fewer tool calls than the baseline; success did not drop. The baseline's own repeat run differed by one call on two tasks, so a delta of one to three calls is inside run-to-run variation.
+
+Why calls did not fall:
+
+1. Fixed overhead is not affected by action reports. Reading the skill, the administrator status and workspace check, and the browser start with the first open take three calls of the three to nine per task.
+2. The agent bundles `click`, `read`, `get url`, and `snapshot` into one shell call, so the follow-up observations that reports make redundant were already counted as part of the action call.
+3. A navigating action reports only the new URL and title, as the issue specifies, so pagination tasks (listing-lookup, listing-count) still need a find or snapshot to obtain refs on the new page.
+4. Only run B told the agent that reports exist; it saved calls on form-shipping (7 to 5), form-register, and shop-compare, and spent more on the pagination tasks.

@@ -1,0 +1,521 @@
+from __future__ import annotations
+
+import asyncio
+import unittest
+
+from live_web.page_classifier import (
+    CLASS_PRECEDENCE,
+    CONTENT_RULES,
+    FLAG_NAMES,
+    PROTECTION_COOKIE_PATTERNS,
+    RULE_NAMES,
+    UNCLASSIFIED,
+    AbckState,
+    Classification,
+    PageClass,
+    PageSignals,
+    abck_state,
+    classify,
+    classify_within_budget,
+    protection_cookie_names,
+)
+
+
+def signals(
+    *,
+    url: str = "https://example.com/",
+    title: str = "Example",
+    status: int | None = 200,
+    frames: tuple[str, ...] = (),
+    cookies: tuple[str, ...] = (),
+    abck: AbckState = AbckState.ABSENT,
+    body: str = "Welcome",
+    body_length: int | None = None,
+) -> PageSignals:
+    return PageSignals(
+        url=url,
+        title=title,
+        status=status,
+        frame_urls=frames,
+        cookie_names=cookies,
+        abck_state=abck,
+        body_prefix=body,
+        body_length=len(body) if body_length is None else body_length,
+    )
+
+
+def triple(result: Classification) -> tuple[PageClass, str | None, str | None]:
+    return result.page_class, result.vendor, result.rule
+
+
+CLOUDFLARE_BLOCK = "Sorry, you have been blocked"
+RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
+    "google_sorry_url": (
+        signals(url="https://www.google.com/sorry/index?continue=x"),
+        PageClass.CHALLENGE,
+        "google",
+    ),
+    "google_unusual_traffic_text": (
+        signals(body="Our systems have detected unusual traffic"),
+        PageClass.CHALLENGE,
+        "google",
+    ),
+    "google_consent_url": (
+        signals(url="https://consent.google.com/m?continue=x"),
+        PageClass.CONSENT,
+        "google",
+    ),
+    "google_consent_text": (
+        signals(body="Before you continue to Google"),
+        PageClass.CONSENT,
+        "google",
+    ),
+    "google_account_challenge_url": (
+        signals(url="https://accounts.google.com/v3/signin/challenge/pwd"),
+        PageClass.VERIFICATION,
+        "google",
+    ),
+    "google_verify_its_you_text": (
+        signals(body="Verify it's you"),
+        PageClass.VERIFICATION,
+        "google",
+    ),
+    "cloudflare_challenge_title": (
+        signals(title="Just a moment...", status=403),
+        PageClass.CHALLENGE,
+        "cloudflare",
+    ),
+    "cloudflare_challenge_url": (
+        signals(url="https://example.com/?__cf_chl_tk=abc"),
+        PageClass.CHALLENGE,
+        "cloudflare",
+    ),
+    "cloudflare_security_verification_text": (
+        signals(body="Performing security verification"),
+        PageClass.CHALLENGE,
+        "cloudflare",
+    ),
+    "cloudflare_turnstile_widget": (
+        signals(frames=("https://challenges.cloudflare.com/turnstile/v0/api.js",)),
+        PageClass.CHALLENGE,
+        "cloudflare",
+    ),
+    "cloudflare_blocked_text": (
+        signals(body=CLOUDFLARE_BLOCK),
+        PageClass.BLOCKED,
+        "cloudflare",
+    ),
+    "datadome_captcha_delivery": (
+        signals(frames=("https://geo.captcha-delivery.com/captcha/",)),
+        PageClass.CHALLENGE,
+        "datadome",
+    ),
+    "datadome_device_check_frame": (
+        signals(body="Verifying the device..."),
+        PageClass.CHALLENGE,
+        "datadome_probable",
+    ),
+    "datadome_access_restricted_frame": (
+        signals(body="Access is temporarily restricted"),
+        PageClass.BLOCKED,
+        "datadome_probable",
+    ),
+    "datadome_blocked_text": (
+        signals(body="Please enable JS and disable any ad blocker"),
+        PageClass.BLOCKED,
+        "datadome",
+    ),
+    "akamai_reference_text": (
+        signals(body="Reference #18.2d351ab8.1557333295.a4e16ab"),
+        PageClass.BLOCKED,
+        "akamai",
+    ),
+    "akamai_access_denied_title": (
+        signals(title="Access Denied"),
+        PageClass.BLOCKED,
+        "akamai",
+    ),
+    "imperva_incapsula_text": (
+        signals(body="Pardon Our Interruption"),
+        PageClass.BLOCKED,
+        "imperva",
+    ),
+    "imperva_incapsula_url": (
+        signals(url="https://example.com/_Incapsula_Resource?x=1"),
+        PageClass.CHALLENGE,
+        "imperva",
+    ),
+    "sucuri_text": (
+        signals(body="Sucuri Website Firewall"),
+        PageClass.BLOCKED,
+        "sucuri",
+    ),
+    "kasada_text": (
+        signals(frames=("https://example.com/149e/2d20/ips.js?KPSDK",)),
+        PageClass.CHALLENGE,
+        "kasada",
+    ),
+    "awswaf_captcha": (
+        signals(body="Solve the puzzle to continue"),
+        PageClass.CHALLENGE,
+        "aws_waf",
+    ),
+    "vercel_checkpoint": (
+        signals(title="Vercel Security Checkpoint"),
+        PageClass.CHALLENGE,
+        "vercel",
+    ),
+    "anubis_pow": (
+        signals(body="Making sure you're not a bot"),
+        PageClass.CHALLENGE,
+        "anubis",
+    ),
+    "perimeterx_press_hold": (
+        signals(body="Press & Hold to confirm"),
+        PageClass.CHALLENGE,
+        "perimeterx",
+    ),
+    "perimeterx_url": (
+        signals(url="https://example.com/px/captcha?x=1"),
+        PageClass.CHALLENGE,
+        "perimeterx",
+    ),
+    "amazon_robot_check_text": (
+        signals(body="Enter the characters you see below"),
+        PageClass.CHALLENGE,
+        "amazon",
+    ),
+    "amazon_validatecaptcha_url": (
+        signals(url="https://www.amazon.com/errors/validateCaptcha"),
+        PageClass.CHALLENGE,
+        "amazon",
+    ),
+    "hcaptcha_challenge": (
+        signals(frames=("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html",)),
+        PageClass.CHALLENGE,
+        "hcaptcha",
+    ),
+    "recaptcha_challenge": (
+        signals(body="I'm not a robot"),
+        PageClass.CHALLENGE,
+        "recaptcha",
+    ),
+    "recaptcha_challenge_frame": (
+        signals(frames=("https://www.google.com/recaptcha/api2/bframe?hl=en",)),
+        PageClass.CHALLENGE,
+        "recaptcha",
+    ),
+    "geetest_captcha": (
+        signals(frames=("https://static.geetest.com/geetest_slide.js",)),
+        PageClass.CHALLENGE,
+        "geetest",
+    ),
+    "brave_search_pow": (
+        signals(body="Verifying you're not a bot"),
+        PageClass.CHALLENGE,
+        "brave",
+    ),
+    "bot_check_title": (
+        signals(title="Verification Required"),
+        PageClass.CHALLENGE,
+        "unidentified",
+    ),
+    "duckduckgo_anomaly_challenge": (
+        signals(body="Select all squares containing a duck"),
+        PageClass.CHALLENGE,
+        "duckduckgo",
+    ),
+    "bing_solve_challenge_text": (
+        signals(body="Please solve the challenge below to continue"),
+        PageClass.CHALLENGE,
+        "microsoft_bing",
+    ),
+    "bot_check_text": (
+        signals(body="Let's confirm you are human"),
+        PageClass.CHALLENGE,
+        "unidentified",
+    ),
+    "http_403_title": (
+        signals(title="403 Forbidden"),
+        PageClass.BLOCKED,
+        "origin_or_waf",
+    ),
+    "http_429_title": (
+        signals(title="429 Too Many Requests"),
+        PageClass.BLOCKED,
+        "origin_or_waf",
+    ),
+    "http_403_text": (
+        signals(body="Access Denied (Error 403)"),
+        PageClass.BLOCKED,
+        "origin_or_waf",
+    ),
+    "http_429_text": (
+        signals(body="You have exceeded the rate limit"),
+        PageClass.BLOCKED,
+        "origin_or_waf",
+    ),
+    "ip_blocked_text": (
+        signals(body="Your IP address has been blocked"),
+        PageClass.BLOCKED,
+        "origin_or_waf",
+    ),
+    "account_verification_text": (
+        signals(body="Enter the code we sent to your phone"),
+        PageClass.VERIFICATION,
+        "account",
+    ),
+    "account_verification_url": (
+        signals(url="https://example.com/checkpoint/"),
+        PageClass.VERIFICATION,
+        "account",
+    ),
+    "consent_wall_url": (
+        signals(url="https://example.com/consent?next=/"),
+        PageClass.CONSENT,
+        "consent",
+    ),
+    "consent_wall_title": (
+        signals(title="Your privacy choices"),
+        PageClass.CONSENT,
+        "consent",
+    ),
+    "akamai_abck_rejected": (
+        signals(status=403, cookies=("_abck",), abck=AbckState.INVALID),
+        PageClass.BLOCKED,
+        "akamai",
+    ),
+    "cloudflare_cookie_forbidden": (
+        signals(status=403, cookies=("cf_clearance",)),
+        PageClass.BLOCKED,
+        "cloudflare",
+    ),
+    "datadome_cookie_forbidden": (
+        signals(status=403, cookies=("datadome",)),
+        PageClass.BLOCKED,
+        "datadome",
+    ),
+    "perimeterx_cookie_forbidden": (
+        signals(status=403, cookies=("_px3",)),
+        PageClass.BLOCKED,
+        "perimeterx",
+    ),
+    "imperva_cookie_forbidden": (
+        signals(status=429, cookies=("incap_ses_123_456",)),
+        PageClass.BLOCKED,
+        "imperva",
+    ),
+    "aws_waf_cookie_forbidden": (
+        signals(status=405, cookies=("aws-waf-token",)),
+        PageClass.BLOCKED,
+        "aws_waf",
+    ),
+    "http_429_status": (signals(status=429), PageClass.BLOCKED, "origin_or_waf"),
+    "http_403_status": (signals(status=403), PageClass.BLOCKED, "origin_or_waf"),
+    "http_5xx_status": (signals(status=503), PageClass.ERROR, "origin"),
+}
+FLAG_SAMPLES: dict[str, PageSignals] = {
+    "cookie_banner_buttons": signals(body="We use cookies\nAccept all\nReject all"),
+    "captcha_badge_or_form": signals(body="This form is protected by reCAPTCHA"),
+    "login_wall": signals(url="https://example.com/login?next=/"),
+}
+
+
+class ClassifierRuleTests(unittest.TestCase):
+    def test_every_rule_has_a_sample_and_every_sample_names_a_rule(self) -> None:
+        self.assertEqual(RULE_NAMES - FLAG_NAMES, set(RULE_SAMPLES))
+        self.assertEqual(FLAG_NAMES, set(FLAG_SAMPLES))
+
+    def test_each_rule_classifies_its_sample_with_class_vendor_and_rule(self) -> None:
+        for name, (sample, page_class, vendor) in RULE_SAMPLES.items():
+            with self.subTest(rule=name):
+                result = classify(sample)
+                self.assertEqual((page_class, vendor, name), triple(result))
+
+    def test_every_page_class_with_rules_is_exercised(self) -> None:
+        produced = {page_class for _, page_class, _ in RULE_SAMPLES.values()}
+        self.assertEqual(set(CLASS_PRECEDENCE), produced)
+
+    def test_note_rules_flag_the_page_without_changing_its_class(self) -> None:
+        for name, sample in FLAG_SAMPLES.items():
+            with self.subTest(rule=name):
+                result = classify(sample)
+                self.assertEqual(PageClass.OK, result.page_class)
+                self.assertEqual((name,), result.flags)
+                self.assertIsNone(result.vendor)
+                self.assertIsNone(result.rule)
+
+    def test_flags_accompany_a_non_ok_class(self) -> None:
+        result = classify(
+            signals(
+                title="Just a moment...",
+                status=403,
+                body="This form is protected by reCAPTCHA",
+            )
+        )
+        self.assertEqual(PageClass.CHALLENGE, result.page_class)
+        self.assertEqual(("captcha_badge_or_form",), result.flags)
+
+    def test_a_normal_page_is_ok_without_vendor_or_rule(self) -> None:
+        result = classify(signals())
+        self.assertEqual(PageClass.OK, result.page_class)
+        self.assertIsNone(result.vendor)
+        self.assertIsNone(result.rule)
+
+    def test_statuses_without_protection_signals_stay_ok(self) -> None:
+        for status in (200, 301, 404, 410, None):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    PageClass.OK, classify(signals(status=status)).page_class
+                )
+
+    def test_rule_data_is_unique_and_names_page_vendors_only(self) -> None:
+        names = [rule.name for rule in CONTENT_RULES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(rule.vendor for rule in CONTENT_RULES))
+        self.assertNotIn("live_web", {rule.vendor for rule in CONTENT_RULES})
+
+
+class ClassifierPrecedenceTests(unittest.TestCase):
+    def test_blocked_beats_challenge(self) -> None:
+        result = classify(signals(title="Just a moment...", body=CLOUDFLARE_BLOCK))
+        self.assertEqual(
+            (PageClass.BLOCKED, "cloudflare", "cloudflare_blocked_text"), triple(result)
+        )
+
+    def test_challenge_beats_verification_consent_and_error(self) -> None:
+        result = classify(
+            signals(
+                status=503,
+                title="Your privacy choices",
+                body="Verify your identity\nPerforming security verification",
+            )
+        )
+        self.assertEqual(PageClass.CHALLENGE, result.page_class)
+
+    def test_verification_beats_consent_and_consent_beats_error(self) -> None:
+        both = classify(
+            signals(title="Your privacy choices", body="Verify your account")
+        )
+        self.assertEqual(PageClass.VERIFICATION, both.page_class)
+        consent = classify(signals(status=500, title="Your privacy choices"))
+        self.assertEqual(PageClass.CONSENT, consent.page_class)
+
+    def test_the_first_rule_in_registry_order_wins_within_a_class(self) -> None:
+        result = classify(
+            signals(url="https://accounts.google.com/v3/signin/challenge/pwd")
+        )
+        self.assertEqual("google_account_challenge_url", result.rule)
+        order = [rule.name for rule in CONTENT_RULES]
+        self.assertLess(
+            order.index("google_account_challenge_url"),
+            order.index("account_verification_url"),
+        )
+
+    def test_content_rules_beat_status_rules(self) -> None:
+        result = classify(signals(status=403, title="Just a moment..."))
+        self.assertEqual(
+            (PageClass.CHALLENGE, "cloudflare", "cloudflare_challenge_title"),
+            triple(result),
+        )
+
+    def test_vendor_cookies_attribute_a_forbidden_status_before_the_generic_rule(
+        self,
+    ) -> None:
+        generic = classify(signals(status=403))
+        attributed = classify(signals(status=403, cookies=("datadome",)))
+        self.assertEqual("http_403_status", generic.rule)
+        self.assertEqual("datadome_cookie_forbidden", attributed.rule)
+
+    def test_a_valid_abck_does_not_attribute_a_forbidden_status_to_akamai(self) -> None:
+        result = classify(signals(status=403, cookies=("_abck",), abck=AbckState.VALID))
+        self.assertEqual("origin_or_waf", result.vendor)
+
+    def test_rules_are_skipped_when_the_block_exceeds_their_limit(self) -> None:
+        phrase = "Press & Hold"
+        self.assertEqual(PageClass.CHALLENGE, classify(signals(body=phrase)).page_class)
+        self.assertEqual(
+            PageClass.OK,
+            classify(signals(body=phrase, body_length=1_000_000)).page_class,
+        )
+
+    def test_rules_are_skipped_when_their_exclusion_pattern_matches(self) -> None:
+        self.assertEqual(
+            PageClass.CHALLENGE, classify(signals(body="I'm not a robot")).page_class
+        )
+        self.assertEqual(
+            PageClass.OK,
+            classify(signals(body="I'm not a robot\nPassword")).page_class,
+        )
+
+
+class ProtectionCookieTests(unittest.TestCase):
+    def test_abck_validity_is_read_from_the_sensor_status_marker(self) -> None:
+        self.assertEqual(AbckState.ABSENT, abck_state(None))
+        self.assertEqual(AbckState.VALID, abck_state("A~0~B~C"))
+        self.assertEqual(AbckState.INVALID, abck_state("A~-1~B~C"))
+        self.assertEqual(AbckState.UNKNOWN, abck_state("opaque"))
+
+    def test_only_known_protection_cookie_names_are_kept(self) -> None:
+        names = (
+            "session",
+            "datadome",
+            "_px3",
+            "incap_ses_1_2",
+            "cf_clearance",
+            "theme",
+            "_abck",
+        )
+        self.assertEqual(
+            ("_abck", "_px3", "cf_clearance", "datadome", "incap_ses_1_2"),
+            protection_cookie_names(names),
+        )
+        self.assertIn("_abck", PROTECTION_COOKIE_PATTERNS)
+
+
+class ClassificationBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signals_read_within_budget_are_classified(self) -> None:
+        async def read() -> PageSignals:
+            return signals(title="Just a moment...")
+
+        result = await classify_within_budget(read, 1.0)
+        self.assertEqual("cloudflare_challenge_title", result.rule)
+
+    async def test_a_read_that_exceeds_the_budget_records_unclassified(self) -> None:
+        cancelled = asyncio.Event()
+
+        async def read() -> PageSignals:
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            return signals()
+
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        result = await classify_within_budget(read, 0.02)
+
+        self.assertEqual(UNCLASSIFIED, result)
+        self.assertLess(loop.time() - started, 1.0)
+        self.assertTrue(cancelled.is_set())
+
+    async def test_a_failing_read_records_unclassified(self) -> None:
+        async def read() -> PageSignals:
+            raise RuntimeError("page vanished")
+
+        self.assertEqual(UNCLASSIFIED, await classify_within_budget(read, 1.0))
+
+    async def test_an_exhausted_budget_skips_the_read(self) -> None:
+        reads: list[None] = []
+
+        async def read() -> PageSignals:
+            reads.append(None)
+            return signals()
+
+        self.assertEqual(UNCLASSIFIED, await classify_within_budget(read, 0.0))
+        self.assertEqual([], reads)
+
+
+if __name__ == "__main__":
+    unittest.main()

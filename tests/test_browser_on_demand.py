@@ -4,15 +4,23 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
+from live_web.registry import BROWSER_IDLE_STOP_SECONDS
+from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     _DriverGate,
 )
-from tests.test_browser_supervision import ADMINISTRATOR, _SupervisionTestCase
+from tests.test_browser_supervision import (
+    ADMINISTRATOR,
+    _ManualClock,
+    _SupervisionTestCase,
+)
 
 FIRST_SESSION = "on-demand-one"
 SECOND_SESSION = "on-demand-two"
@@ -144,6 +152,140 @@ class OnDemandStartTests(_SupervisionTestCase):
         self.assertEqual("not_running", self.error_code(listing))
         self.assertEqual("stopped_idle", state)
         self.assertEqual([], driver.start_calls)
+
+
+IDLE = float(BROWSER_IDLE_STOP_SECONDS)
+WATCHED = SupervisionPolicy(
+    watchdog_interval=15.0,
+    probe_attempts=1,
+    backoff_base=3600.0,
+    backoff_cap=3600.0,
+)
+
+
+class IdleStopTests(_SupervisionTestCase):
+    def idle_broker(
+        self, root: Path, driver: FakeDriver, clock: _ManualClock
+    ) -> RunningBroker:
+        return RunningBroker(
+            self.broker(root, driver, supervision=WATCHED, clock=clock),
+            start_browser=False,
+        )
+
+    def test_the_browser_stops_after_thirty_idle_minutes(self) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "page.get_url")
+                self.advance(running, clock, IDLE - 1)
+                before = self.status(root)
+                self.advance(running, clock, IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+
+        self.assertEqual(30 * 60, BROWSER_IDLE_STOP_SECONDS)
+        self.assertEqual("running", before)
+        self.assertEqual([None], driver.stop_calls)
+
+    def test_any_session_command_restarts_the_idle_clock(self) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "page.get_url")
+                self.advance(running, clock, 1000.0)
+                self.request(root, SECOND_SESSION, "page.get_url")
+                self.advance(running, clock, 1000.0 + IDLE - 1)
+                before = self.status(root)
+                self.advance(running, clock, 1000.0 + IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+
+        self.assertEqual("running", before)
+        self.assertEqual([None], driver.stop_calls)
+
+    def test_the_next_command_after_an_idle_stop_starts_the_browser_again(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "tab.list")
+                self.advance(running, clock, IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+                resumed = self.request(root, FIRST_SESSION, "tab.list")
+                state = self.status(root)
+
+        self.assertEqual("succeeded", resumed["status"])
+        self.assertEqual("running", state)
+        self.assertEqual([None, None], driver.start_calls)
+        warnings = cast("list[Mapping[str, object]]", resumed["warnings"])
+        self.assertEqual(["browser_restarted"], [item["code"] for item in warnings])
+        self.assertEqual(["tab-1"], warnings[0]["lost_tab_ids"])
+
+    def test_an_operator_stop_after_an_idle_stop_still_holds(self) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "page.get_url")
+                self.advance(running, clock, IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+                self.request(root, ADMINISTRATOR, "admin.browser.stop")
+                self.advance(running, clock, 3 * IDLE)
+                refused = self.request(root, FIRST_SESSION, "page.get_url")
+                state = self.status(root)
+
+        self.assertEqual("not_running", self.error_code(refused))
+        self.assertEqual("stopped_by_operator", state)
+        self.assertEqual([None], driver.start_calls)
+
+    def test_an_active_takeover_keeps_the_browser_up_past_the_idle_limit(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "page.get_url")
+                login = self.request(
+                    root,
+                    ADMINISTRATOR,
+                    "admin.login",
+                    {"url": "https://example.test/login"},
+                )
+                self.advance(running, clock, 2 * IDLE)
+                during = self.status(root)
+                self.request(root, ADMINISTRATOR, "admin.takeover.release")
+                self.advance(running, clock, 3 * IDLE - 1)
+                after_release = self.status(root)
+                self.advance(running, clock, 3 * IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+
+        self.assertEqual("succeeded", login["status"])
+        self.assertEqual("running", during)
+        self.assertEqual("running", after_release)
+
+    def test_a_stop_that_cannot_be_confirmed_is_a_failure_not_an_idle_stop(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        driver.stop_failures = 1
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(root, FIRST_SESSION, "page.get_url")
+                self.advance(running, clock, IDLE)
+                self.wait_until(lambda: self.status(root) == "failed")
+                unavailable = self.request(root, FIRST_SESSION, "page.get_url")
+
+        self.assertEqual("browser_unavailable", self.error_code(unavailable))
 
 
 if __name__ == "__main__":

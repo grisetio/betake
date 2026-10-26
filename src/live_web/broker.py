@@ -149,6 +149,7 @@ from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
 from .reference import bounded_output_recovery
 from .registry import (
+    BROWSER_IDLE_STOP_SECONDS,
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
@@ -467,6 +468,7 @@ class Broker:
         self._supervision = SupervisionPolicy() if supervision is None else supervision
         self._desired_running = False
         self._operator_stopped = False
+        self._last_session_activity = 0.0
         self._on_demand_start: asyncio.Task[None] | None = None
         self._driver_possibly_open = False
         self._failure_streak = 0
@@ -655,6 +657,7 @@ class Broker:
             self._browser_state = completed_state
             if completed_state is BrowserState.RUNNING:
                 self._running_since = self._clock.time()
+                self._last_session_activity = self._running_since
             self._record_browser_transition(
                 completed_phase,
                 event_context,
@@ -795,11 +798,18 @@ class Broker:
         finally:
             self._driver_possibly_open = False
 
-    async def _stop_browser(self, event_context: EventContext | None) -> None:
+    async def _stop_browser(
+        self, event_context: EventContext | None, *, idle: bool = False
+    ) -> None:
+        attempted = False
+
         async def stop() -> None:
-            self._desired_running = False
-            self._operator_stopped = True
-            self._failure_streak = 0
+            nonlocal attempted
+            attempted = True
+            if not idle:
+                self._desired_running = False
+                self._operator_stopped = True
+                self._failure_streak = 0
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
@@ -809,20 +819,25 @@ class Broker:
             if page_close_error is not None:
                 raise page_close_error
 
-        await self._transition_browser(
-            allowed_states=frozenset({BrowserState.RUNNING, BrowserState.FAILED}),
-            transition_state=BrowserState.STOPPED,
-            completed_state=BrowserState.STOPPED,
-            body=stop,
-            event_context=event_context,
-            starting_phase=BrowserPhase.STOPPING,
-            completed_phase=BrowserPhase.STOPPED,
-            failure_from=StateValue.STOPPING,
-            stopped_error=ProtocolError(
-                NOT_RUNNING,
-                "the browser is stopped; ask the administrator to start it",
-            ),
-        )
+        try:
+            await self._transition_browser(
+                allowed_states=frozenset({BrowserState.RUNNING, BrowserState.FAILED}),
+                transition_state=BrowserState.STOPPED,
+                completed_state=BrowserState.STOPPED,
+                body=stop,
+                event_context=event_context,
+                starting_phase=BrowserPhase.STOPPING,
+                completed_phase=BrowserPhase.STOPPED,
+                failure_from=StateValue.STOPPING,
+                stopped_error=ProtocolError(
+                    NOT_RUNNING,
+                    "the browser is stopped; ask the administrator to start it",
+                ),
+            )
+        except BaseException:
+            if idle and attempted and self._browser_state is BrowserState.FAILED:
+                self._note_restart_failed()
+            raise
 
     async def _recover_browser(
         self,
@@ -1075,13 +1090,42 @@ class Broker:
                 ):
                     await self._attempt_restart()
             elif state is BrowserState.RUNNING:
-                timed_out = await self._sleep_or_wake(
-                    self._clock.time() + self._supervision.watchdog_interval
-                )
+                now = self._clock.time()
+                wake_at = now + self._supervision.watchdog_interval
+                idle_at = self._idle_stop_at()
+                if now < idle_at < wake_at:
+                    wake_at = idle_at
+                timed_out = await self._sleep_or_wake(wake_at)
                 if timed_out and not self._closing:
-                    await self._probe_running_browser()
+                    if self._browser_is_idle():
+                        await self._stop_idle_browser()
+                    else:
+                        await self._probe_running_browser()
             else:
                 await self._sleep_or_wake(None)
+
+    def _note_session_activity(self) -> None:
+        self._last_session_activity = self._clock.time()
+
+    def _idle_stop_at(self) -> float:
+        return self._last_session_activity + BROWSER_IDLE_STOP_SECONDS
+
+    def _browser_is_idle(self) -> bool:
+        return (
+            self._browser_state is BrowserState.RUNNING
+            and not self._takeover_active
+            and self._active_browser_requests == 0
+            and not self._browser_lifecycle_lock.locked()
+            and self._clock.time() >= self._idle_stop_at()
+        )
+
+    async def _stop_idle_browser(self) -> None:
+        try:
+            await self._stop_browser(None, idle=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
 
     async def _probe_running_browser(self) -> None:
         if self._browser_state is not BrowserState.RUNNING:
@@ -2049,6 +2093,7 @@ class Broker:
         for deadline in self._queue_deadlines:
             deadline.resume()
         self._takeover_released.set()
+        self._note_session_activity()
         self._record_takeover_transition(TakeoverPhase.RELEASED, event_context)
 
     async def _await_takeover_release(
@@ -2093,6 +2138,7 @@ class Broker:
             yield
         finally:
             self._active_browser_requests -= 1
+            self._note_session_activity()
             if self._active_browser_requests == 0:
                 self._browser_requests_idle.set()
 
@@ -2107,6 +2153,8 @@ class Broker:
         progress: _RequestProgress,
         event_context: EventContext | None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
+        if command.authority is Authority.SESSION:
+            self._note_session_activity()
         await self._await_takeover_release(command, accepted_epoch, execution_deadline)
         progress.takeover_epoch = self._takeover_epoch
         async with self._browser_request_turn(command):

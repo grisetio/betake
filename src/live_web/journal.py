@@ -18,8 +18,10 @@ from .driver import BrowserMode, LaunchConfiguration
 from .page_classifier import FLAG_NAMES, MAX_SITE_LENGTH, RULE_NAMES, PageClass
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import REGISTRY, command_for_operation
+from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 5
+SCHEMA_VERSION: Final[int] = 6
+DETECTION_SCHEMA_VERSION: Final[int] = 5
 PRE_DETECTION_SCHEMA_VERSION: Final[int] = 4
 UNKNOWN_LAUNCH_CONFIG: Final[str] = "unknown"
 MAX_REPORT_DAYS: Final[int] = 3_660
@@ -819,6 +821,24 @@ _DETECTION_TABLES: Final[tuple[str, ...]] = (
     ) WITHOUT ROWID
     """,
 )
+_PACING_TABLES: Final[tuple[str, ...]] = (
+    """
+    CREATE TABLE site_breaker (
+        site TEXT PRIMARY KEY,
+        level INTEGER NOT NULL CHECK (level > 0),
+        reopens_at INTEGER NOT NULL
+    ) WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE pacing_wait_daily (
+        day TEXT NOT NULL,
+        site TEXT NOT NULL,
+        waits INTEGER NOT NULL CHECK (waits > 0),
+        wait_ms INTEGER NOT NULL CHECK (wait_ms >= 0),
+        PRIMARY KEY (day, site)
+    ) WITHOUT ROWID
+    """,
+)
 _UNEXPORTED_FIELDS: Final[frozenset[str]] = frozenset({"site"})
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
@@ -1429,10 +1449,18 @@ class PageLoadRow:
 
 
 @dataclass(frozen=True, slots=True)
+class PacingRow:
+    site: str
+    waits: int
+    wait_ms: int
+
+
+@dataclass(frozen=True, slots=True)
 class PageLoadReport:
     days: int
     rows: tuple[PageLoadRow, ...]
     launches: tuple[LaunchConfiguration, ...]
+    pacing: tuple[PacingRow, ...] = ()
 
 
 def _build_report(
@@ -1440,6 +1468,7 @@ def _build_report(
     split_by_launch: bool,
     counts: list[tuple[str, str, str, str, int]],
     launches: Mapping[str, LaunchConfiguration],
+    pacing: tuple[PacingRow, ...],
 ) -> PageLoadReport:
     grouped: dict[tuple[str, str | None], dict[PageClass, int]] = {}
     vendors: dict[tuple[str, str | None], dict[str, int]] = {}
@@ -1465,7 +1494,9 @@ def _build_report(
         {row.launch_config for row in rows if row.launch_config is not None}
         & launches.keys()
     )
-    return PageLoadReport(days, tuple(rows), tuple(launches[key] for key in used))
+    return PageLoadReport(
+        days, tuple(rows), tuple(launches[key] for key in used), pacing
+    )
 
 
 def project_report(report: PageLoadReport) -> dict[str, object]:
@@ -1496,6 +1527,10 @@ def project_report(report: PageLoadReport) -> dict[str, object]:
             }
             for launch in report.launches
         ],
+        "pacing": [
+            {"site": row.site, "waits": row.waits, "wait_ms": row.wait_ms}
+            for row in report.pacing
+        ],
     }
 
 
@@ -1505,6 +1540,12 @@ class OperationalJournal(Protocol):
     def page_load_report(
         self, days: int, *, split_by_launch: bool = False
     ) -> PageLoadReport: ...
+
+    def breaker_states(self) -> dict[str, SiteBreaker]: ...
+
+    def save_breaker(self, site: str, breaker: SiteBreaker) -> None: ...
+
+    def record_pacing_wait(self, site: str, wait_ms: int) -> None: ...
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage: ...
 
@@ -1655,7 +1696,7 @@ class SQLiteJournal:
             CREATE TRIGGER journal_events_immutable
                 BEFORE UPDATE ON journal_events
                 BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END;
-            {";".join(_DETECTION_TABLES)};
+            {";".join(_DETECTION_TABLES + _PACING_TABLES)};
             COMMIT;
             """
         )
@@ -1674,6 +1715,24 @@ class SQLiteJournal:
                     f"ALTER TABLE journal_events ADD COLUMN {name} {kind}"
                 )
             for statement in _DETECTION_TABLES:
+                connection.execute(statement)
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (DETECTION_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_pacing_schema(connection: sqlite3.Connection) -> None:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in _PACING_TABLES:
                 connection.execute(statement)
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
@@ -1700,6 +1759,9 @@ class SQLiteJournal:
             raise JournalError("journal schema is missing or malformed") from error
         if row is not None and row[0] == PRE_DETECTION_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_detection_schema(connection)
+            row = (DETECTION_SCHEMA_VERSION,)
+        if row is not None and row[0] == DETECTION_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_pacing_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
@@ -1714,7 +1776,15 @@ class SQLiteJournal:
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-        if not {"page_load_daily", "launch_configurations"} <= tables:
+        if (
+            not {
+                "page_load_daily",
+                "launch_configurations",
+                "site_breaker",
+                "pacing_wait_daily",
+            }
+            <= tables
+        ):
             raise JournalError("journal schema is missing the detection tables")
         trigger = connection.execute(
             """
@@ -1848,6 +1918,44 @@ class SQLiteJournal:
                 ),
             )
 
+    def breaker_states(self) -> dict[str, SiteBreaker]:
+        try:
+            return {
+                row[0]: SiteBreaker(row[1], row[2])
+                for row in self._connection.execute(
+                    "SELECT site, level, reopens_at FROM site_breaker"
+                )
+            }
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal breaker query failed") from error
+
+    def save_breaker(self, site: str, breaker: SiteBreaker) -> None:
+        try:
+            self._connection.execute(
+                "INSERT OR REPLACE INTO site_breaker (site, level, reopens_at) "
+                "VALUES (?, ?, ?)",
+                (site, breaker.level, breaker.reopens_at),
+            )
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal breaker write failed") from error
+
+    def record_pacing_wait(self, site: str, wait_ms: int) -> None:
+        try:
+            self._connection.execute(
+                """
+                INSERT INTO pacing_wait_daily (day, site, waits, wait_ms)
+                VALUES (?, ?, 1, ?)
+                ON CONFLICT (day, site)
+                DO UPDATE SET waits = waits + 1, wait_ms = wait_ms + excluded.wait_ms
+                """,
+                (self._clock().date().isoformat(), site, wait_ms),
+            )
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal pacing write failed") from error
+
     def page_load_report(
         self, days: int, *, split_by_launch: bool = False
     ) -> PageLoadReport:
@@ -1868,6 +1976,16 @@ class SQLiteJournal:
                     (first_day,),
                 )
             ]
+            pacing = tuple(
+                PacingRow(row[0], row[1], row[2])
+                for row in self._connection.execute(
+                    """
+                    SELECT site, SUM(waits), SUM(wait_ms) FROM pacing_wait_daily
+                    WHERE day >= ? GROUP BY site ORDER BY SUM(wait_ms) DESC, site
+                    """,
+                    (first_day,),
+                )
+            )
             launches = {
                 row["config_id"]: LaunchConfiguration(
                     browser_mode=BrowserMode(row["browser_mode"]),
@@ -1882,7 +2000,7 @@ class SQLiteJournal:
         except (sqlite3.Error, ValueError) as error:
             self._failed = True
             raise JournalError("journal report failed") from error
-        return _build_report(days, split_by_launch, counts, launches)
+        return _build_report(days, split_by_launch, counts, launches, pacing)
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage:
         if type(scope) is not QueryScope or type(query) is not JournalQuery:

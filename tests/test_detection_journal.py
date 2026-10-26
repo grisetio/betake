@@ -16,6 +16,7 @@ from live_web.journal import (
     JournalQuery,
     JournalValidationError,
     LaunchEvent,
+    PacingRow,
     PageLoadEvent,
     QueryScope,
     RequestEvent,
@@ -23,8 +24,10 @@ from live_web.journal import (
     RetentionPolicy,
     SQLiteJournal,
     project_record,
+    project_report,
 )
 from live_web.page_classifier import PageClass
+from live_web.site_pacing import SiteBreaker
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
@@ -98,6 +101,8 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
         connection.execute(f"ALTER TABLE journal_events DROP COLUMN {column}")
     connection.execute("DROP TABLE page_load_daily")
     connection.execute("DROP TABLE launch_configurations")
+    connection.execute("DROP TABLE site_breaker")
+    connection.execute("DROP TABLE pacing_wait_daily")
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 4 WHERE singleton = 1"
     )
@@ -105,6 +110,21 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
         "CREATE TRIGGER journal_events_immutable "
         "BEFORE UPDATE ON journal_events "
         "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+    )
+    connection.commit()
+    connection.close()
+    return old
+
+
+def write_version_five_journal(directory: Path, clock: Clock) -> CommittedEvent:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    old = journal.append(load("example.com", PageClass.CHALLENGE, status=403))
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TABLE site_breaker")
+    connection.execute("DROP TABLE pacing_wait_daily")
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = 5 WHERE singleton = 1"
     )
     connection.commit()
     connection.close()
@@ -339,6 +359,74 @@ class PageLoadJournalTests(unittest.TestCase):
             .fetchone()[0]
         )
         self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_version_five_journal_is_migrated_in_place(self) -> None:
+        old = write_version_five_journal(self.directory, self.clock)
+        database = self.directory / "operational-journal.sqlite3"
+
+        migrated = SQLiteJournal.open(self.directory, clock=self.clock)
+        self.addCleanup(migrated.close)
+        retained = migrated.query(QueryScope.administrator(), JournalQuery()).records
+        self.assertEqual((old,), retained)
+        self.assertEqual({}, migrated.breaker_states())
+        migrated.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
+        self.assertEqual(1, migrated.page_load_report(1).rows[0].loads)
+        migrated.close()
+        version = (
+            sqlite3.connect(database)
+            .execute("SELECT schema_version FROM journal_metadata")
+            .fetchone()[0]
+        )
+        self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_breaker_state_survives_reopening_the_journal(self) -> None:
+        journal = self.open()
+        journal.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
+        journal.save_breaker("example.com", SiteBreaker(2, 1_800_001_800))
+        journal.save_breaker("example.org", SiteBreaker(1, 1_800_000_900))
+        journal.close()
+
+        reopened = self.open()
+
+        self.assertEqual(
+            {
+                "example.com": SiteBreaker(2, 1_800_001_800),
+                "example.org": SiteBreaker(1, 1_800_000_900),
+            },
+            reopened.breaker_states(),
+        )
+
+    def test_breaker_state_outlives_journal_retention(self) -> None:
+        journal = self.open()
+        journal.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
+        journal.append(load("example.com"))
+        self.clock.now = NOW + timedelta(days=90)
+        journal.append(load("example.com"))
+
+        self.assertEqual(1, len(journal.breaker_states()))
+
+    def test_report_totals_pacing_waits_per_site_within_the_period(self) -> None:
+        journal = self.open()
+        journal.record_pacing_wait("slow.com", 2_000)
+        journal.record_pacing_wait("slow.com", 1_500)
+        journal.record_pacing_wait("brief.com", 100)
+        self.clock.now = NOW + timedelta(days=10)
+        journal.record_pacing_wait("brief.com", 50)
+
+        recent = journal.page_load_report(3)
+        self.assertEqual([PacingRow("brief.com", 1, 50)], list(recent.pacing))
+        wide = journal.page_load_report(30)
+        self.assertEqual(
+            [PacingRow("slow.com", 2, 3_500), PacingRow("brief.com", 2, 150)],
+            list(wide.pacing),
+        )
+        self.assertEqual(
+            [
+                {"site": "slow.com", "waits": 2, "wait_ms": 3_500},
+                {"site": "brief.com", "waits": 2, "wait_ms": 150},
+            ],
+            project_report(wide)["pacing"],
+        )
 
 
 if __name__ == "__main__":

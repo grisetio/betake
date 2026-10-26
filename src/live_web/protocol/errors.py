@@ -36,6 +36,8 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "profile_in_use",
         "import_recovery_required",
         "tab_limit_reached",
+        "site_cooling_down",
+        "pacing_timeout",
     }
 )
 
@@ -52,9 +54,11 @@ NOT_FOUND: Final[str] = "not_found"
 NOT_RUNNING: Final[str] = "not_running"
 OBSERVATION_FAILED: Final[str] = "observation_failed"
 OUTPUT_TOO_LARGE: Final[str] = "output_too_large"
+PACING_TIMEOUT: Final[str] = "pacing_timeout"
 PROFILE_IN_USE: Final[str] = "profile_in_use"
 QUEUE_TIMEOUT: Final[str] = "queue_timeout"
 SENSITIVE_INPUT: Final[str] = "sensitive_input"
+SITE_COOLING_DOWN: Final[str] = "site_cooling_down"
 STALE_REF: Final[str] = "stale_ref"
 WAIT_TIMEOUT: Final[str] = "wait_timeout"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"

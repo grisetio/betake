@@ -38,6 +38,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "tab_limit_reached",
         "site_cooling_down",
         "pacing_timeout",
+        "challenge_needs_human",
     }
 )
 
@@ -45,6 +46,7 @@ AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
 BROWSER_CRASHED: Final[str] = "browser_crashed"
 BROWSER_STATE_CHANGED: Final[str] = "browser_state_changed"
 BROWSER_UNAVAILABLE: Final[str] = "browser_unavailable"
+CHALLENGE_NEEDS_HUMAN: Final[str] = "challenge_needs_human"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 IDENTITY_INCOMPATIBLE: Final[str] = "identity_incompatible"
 INVALID_TARGET: Final[str] = "invalid_target"

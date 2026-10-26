@@ -82,3 +82,17 @@ Why calls did not fall:
 2. The agent bundles `click`, `read`, `get url`, and `snapshot` into one shell call, so the follow-up observations that reports make redundant were already counted as part of the action call.
 3. A navigating action reports only the new URL and title, as the issue specifies, so pagination tasks (listing-lookup, listing-count) still need a find or snapshot to obtain refs on the new page.
 4. Only run B told the agent that reports exist; it saved calls on form-shipping (7 to 5), form-register, and shop-compare, and spent more on the pagination tasks.
+
+## Generated skill and implicit sessions, 2026-10-26
+
+Loopback suite, same model and Pi binary as the baseline, one run at live-web `348ebf7`: implicit sessions (#93), action change reports (#88), and the skill generated from the command registry. The harness starts the browser before each task, as the browser will start on demand; the agent holds no credential.
+
+| Total | Baseline | This run |
+| --- | --- | --- |
+| Success | 11/11 | 11/11 |
+| Tool calls | 65 | 62 |
+| Prompt tokens | 271352 | 202522 |
+| Output tokens | 8664 | 2642 |
+| Time (s) | 365.7 | 267.8 |
+
+The status, workspace, and browser-start steps disappeared, and form tasks fell from 6–7 to 4 calls. Pagination tasks rose (listing-lookup 6 to 9, reviews-load-more 6 to 8): `read` returns text without refs, so after each page the agent spends a `find` or `snapshot` call to get the next control's ref.

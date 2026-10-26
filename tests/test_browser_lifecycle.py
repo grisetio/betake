@@ -1380,7 +1380,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([], stop_calls_at_close)
         self.assertEqual({"tab-2"}, open_tabs)
 
-    def test_cancelled_broker_close_drains_external_replacement_without_stopping_browser(
+    def test_cancelled_broker_close_drains_external_replacement_then_stops_browser(
         self,
     ) -> None:
         driver = FakeDriver()
@@ -1400,9 +1400,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
+
+                async def begin_close() -> asyncio.Task[None]:
+                    return asyncio.ensure_future(running.broker.close())
+
                 closing = asyncio.run_coroutine_threadsafe(
-                    running.broker.close(), running.loop
-                )
+                    begin_close(), running.loop
+                ).result(2)
 
                 async def wait_for_close_drain() -> None:
                     while running.broker._server is not None:
@@ -1411,30 +1415,25 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 asyncio.run_coroutine_threadsafe(
                     wait_for_close_drain(), running.loop
                 ).result(2)
-                self.assertTrue(closing.cancel())
+                running.loop.call_soon_threadsafe(closing.cancel)
                 replacement_gate.release()
-                with self.assertRaises(CancelledError):
-                    closing.result(2)
 
-                async def wait_for_close_cleanup() -> None:
-                    while (
-                        running.broker._server is not None
-                        or running.broker._journal is not None
-                        or running.broker._page_close_tasks
-                    ):
-                        await asyncio.sleep(0)
-                    await asyncio.sleep(0)
+                async def finish_close() -> bool:
+                    await asyncio.wait({closing})
+                    return closing.cancelled()
 
-                asyncio.run_coroutine_threadsafe(
-                    wait_for_close_cleanup(), running.loop
-                ).result(2)
+                self.assertTrue(
+                    asyncio.run_coroutine_threadsafe(
+                        finish_close(), running.loop
+                    ).result(2)
+                )
             finally:
                 running.loop.call_soon_threadsafe(running.loop.stop)
                 running.thread.join(5)
                 running.loop.close()
 
-        self.assertEqual({"tab-2"}, set(driver.tabs))
-        self.assertEqual([], driver.stop_calls)
+        self.assertEqual(3, driver.next_tab)
+        self.assertEqual([None], driver.stop_calls)
 
     def test_recovery_surfaces_close_failure_without_leaving_recovered_context_failed(
         self,

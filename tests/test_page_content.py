@@ -10,10 +10,20 @@ from live_web.reference import fetch_continuation
 
 class ArticleTests(unittest.TestCase):
     def test_only_well_formed_articles_are_accepted(self) -> None:
-        article = parse_article({"title": " T ", "text": "body"})
+        article = parse_article({"title": " T ", "text": "body", "coverage": 0.5})
         assert article is not None
-        self.assertEqual(("T", "body"), (article.title, article.text))
-        for raw in (None, "x", {"title": "T"}, {"title": 1, "text": "b"}, []):
+        self.assertEqual(
+            ("T", "body", 0.5), (article.title, article.text, article.coverage)
+        )
+        for raw in (
+            None,
+            "x",
+            {"title": "T"},
+            {"title": 1, "text": "b"},
+            {"title": "T", "text": "b"},
+            {"title": "T", "text": "b", "coverage": True},
+            [],
+        ):
             with self.subTest(raw=raw):
                 self.assertIsNone(parse_article(raw))
 

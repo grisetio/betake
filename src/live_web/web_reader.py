@@ -277,8 +277,10 @@ class WebReader:
                 )
                 title = await self._driver.get_title(tab.tab_id)
                 final_url = await self._driver.get_url(tab.tab_id)
-                if article is not None and len(article.text) >= (
-                    FETCH_LIMITS.min_article_chars
+                if (
+                    article is not None
+                    and len(article.text) >= FETCH_LIMITS.min_article_chars
+                    and article.coverage >= FETCH_LIMITS.min_article_coverage
                 ):
                     text, extraction = article.text, "article"
                     title = title or article.title

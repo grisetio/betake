@@ -42,15 +42,40 @@ const blocks = new Set([
   'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'SECTION',
   'TABLE', 'TR', 'UL',
 ]);
+const source = document.cloneNode(true);
+const displayed = new Map();
+const rendered = (element) => {
+  let target = element;
+  while (target && getComputedStyle(target).display === 'contents') {
+    target = target.parentElement;
+  }
+  if (!target) return true;
+  if (!displayed.has(target)) {
+    displayed.set(target, target.checkVisibility({ visibilityProperty: true }));
+  }
+  return displayed.get(target);
+};
+if (document.body && source.body) {
+  const originals = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const copies = source.createTreeWalker(source.body, NodeFilter.SHOW_TEXT);
+  const unseen = [];
+  while (originals.nextNode() && copies.nextNode()) {
+    const parent = originals.currentNode.parentElement;
+    if (parent && !rendered(parent)) unseen.push(copies.currentNode);
+  }
+  for (const node of unseen) node.remove();
+}
 let parsed = null;
 try {
-  parsed = new Readability(document.cloneNode(true), {
+  parsed = new Readability(source, {
     serializer: (element) => element,
   }).parse();
 } catch (error) {
   return null;
 }
 if (!parsed || !parsed.content) return null;
+const solid = (text) => text.replace(/\s+/g, '').length;
+const visibleChars = solid(document.body ? document.body.innerText : '');
 const lines = [];
 let line = '';
 const flush = () => {
@@ -96,7 +121,11 @@ const walk = (node) => {
 };
 walk(parsed.content);
 flush();
-return { title: parsed.title || '', text: lines.join('\n') };
+return {
+  title: parsed.title || '',
+  text: lines.join('\n'),
+  coverage: visibleChars ? solid(parsed.textContent || '') / visibleChars : 0,
+};
 """
 
 

@@ -8,6 +8,7 @@ import unittest
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Final
 from urllib.parse import parse_qs, quote, urlparse
 
 from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
@@ -97,6 +98,43 @@ def article_page(title: str, paragraphs: int) -> bytes:
     ).encode()
 
 
+HIDDEN_NOTICES: Final[tuple[str, ...]] = (
+    "Hidden by a stylesheet rule.",
+    "Hidden by its visibility.",
+    "Hidden by its attribute.",
+)
+
+
+def hidden_text_article() -> bytes:
+    body = "".join(paragraph(index) for index in range(8))
+    return (
+        "<html><head><title>Hidden Text | Fixture Site</title>"
+        "<style>.nojs { display: none; } .ghost { visibility: hidden; }</style>"
+        "</head><body><article><h1>Hidden Text</h1>"
+        f'<div class="nojs"><p>{HIDDEN_NOTICES[0]}</p></div>{body}'
+        f'<p class="ghost">{HIDDEN_NOTICES[1]}</p><p hidden>{HIDDEN_NOTICES[2]}</p>'
+        "</article></body></html>"
+    ).encode()
+
+
+def landing_page() -> bytes:
+    menu = "".join(
+        f'<li><a href="/section/{index}">Section {index} overview and guides</a></li>'
+        for index in range(60)
+    )
+    body = "".join(paragraph(index) for index in range(3))
+    return (
+        "<html><head><title>Downloads | Fixture Site</title>"
+        "<style>.nojs { display: none; }</style></head><body>"
+        f'<div class="nojs"><p>{HIDDEN_NOTICES[0]}</p></div>'
+        '<header><div class="banner"><h1>Download the latest release</h1>'
+        '<a class="button" href="/get">Download Fixture 9.9.9</a></div></header>'
+        f"<nav><ul>{menu}</ul></nav>"
+        f"<section><h2>How to verify your download</h2>{body}</section>"
+        f"<footer><ul>{menu}</ul></footer></body></html>"
+    ).encode()
+
+
 class SearchFetchPages:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -149,6 +187,10 @@ class SearchFetchPages:
             return 200, article_page("Fixture Article", 8)
         if path == "/long":
             return 200, article_page("Long Fixture Article", 160)
+        if path == "/hidden-text":
+            return 200, hidden_text_article()
+        if path == "/landing":
+            return 200, landing_page()
         if path == "/plain":
             return 200, b"<html><body><p>Tiny page.</p></body></html>"
         if path.startswith("/slow/"):
@@ -297,6 +339,32 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
 
         self.assertEqual("page", page["extraction"])
         self.assertEqual("Tiny page.", page["content"])
+
+    def test_text_the_page_does_not_render_is_never_fetched(self) -> None:
+        session = self.session_name()
+
+        [page] = self.session_result(session, "fetch", self.web.url("/hidden-text"))[
+            "pages"
+        ]
+
+        self.assertEqual("article", page["extraction"])
+        self.assertIn("Paragraph 7 explains", page["content"])
+        for notice in HIDDEN_NOTICES:
+            self.assertNotIn(notice, page["content"])
+
+    def test_a_page_whose_article_is_a_minor_section_is_fetched_as_rendered(
+        self,
+    ) -> None:
+        session = self.session_name()
+
+        [page] = self.session_result(session, "fetch", self.web.url("/landing"))[
+            "pages"
+        ]
+
+        self.assertEqual("page", page["extraction"])
+        self.assertIn("Download Fixture 9.9.9", page["content"])
+        self.assertIn("How to verify your download", page["content"])
+        self.assertNotIn(HIDDEN_NOTICES[0], page["content"])
 
     def test_parallel_fetches_overlap_and_leave_no_tabs_behind(self) -> None:
         session = self.session_name()

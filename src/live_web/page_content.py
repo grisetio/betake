@@ -15,6 +15,7 @@ _CONTINUATION_BYTE = 0x80
 class Article:
     title: str
     text: str
+    coverage: float
 
 
 @dataclass(frozen=True)
@@ -32,10 +33,12 @@ class ContentWindow:
 def parse_article(raw: object) -> Article | None:
     if not isinstance(raw, Mapping):
         return None
-    title, text = raw.get("title"), raw.get("text")
+    title, text, coverage = raw.get("title"), raw.get("text"), raw.get("coverage")
     if not isinstance(title, str) or not isinstance(text, str):
         return None
-    return Article(title.strip(), text)
+    if isinstance(coverage, bool) or not isinstance(coverage, int | float):
+        return None
+    return Article(title.strip(), text, float(coverage))
 
 
 def compact_text(text: str) -> str:

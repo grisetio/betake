@@ -56,8 +56,10 @@ def raw_result(host: str, path: str, title: str) -> dict[str, str]:
     return {"href": f"https://{host}/{path}", "title": title, "snippet": f"{title}."}
 
 
-def article(text: str, title: str = "Article") -> dict[str, str]:
-    return {"title": title, "text": text}
+def article(
+    text: str, title: str = "Article", coverage: float = 1.0
+) -> dict[str, object]:
+    return {"title": title, "text": text, "coverage": coverage}
 
 
 class ReaderDriver(FakeDriver):
@@ -431,6 +433,26 @@ class FetchTests(ReaderBrokerTestCase):
         for page in pages:
             self.assertEqual("page", page["extraction"])
             self.assertEqual("fallback body", page["content"])
+
+    def test_an_article_covering_little_of_the_visible_page_yields_rendered_text(
+        self,
+    ) -> None:
+        sparse = FETCH_LIMITS.min_article_coverage / 2
+        self.driver.articles["https://a.test/landing"] = article(
+            "Side section " * 100, coverage=sparse
+        )
+        self.driver.articles["https://a.test/story"] = article(
+            "Story body " * 100, coverage=FETCH_LIMITS.min_article_coverage
+        )
+        with RunningBroker(self.broker()):
+            landing, story = self.pages_of(
+                self.fetch("https://a.test/landing", "https://a.test/story")
+            )
+
+        self.assertEqual(
+            ("page", "fallback body"), (landing["extraction"], landing["content"])
+        )
+        self.assertEqual("article", story["extraction"])
 
     def test_fetches_run_in_parallel_up_to_the_concurrency_limit(self) -> None:
         urls = [f"https://site{index}.test/page" for index in range(8)]

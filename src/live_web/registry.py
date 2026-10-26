@@ -466,6 +466,7 @@ class FetchLimits:
     quiet_ms: int
     settle_ms: int
     min_article_chars: int
+    min_article_coverage: float
 
 
 SEARCH_ENGINES: Final[tuple[SearchEngine, ...]] = (
@@ -509,6 +510,7 @@ FETCH_LIMITS: Final = FetchLimits(
     quiet_ms=150,
     settle_ms=2_000,
     min_article_chars=400,
+    min_article_coverage=0.25,
 )
 
 

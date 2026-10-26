@@ -10,6 +10,7 @@ from live_web.protected_fs import (
     ProtectedPathError,
     ensure_private_directory,
     verify_private_directory,
+    replace_keeping_backup,
     verify_private_file,
     write_once,
 )
@@ -116,3 +117,24 @@ class ProtectedWriteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplaceKeepingBackupTests(unittest.TestCase):
+    def test_replacement_keeps_every_previous_record_beside_the_target(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.chmod(0o700)
+            target = root / "record.json"
+            target.write_bytes(b"first")
+            target.chmod(0o600)
+
+            first_backup = replace_keeping_backup(target, b"second", "v1.bak")
+            second_backup = replace_keeping_backup(target, b"third", "v1.bak")
+
+            self.assertEqual(b"third", target.read_bytes())
+            self.assertEqual(b"first", first_backup.read_bytes())
+            self.assertEqual(b"second", second_backup.read_bytes())
+            self.assertNotEqual(first_backup, second_backup)
+            for record in (target, first_backup, second_backup):
+                self.assertEqual(0o600, stat.S_IMODE(record.lstat().st_mode))
+            self.assertEqual([], list(root.glob(".record.json.*.tmp")))

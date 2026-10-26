@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import os
 import stat
 import tempfile
@@ -36,34 +37,72 @@ def ensure_private_directory(path: Path) -> None:
     verify_private_directory(path)
 
 
-def write_once(path: Path, payload: bytes) -> bool:
-
-    ensure_private_directory(path.parent)
-    descriptor = -1
-    temporary_path: Path | None = None
+def _stage_private_file(path: Path, payload: bytes) -> Path:
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary_path = Path(temporary_name)
     try:
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-        )
-        temporary_path = Path(temporary_name)
         os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb") as temporary:
             descriptor = -1
             temporary.write(payload)
             temporary.flush()
             os.fsync(temporary.fileno())
+    except BaseException:
+        if descriptor >= 0:
+            os.close(descriptor)
+        temporary_path.unlink(missing_ok=True)
+        raise
+    return temporary_path
+
+
+def _sync_directory(directory: Path) -> None:
+    directory_descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
+
+
+def write_once(path: Path, payload: bytes) -> bool:
+
+    ensure_private_directory(path.parent)
+    temporary_path = _stage_private_file(path, payload)
+    try:
         try:
             os.link(temporary_path, path)
         except FileExistsError:
             return False
-        directory_descriptor = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory_descriptor)
-        finally:
-            os.close(directory_descriptor)
+        _sync_directory(path.parent)
         return True
     finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+        temporary_path.unlink(missing_ok=True)
+
+
+def replace_keeping_backup(path: Path, payload: bytes, backup_suffix: str) -> Path:
+
+    verify_private_directory(path.parent)
+    verify_private_file(path)
+    temporary_path = _stage_private_file(path, payload)
+    try:
+        backup = _link_backup(path, backup_suffix)
+        os.replace(temporary_path, path)
+        _sync_directory(path.parent)
+        return backup
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _link_backup(path: Path, suffix: str) -> Path:
+    candidates = (
+        path.with_name(f"{path.name}.{suffix}" + (f".{attempt}" if attempt else ""))
+        for attempt in itertools.count()
+    )
+    for candidate in candidates:
+        try:
+            os.link(path, candidate)
+        except FileExistsError:
+            continue
+        return candidate
+    raise AssertionError

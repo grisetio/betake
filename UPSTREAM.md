@@ -23,3 +23,25 @@ with its license, source repository, pinned version, and local changes.
     once written in the current version, except that an older version is
     replaced once with the previous file kept beside it, and it lives inside
     the broker-owned profile directory.
+
+## cavi-au/Consent-O-Matic OneTrust rule and add-on
+
+- Source repository: https://github.com/cavi-au/Consent-O-Matic
+- License: MIT, copied at `licenses/consent-o-matic-MIT.txt`
+- Pinned version: 1.1.5, tag `v1.1.5`, commit `a539a8e06101d53496ac71c2a45abe3f4287ac7c`
+- Copied unchanged: `rules/onetrust.json` as
+  `fixtures/consent-o-matic/onetrust-rules.json`, test data only. The 1.1.5
+  engine reads `childFilterNegated`, so the rule's `childFilterNegate` has no
+  effect and detection requires an `.otPcCenter` descendant of
+  `#onetrust-banner-sdk`; the loopback fixture reproduces that structure.
+- Add-on: the signed release is not vendored. Version 1.1.5 (`gdpr@cavi.au.dk`)
+  from
+  https://addons.mozilla.org/firefox/downloads/file/4515369/consent_o_matic-1.1.5.xpi
+  with SHA-256 `a2119abc329638d6e7af1ab4e5548a348465e02eec11de08dee0af84919923dc`
+  runs unmodified in production: its stored-preference defaults reject every
+  non-essential category, and Camoufox rejects the onboarding tab it requests
+  at first start.
+- Local changes (test-time copy only, `tests/addon_support.py`):
+  - The upstream rule-list URL is replaced with a loopback URL.
+  - A probe script is prepended to `service.js` to report background starts,
+    the rejected onboarding tab, and tab and window counts.

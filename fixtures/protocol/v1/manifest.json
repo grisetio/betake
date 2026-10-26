@@ -34,7 +34,8 @@
   ],
   "stable_warning_codes": [
     "browser_restarted",
-    "popup_closed_tab_limit"
+    "popup_closed_tab_limit",
+    "tabs_reclaimed"
   ],
   "fixtures": [
     "v1.0/errors/browser_crashed.json",
@@ -91,6 +92,7 @@
     "v1.0/requests/request.json",
     "v1.0/requests/succeeded.json",
     "v1.0/warnings/browser_restarted.json",
-    "v1.0/warnings/popup_closed_tab_limit.json"
+    "v1.0/warnings/popup_closed_tab_limit.json",
+    "v1.0/warnings/tabs_reclaimed.json"
   ]
 }

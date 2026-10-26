@@ -1308,6 +1308,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
 
 WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {
     "browser_restarted": ("confirm_url", "fresh_snapshot"),
+    "tabs_reclaimed": ("confirm_url", "fresh_snapshot"),
 }
 
 
@@ -1342,6 +1343,8 @@ BREAKER_RESET_SECONDS: Final = 24 * 60 * 60
 CHALLENGE_WAIT_SECONDS: Final = 20.0
 CONSENT_WALL_WAIT_SECONDS: Final = 10.0
 BROWSER_IDLE_STOP_SECONDS: Final = 30 * 60
+SESSION_TABS_RECLAIM_SECONDS: Final = 30 * 60
+SESSION_FORGET_SECONDS: Final = 24 * 60 * 60
 
 
 @dataclass(frozen=True)

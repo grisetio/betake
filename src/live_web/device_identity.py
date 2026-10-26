@@ -16,6 +16,7 @@ BROWSER_CHROME_HEIGHT = 86
 HARDWARE_CONCURRENCY = 8
 LANGUAGES = ("en-US", "en", "fr-FR")
 TIME_ZONE = "Europe/Paris"
+DISPLAY_REFRESH_RATE = 60
 
 MICROPHONE_LABEL = "MacBook Pro Microphone"
 CAMERA_LABEL = "FaceTime HD Camera"
@@ -23,6 +24,7 @@ SPEAKER_LABEL = "MacBook Pro Speakers"
 
 DEVICE_PREFERENCES: Mapping[str, object] = {
     "dom.webgpu.enabled": False,
+    "layout.frame_rate": DISPLAY_REFRESH_RATE,
 }
 
 _WEBGL_ENABLED_FLAG = "webGl2Enabled"

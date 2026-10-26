@@ -39,6 +39,22 @@ STABLE_OUTPUTS = (
     "webgl2",
 )
 ENUMERATE_DEVICES_DEADLINE_MS = 2000
+FRAME_RATE_SCRIPT = """
+async () => {
+  const start = performance.now();
+  let frames = 0;
+  await new Promise((resolve) => {
+    const tick = () => {
+      frames += 1;
+      if (performance.now() - start < 2000) requestAnimationFrame(tick);
+      else resolve();
+    };
+    requestAnimationFrame(tick);
+  });
+  return { framesPerSecond: frames / ((performance.now() - start) / 1000) };
+}
+"""
+MAX_FRAMES_PER_SECOND = 65
 GRANTED_DEVICES_SCRIPT = """
 async () => {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
@@ -252,6 +268,16 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(3, len(device["labels"]))
         self.assertTrue(all(device["labels"]))
+
+    async def test_frames_never_exceed_the_external_display_refresh_rate(
+        self,
+    ) -> None:
+        profile = self.root / "profile"
+        identity = create_or_load_identity(profile / "identity.json")
+
+        device = await self.read_device(identity, profile, script=FRAME_RATE_SCRIPT)
+
+        self.assertLessEqual(device["framesPerSecond"], MAX_FRAMES_PER_SECOND)
 
     async def test_the_browser_runs_headless(self) -> None:
         profile = self.root / "profile"

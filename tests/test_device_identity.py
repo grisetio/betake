@@ -98,6 +98,9 @@ class DeviceIdentityTests(unittest.TestCase):
     def test_webgpu_is_disabled_for_every_launch(self) -> None:
         self.assertIs(False, device_identity.DEVICE_PREFERENCES["dom.webgpu.enabled"])
 
+    def test_frames_follow_the_external_display_refresh_rate(self) -> None:
+        self.assertEqual(60, device_identity.DEVICE_PREFERENCES["layout.frame_rate"])
+
     def test_different_identities_draw_different_seeds(self) -> None:
         first = self.generate()
         second = self.generate()

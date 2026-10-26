@@ -96,3 +96,17 @@ Loopback suite, same model and Pi binary as the baseline, one run at live-web `3
 | Time (s) | 365.7 | 267.8 |
 
 The status, workspace, and browser-start steps disappeared, and form tasks fell from 6–7 to 4 calls. Pagination tasks rose (listing-lookup 6 to 9, reviews-load-more 6 to 8): `read` returns text without refs, so after each page the agent spends a `find` or `snapshot` call to get the next control's ref.
+
+## Refs inline in read output, 2026-10-26
+
+Loopback suite, same model and Pi binary as the previous section, one run at live-web `7b099ba`: `read` marks links, buttons, and form controls with their refs, published alongside snapshot refs. The skill is generated from the registry, as in the previous run.
+
+| Total | 348ebf7 | This run |
+| --- | --- | --- |
+| Success | 11/11 | 11/11 |
+| Tool calls | 62 | 51 |
+| Prompt tokens | 202522 | 162430 |
+| Output tokens | 2642 | 2312 |
+| Time (s) | 267.8 | 227.8 |
+
+Pagination tasks no longer spend a `find` or `snapshot` per page: listing-lookup fell from 9 to 5 calls and reviews-load-more from 8 to 6. Prompt tokens fell 20%, so the markers cost less than the calls they replace. The run is a single sample; the baseline's own repeat differed by one call on two tasks.

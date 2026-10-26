@@ -110,3 +110,43 @@ Loopback suite, same model and Pi binary as the previous section, one run at liv
 | Time (s) | 267.8 | 227.8 |
 
 Pagination tasks no longer spend a `find` or `snapshot` per page: listing-lookup fell from 9 to 5 calls and reviews-load-more from 8 to 6. Prompt tokens fell 20%, so the markers cost less than the calls they replace. The run is a single sample; the baseline's own repeat differed by one call on two tasks.
+
+## Search and fetch, 2026-10-26
+
+Evidence for issue 89, "Single-call search and parallel fetch". Full 14-task suite with `--public`, same model and unwrapped Pi binary as the baseline, pinned Camoufox 156, one run at live-web `9f13123` with the skill generated from the command registry. The build also includes implicit sessions (#93) and action change reports (#88), so deltas on tasks that do not search or fetch show what those changes alone did, and none of the deltas below isolate #89.
+
+| Task | Baseline success | Success | Baseline calls | Calls | Baseline prompt tokens | Prompt tokens | Baseline tool output chars | Tool output chars |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| form-register | yes | yes | 6 | 6 | 27636 | 20386 | 15848 | 8927 |
+| form-shipping | yes | yes | 7 | 5 | 34497 | 17701 | 16608 | 9842 |
+| listing-lookup | yes | yes | 6 | 9 | 26471 | 32570 | 14416 | 9617 |
+| listing-count | yes | yes | 9 | 10 | 43014 | 38327 | 16057 | 10757 |
+| docs-retry | yes | yes | 6 | 5 | 22187 | 16162 | 10359 | 7944 |
+| docs-removed-flag | yes | yes | 5 | 4 | 18205 | 12627 | 10269 | 7351 |
+| article-detail | yes | yes | 3 | 3 | 10861 | 9928 | 10319 | 8392 |
+| search-then-read | yes | yes | 6 | 5 | 22506 | 16081 | 10489 | 8089 |
+| reviews-load-more | yes | yes | 6 | 8 | 23442 | 26392 | 11602 | 8552 |
+| shop-compare | yes | no | 8 | 6 | 31778 | 20394 | 11082 | 8257 |
+| shop-in-stock | yes | yes | 3 | 3 | 10755 | 9424 | 9664 | 6803 |
+| public-search | yes | yes | 6 | 4 | 27102 | 18032 | 29532 | 19540 |
+| public-article | yes | yes | 3 | 2 | 14194 | 8954 | 25391 | 17668 |
+| public-docs | yes | yes | 4 | 2 | 24377 | 8919 | 33525 | 16854 |
+| total | 14/14 | 13/14 | 78 | 72 | 337025 | 255897 | 225161 | 148593 |
+
+Deltas on the four search-and-read tasks:
+
+| Task | Calls | Prompt tokens | Success |
+| --- | --- | --- | --- |
+| search-then-read | 6 to 5 | 22506 to 16081 | yes to yes |
+| public-search | 6 to 4 | 27102 to 18032 | yes to yes |
+| public-article | 3 to 2 | 14194 to 8954 | yes to yes |
+| public-docs | 4 to 2 | 24377 to 8919 | yes to yes |
+| sum | 19 to 13 | 88179 to 51986 | 4/4 to 4/4 |
+
+What the agent did:
+
+1. public-search ran `search ... --limit 3`, then `fetch` of the best result, then an `open` of the same page that the fetch had already returned. public-article was one `fetch`; public-docs was one `fetch --full` piped to a file and searched with `rg` in the same shell call. Each of those two used the skill read plus one call.
+2. search-then-read stayed on the loopback search form (`open`, `snapshot`, `fill`, `click`, `read`): loopback pages are not reachable through a public engine, so `search` does not apply there. Its one-call saving comes from the generated skill and action reports, not from #89.
+3. Fetch output is bounded at the registry limit, so the long public pages returned 11 to 12 KB instead of 16 KB reads, and the model received less tool output on every public task.
+
+Failure to report: shop-compare failed its request check ("never requested GET /shop-a/p/trailhead-40l, GET /shop-b/p/trailhead-40l"). The agent started with one `fetch` of the two shop index pages (397 characters of output), then opened each index and clicked through, and its final answer named Ridgeline Supply as cheaper by $0.40. The check requires the product pages to be requested and the run did not request them. The transcript keeps only output sizes, so what the fetch returned is not recorded; the likely cause is that `fetch` returns main content without link targets, which gives an agent no URLs to fetch next from a listing page. One run cannot say whether the failure repeats, so success is unchanged on the four search-and-read tasks and lower by one task on the suite.

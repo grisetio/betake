@@ -417,6 +417,73 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
         out.write(f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n")
 
 
+def _quoted(value: object) -> str:
+    return "" if value is None else " " + json.dumps(value, ensure_ascii=False)
+
+
+def _mappings(result: Mapping[str, object], key: str) -> list[Mapping[str, object]]:
+    rows = result.get(key, [])
+    if not isinstance(rows, list) or not all(isinstance(row, Mapping) for row in rows):
+        raise RuntimeError("broker returned an invalid action result")
+    return rows
+
+
+def _render_element_changes(
+    result: Mapping[str, object], key: str, marker: str, out: TextIO
+) -> None:
+    for row in _mappings(result, key):
+        public_ref = row.get("ref")
+        role = row.get("role")
+        name = row.get("name")
+        if (
+            not isinstance(role, str)
+            or (public_ref is not None and not isinstance(public_ref, str))
+            or (name is not None and not isinstance(name, str))
+        ):
+            raise RuntimeError("broker returned an invalid action result")
+        prefix = f"{public_ref} " if public_ref else ""
+        out.write(f"{marker} {prefix}{role}{_quoted(name)}\n")
+    more = result.get(f"more_{key}")
+    if more is not None:
+        if not isinstance(more, int) or isinstance(more, bool):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"{marker} {more} more {key}\n")
+
+
+def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
+    changed = result.get("changed")
+    if not isinstance(changed, bool):
+        raise RuntimeError("broker returned an invalid action result")
+    navigated = result.get("navigated")
+    if navigated is not None:
+        if not isinstance(navigated, Mapping):
+            raise RuntimeError("broker returned an invalid action result")
+        url, title = navigated.get("url"), navigated.get("title")
+        if not isinstance(url, str) or not isinstance(title, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"navigated: {url}{_quoted(title or None)}\n")
+    for dialog in _mappings(result, "dialogs"):
+        kind, message = dialog.get("kind"), dialog.get("message")
+        if not isinstance(kind, str) or not isinstance(message, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
+    for tab in _mappings(result, "new_tabs"):
+        tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")
+        if (
+            not isinstance(tab_id, str)
+            or not isinstance(url, str)
+            or not isinstance(title, str)
+        ):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"new tab: {tab_id} {url}{_quoted(title or None)}\n")
+    _render_element_changes(result, "appeared", "+", out)
+    _render_element_changes(result, "disappeared", "-", out)
+    if result.get("observed") is False:
+        out.write("page changes not observed\n")
+    elif not changed:
+        out.write("no interactive changes\n")
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -452,6 +519,9 @@ def _render_success(
             raise RuntimeError("broker returned an invalid navigation result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        return
+    if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
+        _render_action_changes(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.MATCH_LIST:
         matches = response.result.get("matches")

@@ -425,6 +425,20 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "page.open": (PlainResult.NAVIGATION, None),
+                **{
+                    f"page.{name}": (PlainResult.ACTION_CHANGES, None)
+                    for name in (
+                        "click",
+                        "hover",
+                        "check",
+                        "uncheck",
+                        "fill",
+                        "type",
+                        "press",
+                        "select",
+                        "scroll",
+                    )
+                },
                 "page.read": (PlainResult.CONTENT, "content"),
                 "page.snapshot": (PlainResult.CONTENT, "content"),
                 "page.find_role": (PlainResult.MATCH_LIST, None),

@@ -1,0 +1,331 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from collections.abc import Callable
+from pathlib import Path
+
+from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.broker import Broker
+from live_web.driver import (
+    DriverAccessibilityNode,
+    DriverDialog,
+    DriverPageSnapshot,
+    DriverSnapshotDocument,
+    VisibleInputMarker,
+)
+from live_web.observation import ObservationEngine
+from live_web.protocol import ProtocolError
+from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    FakeDriver,
+    RunningBroker,
+    run_cli,
+    seed_credential_file,
+)
+
+
+def button(name: str, target: object) -> DriverAccessibilityNode:
+    return DriverAccessibilityNode("button", name, target=target, interactive=True)
+
+
+def snapshot(*nodes: DriverAccessibilityNode, url: str = "https://example.test/app"):
+    return DriverPageSnapshot(
+        url=url,
+        document=DriverSnapshotDocument(
+            (DriverAccessibilityNode("document", children=nodes),)
+        ),
+    )
+
+
+class ScriptedClickDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_click: Callable[[ScriptedClickDriver, object], None] | None = None
+        self.stale_targets: set[object] = set()
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        self.action_calls.append(("click", tab_id, target))
+        if target in self.stale_targets:
+            raise ProtocolError("stale_ref", "element is detached")
+        mark_visible_input()
+        if self.on_click is not None:
+            self.on_click(self, target)
+
+
+class ActionReportTests(unittest.TestCase):
+    credential = "98" * 32
+
+    def broker(self, root: Path, driver: FakeDriver, observations) -> Broker:
+        return Broker(
+            root / "broker.sock",
+            credentials=(
+                WorkspaceCredential.create(
+                    principal="researcher",
+                    workspace_id="workspace-1",
+                    credential=self.credential,
+                ),
+            ),
+            driver=driver,
+            observations=observations,
+            administrator_credentials=(
+                AdministratorCredential.create(
+                    principal="test-administrator",
+                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                ),
+            ),
+        )
+
+    def run_commands(
+        self,
+        driver: FakeDriver,
+        commands: tuple[tuple[str, ...], ...],
+        observations: ObservationEngine | None = None,
+    ) -> list[tuple[int, str, str]]:
+        engine = ObservationEngine(driver) if observations is None else observations
+        results: list[tuple[int, str, str]] = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, engine)):
+                for arguments in commands:
+                    completed = run_cli(
+                        root, arguments, credential_path=credential_path
+                    )
+                    results.append(
+                        (completed.returncode, completed.stdout, completed.stderr)
+                    )
+        return results
+
+    def test_a_click_reports_the_controls_it_revealed_with_usable_refs(self) -> None:
+        save, confirm = object(), object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", save))
+        driver.on_click = lambda d, _target: setattr(
+            d,
+            "page_snapshot",
+            snapshot(button("Save", save), button("Confirm", confirm)),
+        )
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1"), ("click", "@e2"))
+        )
+
+        self.assertEqual([0, 0, 0], [returncode for returncode, _, _ in results])
+        self.assertEqual('+ @e2 button "Confirm"\n', results[1][1])
+        self.assertEqual("no interactive changes\n", results[2][1])
+        self.assertEqual(
+            [("click", "tab-1", save), ("click", "tab-1", confirm)],
+            driver.action_calls,
+        )
+
+    def test_a_removed_control_is_reported_with_its_expired_ref(self) -> None:
+        next_page, save = object(), object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Next", next_page), button("Save", save))
+        driver.on_click = lambda d, _target: setattr(
+            d, "page_snapshot", snapshot(button("Save", save))
+        )
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1"), ("click", "@e1"))
+        )
+
+        self.assertEqual('- @e1 button "Next"\n', results[1][1])
+        self.assertEqual(1, results[2][0])
+        self.assertIn("stale_ref", results[2][2])
+
+    def test_json_results_carry_the_structured_changes(self) -> None:
+        save, confirm = object(), object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", save))
+        driver.on_click = lambda d, _target: setattr(
+            d,
+            "page_snapshot",
+            snapshot(button("Save", save), button("Confirm", confirm)),
+        )
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1", "--json"))
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e2", "role": "button", "name": "Confirm"}],
+            },
+            json.loads(results[1][1])["result"],
+        )
+
+    def test_a_click_that_replaces_the_document_reports_the_navigation(self) -> None:
+        link = object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Next", link))
+
+        def navigate(d: ScriptedClickDriver, _target: object) -> None:
+            d.url = "https://example.test/next"
+            d.title = "Next page"
+            d.page_snapshot = snapshot(url="https://example.test/next")
+            d.emit_document_changed("tab-1")
+
+        driver.on_click = navigate
+
+        results = self.run_commands(driver, (("snapshot", "-i"), ("click", "@e1")))
+
+        self.assertEqual(
+            'navigated: https://example.test/next "Next page"\n', results[1][1]
+        )
+
+    def test_a_dialog_the_click_raised_is_reported_as_dismissed(self) -> None:
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Delete", object()))
+        driver.on_click = lambda d, _target: d.pending_dialogs.setdefault(
+            "tab-1", []
+        ).append(DriverDialog("confirm", "Delete everything?"))
+
+        results = self.run_commands(driver, (("snapshot", "-i"), ("click", "@e1")))
+
+        self.assertEqual(
+            'dialog: confirm "Delete everything?" (dismissed)\n', results[1][1]
+        )
+
+    def test_a_popup_the_click_opened_is_reported_as_a_new_tab(self) -> None:
+        class PopupDriver(ScriptedClickDriver):
+            async def click(
+                self,
+                tab_id: str,
+                *,
+                target: object,
+                mark_visible_input: VisibleInputMarker,
+            ) -> None:
+                await super().click(
+                    tab_id, target=target, mark_visible_input=mark_visible_input
+                )
+                await self.emit_page("tab-1")
+
+        driver = PopupDriver()
+        driver.title = "Popup"
+        driver.page_snapshot = snapshot(button("Help", object()))
+
+        results = self.run_commands(driver, (("snapshot", "-i"), ("click", "@e1")))
+
+        self.assertEqual('new tab: tab-2 https://popup.test/ "Popup"\n', results[1][1])
+
+    def test_settlement_is_bounded_by_the_request_deadline(self) -> None:
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", object()))
+
+        results = self.run_commands(
+            driver,
+            (("snapshot", "-i"), ("click", "@e1", "--timeout", "1s")),
+        )
+
+        self.assertEqual(0, results[1][0])
+        ((_tab, quiet_ms, timeout_ms),) = driver.settle_calls
+        self.assertGreater(quiet_ms, 0)
+        self.assertLessEqual(timeout_ms, 500)
+
+    def test_a_rerendered_element_is_found_again_and_acted_on_once(self) -> None:
+        old, new, other = object(), object(), object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", old), button("Cancel", other))
+        driver.stale_targets = {old}
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, observations)):
+                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                driver.page_snapshot = snapshot(
+                    button("Save", new), button("Cancel", other)
+                )
+                clicked = run_cli(
+                    root, ("click", "@e1"), credential_path=credential_path
+                )
+                refs = observations.active_refs("workspace-1", "tab-1")
+
+        self.assertEqual(0, clicked.returncode, clicked.stderr)
+        self.assertEqual(
+            [("click", "tab-1", old), ("click", "tab-1", new)], driver.action_calls
+        )
+        self.assertIs(new, refs["@e1"])
+
+    def test_an_ambiguous_rerender_fails_with_the_candidates_instead_of_guessing(
+        self,
+    ) -> None:
+        old, first, second = object(), object(), object()
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", old))
+        driver.stale_targets = {old}
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, observations)):
+                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                driver.page_snapshot = snapshot(
+                    button("Save", first), button("Save", second)
+                )
+                clicked = run_cli(
+                    root, ("click", "@e1", "--json"), credential_path=credential_path
+                )
+                refs = observations.active_refs("workspace-1", "tab-1")
+
+        error = json.loads(clicked.stdout)["error"]
+        self.assertEqual("stale_ref", error["code"])
+        self.assertIn('@e2 button "Save"; @e3 button "Save"', error["detail"])
+        self.assertEqual([("click", "tab-1", old)], driver.action_calls)
+        self.assertEqual({"@e2": first, "@e3": second}, refs)
+
+    def test_a_ref_is_never_replayed_once_visible_input_may_have_started(self) -> None:
+        old, new = object(), object()
+
+        class LateStaleDriver(ScriptedClickDriver):
+            async def click(
+                self,
+                tab_id: str,
+                *,
+                target: object,
+                mark_visible_input: VisibleInputMarker,
+            ) -> None:
+                self.action_calls.append(("click", tab_id, target))
+                mark_visible_input()
+                raise ProtocolError("stale_ref", "element is detached")
+
+        driver = LateStaleDriver()
+        driver.page_snapshot = snapshot(button("Save", old))
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            credential_path = seed_credential_file(
+                root / "workspace.credential", self.credential
+            )
+            with RunningBroker(self.broker(root, driver, observations)):
+                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                driver.page_snapshot = snapshot(button("Save", new))
+                clicked = run_cli(
+                    root, ("click", "@e1", "--json"), credential_path=credential_path
+                )
+
+        self.assertEqual("stale_ref", json.loads(clicked.stdout)["error"]["code"])
+        self.assertEqual([("click", "tab-1", old)], driver.action_calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

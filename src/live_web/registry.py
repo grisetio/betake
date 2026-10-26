@@ -66,6 +66,7 @@ class PlainResult(Enum):
     CONTENT = "content"
     FIELD = "field"
     NAVIGATION = "navigation"
+    ACTION_CHANGES = "action_changes"
     MATCH_LIST = "match_list"
     LOG_LIST = "log_list"
     LOG_EXPORT = "log_export"
@@ -662,6 +663,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -671,6 +673,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -680,6 +683,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -689,6 +693,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -698,6 +703,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -707,6 +713,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -716,6 +723,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(), TEXT("key", "KEY")),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -725,6 +733,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ACT,
         arguments=(REF(), TEXT("value", "VALUE")),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(
@@ -738,6 +747,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
             Argument("pixels", ArgumentType.POSITIVE_INTEGER, "PIXELS"),
         ),
         input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
     ),
     _session(

@@ -115,9 +115,11 @@ class ElementActionContractTests(unittest.TestCase):
                             if structured:
                                 output = json.loads(completed.stdout)
                                 self.assertEqual("succeeded", output["status"])
-                                self.assertEqual({}, output["result"])
+                                self.assertEqual({"changed": False}, output["result"])
                             else:
-                                self.assertEqual("", completed.stdout)
+                                self.assertEqual(
+                                    "no interactive changes\n", completed.stdout
+                                )
                             expected_calls.append(expected_call)
                             self.assertEqual(expected_calls, driver.action_calls)
                             self.assertEqual(
@@ -126,7 +128,9 @@ class ElementActionContractTests(unittest.TestCase):
                             )
 
         self.assertEqual(0, observed.returncode)
-        self.assertEqual([("tab-1", None)], driver.capture_calls)
+        self.assertEqual(
+            [("tab-1", None)] * (1 + 2 * len(expected_calls)), driver.capture_calls
+        )
 
     def test_raw_selectors_inline_locators_and_invalid_scrolls_fail_locally(
         self,

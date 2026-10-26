@@ -16,6 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict, TypeVar, cast
 
+from .action_changes import ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
@@ -149,6 +150,7 @@ from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
 from .reference import bounded_output_recovery
 from .registry import (
     CHALLENGE_WAIT_SECONDS,
+    CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
     ArgumentType,
     Authority,
@@ -443,6 +445,9 @@ class Broker:
             on_tab_invalidated=self._observations.invalidate_tab,
             on_tab_opened=self._record_lazy_tab_opened,
             before_ownership_assignment=before_tab_ownership_assignment,
+        )
+        self._action_changes = ActionChangeReporter(
+            driver, self._observations, self._tabs
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._restart_pending = False
@@ -2936,12 +2941,31 @@ class Broker:
         tab_id: str,
         public_ref: str,
         drive: Callable[[object], Awaitable[_ScopedResult]],
+        *,
+        replace_stale_before: _VisibleInputState | None = None,
     ) -> _ScopedResult:
         try:
             target = self._observations.resolve(workspace_id, tab_id, public_ref)
         except ObservationEngineError as error:
             raise self._protocol_error_for_observation(error) from None
         try:
+            try:
+                return await drive(target)
+            except (ObservationEngineError, ProtocolError) as error:
+                stale = (
+                    error.code is ObservationErrorCode.STALE_REF
+                    if isinstance(error, ObservationEngineError)
+                    else error.code == STALE_REF
+                )
+                if (
+                    not stale
+                    or replace_stale_before is None
+                    or replace_stale_before.started
+                ):
+                    raise
+            target = await self._replacement_target(
+                workspace_id, tab_id, public_ref, target
+            )
             return await drive(target)
         except ObservationEngineError as error:
             if error.code is ObservationErrorCode.STALE_REF:
@@ -2951,6 +2975,35 @@ class Broker:
             if error.code == STALE_REF:
                 self._observations.expire_ref(workspace_id, tab_id, public_ref)
             raise
+
+    async def _replacement_target(
+        self, workspace_id: str, tab_id: str, public_ref: str, stale_target: object
+    ) -> object:
+        detached = ProtocolError(STALE_REF, "element is detached")
+        try:
+            replacement = await self._observations.replacement_for(
+                workspace_id,
+                tab_id,
+                public_ref,
+                stale_target,
+                listing_limit=CHANGE_REPORT_LIMITS.max_elements,
+            )
+        except ObservationEngineError:
+            raise detached from None
+        if replacement.target is not None:
+            return replacement.target
+        if not replacement.listed:
+            raise detached
+        controls = []
+        for listed_ref, element in replacement.listed:
+            name = element.descriptor.name
+            quoted = "" if name is None else " " + json.dumps(name, ensure_ascii=False)
+            controls.append(f"{listed_ref or '-'} {element.descriptor.role}{quoted}")
+        raise ProtocolError(
+            STALE_REF,
+            "element was replaced and no single match remains; current controls: "
+            + "; ".join(controls),
+        )
 
     async def _inspect_element(
         self,
@@ -3065,6 +3118,7 @@ class Broker:
                     action_target.key.tab_id,
                     public_ref,
                     drive_after_gate,
+                    replace_stale_before=visible_input,
                 )
         except (ProtocolError, DeadlineExpired):
             raise
@@ -3621,12 +3675,17 @@ class Broker:
                     visible_input.mark_started,
                 )
 
-            return await self._run_action(
+            baseline = await self._action_changes.begin(
+                workspace_action_target.key.workspace_id,
+                workspace_action_target.tab.tab_id,
+            )
+            await self._run_action(
                 workspace_action_target,
                 cast("str | None", arguments.get("ref")),
                 drive,
                 visible_input,
             )
+            return await self._action_changes.finish(baseline)
         if operation in {"page.find_role", "page.find_label", "page.find_text"}:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

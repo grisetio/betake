@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, NoReturn, Protocol, cast
+from typing import Any, Final, NoReturn, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
@@ -1228,7 +1228,7 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
 """
 
 _PAGE_SCROLL_RESULT_SCRIPT = r"""
-([horizontal, start, delta]) => {
+([horizontal, start, delta, settleMs]) => {
   const documentScroller = document.scrollingElement;
   if (!documentScroller) throw new Error('page lost its document scroller');
   const position = () => horizontal
@@ -1238,18 +1238,21 @@ _PAGE_SCROLL_RESULT_SCRIPT = r"""
   return new Promise((resolve) => {
     let timer = null;
     const finish = (result) => {
-      documentScroller.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll);
       if (timer !== null) clearTimeout(timer);
       resolve(result);
     };
     const onScroll = () => {
       if (moved()) finish(true);
     };
-    documentScroller.addEventListener('scroll', onScroll);
-    timer = setTimeout(() => finish(moved()), 250);
+    document.addEventListener('scroll', onScroll);
+    timer = setTimeout(() => finish(moved()), settleMs);
   });
 }
 """
+
+
+PAGE_SCROLL_SETTLE_MS: Final[int] = 1000
 
 
 @dataclass(frozen=True)
@@ -1297,7 +1300,7 @@ async def _page_scroll_reached_document(
     delta = delta_x if delta_x != 0 else delta_y
     result = await page.evaluate(
         _PAGE_SCROLL_RESULT_SCRIPT,
-        [delta_x != 0, plan.start, delta],
+        [delta_x != 0, plan.start, delta, PAGE_SCROLL_SETTLE_MS],
     )
     if not isinstance(result, bool):
         raise TypeError("page scroll result probe returned an invalid result")

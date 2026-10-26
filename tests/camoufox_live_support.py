@@ -20,6 +20,7 @@ from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
 )
+from live_web.journal import SQLiteJournal
 from tests.broker_test_support import run_cli, seed_credential_file
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
@@ -75,6 +76,11 @@ class FixturePages:
         )
         (pages / "child.html").write_text(
             "<html><body><p>child frame</p></body></html>",
+            encoding="utf-8",
+        )
+        (pages / "linker.html").write_text(
+            "<html><head><title>Fixture Linker</title></head>"
+            '<body><a href="next.html">Go next</a></body></html>',
             encoding="utf-8",
         )
         (pages / "url-links.html").write_text(
@@ -405,6 +411,23 @@ class FixturePages:
                         self.send_error(400)
                         return
                     fixture._record_mutation_event(events[0])
+                elif parsed.path == "/challenge":
+                    response = (
+                        b"<html><head><title>Just a moment...</title></head>"
+                        b"<body><p>Verifying you are human.</p></body></html>"
+                    )
+                    self.send_response(403)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(response)))
+                    self.end_headers()
+                    _ = self.wfile.write(response)
+                    return
+                elif parsed.path == "/redirect":
+                    self.send_response(302)
+                    self.send_header("Location", "/next.html")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 else:
                     super().do_GET()
                     return
@@ -424,6 +447,21 @@ class FixturePages:
     def index_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/index.html"
+
+    @property
+    def challenge_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/challenge"
+
+    @property
+    def redirect_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/redirect"
+
+    @property
+    def linker_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/linker.html"
 
     @property
     def next_url(self) -> str:
@@ -653,6 +691,7 @@ class CamoufoxLiveHarness:
     admin_credential = ADMIN_CREDENTIAL
     disable_addons = False
     ignore_https_errors = False
+    journaled = False
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -742,6 +781,11 @@ class CamoufoxLiveHarness:
             ),
             workspace_authority_path=self.root / "data" / "workspace-authority.json",
             driver=driver,
+            journal_factory=(
+                (lambda: SQLiteJournal.open(self.root / "journal"))
+                if self.journaled
+                else None
+            ),
         )
 
     def create_workspace(

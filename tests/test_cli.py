@@ -193,6 +193,43 @@ class ParserContractTests(unittest.TestCase):
         )
         self.assertEqual("visible", parse_command(["wait", "@e1"]).arguments["state"])
 
+    def test_search_and_fetch_arguments_are_typed(self) -> None:
+        search = parse_command(["search", "two words", "--limit", "5"])
+        self.assertEqual("web.search", search.operation)
+        self.assertEqual("two words", search.arguments["query"])
+        self.assertEqual(5, search.arguments["limit"])
+        self.assertEqual(8, parse_command(["search", "q"]).arguments["limit"])
+        fetch = parse_command(
+            ["fetch", "https://a.example/x", "https://b.example/y", "--from", "9"]
+        )
+        self.assertEqual("web.fetch", fetch.operation)
+        self.assertEqual(
+            ["https://a.example/x", "https://b.example/y"], fetch.arguments["urls"]
+        )
+        self.assertEqual(9, fetch.arguments["from_byte"])
+        self.assertTrue(
+            parse_command(["fetch", "https://a.example", "--full"]).arguments["full"]
+        )
+
+    def test_search_and_fetch_reject_out_of_range_arguments(self) -> None:
+        urls = [f"https://site{index}.example/" for index in range(9)]
+        for argv in (
+            ["search"],
+            ["search", "q", "--limit", "0"],
+            ["search", "q", "--limit", "21"],
+            ["fetch"],
+            ["fetch", *urls],
+            ["fetch", "example.com"],
+            ["fetch", "https://a.example", "--from", "0"],
+            ["fetch", "https://a.example", "--tab", "tab-1"],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                parse_command(argv)
+
+    def test_fetch_accepts_the_largest_url_set(self) -> None:
+        urls = [f"https://site{index}.example/" for index in range(8)]
+        self.assertEqual(urls, parse_command(["fetch", *urls]).arguments["urls"])
+
     def test_options_can_precede_or_follow_positionals(self) -> None:
         before = parse_command(["snapshot", "--tab", "tab-1", "-i", "@e2"])
         after = parse_command(["snapshot", "@e2", "-i", "--tab", "tab-1"])
@@ -506,6 +543,94 @@ class CliContractTests(unittest.TestCase):
             stdout.getvalue(),
         )
         self.assertEqual("more matches available\n", stderr.getvalue())
+
+    def test_search_plain_output_names_the_engine_and_numbers_results(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "engine": "google",
+                "skipped": [{"engine": "duckduckgo", "reason": "site_cooling_down"}],
+                "results": [
+                    {"title": "One", "url": "https://a.example/", "snippet": "first"},
+                    {"title": "Two", "url": "https://b.example/", "snippet": ""},
+                ],
+            },
+        )
+        stdout = io.StringIO()
+
+        status = main(
+            ["search", "q"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "engine: google (skipped: duckduckgo site_cooling_down)\n"
+            "1. One\n   https://a.example/\n   first\n"
+            "2. Two\n   https://b.example/\n",
+            stdout.getvalue(),
+        )
+
+    def test_search_without_results_says_so(self) -> None:
+        result = ClientResult(
+            "request-1", {"engine": "bing", "skipped": [], "results": []}
+        )
+        stdout = io.StringIO()
+
+        main(
+            ["search", "q"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual("engine: bing\nno results\n", stdout.getvalue())
+
+    def test_fetch_plain_output_has_one_header_per_url_and_one_continuation(
+        self,
+    ) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "pages": [
+                    {
+                        "url": "https://a.example/",
+                        "final_url": "https://a.example/home",
+                        "title": "A",
+                        "extraction": "article",
+                        "content": "body",
+                        "from": 0,
+                        "returned_bytes": 4,
+                        "total_bytes": 9,
+                        "truncated": True,
+                        "continue": "live-web fetch https://a.example/ --from 4",
+                    },
+                    {
+                        "url": "https://b.example/",
+                        "error": {"code": "site_cooling_down", "detail": "wait"},
+                    },
+                ]
+            },
+        )
+        stdout = io.StringIO()
+
+        main(
+            ["fetch", "https://a.example/", "https://b.example/"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(
+            '== https://a.example/ => https://a.example/home "A"\n'
+            "body\n"
+            "truncated at byte 4 of 9; continue: "
+            "live-web fetch https://a.example/ --from 4\n"
+            "== https://b.example/ failed: site_cooling_down: wait\n",
+            stdout.getvalue(),
+        )
 
     def test_find_plain_rows_keep_compact_shape_without_url_projection(self) -> None:
         result = ClientResult(

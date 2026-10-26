@@ -20,6 +20,8 @@ from live_web.registry import (
 )
 
 AGENT_SYNTAXES = {
+    "live-web search QUERY [--limit N]",
+    "live-web fetch URL [URL...] [--from N] [--full]",
     "live-web open URL",
     "live-web back",
     "live-web forward",
@@ -179,6 +181,8 @@ class RegistryContractTests(unittest.TestCase):
         }
         self.assertEqual(
             {
+                "web.search",
+                "web.fetch",
                 "page.read",
                 "page.snapshot",
                 "page.find_role",
@@ -424,6 +428,8 @@ class RegistryContractTests(unittest.TestCase):
         }
         self.assertEqual(
             {
+                "web.search": (PlainResult.SEARCH_RESULTS, None),
+                "web.fetch": (PlainResult.FETCH_PAGES, None),
                 "page.open": (PlainResult.NAVIGATION, None),
                 **{
                     f"page.{name}": (PlainResult.ACTION_CHANGES, None)
@@ -495,15 +501,16 @@ class RegistryContractTests(unittest.TestCase):
             for command in REGISTRY
             if CommonOption.FULL in command.accepted_common_options
         }
-        log_commands = {
+        self_bounded_commands = {
             "logs.list",
             "logs.export",
             "admin.logs.list",
             "admin.logs.export",
+            "web.fetch",
         }
-        self.assertEqual(bounded | log_commands, full)
+        self.assertEqual(bounded | self_bounded_commands, full)
         self.assertEqual(
-            log_commands,
+            self_bounded_commands,
             {
                 command.operation
                 for command in REGISTRY

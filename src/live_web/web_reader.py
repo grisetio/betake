@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from typing import Final
+
+from .challenges import ChallengeNeedsHuman
+from .deadlines import (
+    Deadline,
+    DeadlineClock,
+    DeadlineExpired,
+    engine_deadline,
+    engine_timeout_ms,
+)
+from .driver import DriverTab, LoadState, SemanticDriver
+from .output_bounds import normalize_rendered_text, render_page_text
+from .page_classifier import registrable_site
+from .page_content import compact_text, content_window, parse_article
+from .page_scripts import SEARCH_RESULTS_SCRIPT, article_script
+from .protocol import ProtocolError
+from .protocol.errors import (
+    CHALLENGE_NEEDS_HUMAN,
+    NAVIGATION_FAILED,
+    NOT_FOUND,
+    OBSERVATION_FAILED,
+    PACING_TIMEOUT,
+    SITE_COOLING_DOWN,
+    WAIT_TIMEOUT,
+)
+from .reference import fetch_continuation
+from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
+from .search_results import SearchResult, parse_results, search_url
+from .site_pacing import SitePacer
+from .tab_state import TabState
+
+PAGE_FAILURE_CODES: Final[frozenset[str]] = frozenset(
+    {
+        SITE_COOLING_DOWN,
+        CHALLENGE_NEEDS_HUMAN,
+        PACING_TIMEOUT,
+        NAVIGATION_FAILED,
+        WAIT_TIMEOUT,
+        OBSERVATION_FAILED,
+        NOT_FOUND,
+    }
+)
+NO_RESULTS: Final[str] = "no_results"
+
+type LoadRecorder = Callable[[], Awaitable[None]]
+type Navigation = Callable[[str], AbstractAsyncContextManager[None]]
+type ChallengeClearer = Callable[
+    [DriverTab], Awaitable[tuple[DriverTab, ChallengeNeedsHuman | None]]
+]
+
+
+class WebReader:
+    def __init__(
+        self,
+        driver: SemanticDriver,
+        tabs: TabState,
+        clock: DeadlineClock,
+        pacing: SitePacer,
+        engines: Sequence[SearchEngine],
+        navigation: Navigation,
+        clear_challenge: ChallengeClearer,
+    ) -> None:
+        self._driver = driver
+        self._tabs = tabs
+        self._clock = clock
+        self._pacing = pacing
+        self._engines = tuple(engines)
+        self._navigation = navigation
+        self._clear_challenge = clear_challenge
+
+    async def search(
+        self,
+        workspace_id: str,
+        query: str,
+        limit: int,
+        record_loads: LoadRecorder,
+    ) -> Mapping[str, object]:
+        skipped: list[tuple[str, str, str]] = []
+        rendered_empty: str | None = None
+        for engine in self._engines:
+            try:
+                results = await self._query_within_budget(
+                    workspace_id, engine, query, limit, record_loads
+                )
+            except ProtocolError as error:
+                if error.code not in PAGE_FAILURE_CODES:
+                    raise
+                skipped.append((engine.name, error.code, error.detail))
+                continue
+            if results:
+                return {
+                    "engine": engine.name,
+                    "skipped": _skipped_projection(skipped),
+                    "results": [
+                        {"title": item.title, "url": item.url, "snippet": item.snippet}
+                        for item in results
+                    ],
+                }
+            rendered_empty = engine.name
+            skipped.append((engine.name, NO_RESULTS, "the engine listed no results"))
+        if rendered_empty is None:
+            first_code = skipped[0][1]
+            raise ProtocolError(
+                first_code,
+                "no search engine answered: "
+                + "; ".join(f"{name}: {detail}" for name, _, detail in skipped),
+            )
+        return {
+            "engine": rendered_empty,
+            "skipped": _skipped_projection(
+                [entry for entry in skipped if entry[0] != rendered_empty]
+            ),
+            "results": [],
+        }
+
+    async def fetch(
+        self,
+        workspace_id: str,
+        urls: Sequence[str],
+        *,
+        start: int,
+        full: bool,
+        record_loads: LoadRecorder,
+    ) -> Mapping[str, object]:
+        permits = asyncio.Semaphore(FETCH_LIMITS.concurrency)
+
+        async def fetch_one(url: str) -> Mapping[str, object]:
+            async with permits:
+                return await self._fetch_within_budget(
+                    workspace_id, url, start, full, record_loads
+                )
+
+        tasks = [asyncio.ensure_future(fetch_one(url)) for url in urls]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for task in tasks:
+            if not task.cancelled() and task.exception() is not None:
+                raise task.exception()
+        return {"pages": [task.result() for task in tasks]}
+
+    async def _query_within_budget(
+        self,
+        workspace_id: str,
+        engine: SearchEngine,
+        query: str,
+        limit: int,
+        record_loads: LoadRecorder,
+    ) -> tuple[SearchResult, ...]:
+        deadline = Deadline(
+            self._clock, engine_timeout_ms(SEARCH_LIMITS.engine_timeout_ms)
+        )
+        try:
+            with engine_deadline(deadline):
+                return await deadline.run(
+                    self._query(workspace_id, engine, query, limit, record_loads)
+                )
+        except DeadlineExpired:
+            raise ProtocolError(
+                WAIT_TIMEOUT, f"{engine.name} did not answer within the search limit"
+            ) from None
+
+    async def _query(
+        self,
+        workspace_id: str,
+        engine: SearchEngine,
+        query: str,
+        limit: int,
+        record_loads: LoadRecorder,
+    ) -> tuple[SearchResult, ...]:
+        url = search_url(engine, query)
+        self._ensure_open(url)
+        async with self._tabs.temporary(workspace_id) as tab:
+            try:
+                await self._load(tab, url, record_loads)
+                raw = await self._extract_results(tab, engine)
+            finally:
+                await record_loads()
+        return parse_results(engine, raw, limit)
+
+    async def _extract_results(self, tab: DriverTab, engine: SearchEngine) -> object:
+        attempts = 0
+        while True:
+            attempts += 1
+            try:
+                return await self._driver.run_page_script(
+                    tab.tab_id,
+                    SEARCH_RESULTS_SCRIPT,
+                    {
+                        "resultSelector": engine.result_selector,
+                        "linkSelector": engine.link_selector,
+                        "titleSelector": engine.title_selector,
+                        "snippetSelector": engine.snippet_selector,
+                        "waitMs": min(
+                            SEARCH_LIMITS.render_wait_ms,
+                            max(1, engine_timeout_ms() - 500),
+                        ),
+                        "stableMs": SEARCH_LIMITS.stable_ms,
+                    },
+                )
+            except ProtocolError as error:
+                if (
+                    error.code != OBSERVATION_FAILED
+                    or attempts >= SEARCH_LIMITS.script_attempts
+                ):
+                    raise
+                await self._driver.settle(
+                    tab.tab_id,
+                    quiet_ms=FETCH_LIMITS.quiet_ms,
+                    timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
+                )
+
+    async def _fetch_within_budget(
+        self,
+        workspace_id: str,
+        url: str,
+        start: int,
+        full: bool,
+        record_loads: LoadRecorder,
+    ) -> Mapping[str, object]:
+        deadline = Deadline(self._clock, engine_timeout_ms(FETCH_LIMITS.url_timeout_ms))
+        try:
+            with engine_deadline(deadline):
+                return await deadline.run(
+                    self._read(workspace_id, url, start, full, record_loads)
+                )
+        except DeadlineExpired:
+            return _failed_page(
+                url, WAIT_TIMEOUT, "the page did not finish within the fetch limit"
+            )
+        except ProtocolError as error:
+            if error.code not in PAGE_FAILURE_CODES:
+                raise
+            return _failed_page(url, error.code, error.detail)
+
+    async def _read(
+        self,
+        workspace_id: str,
+        url: str,
+        start: int,
+        full: bool,
+        record_loads: LoadRecorder,
+    ) -> Mapping[str, object]:
+        self._ensure_open(url)
+        async with self._tabs.temporary(workspace_id) as tab:
+            try:
+                await self._load(tab, url, record_loads)
+                await self._driver.settle(
+                    tab.tab_id,
+                    quiet_ms=FETCH_LIMITS.quiet_ms,
+                    timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
+                )
+                article = parse_article(
+                    await self._driver.run_page_script(tab.tab_id, article_script())
+                )
+                title = await self._driver.get_title(tab.tab_id)
+                final_url = await self._driver.get_url(tab.tab_id)
+                if article is not None and len(article.text) >= (
+                    FETCH_LIMITS.min_article_chars
+                ):
+                    text, extraction = article.text, "article"
+                    title = title or article.title
+                else:
+                    rendered = await self._driver.read_rendered_text(tab.tab_id)
+                    text = compact_text(
+                        normalize_rendered_text(render_page_text(rendered))
+                    )
+                    extraction = "page"
+            finally:
+                await record_loads()
+        window = content_window(
+            text,
+            start,
+            FETCH_LIMITS.full_content_bytes if full else FETCH_LIMITS.content_bytes,
+        )
+        page: dict[str, object] = {
+            "url": url,
+            "final_url": final_url,
+            "title": title,
+            "extraction": extraction,
+            "content": window.content,
+            "from": window.start,
+            "returned_bytes": window.end - window.start,
+            "total_bytes": window.total_bytes,
+        }
+        if window.truncated:
+            page["truncated"] = True
+            page["continue"] = fetch_continuation(url, window.end, full=full)
+        return page
+
+    async def _load(
+        self, tab: DriverTab, url: str, record_loads: LoadRecorder
+    ) -> DriverTab:
+        async with self._navigation(url):
+            navigated = await self._driver.navigate(
+                tab.tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED
+            )
+        cleared, unresolved = await self._clear_challenge(navigated)
+        await record_loads()
+        if unresolved is not None:
+            raise unresolved
+        self._ensure_open(cleared.url)
+        return cleared
+
+    def _ensure_open(self, url: str) -> None:
+        site = registrable_site(url)
+        if site is not None:
+            self._pacing.ensure_open(site)
+
+
+def _skipped_projection(
+    skipped: Sequence[tuple[str, str, str]],
+) -> list[dict[str, str]]:
+    return [{"engine": name, "reason": code} for name, code, _ in skipped]
+
+
+def _failed_page(url: str, code: str, detail: str) -> Mapping[str, object]:
+    return {"url": url, "error": {"code": code, "detail": detail}}

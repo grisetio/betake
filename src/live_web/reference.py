@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import shlex
 from collections.abc import Iterable, Mapping
 
 from .registry import (
+    COMMON_ARGUMENTS,
     RECOVERY_ARGUMENTS,
     RECOVERY_RULES,
     REGISTRY,
@@ -10,6 +12,7 @@ from .registry import (
     ArgumentType,
     Audience,
     Command,
+    CommonOption,
     command_for_operation,
 )
 
@@ -108,3 +111,17 @@ def format_warning(code: str, detail: str) -> str:
         lines.append("Try:")
         lines.extend(f"  {command}" for command in commands)
     return "\n".join(lines) + "\n"
+
+
+def fetch_continuation(url: str, from_byte: int, *, full: bool) -> str:
+    command = command_for_operation("web.fetch")
+    assert command is not None
+    from_flag = next(
+        argument.flags[0]
+        for argument in command.arguments
+        if argument.name == "from_byte"
+    )
+    parts = ["live-web", *command.path, shlex.quote(url), from_flag, str(from_byte)]
+    if full:
+        parts.append(COMMON_ARGUMENTS[CommonOption.FULL].flags[0])
+    return " ".join(parts)

@@ -8,7 +8,14 @@ import shlex
 import socket
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -154,6 +161,7 @@ from .registry import (
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
+    SEARCH_ENGINES,
     ArgumentType,
     Authority,
     Command,
@@ -163,12 +171,14 @@ from .registry import (
     Gate,
     InputLane,
     OutputBound,
+    SearchEngine,
     command_for_operation,
 )
 from .session import SessionIdentity, session_identity
 from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
+from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
@@ -400,6 +410,7 @@ class Broker:
         supervision: SupervisionPolicy | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
+        search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._sessions: dict[str, SessionIdentity] = {}
@@ -503,6 +514,15 @@ class Broker:
         )
         self._challenges = ChallengeHandler(
             driver, self._clock, wait_seconds=challenge_wait_seconds
+        )
+        self._reader = WebReader(
+            driver,
+            self._tabs,
+            self._clock,
+            self._pacing,
+            search_engines,
+            self._paced_navigation,
+            self._clear_challenge,
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
@@ -1735,7 +1755,9 @@ class Broker:
         self._record_event(OwnershipEvent(context, kind))
 
     def _record_lazy_tab_opened(self, workspace_id: str) -> None:
-        self._record_ownership(OwnershipKind.TAB_OPENED, None, workspace_id=workspace_id)
+        self._record_ownership(
+            OwnershipKind.TAB_OPENED, None, workspace_id=workspace_id
+        )
 
     def _record_tab_close_transitions(
         self, base: EventContext | None, closed: TabCloseResult
@@ -1983,10 +2005,7 @@ class Broker:
                     discard_queue_deadline_on_exit = True
                 accepted_takeover_epoch = self._takeover_epoch
             journal_request = self._begin_request_journal(caller, request, command)
-            if (
-                isinstance(caller, SessionIdentity)
-                and queue_deadline is not None
-            ):
+            if isinstance(caller, SessionIdentity) and queue_deadline is not None:
                 workspace_lock = self._workspace_command_lock(caller.workspace_id)
                 try:
                     await self._acquire_before_deadline(workspace_lock, queue_deadline)
@@ -2179,9 +2198,7 @@ class Broker:
         except DeadlineExpired as error:
             raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
 
-    def _request_key(
-        self, caller: _Caller, request: Request
-    ) -> tuple[str, str]:
+    def _request_key(self, caller: _Caller, request: Request) -> tuple[str, str]:
         scope = (
             f"session:{caller.workspace_id}"
             if isinstance(caller, SessionIdentity)
@@ -2200,14 +2217,10 @@ class Broker:
         if existing is not None:
             return existing
         if isinstance(start, _RequestExecution):
-            task = asyncio.create_task(
-                self._complete_request(caller, request, start)
-            )
+            task = asyncio.create_task(self._complete_request(caller, request, start))
         else:
             task = asyncio.create_task(
-                self._complete_terminal(
-                    caller, start.terminal, start.journal_request
-                )
+                self._complete_terminal(caller, start.terminal, start.journal_request)
             )
         self._requests[key] = task
         return task
@@ -2690,9 +2703,7 @@ class Broker:
         ):
             await self._page_loads.record_pending(
                 journal_request.context,
-                caller.workspace_id
-                if isinstance(caller, SessionIdentity)
-                else None,
+                caller.workspace_id if isinstance(caller, SessionIdentity) else None,
             )
         if operation_error is not None:
             await self._capture_failure(
@@ -3482,9 +3493,7 @@ class Broker:
         oldest = page.retained_range.oldest_sequence
         cursor_expired = before is not None and oldest is not None and before < oldest
         if cursor_expired:
-            page = self._query_logs(
-                caller, arguments, limit=limit, ignore_before=True
-            )
+            page = self._query_logs(caller, arguments, limit=limit, ignore_before=True)
         return page, cursor_expired
 
     @staticmethod
@@ -3934,6 +3943,31 @@ class Broker:
                 "count": len(tabs),
                 "limit": _MAX_WORKSPACE_TABS,
             }
+        if operation in {"web.search", "web.fetch"}:
+            workspace_id = cast("SessionIdentity", caller).workspace_id
+
+            async def record_loads() -> None:
+                if (
+                    event_context is not None
+                    and self._journal is not None
+                    and not self._journal_failed
+                ):
+                    await self._page_loads.record_pending(event_context, workspace_id)
+
+            if operation == "web.search":
+                return await self._reader.search(
+                    workspace_id,
+                    cast("str", arguments["query"]),
+                    cast("int", arguments["limit"]),
+                    record_loads,
+                )
+            return await self._reader.fetch(
+                workspace_id,
+                cast("list[str]", arguments["urls"]),
+                start=cast("int", arguments.get("from_byte", 0)),
+                full=arguments.get("full") is True,
+                record_loads=record_loads,
+            )
         if operation == "tab.new":
             workspace = cast("SessionIdentity", caller)
             url = cast("str | None", arguments.get("url"))

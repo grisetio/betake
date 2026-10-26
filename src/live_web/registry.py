@@ -74,6 +74,8 @@ class PlainResult(Enum):
     CAPTURE_STATUS = "capture_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
+    SEARCH_RESULTS = "search_results"
+    FETCH_PAGES = "fetch_pages"
 
 
 class CommonOption(Enum):
@@ -95,12 +97,21 @@ class Argument:
     choices: tuple[str, ...] = ()
     default: object | None = None
     max_duration_ms: int | None = None
+    maximum: int | None = None
+    max_items: int | None = None
 
     @property
     def is_option(self) -> bool:
         return bool(self.flags)
 
+    @property
+    def is_variadic(self) -> bool:
+        return self.max_items is not None
+
     def usage(self) -> str:
+        if self.is_variadic:
+            label = self.metavar or self.name.upper()
+            return f"{label} [{label}...]"
         if self.is_option:
             flag = self.flags[0]
             if self.kind is ArgumentType.BOOLEAN:
@@ -134,6 +145,8 @@ class Argument:
                 raise ValueError(f"{label} must be a positive integer") from error
             if number <= 0:
                 raise ValueError(f"{label} must be a positive integer")
+            if self.maximum is not None and number > self.maximum:
+                raise ValueError(f"{label} must not exceed {self.maximum}")
             return number
         if self.kind is ArgumentType.DURATION:
             match = _DURATION.fullmatch(value)
@@ -161,7 +174,19 @@ class Argument:
 
     def validate_wire_value(self, value: object) -> None:
 
-        label = self.name
+        if self.max_items is not None:
+            valid = (
+                isinstance(value, list)
+                and 0 < len(value) <= self.max_items
+                and all(self._is_valid_wire_item(item) for item in value)
+            )
+            if not valid:
+                raise ValueError(f"{self.name} has an invalid {self.kind.value} list")
+            return
+        if not self._is_valid_wire_item(value):
+            raise ValueError(f"{self.name} has an invalid {self.kind.value} value")
+
+    def _is_valid_wire_item(self, value: object) -> bool:
         if self.kind is ArgumentType.TEXT:
             valid = isinstance(value, str)
         elif self.kind is ArgumentType.REF:
@@ -184,14 +209,15 @@ class Argument:
                 valid = (
                     valid and isinstance(value, int) and value <= self.max_duration_ms
                 )
+            if self.kind is ArgumentType.POSITIVE_INTEGER and self.maximum is not None:
+                valid = valid and isinstance(value, int) and value <= self.maximum
         elif self.kind is ArgumentType.CHOICE:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:
             valid = isinstance(value, bool)
         else:
             valid = False
-        if not valid:
-            raise ValueError(f"{label} has an invalid {self.kind.value} value")
+        return valid
 
 
 def _validate_url(argument: Argument, value: str) -> None:
@@ -292,6 +318,13 @@ class Command:
             self.authority is Authority.SESSION and self.kind is CommandKind.ACTION
         ):
             raise ValueError("only session actions target existing tabs")
+        positionals = [
+            argument for argument in self.arguments if not argument.is_option
+        ]
+        if any(argument.is_variadic for argument in positionals) and (
+            len(positionals) != 1
+        ):
+            raise ValueError("a variadic argument must be the only positional")
 
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
@@ -373,6 +406,108 @@ class Command:
             and values.get("role") != "link"
         ):
             raise ValueError("--with-url requires ROLE to be link")
+
+
+class RedirectEncoding(Enum):
+    PLAIN = "plain"
+    BASE64_A1 = "base64_a1"
+
+
+@dataclass(frozen=True)
+class RedirectWrapper:
+    path: str
+    parameter: str
+    encoding: RedirectEncoding
+
+
+@dataclass(frozen=True)
+class SearchEngine:
+    name: str
+    host: str
+    url_template: str
+    result_selector: str
+    link_selector: str
+    title_selector: str
+    snippet_selector: str
+    wrappers: tuple[RedirectWrapper, ...]
+
+
+@dataclass(frozen=True)
+class SearchLimits:
+    default_results: int
+    max_results: int
+    engine_timeout_ms: int
+    render_wait_ms: int
+    stable_ms: int
+    script_attempts: int
+    snippet_chars: int
+    title_chars: int
+
+
+@dataclass(frozen=True)
+class FetchLimits:
+    max_urls: int
+    concurrency: int
+    url_timeout_ms: int
+    content_bytes: int
+    full_content_bytes: int
+    quiet_ms: int
+    settle_ms: int
+    min_article_chars: int
+
+
+SEARCH_ENGINES: Final[tuple[SearchEngine, ...]] = (
+    SearchEngine(
+        name="duckduckgo",
+        host="duckduckgo.com",
+        url_template="https://duckduckgo.com/?q={query}",
+        result_selector='li[data-layout="organic"]',
+        link_selector='a[data-testid="result-title-a"]',
+        title_selector='a[data-testid="result-title-a"]',
+        snippet_selector='[data-result="snippet"]',
+        wrappers=(RedirectWrapper("/l/", "uddg", RedirectEncoding.PLAIN),),
+    ),
+    SearchEngine(
+        name="google",
+        host="google.com",
+        url_template="https://www.google.com/search?q={query}",
+        result_selector="#search div.g",
+        link_selector="a:has(h3)",
+        title_selector="h3",
+        snippet_selector='div.VwiC3b, div[data-sncf="1"]',
+        wrappers=(RedirectWrapper("/url", "q", RedirectEncoding.PLAIN),),
+    ),
+    SearchEngine(
+        name="bing",
+        host="bing.com",
+        url_template="https://www.bing.com/search?q={query}",
+        result_selector="#b_results > li.b_algo",
+        link_selector="h2 > a",
+        title_selector="h2",
+        snippet_selector=".b_caption p, p.b_lineclamp2",
+        wrappers=(RedirectWrapper("/ck/a", "u", RedirectEncoding.BASE64_A1),),
+    ),
+)
+SEARCH_LIMITS: Final = SearchLimits(
+    default_results=8,
+    max_results=20,
+    engine_timeout_ms=20_000,
+    render_wait_ms=4_000,
+    stable_ms=150,
+    script_attempts=2,
+    snippet_chars=240,
+    title_chars=160,
+)
+FETCH_LIMITS: Final = FetchLimits(
+    max_urls=8,
+    concurrency=4,
+    url_timeout_ms=30_000,
+    content_bytes=12_000,
+    full_content_bytes=262_144,
+    quiet_ms=150,
+    settle_ms=2_000,
+    min_article_chars=400,
+)
 
 
 REF = lambda required=True: Argument("ref", ArgumentType.REF, "@REF", required=required)
@@ -563,6 +698,52 @@ ACT = CommandKind.ACTION
 INPUT = InputLane.REQUIRED
 
 REGISTRY: Final[tuple[Command, ...]] = (
+    _session(
+        ("search",),
+        "web.search",
+        "Search the web in one call; lists title, URL, and snippet per result.",
+        OBS,
+        arguments=(
+            TEXT("query", "QUERY"),
+            OPTION(
+                "limit",
+                "--limit",
+                ArgumentType.POSITIVE_INTEGER,
+                "N",
+                required=False,
+                default=SEARCH_LIMITS.default_results,
+                maximum=SEARCH_LIMITS.max_results,
+            ),
+        ),
+        declared_common_options=NO_TAB_OPTIONS,
+        plain_result=PlainResult.SEARCH_RESULTS,
+        timeout_default_ms=60_000,
+    ),
+    _session(
+        ("fetch",),
+        "web.fetch",
+        "Read up to eight pages in parallel; returns main content, "
+        "and long pages end with the command that continues them.",
+        OBS,
+        arguments=(
+            Argument(
+                "urls",
+                ArgumentType.URL,
+                "URL",
+                max_items=FETCH_LIMITS.max_urls,
+            ),
+            OPTION(
+                "from_byte",
+                "--from",
+                ArgumentType.POSITIVE_INTEGER,
+                "N",
+                required=False,
+            ),
+        ),
+        declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
+        plain_result=PlainResult.FETCH_PAGES,
+        timeout_default_ms=90_000,
+    ),
     _session(
         ("open",),
         "page.open",

@@ -132,11 +132,21 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
         raw_positionals.append(token)
         index += 1
 
-    minimum = sum(argument.required for argument in positionals)
-    if len(raw_positionals) < minimum or len(raw_positionals) > len(positionals):
-        raise ValueError(f"arguments do not match {command.syntax}")
-
-    values = _parse_positionals(positionals, raw_positionals)
+    variadic = next(
+        (argument for argument in positionals if argument.is_variadic), None
+    )
+    if variadic is not None:
+        assert variadic.max_items is not None
+        if not 1 <= len(raw_positionals) <= variadic.max_items:
+            raise ValueError(f"arguments do not match {command.syntax}")
+        values: dict[str, object] = {
+            variadic.name: [variadic.parse_cli_value(raw) for raw in raw_positionals]
+        }
+    else:
+        minimum = sum(argument.required for argument in positionals)
+        if len(raw_positionals) < minimum or len(raw_positionals) > len(positionals):
+            raise ValueError(f"arguments do not match {command.syntax}")
+        values = _parse_positionals(positionals, raw_positionals)
 
     for argument in declared_options:
         if argument.name in raw_options:
@@ -210,9 +220,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
         raise ValueError(f"unknown help topic: {' '.join(path)}")
 
     heading = (
-        "Administrator commands"
-        if audience is Audience.ADMINISTRATOR
-        else "Commands"
+        "Administrator commands" if audience is Audience.ADMINISTRATOR else "Commands"
     )
     lines = [
         "Usage:",
@@ -484,6 +492,74 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write("no interactive changes\n")
 
 
+def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
+    engine = result.get("engine")
+    skipped = _mappings(result, "skipped")
+    results = _mappings(result, "results")
+    if not isinstance(engine, str):
+        raise RuntimeError("broker returned an invalid search result")
+    reasons = []
+    for item in skipped:
+        name, reason = item.get("engine"), item.get("reason")
+        if not isinstance(name, str) or not isinstance(reason, str):
+            raise RuntimeError("broker returned an invalid search result")
+        reasons.append(f"{name} {reason}")
+    note = f" (skipped: {', '.join(reasons)})" if reasons else ""
+    out.write(f"engine: {engine}{note}\n")
+    if not results:
+        out.write("no results\n")
+    for index, item in enumerate(results, start=1):
+        title, url, snippet = item.get("title"), item.get("url"), item.get("snippet")
+        if (
+            not isinstance(title, str)
+            or not isinstance(url, str)
+            or not isinstance(snippet, str)
+        ):
+            raise RuntimeError("broker returned an invalid search result")
+        out.write(f"{index}. {title}\n   {url}\n")
+        if snippet:
+            out.write(f"   {snippet}\n")
+
+
+def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
+    for page in _mappings(result, "pages"):
+        url = page.get("url")
+        if not isinstance(url, str):
+            raise RuntimeError("broker returned an invalid fetch result")
+        error = page.get("error")
+        if error is not None:
+            if not isinstance(error, Mapping):
+                raise RuntimeError("broker returned an invalid fetch result")
+            out.write(f"== {url} failed: {error.get('code')}: {error.get('detail')}\n")
+            continue
+        final_url, title = page.get("final_url"), page.get("title")
+        content = page.get("content")
+        total_bytes = page.get("total_bytes")
+        start = page.get("from")
+        if (
+            not isinstance(final_url, str)
+            or not isinstance(title, str)
+            or not isinstance(content, str)
+            or not isinstance(total_bytes, int)
+            or not isinstance(start, int)
+        ):
+            raise RuntimeError("broker returned an invalid fetch result")
+        redirect = f" => {final_url}" if final_url != url else ""
+        out.write(f"== {url}{redirect}{_quoted(title or None)}\n")
+        out.write(content if content.endswith("\n") or not content else content + "\n")
+        if not content:
+            out.write(f"nothing at byte {start}; the page has {total_bytes} bytes\n")
+        if page.get("truncated") is True:
+            returned = page.get("returned_bytes")
+            continuation = page.get("continue")
+            if not isinstance(returned, int) or not isinstance(continuation, str):
+                raise RuntimeError("broker returned an invalid fetch result")
+            out.write(
+                f"truncated at byte {start + returned} of {total_bytes}; "
+                f"continue: {continuation}\n"
+            )
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -522,6 +598,12 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
+        _render_search_results(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.FETCH_PAGES:
+        _render_fetch_pages(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.MATCH_LIST:
         matches = response.result.get("matches")

@@ -127,6 +127,7 @@ class FakeDriver:
         ] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
+        self.read_controls: list[tuple[object, ...]] = []
         self.page_snapshot = DriverPageSnapshot(
             url=url or "about:blank", document=DriverSnapshotDocument(())
         )
@@ -375,10 +376,15 @@ class FakeDriver:
             raise ProtocolError(WAIT_TIMEOUT, "text wait timed out")
 
     async def read_rendered_text(
-        self, tab_id: str, *, target: object | None = None
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        controls: Sequence[object] = (),
     ) -> DriverRenderedText:
         self.read_text_calls.append(tab_id)
         self.read_targets.append(target)
+        self.read_controls.append(tuple(controls))
         return self.rendered_text
 
     async def inspect_element(

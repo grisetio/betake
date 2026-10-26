@@ -147,6 +147,7 @@ from .protocol.errors import (
 from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
+from .read_refs import read_text
 from .reference import bounded_output_recovery
 from .registry import (
     BROWSER_IDLE_STOP_SECONDS,
@@ -3725,17 +3726,23 @@ class Broker:
             )
             public_ref = arguments.get("ref")
             if public_ref is None:
-                rendered = await self._driver.read_rendered_text(tab.tab_id)
+                content = await read_text(
+                    self._driver, self._observations, workspace_id, tab.tab_id
+                )
             else:
-                rendered = await self._run_scoped_ref(
+                content = await self._run_scoped_ref(
                     workspace_id,
                     tab.tab_id,
                     cast("str", public_ref),
-                    lambda target: self._driver.read_rendered_text(
-                        tab.tab_id, target=target
+                    lambda target: read_text(
+                        self._driver,
+                        self._observations,
+                        workspace_id,
+                        tab.tab_id,
+                        target=target,
                     ),
                 )
-            return {"content": normalize_rendered_text(render_page_text(rendered))}
+            return {"content": content}
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

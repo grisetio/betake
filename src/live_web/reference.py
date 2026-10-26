@@ -29,6 +29,13 @@ def _invocation(command: Command, optional_arguments: Iterable[str] = ()) -> str
     return " ".join(parts)
 
 
+def command_invocation(operation: str, optional_arguments: Iterable[str] = ()) -> str:
+    command = command_for_operation(operation)
+    if command is None:
+        raise KeyError(operation)
+    return _invocation(command, optional_arguments)
+
+
 def _recovery_commands(error_code: str, operation: str | None) -> tuple[str, ...]:
     tags = RECOVERY_RULES.get(
         (error_code, operation), RECOVERY_RULES.get((error_code, None), ())

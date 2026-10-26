@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from typing import Final
+
+from .driver import SemanticDriver
+from .observation import (
+    DescribedElement,
+    ObservationEngine,
+    ObservationEngineError,
+    is_interactive_role,
+)
+from .output_bounds import normalize_rendered_text, render_page_text, rendered_controls
+from .reference import command_invocation
+from .registry import READ_REF_LIMIT
+
+FIELD_ROLES: Final[frozenset[str]] = frozenset(
+    {
+        "checkbox",
+        "combobox",
+        "listbox",
+        "radio",
+        "searchbox",
+        "slider",
+        "spinbutton",
+        "switch",
+        "textbox",
+    }
+)
+
+
+async def read_text(
+    driver: SemanticDriver,
+    observations: ObservationEngine,
+    workspace_id: str,
+    tab_id: str,
+    *,
+    target: object | None = None,
+) -> str:
+    try:
+        survey = await observations.survey(workspace_id, tab_id, target=target)
+    except ObservationEngineError:
+        survey = None
+    elements = (
+        ()
+        if survey is None
+        else tuple(
+            element
+            for element in survey.elements
+            if element.target is not None
+            and is_interactive_role(element.descriptor.role)
+        )
+    )
+    if survey is None or not elements:
+        plain = await driver.read_rendered_text(tab_id, target=target)
+        return normalize_rendered_text(render_page_text(plain))
+    rendered = await driver.read_rendered_text(
+        tab_id, target=target, controls=[element.target for element in elements]
+    )
+    by_target = {id(element.target): element for element in elements}
+    marked = rendered_controls(rendered)
+    shown = [by_target[id(control)] for control in marked[:READ_REF_LIMIT]]
+    refs = observations.attach(workspace_id, tab_id, survey.token, shown)
+    markers = {
+        id(element.target): _marker(ref, element)
+        for ref, element in zip(refs, shown, strict=True)
+        if ref is not None
+    }
+    text = normalize_rendered_text(
+        render_page_text(rendered, lambda control: markers.get(id(control)))
+    )
+    hidden = len(marked) - len(shown)
+    if not hidden:
+        return text
+    notice = (
+        f"[{hidden} more controls unmarked: "
+        f"{command_invocation('page.snapshot', ('interactive',))}]"
+    )
+    return f"{text}\n{notice}" if text else notice
+
+
+def _marker(ref: str, element: DescribedElement) -> str:
+    role = element.descriptor.role
+    return f"[{ref} {role}]" if role in FIELD_ROLES else f"[{ref}]"

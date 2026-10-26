@@ -711,12 +711,16 @@ class ObservationEngine:
         if target is not None:
             self._stale.setdefault(key, set()).add(public_ref)
 
-    async def survey(self, workspace_id: str, tab_id: str) -> PageSurvey:
+    async def survey(
+        self, workspace_id: str, tab_id: str, *, target: object | None = None
+    ) -> PageSurvey:
         token = self._generation_token((workspace_id, tab_id))
-        page = await self._capture(tab_id, None)
+        page = await self._capture(tab_id, target)
         try:
             self._validate_page(page)
-            return PageSurvey(page.url, describe_page(page), token)
+            return PageSurvey(
+                page.url, describe_page(page, whole=target is None), token
+            )
         except (ObservationEngineError, DeadlineExpired):
             raise
         except Exception:  # noqa: BLE001

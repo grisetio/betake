@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 
 from live_web.authority import AdministratorCredential
@@ -80,7 +81,11 @@ class RefLifecycleContractTests(unittest.TestCase):
             observed_target: object | None = None
 
             async def read_rendered_text(
-                self, tab_id: str, *, target: object | None = None
+                self,
+                tab_id: str,
+                *,
+                target: object | None = None,
+                controls: Sequence[object] = (),
             ) -> DriverRenderedText:
                 self.observed_target = target
                 content = "scoped element" if target is not None else "whole page"
@@ -303,7 +308,11 @@ class RefLifecycleContractTests(unittest.TestCase):
             scoped_calls = 0
 
             async def read_rendered_text(
-                self, tab_id: str, *, target: object | None = None
+                self,
+                tab_id: str,
+                *,
+                target: object | None = None,
+                controls: Sequence[object] = (),
             ) -> DriverRenderedText:
                 if target is first_target:
                     self.scoped_calls += 1

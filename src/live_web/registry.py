@@ -596,7 +596,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("read",),
         "page.read",
-        "Read rendered text from the page or an observed element.",
+        "Read rendered text from the page or an observed element, with refs on its links, buttons, and form controls.",
         OBS,
         arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
@@ -1192,6 +1192,9 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
     settle_ms=2_000,
     observe_ms=3_000,
 )
+
+
+READ_REF_LIMIT: Final = 100
 
 
 def commands_for(audience: Audience) -> tuple[Command, ...]:

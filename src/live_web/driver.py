@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
@@ -119,8 +119,13 @@ class DriverTextChunk:
 
 
 @dataclass(frozen=True)
+class DriverControlMark:
+    target: object
+
+
+@dataclass(frozen=True)
 class DriverRenderedText:
-    parts: tuple[DriverTextChunk | DriverChildFrame, ...]
+    parts: tuple[DriverTextChunk | DriverControlMark | DriverChildFrame, ...]
 
 
 @dataclass(frozen=True)
@@ -332,7 +337,11 @@ class SemanticDriver(Protocol):
     ) -> None: ...
 
     async def read_rendered_text(
-        self, tab_id: str, *, target: object | None = None
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        controls: Sequence[object] = (),
     ) -> DriverRenderedText: ...
 
     async def inspect_element(

@@ -28,6 +28,7 @@ from .driver import (
     DiagnosticStage,
     DocumentChangedHandler,
     DriverChildFrame,
+    DriverControlMark,
     DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -568,11 +569,23 @@ def create_or_load_identity(path: Path) -> Mapping[str, object]:
 
 
 _RENDERED_PARTS_SCRIPT = r"""
-(root) => {
+(root, controls) => {
   if (!root.isConnected) throw new Error('detached');
   const frames = Array.from(root.querySelectorAll('iframe, frame'));
+  const controlIndex = new Map(controls.map((control, index) => [control, index]));
+  const containing = new Set();
+  for (const control of controls) {
+    const ancestors = [];
+    let node = control.parentNode;
+    while (node && node !== root) {
+      ancestors.push(node);
+      node = node.parentNode;
+    }
+    if (node === root) for (const ancestor of ancestors) containing.add(ancestor);
+  }
   const output = [];
   let text = '';
+  let marks = [];
   let previousBlock = false;
 
   const isBlock = (element) => {
@@ -583,21 +596,69 @@ _RENDERED_PARTS_SCRIPT = r"""
     const style = getComputedStyle(element);
     return style.display !== 'none' && style.visibility !== 'hidden';
   };
+  const breakLine = () => {
+    if (!text || text.endsWith('\n')) return;
+    if (controls.length) {
+      text = text.replace(/ +$/, '');
+      for (const mark of marks) mark.at = Math.min(mark.at, text.length);
+    }
+    text += '\n';
+  };
   const append = (value, block) => {
     if (!value) return;
-    if (text && (previousBlock || block) && !text.endsWith('\n')) text += '\n';
+    if (previousBlock || block) breakLine();
     text += value;
     previousBlock = block;
   };
   const flush = () => {
+    const lead = text.length - text.trimStart().length;
     const value = text.trim();
-    if (value) output.push({ text: value });
+    let cursor = 0;
+    for (const mark of marks) {
+      const at = Math.min(Math.max(mark.at - lead, 0), value.length);
+      if (at > cursor) output.push({ text: value.slice(cursor, at) });
+      output.push({ control: mark.index });
+      cursor = at;
+    }
+    if (cursor < value.length) output.push({ text: value.slice(cursor) });
     text = '';
+    marks = [];
     previousBlock = false;
+  };
+  const textOf = (node) => {
+    const value = node.textContent || '';
+    if (!controls.length) return value;
+    const parent = node.parentElement;
+    if (parent && getComputedStyle(parent).whiteSpace.startsWith('pre')) return value;
+    const collapsed = value.replace(/[ \t\n\r\f]+/g, ' ');
+    return !text || /\s$/.test(text) ? collapsed.replace(/^ /, '') : collapsed;
+  };
+  const labelOf = (element) => {
+    const tag = element.tagName.toLowerCase();
+    const own = tag === 'input' || tag === 'select' || tag === 'textarea'
+      ? ''
+      : element.innerText || '';
+    const image = element.querySelector('img[alt]');
+    const buttonValue = tag === 'input' && ['button', 'reset', 'submit'].includes(element.type)
+      ? element.value
+      : null;
+    const candidates = [
+      own,
+      element.getAttribute('aria-label'),
+      image && image.getAttribute('alt'),
+      buttonValue,
+      element.getAttribute('title'),
+      element.getAttribute('placeholder'),
+    ];
+    for (const candidate of candidates) {
+      const label = (candidate || '').replace(/\s+/g, ' ').trim();
+      if (label) return label;
+    }
+    return '';
   };
   const visit = (node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      append(node.textContent || '', false);
+      append(textOf(node), false);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -608,14 +669,22 @@ _RENDERED_PARTS_SCRIPT = r"""
       output.push({ frame: frames.indexOf(element) });
       return;
     }
-    if (!element.querySelector('iframe, frame')) {
+    const hasFrame = element.querySelector('iframe, frame') !== null;
+    const index = controlIndex.get(element);
+    if (index !== undefined && !hasFrame) {
+      const inline = getComputedStyle(element).display.startsWith('inline');
+      append(labelOf(element), !inline);
+      marks.push({ at: text.length, index });
+      return;
+    }
+    if (!hasFrame && !containing.has(element)) {
       append(element.innerText, isBlock(element));
       return;
     }
     const block = isBlock(element);
-    if (block && text && !text.endsWith('\n')) text += '\n';
+    if (block) breakLine();
     for (const child of element.childNodes) visit(child);
-    if (block && text && !text.endsWith('\n')) text += '\n';
+    if (block) breakLine();
     previousBlock = block;
   };
 
@@ -2315,14 +2384,21 @@ class CamoufoxDriver:
         await self._wait_until(timeout_ms, "text", text_present)
 
     async def read_rendered_text(
-        self, tab_id: str, *, target: object | None = None
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        controls: Sequence[object] = (),
     ) -> DriverRenderedText:
         page = self._page(tab_id)
+        control_targets = tuple(self._scoped_target(control) for control in controls)
         if target is not None:
             if not isinstance(target, _CamoufoxTarget):
                 raise ProtocolError(STALE_REF, "element is detached")
             try:
-                return await self._read_rendered_root(target.element)
+                return await self._read_rendered_root(
+                    target.element, target.scope, control_targets
+                )
             except Exception as error:  # noqa: BLE001
                 await _raise_observation_error(
                     error,
@@ -2334,7 +2410,7 @@ class CamoufoxDriver:
             root = await page.locator("body").element_handle(
                 timeout=engine_timeout_ms()
             )
-            return await self._read_rendered_root(root)
+            return await self._read_rendered_root(root, page, control_targets)
         except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
                 error,
@@ -2804,18 +2880,36 @@ class CamoufoxDriver:
                 raise ProtocolError(WAIT_TIMEOUT, f"{description} wait timed out")
             await asyncio.sleep(_WAIT_POLL_SECONDS)
 
-    async def _read_rendered_root(self, root: CamoufoxElement) -> DriverRenderedText:
-        raw_parts = await root.evaluate(_RENDERED_PARTS_SCRIPT)
+    async def _read_rendered_root(
+        self,
+        root: CamoufoxElement,
+        scope: object | None = None,
+        controls: Sequence[_CamoufoxTarget] = (),
+    ) -> DriverRenderedText:
+        scoped_controls = [control for control in controls if control.scope is scope]
+        raw_parts = await root.evaluate(
+            _RENDERED_PARTS_SCRIPT, [control.element for control in scoped_controls]
+        )
         frame_elements = await root.query_selector_all("iframe, frame")
         if not isinstance(raw_parts, list):
             raise TypeError("browser returned invalid rendered text")
-        parts: list[DriverTextChunk | DriverChildFrame] = []
+        parts: list[DriverTextChunk | DriverControlMark | DriverChildFrame] = []
         for raw in raw_parts:
             if not isinstance(raw, Mapping):
                 raise TypeError("browser returned invalid rendered text part")
             text = raw.get("text")
             if isinstance(text, str):
                 parts.append(DriverTextChunk(text))
+                continue
+            control_index = raw.get("control")
+            if control_index is not None:
+                if (
+                    isinstance(control_index, bool)
+                    or not isinstance(control_index, int)
+                    or not 0 <= control_index < len(scoped_controls)
+                ):
+                    raise TypeError("browser returned invalid control position")
+                parts.append(DriverControlMark(scoped_controls[control_index]))
                 continue
             frame_index = raw.get("frame")
             if isinstance(frame_index, bool) or not isinstance(frame_index, int):
@@ -2828,7 +2922,9 @@ class CamoufoxDriver:
                         frame_root = await frame.locator("body").element_handle(
                             timeout=engine_timeout_ms(_FRAME_READY_TIMEOUT_MS)
                         )
-                        document = await self._read_rendered_root(frame_root)
+                        document = await self._read_rendered_root(
+                            frame_root, frame, controls
+                        )
                 except Exception:  # noqa: BLE001
                     document = None
             parts.append(DriverChildFrame(document))

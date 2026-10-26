@@ -43,7 +43,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             rendered = self.session_result(session, "read")
             self.assertEqual(
                 "index\nbefore frame\n[frame 1]\nchild frame\n[/frame 1]\n"
-                "after frame\nnext",
+                "after frame\nnext [@e1]",
                 rendered["content"],
             )
 
@@ -114,15 +114,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.session_result(
                 session, "wait", "--text", "frames ready", "--json"
-            )
-
-            read = self.session_result(session, "read")
-            self.assertEqual(
-                "frames ready\nDocs\n\nHome\nFixture Controls\nEmail\n"
-                "Password\nSave\nfirst item\nsecond item\nProfile body text\n"
-                "R1C1\n[frame 1]\nChild action\nChild link\n[/frame 1]\n"
-                "[frame 2 unavailable]\n",
-                read["content"],
             )
 
             snapshot = self.session_result(session, "snapshot", "--json")
@@ -323,6 +314,16 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 )["code"],
             )
 
+            read = self.session_result(session, "read")
+            self.assertEqual(
+                "frames ready\nDocs [@e28]\nHome [@e29]\nFixture Controls\n"
+                "Email [@e30 textbox]\nPassword [@e31 textbox]\nSave [@e32]\n"
+                "first item\nsecond item\nProfile body text\nR1C1\n"
+                "[frame 1]\nChild action [@e33]\nChild link [@e34]\n[/frame 1]\n"
+                "[frame 2 unavailable]\n",
+                read["content"],
+            )
+
             self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
                 "stale_ref",
@@ -344,7 +345,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                     [
                         markers_header,
                         "- document",
-                        '  - heading "Marker Check" [ref=e28] [level=1]',
+                        '  - heading "Marker Check" [ref=e35] [level=1]',
                         "  - list",
                         "    - listitem",
                         '      - text "stable"',
@@ -356,21 +357,21 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "snapshot", "-i", "--json"
             )
             self.assertEqual(
-                f'{markers_header}\n- heading "Marker Check" [ref=e29] [level=1]',
+                f'{markers_header}\n- heading "Marker Check" [ref=e36] [level=1]',
                 markers_interactive["content"],
             )
             found = self.session_result(
                 session, "find", "text", "stable", "--json"
             )
             self.assertEqual(
-                [{"ref": "@e30", "role": "listitem", "name": None}],
+                [{"ref": "@e37", "role": "listitem", "name": None}],
                 found["matches"],
             )
             by_role = self.session_result(
                 session, "find", "role", "heading", "--name", "marker check"
             )
             self.assertEqual(
-                [{"ref": "@e31", "role": "heading", "name": "Marker Check"}],
+                [{"ref": "@e38", "role": "heading", "name": "Marker Check"}],
                 by_role["matches"],
             )
             absent = self.session_result(

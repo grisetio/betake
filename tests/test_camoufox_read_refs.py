@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import os
+import re
+import unittest
+
+from live_web.registry import READ_REF_LIMIT
+from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+
+CATALOG = (
+    "<html><head><title>Catalog</title></head><body>"
+    "<h1>Catalog</h1><p>Showing page 1 of 2.</p>"
+    '<nav aria-label="Pages"><a href="catalog-2.html">Next page</a></nav>'
+    '<div><label for="name">Name</label><input id="name" type="text"></div>'
+    '<div><label for="agree">Agree</label><input id="agree" type="checkbox"></div>'
+    '<div><button id="drop" type="button">Drop obsolete</button>'
+    '<button id="obsolete" type="button">Obsolete</button></div>'
+    '<p id="status">idle</p>'
+    "<script>"
+    "document.getElementById('drop').addEventListener('click',()=>{"
+    "document.getElementById('obsolete').remove();});"
+    "document.getElementById('agree').addEventListener('change',event=>{"
+    "document.getElementById('status').textContent="
+    "event.target.checked?'agreed':'idle';});"
+    "</script></body></html>"
+)
+CATALOG_TWO = (
+    "<html><head><title>Catalog two</title></head><body>"
+    "<h1>Catalog two</h1><p>Showing page 2 of 2.</p></body></html>"
+)
+PLAIN = (
+    "<html><head><title>Plain</title></head><body>"
+    "<h1>Plain</h1><p>first paragraph</p><p>second paragraph</p>"
+    "<ul><li>one</li><li>two</li></ul></body></html>"
+)
+INLINE = (
+    "<html><head><title>Inline</title></head><body>"
+    '<p>Read the <a href="catalog-2.html">second page</a>, then '
+    '<a href="plain.html"><img alt="Plain" src="data:,"></a> or '
+    '<button type="button" aria-label="Close dialog"></button>.</p>'
+    "</body></html>"
+)
+
+
+def marker_ref(content: str, label: str) -> str:
+    match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
+    if match is None:
+        raise AssertionError(f"no marker for {label!r} in {content!r}")
+    return match.group(1)
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox read-ref tests",
+)
+class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
+    def fixture_url(self, name: str, source: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
+
+    def test_refs_from_read_act_on_the_marked_elements(self) -> None:
+        catalog_url = self.fixture_url("catalog.html", CATALOG)
+        self.fixture_url("catalog-2.html", CATALOG_TWO)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", catalog_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertIn("Name [@e", content)
+            self.assertRegex(content, r"Name \[@e\d+ textbox\]")
+            self.assertRegex(content, r"Agree \[@e\d+ checkbox\]")
+            name_ref = marker_ref(content, "Name")
+            agree_ref = marker_ref(content, "Agree")
+            next_ref = marker_ref(content, "Next page")
+            drop_ref = marker_ref(content, "Drop obsolete")
+            obsolete_ref = marker_ref(content, "Obsolete")
+
+            self.session_result(session, "fill", name_ref, "Ada")
+            self.assertEqual(
+                {"value": "Ada"},
+                self.session_result(session, "get", "value", name_ref),
+            )
+            self.session_result(session, "check", agree_ref)
+            self.session_result(session, "wait", "--text", "agreed")
+
+            self.session_result(session, "click", drop_ref)
+            removed = self.session_error(session, "click", obsolete_ref)
+            self.assertEqual("stale_ref", removed["code"])
+
+            self.session_result(session, "click", next_ref)
+            self.session_result(session, "wait", "--text", "Showing page 2 of 2.")
+            navigated = self.session_error(session, "click", next_ref)
+            self.assertEqual("stale_ref", navigated["code"])
+            self.assertEqual(
+                "stale_ref",
+                self.session_error(session, "fill", name_ref, "Grace")["code"],
+            )
+
+    def test_read_ref_is_published_like_a_snapshot_ref(self) -> None:
+        catalog_url = self.fixture_url("catalog.html", CATALOG)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", catalog_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            next_ref = marker_ref(content, "Next page")
+            self.assertEqual(
+                {"content": "Next page"},
+                self.session_result(session, "get", "text", next_ref),
+            )
+            snapshot = str(self.session_result(session, "snapshot")["content"])
+            self.assertIn('link "Next page"', snapshot)
+            superseded = self.session_error(session, "get", "text", next_ref)
+            self.assertEqual("stale_ref", superseded["code"])
+
+    def test_scoped_read_marks_only_the_refs_within_the_element(self) -> None:
+        catalog_url = self.fixture_url("catalog.html", CATALOG)
+        self.fixture_url("catalog-2.html", CATALOG_TWO)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", catalog_url)
+
+            navigation = self.session_result(
+                session, "find", "role", "navigation", "--name", "Pages"
+            )["matches"][0]["ref"]
+            scoped = str(self.session_result(session, "read", navigation)["content"])
+            self.assertRegex(scoped, r"^Next page \[@e\d+\]$")
+            self.session_result(session, "click", marker_ref(scoped, "Next page"))
+            self.session_result(session, "wait", "--text", "Showing page 2 of 2.")
+
+    def test_inline_markers_use_visible_text_or_the_accessible_name(self) -> None:
+        inline_url = self.fixture_url("inline.html", INLINE)
+        self.fixture_url("catalog-2.html", CATALOG_TWO)
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", inline_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(
+                content,
+                r"^Read the second page \[@e\d+\], then Plain \[@e\d+\] or "
+                r"Close dialog \[@e\d+\]\.$",
+            )
+            self.session_result(session, "click", marker_ref(content, "Plain"))
+            self.session_result(session, "wait", "--text", "second paragraph")
+
+    def test_text_without_interactive_elements_reads_as_before(self) -> None:
+        plain_url = self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", plain_url)
+            snapshot = str(self.session_result(session, "snapshot")["content"])
+            before = self.session_result(session, "find", "role", "heading")
+            heading_ref = before["matches"][0]["ref"]
+
+            content = self.session_result(session, "read")
+
+            self.assertEqual(
+                {"content": "Plain\nfirst paragraph\nsecond paragraph\none\ntwo"},
+                content,
+            )
+            self.assertEqual(
+                {"content": "Plain"},
+                self.session_result(session, "get", "text", heading_ref),
+            )
+            self.assertIn("heading", snapshot)
+
+    def test_inline_refs_are_bounded_and_announce_the_rest_once(self) -> None:
+        links = "".join(
+            f'<p><a href="plain.html">Link {index:03d}</a></p>'
+            for index in range(READ_REF_LIMIT + 12)
+        )
+        many_url = self.fixture_url(
+            "many.html", f"<html><body><h1>Many</h1>{links}</body></html>"
+        )
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", many_url)
+
+            content = str(self.session_result(session, "read")["content"])
+
+            self.assertEqual(READ_REF_LIMIT, len(re.findall(r"\[@e\d+\]", content)))
+            self.assertEqual(1, content.count("12 more controls unmarked"))
+            self.assertIn(f"Link {READ_REF_LIMIT:03d}\n", content)
+            self.assertNotIn(f"Link {READ_REF_LIMIT:03d} [@", content)
+            last_ref = marker_ref(content, f"Link {READ_REF_LIMIT - 1:03d}")
+            self.session_result(session, "click", last_ref)
+            self.session_result(session, "wait", "--text", "second paragraph")
+
+    def test_refs_inside_frames_are_marked_and_act(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.pages.rich_url)
+            self.session_result(session, "wait", "--text", "frames ready")
+
+            content = str(self.session_result(session, "read")["content"])
+            action_ref = marker_ref(content, "Child action")
+            self.assertRegex(content, r"\[frame 1\]\nChild action \[@e\d+\]\n")
+            self.session_result(session, "click", action_ref)
+            self.session_result(session, "wait", "--text", "child clicked")
+
+
+if __name__ == "__main__":
+    unittest.main()

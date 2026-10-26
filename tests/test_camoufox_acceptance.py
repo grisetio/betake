@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import time
 import unittest
@@ -119,7 +120,8 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertTrue(bounded_read["recovery"])
             full_read = self.session_result(session, "read", "--full")
             self.assertFalse(full_read.get("truncated", False))
-            self.assertTrue(str(full_read["content"]).endswith("bounds tail"))
+            self.assertIn("bounds tail", str(full_read["content"]))
+            self.assertIn("40 more controls unmarked", str(full_read["content"]))
 
             bounded_snapshot = self.session_result(session, "snapshot")
             self.assertTrue(bounded_snapshot["truncated"])
@@ -414,8 +416,12 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 ["disconnect:start", "disconnect:end"], self.pages.input_events()
             )
             self.assertEqual(
-                {"content": "sequence ready\nRecord input\nclicks 1"},
-                self.session_result(session, "read", "--tab", tab_id),
+                "sequence ready\nRecord input\nclicks 1",
+                re.sub(
+                    r" \[@e\d+\]",
+                    "",
+                    str(self.session_result(session, "read", "--tab", tab_id)["content"]),
+                ),
             )
 
             self.stop_browser(admin_path)

@@ -244,6 +244,9 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             def without_refs(content: object) -> str:
                 return re.sub(r" \[ref=e\d+\]", "", str(content))
 
+            def without_read_refs(content: object) -> str:
+                return re.sub(r" \[@e\d+[^\]]*\]", "", str(content))
+
             self.assertEqual(
                 without_refs(first_snapshot["content"]),
                 without_refs(second_snapshot["content"]),
@@ -255,7 +258,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                     for match in second_find["matches"]
                 ],
             )
-            self.assertEqual(first_read, second_read)
+            self.assertEqual(
+                without_read_refs(first_read["content"]),
+                without_read_refs(second_read["content"]),
+            )
             self.assertEqual([], self.pages.mutation_events())
 
             self.stop_browser(admin_path)

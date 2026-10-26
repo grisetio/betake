@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from .driver import DriverChildFrame, DriverRenderedText, DriverTextChunk
+from .driver import (
+    DriverChildFrame,
+    DriverControlMark,
+    DriverRenderedText,
+    DriverTextChunk,
+)
 from .frames import FrameMarkers
 
 DEFAULT_CONTENT_BYTES: Final[int] = 16_384
@@ -39,18 +45,38 @@ class BoundedItems:
         return self.returned_items < self.total_items
 
 
-def render_page_text(document: DriverRenderedText) -> str:
+def rendered_controls(document: DriverRenderedText) -> list[object]:
+    controls: list[object] = []
+    for part in document.parts:
+        if isinstance(part, DriverControlMark):
+            controls.append(part.target)
+        elif isinstance(part, DriverChildFrame) and part.document is not None:
+            controls.extend(rendered_controls(part.document))
+    return controls
 
+
+def render_page_text(
+    document: DriverRenderedText,
+    mark: Callable[[object], str | None] | None = None,
+) -> str:
     pieces: list[str] = []
     frames = FrameMarkers()
     at_line_start = True
+    after_space = True
 
     def append_text(text: str) -> None:
-        nonlocal at_line_start
+        nonlocal at_line_start, after_space
         pieces.append(text)
         normalized = normalize_rendered_text(text)
         if normalized:
             at_line_start = normalized.endswith("\n")
+            after_space = normalized[-1].isspace()
+
+    def append_control(target: object) -> None:
+        marker = None if mark is None else mark(target)
+        if marker is None:
+            return
+        append_text(marker if after_space else f" {marker}")
 
     def append_marker(marker: str) -> None:
         if not at_line_start:
@@ -62,6 +88,9 @@ def render_page_text(document: DriverRenderedText) -> str:
         for part in rendered.parts:
             if isinstance(part, DriverTextChunk):
                 append_text(part.text)
+                continue
+            if isinstance(part, DriverControlMark):
+                append_control(part.target)
                 continue
             if not isinstance(part, DriverChildFrame):
                 raise TypeError("driver returned an unknown rendered-text part")

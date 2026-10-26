@@ -122,6 +122,7 @@ class WheelContractTests(unittest.TestCase):
             {
                 "camoufox==0.5.8 ; extra == 'camoufox'",
                 "playwright==1.62.0 ; extra == 'camoufox'",
+                "publicsuffixlist==1.1.2.20261023",
             },
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )

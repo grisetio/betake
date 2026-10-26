@@ -5,7 +5,9 @@ description = "Local browser broker and command-line client"
 readme = "README.md"
 license-files = ["licenses/camoufox-cli-MIT.txt"]
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "publicsuffixlist==1.1.2.20261023",
+]
 
 [project.optional-dependencies]
 # Pinned tested set for the Camoufox driver core (issue #35).

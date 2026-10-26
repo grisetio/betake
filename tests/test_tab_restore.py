@@ -19,7 +19,7 @@ from tests.test_browser_supervision import (
 )
 
 FIRST_URL = "https://example.test/first"
-SECOND_URL = "https://example.test/second"
+SECOND_URL = "https://second.test/page"
 FIRST_FINAL = FIRST_URL + "/final"
 SECOND_FINAL = SECOND_URL + "/final"
 

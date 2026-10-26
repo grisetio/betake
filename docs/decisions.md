@@ -20,6 +20,10 @@ The browser runs headless. A headed browser opens windows that take focus and co
 
 The [headless detectability study](research/headless-detection-2026-10.md) found no headless label exposed to pages. Headless still changes the display the browser reports, so the identity must present one consistent device. Challenge rates are measured per site in real use rather than assumed.
 
+## Detection measurement
+
+Challenge and block rates are measured per site from real use, because no lab target predicts them. The local journal records the registrable domain and a challenge classification for each page load. It never records full URLs, titles, or page text; the classifier reads them only in memory. Domains stay on this machine: they appear in the local journal and in administrator reports, never in exported logs.
+
 ## Browser failure and recovery
 
 Recovery discards every workspace's tabs and refs, so it needs proof that the browser is gone. A failed request is attributed to the page, the target, the deadline, or the transport, and each has its own stable error. Only a failed liveness probe turns a suspect failure into a browser restart. Otherwise the typed error returns and the browser, tabs, and refs stay as they were.

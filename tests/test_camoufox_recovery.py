@@ -104,7 +104,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("running", self.browser_state(admin_path))
 
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(session, "select", f"@{native}", "two"),
             )
             self.session_result(session, "wait", "--text", "selected-two")

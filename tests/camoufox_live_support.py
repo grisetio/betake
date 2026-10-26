@@ -348,6 +348,59 @@ class FixturePages:
             "}, 3000);</script></body></html>",
             encoding="utf-8",
         )
+        (pages / "action-changes.html").write_text(
+            "<html><head><title>Action Changes</title></head><body>"
+            '<p id="status">changes ready</p>'
+            '<a href="next.html">Go next</a>'
+            '<button id="delete">Delete</button>'
+            '<button id="reveal">Reveal</button>'
+            '<div id="revealed"></div>'
+            '<button id="rerender">Rerender</button>'
+            '<div id="slot"><button id="apply">Apply</button></div>'
+            '<button id="split">Split</button>'
+            '<div id="pair"><button id="share">Share</button></div>'
+            "<script>"
+            "var banner = document.getElementById('status');"
+            "function say(text) { banner.textContent = text; }"
+            "document.getElementById('delete').onclick = function () {"
+            "  say(confirm('Delete everything?') ? 'deleted' : 'kept');"
+            "};"
+            "document.getElementById('reveal').onclick = function () {"
+            "  setTimeout(function () {"
+            "    var area = document.getElementById('revealed');"
+            "    ['Confirm', 'Dismiss'].forEach(function (label) {"
+            "      var control = document.createElement('button');"
+            "      control.textContent = label;"
+            "      control.onclick = function () { say(label.toLowerCase()); };"
+            "      area.appendChild(control);"
+            "    });"
+            "  }, 150);"
+            "};"
+            "function bindApply(control) {"
+            "  control.onclick = function () { say('applied'); };"
+            "}"
+            "bindApply(document.getElementById('apply'));"
+            "document.getElementById('rerender').onclick = function () {"
+            "  var slot = document.getElementById('slot');"
+            "  slot.innerHTML = '';"
+            "  var fresh = document.createElement('button');"
+            "  fresh.textContent = 'Apply';"
+            "  bindApply(fresh);"
+            "  slot.appendChild(fresh);"
+            "};"
+            "document.getElementById('split').onclick = function () {"
+            "  var pair = document.getElementById('pair');"
+            "  pair.innerHTML = '';"
+            "  ['one', 'two'].forEach(function (id) {"
+            "    var copy = document.createElement('button');"
+            "    copy.textContent = 'Share';"
+            "    copy.onclick = function () { say('shared ' + id); };"
+            "    pair.appendChild(copy);"
+            "  });"
+            "};"
+            "</script></body></html>",
+            encoding="utf-8",
+        )
         (pages / "frame-order.html").write_text(
             '<html><body><a href="#before">Before</a>'
             '<iframe src="rich-child.html"></iframe>'
@@ -730,6 +783,11 @@ class FixturePages:
     def detach_url(self) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/detach.html"
+
+    @property
+    def action_changes_url(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/action-changes.html"
 
     @property
     def frame_order_url(self) -> str:

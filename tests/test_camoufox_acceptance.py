@@ -286,8 +286,8 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 second_action = executor.submit(
                     self.session_result, second_session, "click", f"@{second_ref}"
                 )
-                self.assertEqual({}, first_action.result(10))
-                self.assertEqual({}, second_action.result(10))
+                self.assertEqual({"changed": False}, first_action.result(10))
+                self.assertEqual({"changed": False}, second_action.result(10))
             self.assertCountEqual(
                 ["first:start", "first:end", "second:start", "second:end"],
                 self.pages.input_events(),

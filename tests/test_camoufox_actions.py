@@ -50,28 +50,28 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 return cast("str", ref)
 
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session, "click", role_ref("button", "Click target")
                 ),
             )
             self.session_result(session, "wait", "--text", "clicked")
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session, "hover", role_ref("button", "Hover target")
                 ),
             )
             self.session_result(session, "wait", "--text", "hovered")
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session, "check", role_ref("checkbox", "Toggle")
                 ),
             )
             self.session_result(session, "wait", "--text", "checked")
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session, "uncheck", role_ref("checkbox", "Toggle")
                 ),
@@ -79,7 +79,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "unchecked")
 
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session,
                     "fill",
@@ -98,7 +98,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session,
                     "type",
@@ -117,7 +117,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session,
                     "press",
@@ -127,7 +127,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "wait", "--text", "pressed")
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session,
                     "select",
@@ -151,7 +151,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="element", direction=direction):
                     self.assertEqual(
-                        {},
+                        {"changed": False},
                         self.session_result(
                             session,
                             "scroll",
@@ -165,13 +165,13 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                     )
 
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(session, "hover", pane_ref),
             )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
-                        {},
+                        {"changed": False},
                         self.session_result(
                             session, "scroll", direction, "120"
                         ),
@@ -181,7 +181,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                     )
 
             self.assertEqual(
-                {},
+                {"changed": False},
                 self.session_result(
                     session,
                     "hover",
@@ -191,7 +191,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page-shadow", direction=direction):
                     self.assertEqual(
-                        {},
+                        {"changed": False},
                         self.session_result(
                             session, "scroll", direction, "120"
                         ),

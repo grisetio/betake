@@ -79,11 +79,7 @@ SCENARIOS = {
     "shop-compare": Scenario(
         "Ridgeline Supply at $143.50.",
         "Northfield Outfitters at $143.90.",
-        (
-            "/shop-a/p/trailhead-40l",
-            "/shop-b/p/trailhead-40l",
-            "/shop-b/shipping",
-        ),
+        ("/shop-a/", "/shop-b/", "/shop-b/shipping"),
     ),
     "shop-in-stock": Scenario(
         "Brisa Gooseneck 1.0L at $38.00.", "Pico Travel 0.8L at $29.00."

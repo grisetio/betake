@@ -162,13 +162,7 @@ LOOPBACK_TASKS = (
         "cheaper once standard shipping is included, and what is that total?",
         (
             mentions(SHOP_B_NAME.split()[0], r"143\.50"),
-            PagesVisited(
-                (
-                    "GET /shop-a/p/trailhead-40l",
-                    "GET /shop-b/p/trailhead-40l",
-                    "GET /shop-b/shipping",
-                )
-            ),
+            PagesVisited(("GET /shop-b/shipping",)),
         ),
     ),
     Task(

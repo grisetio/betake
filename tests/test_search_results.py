@@ -7,7 +7,7 @@ from urllib.parse import quote
 from live_web.registry import SEARCH_ENGINES, SEARCH_LIMITS
 from live_web.search_results import decode_result_url, parse_results, search_url
 
-DUCKDUCKGO, GOOGLE, BING = SEARCH_ENGINES
+DUCKDUCKGO, BING = SEARCH_ENGINES
 TARGET = "https://example.org/docs?a=1&b=2"
 
 
@@ -17,9 +17,9 @@ def bing_wrapped(target: str) -> str:
 
 
 class EngineOrderTests(unittest.TestCase):
-    def test_duckduckgo_leads_and_google_is_not_first(self) -> None:
+    def test_duckduckgo_leads_and_bing_is_the_fallback(self) -> None:
         self.assertEqual(
-            ["duckduckgo", "google", "bing"], [engine.name for engine in SEARCH_ENGINES]
+            ["duckduckgo", "bing"], [engine.name for engine in SEARCH_ENGINES]
         )
 
     def test_queries_are_form_encoded_into_the_engine_url(self) -> None:
@@ -27,7 +27,6 @@ class EngineOrderTests(unittest.TestCase):
             "https://duckduckgo.com/?q=c%2B%2B+%26+rust",
             search_url(DUCKDUCKGO, "c++ & rust"),
         )
-        self.assertTrue(search_url(GOOGLE, "x").startswith("https://www.google.com/"))
         self.assertTrue(search_url(BING, "x").startswith("https://www.bing.com/"))
 
 
@@ -37,10 +36,6 @@ class RedirectDecodingTests(unittest.TestCase):
             "duckduckgo": (
                 DUCKDUCKGO,
                 f"https://duckduckgo.com/l/?uddg={quote(TARGET, safe='')}&rut=9",
-            ),
-            "google": (
-                GOOGLE,
-                f"https://www.google.com/url?sa=t&q={quote(TARGET, safe='')}&ved=1",
             ),
             "bing": (BING, bing_wrapped(TARGET)),
         }
@@ -55,7 +50,6 @@ class RedirectDecodingTests(unittest.TestCase):
 
     def test_links_back_into_the_engine_are_dropped(self) -> None:
         cases = (
-            (GOOGLE, "https://www.google.com/search?q=related"),
             (BING, "https://www.bing.com/images/search?q=x"),
             (DUCKDUCKGO, "https://duckduckgo.com/?q=x&ia=web"),
         )
@@ -64,15 +58,15 @@ class RedirectDecodingTests(unittest.TestCase):
                 self.assertIsNone(decode_result_url(engine, href))
 
     def test_wrappers_pointing_back_into_the_engine_are_dropped(self) -> None:
-        href = "https://www.google.com/url?q=https%3A%2F%2Fwww.google.com%2Fmaps"
-        self.assertIsNone(decode_result_url(GOOGLE, href))
+        href = "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2F%3Fq%3Dx"
+        self.assertIsNone(decode_result_url(DUCKDUCKGO, href))
 
     def test_malformed_wrappers_and_non_web_schemes_are_dropped(self) -> None:
         cases = (
             (DUCKDUCKGO, "https://duckduckgo.com/l/?rut=1"),
             (BING, "https://www.bing.com/ck/a?u=not-base64-marker"),
             (BING, "https://www.bing.com/ck/a?u=a1***"),
-            (GOOGLE, "https://www.google.com/url?q=javascript%3Aalert(1)"),
+            (DUCKDUCKGO, "https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)"),
             (DUCKDUCKGO, "javascript:void(0)"),
             (DUCKDUCKGO, "mailto:a@example.org"),
             (DUCKDUCKGO, "http://[bad"),
@@ -82,8 +76,8 @@ class RedirectDecodingTests(unittest.TestCase):
                 self.assertIsNone(decode_result_url(engine, href))
 
     def test_a_wrapper_path_on_a_foreign_host_is_not_decoded(self) -> None:
-        href = "https://example.org/url?q=https%3A%2F%2Fother.example%2F"
-        self.assertEqual(href, decode_result_url(GOOGLE, href))
+        href = "https://example.org/l/?uddg=https%3A%2F%2Fother.example%2F"
+        self.assertEqual(href, decode_result_url(DUCKDUCKGO, href))
 
 
 class ParseResultsTests(unittest.TestCase):

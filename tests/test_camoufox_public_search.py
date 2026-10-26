@@ -47,9 +47,6 @@ class PublicSearchEngineTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_duckduckgo(self) -> None:
         self.check("duckduckgo")
 
-    def test_google(self) -> None:
-        self.check("google")
-
     def test_bing(self) -> None:
         self.check("bing")
 

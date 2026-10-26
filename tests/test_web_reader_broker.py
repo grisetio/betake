@@ -36,7 +36,7 @@ from tests.broker_test_support import (
 )
 
 SESSION = "reader-session"
-ENGINE_HOSTS = ("ddg.test", "google.test", "bing.test")
+ENGINE_HOSTS = ("ddg.test", "bing.test")
 ENGINES = tuple(
     replace(
         engine,
@@ -276,25 +276,25 @@ class SearchTests(ReaderBrokerTestCase):
 
     def test_a_challenged_engine_falls_through_and_is_not_asked_again(self) -> None:
         self.driver.challenged_hosts.add("ddg.test")
-        self.driver.engine_results["google.test"] = [
-            raw_result("example.org", "g", "From Google")
+        self.driver.engine_results["bing.test"] = [
+            raw_result("example.org", "b", "From Bing")
         ]
         with RunningBroker(self.broker()):
             first = self.result_of(self.search())
             second = self.result_of(self.search("again"))
 
-        self.assertEqual("google", first["engine"])
+        self.assertEqual("bing", first["engine"])
         self.assertEqual(
             [{"engine": "duckduckgo", "reason": "challenge_needs_human"}],
             first["skipped"],
         )
-        self.assertEqual("google", second["engine"])
+        self.assertEqual("bing", second["engine"])
         self.assertEqual(
             [{"engine": "duckduckgo", "reason": "site_cooling_down"}],
             second["skipped"],
         )
         navigated = [url.split("/")[2] for _, url, _ in self.driver.navigation_calls]
-        self.assertEqual(["ddg.test", "google.test", "google.test"], navigated)
+        self.assertEqual(["ddg.test", "bing.test", "bing.test"], navigated)
         self.assertEqual(3, self.driver.create_tab_calls)
         self.assert_no_temporary_tabs()
 
@@ -307,10 +307,7 @@ class SearchTests(ReaderBrokerTestCase):
 
         self.assertEqual("bing", result["engine"])
         self.assertEqual(
-            [
-                {"engine": "duckduckgo", "reason": "no_results"},
-                {"engine": "google", "reason": "no_results"},
-            ],
+            [{"engine": "duckduckgo", "reason": "no_results"}],
             result["skipped"],
         )
 
@@ -324,14 +321,14 @@ class SearchTests(ReaderBrokerTestCase):
         self.assertEqual(1, len(self.driver.settle_calls))
 
     def test_a_script_that_keeps_failing_falls_through(self) -> None:
-        self.driver.engine_results["google.test"] = [
-            raw_result("example.org", "g", "From Google")
+        self.driver.engine_results["bing.test"] = [
+            raw_result("example.org", "b", "From Bing")
         ]
         self.driver.script_failures["ddg.test"] = SEARCH_LIMITS.script_attempts
         with RunningBroker(self.broker()):
             result = self.result_of(self.search())
 
-        self.assertEqual("google", result["engine"])
+        self.assertEqual("bing", result["engine"])
         self.assertEqual(
             [{"engine": "duckduckgo", "reason": "observation_failed"}],
             result["skipped"],
@@ -345,7 +342,7 @@ class SearchTests(ReaderBrokerTestCase):
         self.assertEqual("bing", result["engine"])
         self.assertEqual([], result["results"])
         self.assertEqual(
-            ["duckduckgo", "google"],
+            ["duckduckgo"],
             [item["engine"] for item in result["skipped"]],  # type: ignore[union-attr]
         )
 
@@ -355,7 +352,7 @@ class SearchTests(ReaderBrokerTestCase):
             error = self.error_of(self.search())
 
         self.assertEqual("navigation_failed", error["code"])
-        for host in ("duckduckgo", "google", "bing"):
+        for host in ("duckduckgo", "bing"):
             self.assertIn(host, error["detail"])
         self.assert_no_temporary_tabs()
 
@@ -624,13 +621,13 @@ class BlockedPageTests(ReaderBrokerTestCase):
 
     def test_a_blocked_engine_falls_through_to_the_next(self) -> None:
         self.driver.blocked_hosts.add("ddg.test")
-        self.driver.engine_results["google.test"] = [
-            raw_result("example.org", "g", "From Google")
+        self.driver.engine_results["bing.test"] = [
+            raw_result("example.org", "b", "From Bing")
         ]
         with RunningBroker(self.broker()):
             result = self.result_of(self.search())
 
-        self.assertEqual("google", result["engine"])
+        self.assertEqual("bing", result["engine"])
         self.assertEqual(
             [{"engine": "duckduckgo", "reason": "site_cooling_down"}],
             result["skipped"],
@@ -645,18 +642,18 @@ class PlainOutputTests(ReaderBrokerTestCase):
 
     def test_search_prints_the_engine_line_then_numbered_results(self) -> None:
         self.driver.challenged_hosts.add("ddg.test")
-        self.driver.engine_results["google.test"] = [
-            raw_result("example.org", "g", "From Google")
+        self.driver.engine_results["bing.test"] = [
+            raw_result("example.org", "b", "From Bing")
         ]
         with RunningBroker(self.broker()):
             code, out, err = self.cli("search", "python")
 
         self.assertEqual(0, code, err)
         self.assertEqual(
-            "engine: google (skipped: duckduckgo challenge_needs_human)\n"
-            "1. From Google\n"
-            "   https://example.org/g\n"
-            "   From Google.\n",
+            "engine: bing (skipped: duckduckgo challenge_needs_human)\n"
+            "1. From Bing\n"
+            "   https://example.org/b\n"
+            "   From Bing.\n",
             out,
         )
 

@@ -468,16 +468,6 @@ SEARCH_ENGINES: Final[tuple[SearchEngine, ...]] = (
         wrappers=(RedirectWrapper("/l/", "uddg", RedirectEncoding.PLAIN),),
     ),
     SearchEngine(
-        name="google",
-        host="google.com",
-        url_template="https://www.google.com/search?q={query}",
-        result_selector="#search div.g",
-        link_selector="a:has(h3)",
-        title_selector="h3",
-        snippet_selector='div.VwiC3b, div[data-sncf="1"]',
-        wrappers=(RedirectWrapper("/url", "q", RedirectEncoding.PLAIN),),
-    ),
-    SearchEngine(
         name="bing",
         host="bing.com",
         url_template="https://www.bing.com/search?q={query}",

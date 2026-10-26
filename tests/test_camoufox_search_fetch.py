@@ -47,23 +47,6 @@ EXPECTED = {
             "A result that is not wrapped.",
         ),
     ],
-    "google": [
-        (
-            "Google Result One",
-            "https://example.org/google/one?a=1&b=2",
-            "The first organic snippet.",
-        ),
-        (
-            "Google Result Two",
-            "https://example.net/google/two",
-            "The second organic snippet.",
-        ),
-        (
-            "Google Direct Link",
-            "https://example.com/google/three",
-            "A result that is not wrapped.",
-        ),
-    ],
     "bing": [
         (
             "Bing Result One",
@@ -234,21 +217,18 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         session = self.session_name()
 
         result = self.session_result(session, "search", "bing")
-        plain = self.cli(session, "search", "google")
+        plain = self.cli(session, "search", "bing")
 
         self.assertEqual("bing", result["engine"])
         self.assertEqual(
-            [
-                {"engine": "duckduckgo", "reason": "no_results"},
-                {"engine": "google", "reason": "no_results"},
-            ],
+            [{"engine": "duckduckgo", "reason": "no_results"}],
             result["skipped"],
         )
         self.assertEqual(0, plain.returncode, plain.stderr)
         self.assertEqual(
-            "engine: google (skipped: duckduckgo no_results)\n"
-            "1. Google Result One\n"
-            "   https://example.org/google/one?a=1&b=2\n"
+            "engine: bing (skipped: duckduckgo no_results)\n"
+            "1. Bing Result One\n"
+            "   https://example.org/bing/guide?topic=a&page=2\n"
             "   The first organic snippet.\n",
             plain.stdout[: plain.stdout.index("2. ")],
         )

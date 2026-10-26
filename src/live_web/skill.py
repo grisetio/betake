@@ -7,9 +7,11 @@ from .cli import render_help
 
 SKILL_NAME: Final[str] = "live-web"
 SKILL_DESCRIPTION: Final[str] = (
-    "Use to do anything on the live web that a person can do in a browser, "
-    "as the user and with their logins, from searching and reading pages "
-    "to using accounts and filling forms."
+    "Use whenever a task needs the live web, such as looking something up, "
+    "checking current facts, prices, news, or docs, reading a link, or doing "
+    "anything on a site or in an account the user is logged in to, like "
+    "checking orders, filling forms, or sending messages. Also use when another "
+    "web tool is blocked, hits a login wall, or cannot render the page."
 )
 GUIDANCE: Final[str] = (
     "live-web is a real browser running in the background, signed in to the "

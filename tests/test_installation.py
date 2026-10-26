@@ -318,7 +318,7 @@ class InstallationCliTests(unittest.TestCase):
             self.assertEqual("-m", calls[0][1])
             self.assertEqual("camoufox", calls[0][2])
             self.assertEqual("fetch", calls[0][3])
-            self.assertEqual("official/152.0.4-beta.30", calls[0][4])
+            self.assertEqual("official/156.0.1-beta.36", calls[0][4])
 
     def test_browser_start_reports_profile_in_use_without_adopting_owner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

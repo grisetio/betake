@@ -120,12 +120,12 @@ class WheelContractTests(unittest.TestCase):
     def test_wheel_records_the_tested_camoufox_set(self) -> None:
         self.assertEqual(
             {
-                "camoufox==0.5.6 ; extra == 'camoufox'",
+                "camoufox==0.5.8 ; extra == 'camoufox'",
                 "playwright==1.62.0 ; extra == 'camoufox'",
             },
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
-        self.assertEqual("152.0.4-beta.30", self.wheel.pinned_browser_build())
+        self.assertEqual("156.0.1-beta.36", self.wheel.pinned_browser_build())
 
     def test_wheel_contains_no_journal_runtime_artifacts(self) -> None:
         for member in self.wheel.packaged_files:

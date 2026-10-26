@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, NoReturn, Protocol, cast, get_args, get_type_hints
+from typing import Any, NoReturn, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
@@ -77,9 +77,9 @@ from .protocol.errors import (
     WAIT_TIMEOUT,
 )
 
-PINNED_CAMOUFOX_VERSION = "0.5.6"
+PINNED_CAMOUFOX_VERSION = "0.5.8"
 PINNED_PLAYWRIGHT_VERSION = "1.62.0"
-PINNED_BROWSER_BUILD = "152.0.4-beta.30"
+PINNED_BROWSER_BUILD = "156.0.1-beta.36"
 
 
 def pinned_browser_build() -> str:
@@ -87,7 +87,7 @@ def pinned_browser_build() -> str:
     return PINNED_BROWSER_BUILD
 
 
-IDENTITY_VERSION = 1
+IDENTITY_VERSION = 2
 
 EXECUTABLE_RELATIVE_PATHS: Mapping[str, Path] = {
     "darwin": Path("Camoufox.app") / "Contents" / "MacOS" / "camoufox",
@@ -421,58 +421,24 @@ def _host_os() -> str:
 def _generate_identity() -> dict[str, object]:
     # Adapted from Bin-Huang/camoufox-cli identity.py (MIT); see UPSTREAM.md.
 
-    from browserforge.fingerprints import (
-        FingerprintGenerator,
-    )
+    from camoufox.fingerprints import generate_fingerprint
 
     os_name = _host_os()
-    fingerprint = FingerprintGenerator(browser="firefox", os=os_name).generate()
     return {
         "version": IDENTITY_VERSION,
         "created_at": datetime.now(UTC).isoformat(),
         "os": os_name,
-        "fingerprint": dataclasses.asdict(fingerprint),
+        "fingerprint": generate_fingerprint(os=os_name),
         "config": {
-            "canvas:aaOffset": random.randint(-50, 50),
-            "canvas:aaCapOffset": bool(random.randint(0, 1)),
-            "fonts:spacing_seed": random.randint(1, 2**32 - 1),
             "audio:seed": random.randint(1, 2**32 - 1),
-            "canvas:seed": random.randint(1, 2**32 - 1),
         },
     }
 
 
-def _rebuild_dataclass(cls: type[Any], value: object) -> object:
-
-    resolved = _dataclass_hint(cls)
-    if resolved is None or not isinstance(value, Mapping):
-        return value
-    hints = get_type_hints(resolved)
-    return resolved(
-        **{
-            field.name: _rebuild_dataclass(
-                cast("type[Any]", hints.get(field.name)), value.get(field.name)
-            )
-            for field in dataclasses.fields(resolved)
-        }
-    )
-
-
-def _dataclass_hint(hint: type[Any]) -> type[Any] | None:
-    if dataclasses.is_dataclass(hint):
-        return hint
-    for argument in get_args(hint):
-        if argument is not type(None) and dataclasses.is_dataclass(argument):
-            return cast("type[Any]", cast(object, argument))
-    return None
-
-
 def _identity_launch_kwargs(identity: Mapping[str, object]) -> dict[str, object]:
 
-    from browserforge.fingerprints import Fingerprint
-
     return {
-        "fingerprint": _rebuild_dataclass(Fingerprint, identity["fingerprint"]),
+        "fingerprint": dict(cast("Mapping[str, object]", identity["fingerprint"])),
         "os": identity["os"],
         "config": dict(cast("Mapping[str, object]", identity["config"])),
     }

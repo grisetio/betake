@@ -234,35 +234,28 @@ class FakeTransport:
         self.shutdowns.append(context)
 
 
-@dataclasses.dataclass
-class StubNavigator:
-    userAgent: str
+class StubFingerprintModule:
+    calls: ClassVar[list[dict[str, object]]] = []
+
+    @staticmethod
+    def generate_fingerprint(**conditions: object) -> dict[str, object]:
+        StubFingerprintModule.calls.append(conditions)
+        return {"navigator": {"userAgent": "stub-agent"}}
 
 
-@dataclasses.dataclass
-class StubFingerprint:
-    navigator: StubNavigator
-
-
-class StubFingerprintGenerator:
-    calls: ClassVar[list[tuple[object, ...]]] = []
-
-    def __init__(self, browser: str, os: str) -> None:
-        StubFingerprintGenerator.calls.append((browser, os))
-
-    def generate(self) -> StubFingerprint:
-        return StubFingerprint(navigator=StubNavigator(userAgent="stub-agent"))
-
-
-def install_browserforge_stub() -> mock._patch_dict:
-    package = types.ModuleType("browserforge")
-    fingerprints = types.ModuleType("browserforge.fingerprints")
-    fingerprints.Fingerprint = StubFingerprint  # type: ignore[attr-defined]
-    fingerprints.FingerprintGenerator = StubFingerprintGenerator  # type: ignore[attr-defined]
-    package.fingerprints = fingerprints  # type: ignore[attr-defined]
+def install_fingerprint_stub() -> mock._patch_dict:
+    package = types.ModuleType("camoufox")
+    fingerprints = types.ModuleType("camoufox.fingerprints")
+    fingerprints.generate_fingerprint = (  # type: ignore[attr-defined]
+        StubFingerprintModule.generate_fingerprint
+    )
+    StubFingerprintModule.calls.clear()
     return mock.patch.dict(
         sys.modules,
-        {"browserforge": package, "browserforge.fingerprints": fingerprints},
+        {
+            "camoufox": sys.modules.get("camoufox", package),
+            "camoufox.fingerprints": fingerprints,
+        },
     )
 
 
@@ -273,17 +266,17 @@ def make_browser_dir(root: Path) -> Path:
         executable.parent.mkdir(parents=True, exist_ok=True)
         executable.write_bytes(b"stub")
     (browser_dir / "version.json").write_text(
-        json.dumps({"version": "152.0.4", "build": "beta.30"}), encoding="utf-8"
+        json.dumps({"version": "156.0.1", "build": "beta.36"}), encoding="utf-8"
     )
     return browser_dir
 
 
 VALID_IDENTITY: dict[str, object] = {
-    "version": 1,
+    "version": 2,
     "created_at": "2026-01-01T00:00:00+00:00",
     "os": "macos",
     "fingerprint": {"navigator": {"userAgent": "seeded-agent"}},
-    "config": {"audio:seed": 11, "canvas:seed": 12, "fonts:spacing_seed": 13},
+    "config": {"audio:seed": 11},
 }
 
 
@@ -358,7 +351,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
             identity=VALID_IDENTITY,
-            firefox_version=152,
+            firefox_version=156,
             addon_path=Path("/nix/store/ubo"),
         )
         with (
@@ -370,7 +363,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_browserforge_stub(),
+            install_fingerprint_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
         ):
             transport = camoufox_driver.AsyncCamoufoxTransport()
@@ -390,7 +383,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, option_call["ignore_https_errors"])
         self.assertEqual("/runtime/profile", option_call["user_data_dir"])
         self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
-        self.assertEqual(152, option_call["ff_version"])
+        self.assertEqual(156, option_call["ff_version"])
         self.assertEqual(["/nix/store/ubo"], option_call["addons"])
         self.assertEqual([StubDefaultAddons.UBO], option_call["exclude_addons"])
         preferences = option_call["firefox_user_prefs"]
@@ -447,7 +440,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_browserforge_stub(),
+            install_fingerprint_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
         ):
             transport = camoufox_driver.AsyncCamoufoxTransport()
@@ -500,7 +493,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_browserforge_stub(),
+            install_fingerprint_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
             mock.patch.object(sys, "platform", "darwin"),
         ):
@@ -559,7 +552,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await driver.start()
 
             self.assertEqual(1, len(transport.launches))
-            self.assertEqual(152, transport.launches[0].firefox_version)
+            self.assertEqual(156, transport.launches[0].firefox_version)
             self.assertEqual(addon_path, transport.launches[0].addon_path)
 
     async def test_start_carries_addon_disable_setting_to_launch(self) -> None:
@@ -586,7 +579,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             browser_dir = make_browser_dir(root)
             (browser_dir / "version.json").write_text(
-                json.dumps({"version": "152.0.4", "build": "beta.29"}),
+                json.dumps({"version": "156.0.1", "build": "beta.35"}),
                 encoding="utf-8",
             )
             driver = CamoufoxDriver(
@@ -603,7 +596,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 await driver.start()
 
             self.assertEqual(BROWSER_CRASHED, caught.exception.code)
-            self.assertIn("152.0.4-beta.29", caught.exception.detail)
+            self.assertIn("156.0.1-beta.35", caught.exception.detail)
             self.assertIn(PINNED_BROWSER_BUILD, caught.exception.detail)
             self.assertEqual([], transport.launches)
 
@@ -639,7 +632,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.write_bytes(b"stub")
             (active / "version.json").write_text(
-                json.dumps({"version": "152.0.4", "build": "beta.30"}),
+                json.dumps({"version": "156.0.1", "build": "beta.36"}),
                 encoding="utf-8",
             )
             cache.mkdir(parents=True, exist_ok=True)
@@ -659,7 +652,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             browser_dir = root / "browser"
             browser_dir.mkdir()
             (browser_dir / "version.json").write_text(
-                json.dumps({"version": "152.0.4", "release": "beta.30"}),
+                json.dumps({"version": "156.0.1", "release": "beta.36"}),
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -728,7 +721,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             with (
                 mock.patch.dict(
                     sys.modules,
-                    {"browserforge": None, "browserforge.fingerprints": None},
+                    {"camoufox.fingerprints": None},
                 ),
                 self.assertRaises(camoufox_driver.ProtocolError) as caught,
             ):
@@ -863,7 +856,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_identity_is_generated_once_and_reused_across_restarts(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
+        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
             root = Path(directory)
             transport = FakeTransport()
             driver = self.unseeded_driver(root, transport)
@@ -875,10 +868,10 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(identity_path.is_file())
             self.assertEqual(0o600 & 0o777, identity_path.stat().st_mode & 0o777)
             stored = json.loads(identity_path.read_text(encoding="utf-8"))
-            self.assertEqual(1, stored["version"])
+            self.assertEqual(2, stored["version"])
             self.assertEqual(
-                ["firefox", camoufox_driver._host_os()],
-                list(StubFingerprintGenerator.calls[0]),
+                [{"os": camoufox_driver._host_os()}],
+                StubFingerprintModule.calls,
             )
             self.assertEqual(stored, dict(first_launch.identity))
             first_identity = identity_path.read_bytes()
@@ -897,7 +890,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_new_identity_is_atomically_installed_from_a_mode_0600_file(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
+        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
             real_link = os.link
@@ -911,7 +904,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(identity_path, Path(target))
                 self.assertEqual(0o600, staged.stat().st_mode & 0o777)
                 self.assertEqual(
-                    1, json.loads(staged.read_text(encoding="utf-8"))["version"]
+                    2, json.loads(staged.read_text(encoding="utf-8"))["version"]
                 )
                 real_link(source, target)
 
@@ -923,7 +916,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(0o600, identity_path.stat().st_mode & 0o777)
 
     def test_identity_install_failure_leaves_no_torn_record(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
+        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
 
@@ -945,7 +938,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_identity_creation_does_not_replace_a_concurrent_valid_identity(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_browserforge_stub():
+        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
             concurrent_identity = dict(VALID_IDENTITY)
@@ -972,19 +965,17 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stored_identity_converts_to_pinned_launch_kwargs(self) -> None:
         identity = {
-            "version": 1,
+            "version": 2,
             "created_at": "2026-01-01T00:00:00+00:00",
             "os": "macos",
             "fingerprint": {"navigator": {"userAgent": "stub-agent"}},
             "config": {"audio:seed": 7},
         }
-        with install_browserforge_stub():
-            kwargs = camoufox_driver._identity_launch_kwargs(identity)
+        kwargs = camoufox_driver._identity_launch_kwargs(identity)
 
-        fingerprint = kwargs["fingerprint"]
-        self.assertIsInstance(fingerprint, StubFingerprint)
-        assert isinstance(fingerprint, StubFingerprint)
-        self.assertEqual("stub-agent", fingerprint.navigator.userAgent)
+        self.assertEqual(
+            {"navigator": {"userAgent": "stub-agent"}}, kwargs["fingerprint"]
+        )
         self.assertEqual("macos", kwargs["os"])
         self.assertEqual({"audio:seed": 7}, kwargs["config"])
 
@@ -1017,6 +1008,23 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
             with self.assertRaises(camoufox_driver.ProtocolError) as caught:
                 await driver.start()
+            self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertEqual([], transport.launches)
+
+    async def test_identity_from_the_browserforge_pin_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            identity_path = root / "state" / "identity.json"
+            identity_path.parent.mkdir(parents=True)
+            identity_path.write_text(
+                json.dumps({**VALID_IDENTITY, "version": 1}), encoding="utf-8"
+            )
+            driver = self.unseeded_driver(root, transport)
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                await driver.start()
+
             self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
             self.assertEqual([], transport.launches)
 

@@ -10,7 +10,7 @@ dependencies = []
 [project.optional-dependencies]
 # Pinned tested set for the Camoufox driver core (issue #35).
 camoufox = [
-    "camoufox==0.5.6",
+    "camoufox==0.5.8",
     "playwright==1.62.0",
 ]
 

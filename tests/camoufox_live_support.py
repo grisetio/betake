@@ -11,9 +11,13 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import (
+    BaseHTTPRequestHandler,
+    SimpleHTTPRequestHandler,
+    ThreadingHTTPServer,
+)
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -65,6 +69,8 @@ class FixturePages:
         self._input_event_log: list[str] = []
         self._mutation_event_condition = threading.Condition()
         self._mutation_event_log: list[str] = []
+        self._challenge_lock = threading.Lock()
+        self._challenge_requests: list[str] = []
         pages = root / "fixture-pages"
         pages.mkdir()
         frame_pages = pages / "frame-local"
@@ -424,6 +430,9 @@ class FixturePages:
                     self.end_headers()
                     _ = self.wfile.write(response)
                     return
+                elif parsed.path.startswith("/challenge/"):
+                    fixture._serve_challenge(self, parsed)
+                    return
                 elif parsed.path == "/redirect":
                     self.send_response(302)
                     self.send_header("Location", "/next.html")
@@ -533,6 +542,113 @@ class FixturePages:
     def input_sequence_url(self, sequence_id: str) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/input-sequence.html?id={quote(sequence_id)}"
+
+    def _challenge_url(self, path: str, host: str = "127.0.0.1") -> str:
+        port = self._server.server_address[1]
+        return f"http://{host}:{port}/challenge/{path}"
+
+    @property
+    def challenge_auto_clears_url(self) -> str:
+        return self._challenge_url("auto-clears")
+
+    @property
+    def challenge_checkbox_clears_url(self) -> str:
+        return self._challenge_url("checkbox-clears")
+
+    @property
+    def challenge_checkbox_loop_url(self) -> str:
+        return self._challenge_url("checkbox-loop")
+
+    @property
+    def challenge_puzzle_url(self) -> str:
+        return self._challenge_url("puzzle")
+
+    @property
+    def challenge_cleared_url(self) -> str:
+        return self._challenge_url("cleared")
+
+    def challenge_requests(self) -> list[str]:
+        with self._challenge_lock:
+            return list(self._challenge_requests)
+
+    def _challenge_frame(self, widget: str, next_url: str) -> str:
+        host, port = self._server.server_address[:2]
+        target = quote(f"http://{host}:{port}{next_url}", safe="")
+        return (
+            f'<iframe width="320" height="80" '
+            f'src="http://localhost:{port}/challenge/frame?widget={widget}'
+            f'&next={target}"></iframe>'
+        )
+
+    def _challenge_page(
+        self, name: str, query: dict[str, list[str]]
+    ) -> tuple[int, str] | None:
+        if name == "auto-clears":
+            return 403, (
+                "<html><head><title>Just a moment...</title></head><body>"
+                "<p>Verifying you are human.</p><script>"
+                "setTimeout(function(){document.title='Welcome';"
+                "document.body.innerHTML='<h1>Welcome</h1>';},1000);"
+                "</script></body></html>"
+            )
+        if name in {"checkbox-clears", "checkbox-loop"}:
+            round_number = int(query.get("round", ["1"])[0])
+            next_url = (
+                "/challenge/cleared?from=checkbox"
+                if name == "checkbox-clears"
+                else f"/challenge/checkbox-loop?round={round_number + 1}"
+            )
+            return 403, (
+                "<html><head><title>Just a moment...</title></head><body>"
+                "<p>Verify you are human by completing the action below.</p>"
+                + self._challenge_frame("cf-turnstile", next_url)
+                + "</body></html>"
+            )
+        if name == "puzzle":
+            return 403, (
+                "<html><head><title>Human check</title></head><body>"
+                "<p>hCaptcha challenge</p>"
+                "<p>Please complete the security check</p>"
+                + self._challenge_frame("decoy", "/challenge/cleared?from=puzzle")
+                + "</body></html>"
+            )
+        if name == "frame":
+            return 200, (
+                "<html><body><label>"
+                '<input id="box" type="checkbox" style="width:28px;height:28px">'
+                " I am human</label><script>"
+                "const next=new URLSearchParams(location.search).get('next');"
+                "document.getElementById('box').addEventListener('change',"
+                "()=>{window.top.location.href=next;});"
+                "</script></body></html>"
+            )
+        if name == "cleared":
+            return 200, (
+                "<html><head><title>Welcome</title></head>"
+                "<body><h1>Welcome</h1></body></html>"
+            )
+        return None
+
+    def _serve_challenge(
+        self, handler: BaseHTTPRequestHandler, parsed: ParseResult
+    ) -> None:
+        with self._challenge_lock:
+            self._challenge_requests.append(
+                parsed.path + (f"?{parsed.query}" if parsed.query else "")
+            )
+        page = self._challenge_page(
+            parsed.path.removeprefix("/challenge/"), parse_qs(parsed.query)
+        )
+        if page is None:
+            handler.send_error(404)
+            return
+        status, document = page
+        body = document.encode()
+        handler.send_response(status)
+        handler.send_header("Content-Type", "text/html; charset=utf-8")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        _ = handler.wfile.write(body)
 
     def _record_input_event(self, event: str) -> None:
         with self._input_event_condition:
@@ -695,6 +811,7 @@ class CamoufoxLiveHarness:
     ignore_https_errors = False
     journaled = False
     wall_clock: Callable[[], datetime] | None = None
+    challenge_wait_seconds: float | None = None
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -790,6 +907,11 @@ class CamoufoxLiveHarness:
                 else None
             ),
             wall_clock=self.wall_clock,
+            **(
+                {}
+                if self.challenge_wait_seconds is None
+                else {"challenge_wait_seconds": self.challenge_wait_seconds}
+            ),
         )
 
     def create_workspace(

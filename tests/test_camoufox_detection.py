@@ -22,6 +22,7 @@ from tests.camoufox_live_support import (
 )
 class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
     journaled = True
+    challenge_wait_seconds = 2.0
 
     def setUp(self) -> None:
         super().setUp()
@@ -64,7 +65,10 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("<loopback>", row["site"])
             self.assertEqual(1, row["loads"])
 
-            self.workspace_result(workspace_path, "open", self.pages.challenge_url)
+            unresolved = self.workspace_error(
+                workspace_path, "open", self.pages.challenge_url
+            )
+            self.assertEqual("challenge_needs_human", unresolved["code"])
             self.assertEqual({"ok": 1, "challenge": 1}, self.classes(admin_path))
             self.assertEqual({"cloudflare": 1}, self.report_row(admin_path)["vendors"])
             self.now += timedelta(minutes=10)
@@ -113,7 +117,10 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             workspace_path = self.create_workspace(admin_path)
 
-            self.workspace_result(workspace_path, "open", self.pages.challenge_url)
+            unresolved = self.workspace_error(
+                workspace_path, "open", self.pages.challenge_url
+            )
+            self.assertEqual("challenge_needs_human", unresolved["code"])
             refused = self.workspace_error(workspace_path, "open", self.pages.index_url)
             self.assertEqual("site_cooling_down", refused["code"])
             self.assertEqual(

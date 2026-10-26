@@ -87,8 +87,10 @@ class TabState:
             Callable[[str, str], Awaitable[None]] | None
         ) = None,
         restore_navigation: RestoreNavigation | None = None,
+        confirm_page_close: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self._driver = driver
+        self._confirm_page_close = confirm_page_close
         self._restore_navigation = (
             self._navigate_restored
             if restore_navigation is None
@@ -614,6 +616,11 @@ class TabState:
 
     async def external_page_closed(self, tab_id: str) -> TabCloseResult | None:
         async with self._creation_lock:
+            if (
+                self._confirm_page_close is not None
+                and not await self._confirm_page_close()
+            ):
+                return None
             result = await self._reconcile_closed(tab_id)
             if result is None:
                 return None

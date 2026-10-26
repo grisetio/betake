@@ -238,6 +238,30 @@ class TabRestoreTests(_SupervisionTestCase):
         self.assertEqual("succeeded", retried["status"])
         self.assertEqual(("tab-1", FIRST_FINAL), driver.navigation_calls[-1][:2])
 
+    def test_pages_that_close_because_the_browser_died_stay_remembered(self) -> None:
+        driver = _FailingDriver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.running(root, driver) as running:
+                self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
+                generation = running.broker._browser_generation
+                driver.crash()
+                asyncio.run_coroutine_threadsafe(
+                    driver.emit_page_closed("tab-1"), running.loop
+                ).result(2)
+                self.wait_until(
+                    lambda: (
+                        running.broker._browser_generation > generation
+                        and self.status(root) == "running"
+                    )
+                )
+                tabs = self.tabs(root)
+
+        self.assertEqual(
+            [("tab-1", FIRST_FINAL, False)],
+            [(tab["tab_id"], tab["url"], tab.get("loaded", True)) for tab in tabs],
+        )
+
     def test_last_urls_never_reach_the_journal(self) -> None:
         driver = _FailingDriver()
         private = "https://private.example/account?token=secret"

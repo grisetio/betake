@@ -406,19 +406,27 @@ class BrokerJournalContractTests(unittest.TestCase):
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "external-close-history",
-                    "admin.logs.list",
-                    {"full": True},
-                )["result"]["records"]
+                deadline = time.monotonic() + 5
+                while True:
+                    history = self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        f"external-close-history-{time.monotonic_ns()}",
+                        "admin.logs.list",
+                        {"full": True},
+                    )["result"]["records"]
+                    event_types = {
+                        record["event_type"]
+                        for record in history
+                        if record["sequence"] > baseline_sequence
+                    }
+                    if (
+                        "ownership.tab_closed" in event_types
+                        or time.monotonic() > deadline
+                    ):
+                        break
+                    time.sleep(0.01)
 
-        event_types = {
-            record["event_type"]
-            for record in history
-            if record["sequence"] > baseline_sequence
-        }
         self.assertIn("ownership.unowned_tab_closed", event_types)
         self.assertIn("ownership.tab_closed", event_types)
         self.assertIn("ownership.tab_opened", event_types)

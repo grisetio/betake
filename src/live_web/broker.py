@@ -454,6 +454,7 @@ class Broker:
             on_tab_opened=self._record_lazy_tab_opened,
             before_ownership_assignment=before_tab_ownership_assignment,
             restore_navigation=self._restore_tab_navigation,
+            confirm_page_close=self._page_close_is_confirmed,
         )
         self._action_changes = ActionChangeReporter(
             driver, self._observations, self._tabs
@@ -546,6 +547,18 @@ class Broker:
         self._record_tab_close_transitions(None, closed)
         if closed.replacement_error is not None:
             self._page_close_failures.append(closed.replacement_error)
+
+    async def _page_close_is_confirmed(self) -> bool:
+        if self._browser_state is not BrowserState.RUNNING:
+            return self._browser_state in {
+                BrowserState.STARTING,
+                BrowserState.RECOVERING,
+            }
+        generation = self._browser_generation
+        if await self._browser_is_healthy():
+            return True
+        self._mark_browser_unhealthy(None, BROWSER_CRASHED, generation)
+        return False
 
     async def _discard_tabs_for_restart(self) -> None:
         await self._tabs.suspend()

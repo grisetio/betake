@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 
 from benchmark.report import markdown_table, render_summary
-from benchmark.runner import pi_command
+from benchmark.cli import write_generated_skill
+from benchmark.runner import pi_command, skill_revision
+from live_web.skill import render_skill
 
 
 def result(task: str, success: bool, calls: int, seconds: float) -> dict[str, object]:
@@ -72,3 +75,20 @@ class PiCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkillRevisionTests(unittest.TestCase):
+    def test_a_skill_outside_git_records_the_generating_revision(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            revision = skill_revision(Path(directory))
+
+        self.assertTrue(revision.startswith("generated at live-web "))
+
+    def test_the_default_skill_is_the_generated_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            skill_dir = write_generated_skill(Path(directory))
+
+            self.assertEqual("live-web", skill_dir.name)
+            self.assertEqual(
+                render_skill(), (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+            )

@@ -46,9 +46,6 @@ def isolated_variables(
         "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
         "LIVE_WEB_SOCKET_PATH": str(root / "broker.sock"),
         "LIVE_WEB_CREDENTIAL_PATH": str(secrets / "admin.credential"),
-        "LIVE_WEB_ADMIN_CREDENTIAL_PATH": str(secrets / "admin.credential"),
-        "LIVE_WEB_PARENT_CREDENTIAL_PATH": str(secrets / "parent.credential"),
-        "LIVE_WEB_PARENT_WORKSPACE_ID_PATH": str(secrets / "parent-workspace-id"),
         BROWSER_DIR_ENV: str(browser_dir),
     }
     if addon_path:

@@ -24,9 +24,6 @@ PATH_VARIABLES = (
     "LIVE_WEB_RUNTIME_DIR",
     "LIVE_WEB_SOCKET_PATH",
     "LIVE_WEB_CREDENTIAL_PATH",
-    "LIVE_WEB_ADMIN_CREDENTIAL_PATH",
-    "LIVE_WEB_PARENT_CREDENTIAL_PATH",
-    "LIVE_WEB_PARENT_WORKSPACE_ID_PATH",
 )
 
 
@@ -89,18 +86,6 @@ class VariableTests(unittest.TestCase):
         self.assertEqual(Path("/a"), paths[f"{ADDON_PATH_ENV}[0]"])
         self.assertEqual(Path("/c"), paths[f"{ADDON_PATH_ENV}[1]"])
 
-    def test_admin_credential_is_shared_with_the_broker_credential(self) -> None:
-        variables = isolated_variables(Path("/tmp/x"), Path("/b"), None)
-
-        self.assertEqual(
-            variables["LIVE_WEB_CREDENTIAL_PATH"],
-            variables["LIVE_WEB_ADMIN_CREDENTIAL_PATH"],
-        )
-        self.assertEqual(
-            Path(variables["LIVE_WEB_ADMIN_CREDENTIAL_PATH"]).parent,
-            Path(variables["LIVE_WEB_PARENT_CREDENTIAL_PATH"]).parent,
-        )
-
 
 class ProcessEnvironmentTests(unittest.TestCase):
     inherited = {
@@ -116,12 +101,13 @@ class ProcessEnvironmentTests(unittest.TestCase):
             self.inherited, variables, Path("/venv/bin"), broker=broker
         )
 
-    def test_agent_never_sees_inherited_or_unprefixed_credentials(self) -> None:
+    def test_agent_receives_no_credential_of_any_kind(self) -> None:
         environment = self.environment(broker=False)
 
         self.assertEqual("/tmp/lwb-x/broker.sock", environment["LIVE_WEB_SOCKET_PATH"])
-        self.assertNotIn("LIVE_WEB_CREDENTIAL_PATH", environment)
-        self.assertIn("LIVE_WEB_ADMIN_CREDENTIAL_PATH", environment)
+        self.assertEqual(
+            [], [name for name in environment if "CREDENTIAL" in name]
+        )
 
     def test_broker_receives_the_installation_credential(self) -> None:
         environment = self.environment(broker=True)

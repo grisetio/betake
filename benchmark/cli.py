@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from benchmark.runner import (
 )
 from benchmark.server import FixtureServer
 from benchmark.tasks import select_tasks
+from live_web.skill import SKILL_NAME, render_skill
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_RESULTS_DIR = REPOSITORY_ROOT / ".work" / "benchmark" / "results"
@@ -32,7 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run benchmark tasks through Pi")
     run.add_argument("--model", required=True, help="Pi model pattern")
-    run.add_argument("--skill", required=True, type=Path, help="skill directory")
+    run.add_argument(
+        "--skill", type=Path, help="skill directory; defaults to the generated skill"
+    )
     run.add_argument(
         "--public", action="store_true", help="include tasks that use public sites"
     )
@@ -45,7 +49,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
-    skill_dir = arguments.skill.resolve()
+    with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
+        skill_dir = (
+            write_generated_skill(Path(generated))
+            if arguments.skill is None
+            else arguments.skill.resolve()
+        )
+        return run(arguments, skill_dir)
+
+
+def write_generated_skill(directory: Path) -> Path:
+    skill_dir = directory / SKILL_NAME
+    skill_dir.mkdir()
+    (skill_dir / "SKILL.md").write_text(render_skill(), encoding="utf-8")
+    return skill_dir
+
+
+def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
     if not (skill_dir / "SKILL.md").is_file():
         print(f"no SKILL.md in {skill_dir}", file=sys.stderr)
         return 2

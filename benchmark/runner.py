@@ -61,13 +61,21 @@ def pi_command(
 
 
 def skill_revision(skill_dir: Path) -> str:
+    own = _git_head(skill_dir)
+    if own is not None:
+        return own
+    generator = _git_head(Path(__file__).resolve().parent)
+    return "unknown" if generator is None else f"generated at live-web {generator}"
+
+
+def _git_head(directory: Path) -> str | None:
     completed = subprocess.run(
-        ["git", "-C", str(skill_dir), "rev-parse", "HEAD"],
+        ["git", "-C", str(directory), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=False,
     )
-    return completed.stdout.strip() if completed.returncode == 0 else "unknown"
+    return completed.stdout.strip() if completed.returncode == 0 else None
 
 
 def run_pi(

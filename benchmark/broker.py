@@ -104,6 +104,16 @@ class IsolatedBroker:
         finally:
             log.close()
         self._wait_until_listening()
+        browser = subprocess.run(
+            [str(self._executable_dir / "live-web"), "admin", "browser", "start"],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=SETUP_TIMEOUT_SECONDS,
+            check=False,
+        )
+        if browser.returncode != 0:
+            raise BrokerStartError(f"browser start exited {browser.returncode}")
 
     def _wait_until_listening(self) -> None:
         assert self._process is not None

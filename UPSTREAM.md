@@ -45,3 +45,13 @@ with its license, source repository, pinned version, and local changes.
   - The upstream rule-list URL is replaced with a loopback URL.
   - A probe script is prepended to `service.js` to report background starts,
     the rejected onboarding tab, and tab and window counts.
+
+## mozilla/readability main-content extraction
+
+- Source repository: https://github.com/mozilla/readability
+- License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel
+- Pinned version: `@mozilla/readability` 0.6.0, commit `4d5dd0bbe0bfbc44e219dc86865131e79639e30b`
+- Copied unchanged: `Readability.js` as `src/live_web/readability.js`, SHA-256
+  `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
+  comments stay so the file remains byte-identical to the pinned source.
+- The browser driver evaluates it inside the rendered page; no local changes.

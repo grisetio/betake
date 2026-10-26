@@ -3,7 +3,10 @@ name = "live-web"
 version = "0.1.0"
 description = "Local browser broker and command-line client"
 readme = "README.md"
-license-files = ["licenses/camoufox-cli-MIT.txt"]
+license-files = [
+    "licenses/camoufox-cli-MIT.txt",
+    "licenses/readability-Apache-2.0.txt",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "publicsuffixlist==1.1.2.20261023",

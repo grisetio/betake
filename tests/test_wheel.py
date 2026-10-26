@@ -18,6 +18,7 @@ from tests.runtime_artifact_test_support import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WHEEL_PATH = os.environ.get("LIVE_WEB_WHEEL")
+UPSTREAM_LICENSES = ("camoufox-cli-MIT.txt", "readability-Apache-2.0.txt")
 
 
 class WheelArtifact:
@@ -107,15 +108,17 @@ class WheelContractTests(unittest.TestCase):
             dict(entry_points["console_scripts"]),
         )
 
-    def test_wheel_carries_the_adapted_upstream_license(self) -> None:
-        license_name = self.wheel.member_ending_with(
-            ".dist-info/licenses/licenses/camoufox-cli-MIT.txt"
-        )
+    def test_wheel_carries_the_upstream_licenses(self) -> None:
+        for name in UPSTREAM_LICENSES:
+            with self.subTest(license=name):
+                license_name = self.wheel.member_ending_with(
+                    f".dist-info/licenses/licenses/{name}"
+                )
 
-        self.assertEqual(
-            (PROJECT_ROOT / "licenses/camoufox-cli-MIT.txt").read_bytes(),
-            self.wheel.read(license_name),
-        )
+                self.assertEqual(
+                    (PROJECT_ROOT / "licenses" / name).read_bytes(),
+                    self.wheel.read(license_name),
+                )
 
     def test_wheel_records_the_tested_camoufox_set(self) -> None:
         self.assertEqual(
@@ -141,7 +144,8 @@ class WheelContractTests(unittest.TestCase):
     ) -> None:
         package_files = {
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
-            for source in (PROJECT_ROOT / "src/live_web").rglob("*.py")
+            for source in (PROJECT_ROOT / "src/live_web").rglob("*")
+            if source.suffix in {".py", ".js"}
         }
         expected_files = set(package_files)
         expected_files.update(
@@ -150,7 +154,10 @@ class WheelContractTests(unittest.TestCase):
                 f"{self.wheel.dist_info}/RECORD",
                 f"{self.wheel.dist_info}/WHEEL",
                 f"{self.wheel.dist_info}/entry_points.txt",
-                f"{self.wheel.dist_info}/licenses/licenses/camoufox-cli-MIT.txt",
+                *(
+                    f"{self.wheel.dist_info}/licenses/licenses/{name}"
+                    for name in UPSTREAM_LICENSES
+                ),
             }
         )
 

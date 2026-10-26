@@ -15,12 +15,19 @@ from uuid import UUID
 from .authority import _is_workspace_identifier
 from .diagnostics import DiagnosticStage, SanitizedCause
 from .driver import BrowserMode, LaunchConfiguration
-from .page_classifier import FLAG_NAMES, MAX_SITE_LENGTH, RULE_NAMES, PageClass
+from .page_classifier import (
+    FLAG_NAMES,
+    MAX_SITE_LENGTH,
+    RULE_NAMES,
+    ChallengeOutcome,
+    PageClass,
+)
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import REGISTRY, command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 6
+SCHEMA_VERSION: Final[int] = 7
+PACING_SCHEMA_VERSION: Final[int] = 6
 DETECTION_SCHEMA_VERSION: Final[int] = 5
 PRE_DETECTION_SCHEMA_VERSION: Final[int] = 4
 UNKNOWN_LAUNCH_CONFIG: Final[str] = "unknown"
@@ -666,6 +673,7 @@ class PageLoadEvent:
     http_status: int | None = None
     flags: tuple[str, ...] = ()
     launch_config: str = UNKNOWN_LAUNCH_CONFIG
+    challenge_outcome: ChallengeOutcome | None = None
 
     def __post_init__(self) -> None:
         if type(self.context) is not EventContext:
@@ -706,6 +714,13 @@ class PageLoadEvent:
             and _LAUNCH_ID.fullmatch(self.launch_config)
         ):
             raise JournalValidationError("launch configuration ID is malformed")
+        if self.challenge_outcome is not None and (
+            type(self.challenge_outcome) is not ChallengeOutcome
+            or self.page_class is not PageClass.CHALLENGE
+        ):
+            raise JournalValidationError(
+                "only challenge page loads carry a challenge outcome"
+            )
 
     @property
     def event_type(self) -> str:
@@ -771,6 +786,9 @@ _DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("addons", "TEXT"),
     ("identity_digest", "TEXT"),
 )
+_CHALLENGE_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
+    ("challenge_outcome", "TEXT"),
+)
 _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "sequence",
     "timestamp_us",
@@ -794,8 +812,12 @@ _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "record_bytes",
     "artifact_id",
     *(name for name, _ in _DETECTION_COLUMNS),
+    *(name for name, _ in _CHALLENGE_COLUMNS),
 )
-_PRE_DETECTION_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[
+_PRE_CHALLENGE_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[
+    : -len(_CHALLENGE_COLUMNS)
+]
+_PRE_DETECTION_COLUMNS: Final[tuple[str, ...]] = _PRE_CHALLENGE_COLUMNS[
     : -len(_DETECTION_COLUMNS)
 ]
 _DETECTION_TABLES: Final[tuple[str, ...]] = (
@@ -854,6 +876,7 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "event_count",
     "artifact_id",
     *(name for name, _ in _DETECTION_COLUMNS),
+    *(name for name, _ in _CHALLENGE_COLUMNS),
 )
 
 
@@ -1055,6 +1078,11 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             "http_status": event.http_status,
             "page_flags": ",".join(event.flags) or None,
             "launch_config": event.launch_config,
+            "challenge_outcome": (
+                None
+                if event.challenge_outcome is None
+                else event.challenge_outcome.value
+            ),
         },
         payload=lambda event: (
             event.site,
@@ -1064,6 +1092,7 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             "" if event.http_status is None else str(event.http_status),
             ",".join(event.flags),
             event.launch_config,
+            "" if event.challenge_outcome is None else event.challenge_outcome.value,
         ),
         decode=lambda context, row, discriminator: PageLoadEvent(
             context=context,
@@ -1074,6 +1103,11 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
             http_status=row["http_status"],
             flags=tuple(row["page_flags"].split(",")) if row["page_flags"] else (),
             launch_config=row["launch_config"],
+            challenge_outcome=(
+                None
+                if row["challenge_outcome"] is None
+                else ChallengeOutcome(row["challenge_outcome"])
+            ),
         ),
         operation=lambda event: None,
         outcome=lambda event: None,
@@ -1656,6 +1690,10 @@ class SQLiteJournal:
 
     @staticmethod
     def _create_schema(connection: sqlite3.Connection) -> None:
+        added_columns = ", ".join(
+            f"{name} {kind}"
+            for name, kind in (*_DETECTION_COLUMNS, *_CHALLENGE_COLUMNS)
+        )
         connection.executescript(
             f"""
             BEGIN IMMEDIATE;
@@ -1687,7 +1725,7 @@ class SQLiteJournal:
                 event_count INTEGER,
                 record_bytes INTEGER NOT NULL,
                 artifact_id TEXT,
-                {", ".join(f"{name} {kind}" for name, kind in _DETECTION_COLUMNS)}
+                {added_columns}
             );
             CREATE INDEX journal_events_scope_sequence
                 ON journal_events(workspace_id, sequence DESC);
@@ -1736,6 +1774,31 @@ class SQLiteJournal:
                 connection.execute(statement)
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (PACING_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_challenge_schema(connection: sqlite3.Connection) -> None:
+        columns = tuple(
+            row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
+        )
+        if columns != _PRE_CHALLENGE_COLUMNS:
+            raise JournalError("journal schema columns are missing or malformed")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for name, kind in _CHALLENGE_COLUMNS:
+                connection.execute(
+                    f"ALTER TABLE journal_events ADD COLUMN {name} {kind}"
+                )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -1762,6 +1825,9 @@ class SQLiteJournal:
             row = (DETECTION_SCHEMA_VERSION,)
         if row is not None and row[0] == DETECTION_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_pacing_schema(connection)
+            row = (PACING_SCHEMA_VERSION,)
+        if row is not None and row[0] == PACING_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_challenge_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")

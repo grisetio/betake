@@ -26,7 +26,7 @@ from live_web.journal import (
     project_record,
     project_report,
 )
-from live_web.page_classifier import PageClass
+from live_web.page_classifier import ChallengeOutcome, PageClass
 from live_web.site_pacing import SiteBreaker
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -65,6 +65,19 @@ def load(
     )
 
 
+def challenge_load(outcome: ChallengeOutcome) -> PageLoadEvent:
+    return PageLoadEvent(
+        CONTEXT,
+        "example.com",
+        PageClass.CHALLENGE,
+        "cloudflare",
+        "cloudflare_challenge_title",
+        403,
+        launch_config=HEADED.config_id,
+        challenge_outcome=outcome,
+    )
+
+
 class Clock:
     def __init__(self, now: datetime) -> None:
         self.now = now
@@ -86,6 +99,7 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
     connection.execute("DROP TRIGGER journal_events_immutable")
     for column in (
+        "challenge_outcome",
         "site",
         "page_class",
         "vendor",
@@ -121,10 +135,37 @@ def write_version_five_journal(directory: Path, clock: Clock) -> CommittedEvent:
     old = journal.append(load("example.com", PageClass.CHALLENGE, status=403))
     journal.close()
     connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TRIGGER journal_events_immutable")
+    connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
+    connection.execute(
+        "CREATE TRIGGER journal_events_immutable "
+        "BEFORE UPDATE ON journal_events "
+        "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+    )
     connection.execute("DROP TABLE site_breaker")
     connection.execute("DROP TABLE pacing_wait_daily")
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 5 WHERE singleton = 1"
+    )
+    connection.commit()
+    connection.close()
+    return old
+
+
+def write_version_six_journal(directory: Path, clock: Clock) -> CommittedEvent:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    old = journal.append(load("example.com", PageClass.CHALLENGE, status=403))
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TRIGGER journal_events_immutable")
+    connection.execute("ALTER TABLE journal_events DROP COLUMN challenge_outcome")
+    connection.execute(
+        "CREATE TRIGGER journal_events_immutable "
+        "BEFORE UPDATE ON journal_events "
+        "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+    )
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = 6 WHERE singleton = 1"
     )
     connection.commit()
     connection.close()
@@ -378,6 +419,69 @@ class PageLoadJournalTests(unittest.TestCase):
             .fetchone()[0]
         )
         self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_version_six_journal_is_migrated_in_place(self) -> None:
+        old = write_version_six_journal(self.directory, self.clock)
+        database = self.directory / "operational-journal.sqlite3"
+
+        migrated = SQLiteJournal.open(self.directory, clock=self.clock)
+        self.addCleanup(migrated.close)
+        migrated.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
+        migrated.append(challenge_load(ChallengeOutcome.CLEARED_BY_CLICK))
+        retained = tuple(
+            reversed(migrated.query(QueryScope.administrator(), JournalQuery()).records)
+        )
+        self.assertEqual(old, retained[0])
+        self.assertIsNone(retained[0].event.challenge_outcome)
+        self.assertEqual(
+            ChallengeOutcome.CLEARED_BY_CLICK, retained[1].event.challenge_outcome
+        )
+        self.assertEqual(
+            {"example.com": SiteBreaker(1, 1_800_000_600)}, migrated.breaker_states()
+        )
+        migrated.close()
+        version = (
+            sqlite3.connect(database)
+            .execute("SELECT schema_version FROM journal_metadata")
+            .fetchone()[0]
+        )
+        self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_each_challenge_outcome_round_trips(self) -> None:
+        journal = self.open()
+        events = [challenge_load(outcome) for outcome in ChallengeOutcome]
+        for event in events:
+            journal.append(event)
+
+        records = tuple(
+            reversed(journal.query(QueryScope.administrator(), JournalQuery()).records)
+        )
+
+        self.assertEqual(events, [record.event for record in records])
+        self.assertEqual(
+            [outcome.value for outcome in ChallengeOutcome],
+            [project_record(record)["challenge_outcome"] for record in records],
+        )
+
+    def test_only_challenge_page_loads_carry_an_outcome(self) -> None:
+        with self.assertRaises(JournalValidationError):
+            PageLoadEvent(
+                CONTEXT,
+                "example.com",
+                PageClass.BLOCKED,
+                "cloudflare",
+                "cloudflare_blocked_text",
+                challenge_outcome=ChallengeOutcome.UNRESOLVED,
+            )
+        with self.assertRaises(JournalValidationError):
+            PageLoadEvent(
+                CONTEXT,
+                "example.com",
+                PageClass.CHALLENGE,
+                "cloudflare",
+                "cloudflare_challenge_title",
+                challenge_outcome="unresolved",  # type: ignore[arg-type]
+            )
 
     def test_breaker_state_survives_reopening_the_journal(self) -> None:
         journal = self.open()

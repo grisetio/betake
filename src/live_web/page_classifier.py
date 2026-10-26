@@ -44,6 +44,12 @@ class ChallengeKind(StrEnum):
     PUZZLE = "puzzle"
 
 
+class ChallengeOutcome(StrEnum):
+    CLEARED_AUTOMATICALLY = "cleared_automatically"
+    CLEARED_BY_CLICK = "cleared_by_click"
+    UNRESOLVED = "unresolved"
+
+
 class Zone(StrEnum):
     TITLE = "title"
     URL = "url"

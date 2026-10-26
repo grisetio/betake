@@ -232,7 +232,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.stop_browser(admin_path)
 
-    def test_workspace_isolation_input_serialization_and_takeover_workflow(
+    def test_workspace_isolation_concurrent_input_and_takeover_workflow(
         self,
     ) -> None:
         admin_path = seed_credential_file(
@@ -290,7 +290,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 )
                 self.assertEqual({}, first_action.result(10))
                 self.assertEqual({}, second_action.result(10))
-            self.assertEqual(
+            self.assertCountEqual(
                 ["first:start", "first:end", "second:start", "second:end"],
                 self.pages.input_events(),
             )

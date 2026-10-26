@@ -26,6 +26,12 @@ The agent states what it wants and live-web decides how. Work with one right ans
 
 Most agent browsing is search then read, so both are single calls, and reads can run in parallel within one call. Actions report what they changed, so an agent does not re-observe the page after each step. Interactive commands remain for work that needs them. Interface changes are judged by measured tool calls, tokens, and task success on a benchmark of real tasks.
 
+## Sessions
+
+Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.
+
+A session sees and acts only on its own tabs, and another session's tabs and refs are unknown to it. Sessions run concurrently and wait on each other only where the browser cannot run two operations at once. A session holds at most 8 tabs. After 30 idle minutes its tabs close and release their memory, and its next command continues it.
+
 ## Site pacing and challenges
 
 Agents gain speed from parallel work across sites, never from pushing one site harder. Each site and each logged-in account has fixed limits, stricter for accounts, because the detection threshold is invisible and finding it live means crossing it from the user's own address. Any challenge or block pauses automated traffic to that site for a growing cooldown, and the agent is told when the site is available again. Limits loosen only when the detection report shows a site stays clean.
@@ -38,13 +44,13 @@ Challenge and block rates are measured per site from real use, because no lab ta
 
 ## Browser failure and recovery
 
-Recovery discards every workspace's tabs and refs, so it needs proof that the browser is gone. A failed request is attributed to the page, the target, the deadline, or the transport, and each has its own stable error. Only a failed liveness probe turns a suspect failure into a browser restart. Otherwise the typed error returns and the browser, tabs, and refs stay as they were.
+Recovery discards every session's open tabs and refs, so it needs proof that the browser is gone. A failed request is attributed to the page, the target, the deadline, or the transport, and each has its own stable error. Only a failed liveness probe turns a suspect failure into a browser restart. Otherwise the typed error returns and the browser, tabs, and refs stay as they were.
 
 The broker owns restarts. A browser that is not healthy is never reported as running, requests fail fast with retry guidance instead of queueing behind a restart, and repeated failures back off without ever giving up. A crash loop costs a bounded restart rate rather than a permanently dead browser that only an operator can revive, and agents never need an administrator command to continue. An operator stop is an instruction that supervision must not undo.
 
 A frozen browser can still own its profile, so live-web releases a profile only after the browser's process tree is confirmed gone, escalating from a graceful close to termination when it hangs. A restart that cannot confirm the exit counts as failed and never launches a second browser on the same profile.
 
-A restart discards every tab and ref, and an idle workspace would otherwise read a blank page without knowing why. The first response each workspace receives after a restart therefore says once that its earlier refs and tabs are gone, and repeated restarts before that response collapse into one notice. The notice names tabs by ID only and never carries page data.
+A browser restart or idle reclamation closes a session's tabs but keeps its place: each tab reopens at its last URL with the same ID when the session next uses it. Last URLs live only in broker memory, so a broker restart starts sessions fresh. Refs do not survive, so the first response a session receives afterwards says once that its earlier refs are gone, and repeated restarts before that response collapse into one notice. The notice names tabs by ID only and never carries page data.
 
 The broker is the browser's owner, so a broker shutdown ends the browser with the same confirmed exit, within the same bounds. A broker that died without cleaning up can still leave a browser holding the profile. The next broker terminates such a leftover only when it is provably this installation's browser on this profile, orphaned, and the broker holds the profile lock. Anything less certain fails the start as a profile in use and leaves the process alone, because a wrong signal costs more than a delayed start and supervision retries anyway.
 

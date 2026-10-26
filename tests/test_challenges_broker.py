@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
 from live_web.journal import (
@@ -33,7 +33,7 @@ from tests.broker_test_support import (
 )
 
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
-CREDENTIAL = "a1" * 32
+SESSION = "challenge-session"
 SITE = "https://shield.example"
 CLOUDFLARE_WIDGET = "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x"
 HCAPTCHA_FRAME = "https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html"
@@ -110,13 +110,6 @@ class ChallengeBrokerTests(unittest.TestCase):
     def broker(self, driver: ChallengeDriver) -> Broker:
         return Broker(
             self.root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="workspace-1",
-                    workspace_id="workspace-1",
-                    credential=CREDENTIAL,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -135,7 +128,7 @@ class ChallengeBrokerTests(unittest.TestCase):
     ) -> dict[str, object]:
         with open_command_request(
             self.root / "broker.sock",
-            CREDENTIAL,
+            session=SESSION,
             request_id=f"request-{next(self.request_ids)}",
             operation=operation,
             arguments={} if arguments is None else arguments,

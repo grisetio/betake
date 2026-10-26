@@ -27,6 +27,7 @@ from live_web.camoufox_driver import (
     CamoufoxLaunch,
 )
 from live_web.driver import (
+    BrowserMode,
     DriverPageOpened,
     HistoryDirection,
     LoadState,
@@ -353,6 +354,44 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             ),
             transport=transport,
         )
+
+    def test_launch_configuration_lists_enabled_addons_in_order_and_headless_mode(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            addon_paths = []
+            for name, manifest in (
+                (
+                    "ubo",
+                    {
+                        "version": "1.75.0",
+                        "browser_specific_settings": {"gecko": {"id": "ubo@test"}},
+                    },
+                ),
+                (
+                    "com",
+                    {"version": "1.1.5", "applications": {"gecko": {"id": "com@test"}}},
+                ),
+            ):
+                addon = root / name
+                addon.mkdir()
+                (addon / "manifest.json").write_text(json.dumps(manifest), "utf-8")
+                addon_paths.append(addon)
+            seed_identity(root)
+            config = dataclasses.replace(
+                self.config(root), addon_paths=tuple(addon_paths)
+            )
+
+            enabled = CamoufoxDriver(config).launch_configuration()
+            disabled = CamoufoxDriver(
+                dataclasses.replace(config, disable_addons=True)
+            ).launch_configuration()
+
+        assert enabled is not None and disabled is not None
+        self.assertEqual(("ubo@test@1.75.0", "com@test@1.1.5"), enabled.addons)
+        self.assertIs(BrowserMode.HEADLESS, enabled.browser_mode)
+        self.assertEqual((), disabled.addons)
 
     async def test_official_transport_uses_the_persistent_headless_safety_options(
         self,

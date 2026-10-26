@@ -1821,14 +1821,18 @@ async def _collect_observation_entries(
     return grouped, ordered
 
 
-def _enabled_addons(config: CamoufoxDriverConfig) -> tuple[str, ...]:
-    if config.disable_addons or config.addon_path is None:
-        return ()
-    manifest = json.loads((config.addon_path / "manifest.json").read_text("utf-8"))
+def _addon_identifier(addon_path: Path) -> str:
+    manifest = json.loads((addon_path / "manifest.json").read_text("utf-8"))
     settings = manifest.get("browser_specific_settings") or manifest.get(
         "applications", {}
     )
-    return (f"{settings['gecko']['id']}@{manifest['version']}",)
+    return f"{settings['gecko']['id']}@{manifest['version']}"
+
+
+def _enabled_addons(config: CamoufoxDriverConfig) -> tuple[str, ...]:
+    if config.disable_addons:
+        return ()
+    return tuple(_addon_identifier(addon_path) for addon_path in config.addon_paths)
 
 
 class CamoufoxDriver:

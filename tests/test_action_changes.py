@@ -1,0 +1,434 @@
+from __future__ import annotations
+
+import unittest
+from dataclasses import replace
+
+from live_web.action_changes import ActionChangeReporter, diff_elements
+from live_web.driver import DriverDialog, DriverTab, ObservationLookupKind
+from live_web.observation import (
+    DescribedElement,
+    ElementDescriptor,
+    InMemoryObservationAdapter,
+    ObservationAdapterFailure,
+    ObservationDocument,
+    ObservationEngine,
+    ObservationEngineError,
+    ObservationFrame,
+    ObservationNode,
+    ObservationPage,
+    describe_page,
+)
+from live_web.registry import CHANGE_REPORT_LIMITS
+
+WORKSPACE = "workspace-1"
+TAB = "tab-1"
+
+
+def button(name: str, target: object | None = None) -> ObservationNode:
+    return ObservationNode("button", name, target=target or object(), interactive=True)
+
+
+def page(*parts: ObservationNode | ObservationFrame, url: str = "https://a.test/"):
+    return ObservationPage(
+        url, ObservationDocument((ObservationNode("document", children=parts),))
+    )
+
+
+def described(role: str, name: str | None) -> DescribedElement:
+    return DescribedElement(
+        ElementDescriptor(role, name, (), True), object(), reportable=True
+    )
+
+
+class ScriptedDriver:
+    def __init__(self) -> None:
+        self.dialogs: list[DriverDialog] = []
+        self.url = "https://a.test/"
+        self.title = "Title"
+        self.settle_calls: list[tuple[str, int, int]] = []
+        self.on_settle: list[object] = []
+
+    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
+        taken, self.dialogs = tuple(self.dialogs), []
+        return taken
+
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
+        self.settle_calls.append((tab_id, quiet_ms, timeout_ms))
+
+    async def get_url(self, tab_id: str) -> str:
+        return self.url
+
+    async def get_title(self, tab_id: str) -> str:
+        return self.title
+
+
+class ScriptedTabs:
+    def __init__(self) -> None:
+        self.tabs = [DriverTab(TAB, "https://a.test/", "A")]
+
+    async def list_workspace(
+        self, workspace_id: str
+    ) -> tuple[tuple[DriverTab, bool], ...]:
+        return tuple((tab, index == 0) for index, tab in enumerate(self.tabs))
+
+
+class Fixture:
+    def __init__(self, initial: ObservationPage) -> None:
+        self.adapter = InMemoryObservationAdapter(initial, tab_id=TAB)
+        self.engine = ObservationEngine(self.adapter)
+        self.driver = ScriptedDriver()
+        self.tabs = ScriptedTabs()
+        self.reporter = ActionChangeReporter(
+            self.driver,  # type: ignore[arg-type]
+            self.engine,
+            self.tabs,  # type: ignore[arg-type]
+        )
+
+    async def act(self, after: ObservationPage | None = None) -> dict[str, object]:
+        baseline = await self.reporter.begin(WORKSPACE, TAB)
+        if after is not None:
+            self.adapter.set_page(TAB, after)
+        return await self.reporter.finish(baseline)
+
+
+class DiffTests(unittest.TestCase):
+    def test_appeared_and_disappeared_are_matched_by_role_and_name(self) -> None:
+        before = [described("button", "Save"), described("link", "Next")]
+        after = [described("button", "Save"), described("button", "Undo")]
+
+        diff = diff_elements(before, after)
+
+        self.assertEqual(
+            [("button", "Undo")],
+            [(e.descriptor.role, e.descriptor.name) for e in diff.appeared],
+        )
+        self.assertEqual(
+            [("link", "Next")],
+            [(e.descriptor.role, e.descriptor.name) for e in diff.disappeared],
+        )
+
+    def test_repeated_elements_report_only_the_extra_occurrences(self) -> None:
+        before = [described("button", "Add")]
+        after = [described("button", "Add"), described("button", "Add")]
+
+        diff = diff_elements(before, after)
+
+        self.assertEqual(1, len(diff.appeared))
+        self.assertIs(after[1], diff.appeared[0])
+        self.assertEqual((), diff.disappeared)
+
+    def test_unreportable_elements_never_appear_in_a_diff(self) -> None:
+        quiet = replace(described("heading", "Title"), reportable=False)
+
+        diff = diff_elements([], [quiet])
+
+        self.assertEqual((), diff.appeared)
+
+
+class DescribePageTests(unittest.TestCase):
+    def test_identical_siblings_are_not_unique_and_paths_follow_named_ancestors(
+        self,
+    ) -> None:
+        elements = describe_page(
+            page(
+                ObservationNode(
+                    "region",
+                    "Cart",
+                    target=object(),
+                    children=(button("Remove"), button("Remove")),
+                ),
+                button("Checkout"),
+            )
+        )
+
+        by_name = {
+            (e.descriptor.name, e.descriptor.unique): e.descriptor.path
+            for e in elements
+            if e.reportable
+        }
+        self.assertEqual(
+            {
+                ("Remove", False): (("region", "Cart"),),
+                ("Checkout", True): (),
+            },
+            by_name,
+        )
+
+    def test_frames_are_part_of_the_path(self) -> None:
+        elements = describe_page(
+            page(
+                button("Top"),
+                ObservationFrame(
+                    ObservationDocument((button("Top"),)), target=object()
+                ),
+            )
+        )
+
+        self.assertEqual(
+            [(), (("iframe", "0"),)],
+            [e.descriptor.path for e in elements if e.reportable],
+        )
+        self.assertTrue(all(e.descriptor.unique for e in elements))
+
+    def test_scoped_pages_never_claim_uniqueness(self) -> None:
+        elements = describe_page(page(button("Only")), whole=False)
+
+        self.assertFalse(any(e.descriptor.unique for e in elements))
+
+
+class ReporterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_unchanged_page_reports_nothing_changed(self) -> None:
+        fixture = Fixture(page(button("Save")))
+
+        self.assertEqual({"changed": False}, await fixture.act())
+        self.assertEqual(1, len(fixture.driver.settle_calls))
+        self.assertEqual(
+            (CHANGE_REPORT_LIMITS.quiet_ms,), fixture.driver.settle_calls[0][1:2]
+        )
+
+    async def test_new_controls_arrive_with_refs_that_resolve(self) -> None:
+        fresh = object()
+        fixture = Fixture(page(button("Open")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+
+        report = await fixture.act(page(button("Open"), button("Confirm", fresh)))
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e2", "role": "button", "name": "Confirm"}],
+            },
+            report,
+        )
+        self.assertIs(fresh, fixture.engine.resolve(WORKSPACE, TAB, "@e2"))
+        self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+
+    async def test_removed_controls_report_their_old_refs_and_expire_them(self) -> None:
+        fixture = Fixture(page(button("Next"), button("Save")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        kept = fixture.adapter.page.document.parts[0].children[1]
+
+        report = await fixture.act(page(kept))
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "disappeared": [{"ref": "@e1", "role": "button", "name": "Next"}],
+            },
+            report,
+        )
+        with self.assertRaises(ObservationEngineError) as caught:
+            fixture.engine.resolve(WORKSPACE, TAB, "@e1")
+        self.assertEqual("stale_ref", caught.exception.code.value)
+        self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e2"))
+
+    async def test_a_duplicate_name_that_remains_does_not_claim_a_removed_ref(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Add"), button("Add")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        first = fixture.adapter.page.document.parts[0].children[0]
+
+        report = await fixture.act(page(first))
+
+        self.assertEqual(
+            {"changed": True, "disappeared": [{"role": "button", "name": "Add"}]},
+            report,
+        )
+        self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+
+    async def test_listings_are_bounded_and_say_how_many_more(self) -> None:
+        limit = CHANGE_REPORT_LIMITS.max_elements
+        extra = [button(f"Item {index}") for index in range(limit + 5)]
+        fixture = Fixture(page(button("Open")))
+
+        report = await fixture.act(page(button("Open"), *extra))
+
+        self.assertEqual(limit, len(report["appeared"]))  # type: ignore[arg-type]
+        self.assertEqual(5, report["more_appeared"])
+        self.assertEqual(limit, len(fixture.engine.active_refs(WORKSPACE, TAB)))
+
+    async def test_long_names_are_clipped(self) -> None:
+        fixture = Fixture(page(button("Open")))
+
+        report = await fixture.act(page(button("Open"), button("x" * 500)))
+
+        name = report["appeared"][0]["name"]  # type: ignore[index]
+        self.assertEqual(CHANGE_REPORT_LIMITS.max_text_chars, len(name))
+
+    async def test_a_new_document_reports_the_navigation_instead_of_a_diff(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Next")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.adapter.set_page(TAB, page(button("Other"), url="https://a.test/2"))
+        fixture.engine.invalidate_tab_id(TAB)
+        fixture.driver.url = "https://a.test/2"
+        fixture.driver.title = "Second"
+
+        report = await fixture.reporter.finish(baseline)
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "navigated": {"url": "https://a.test/2", "title": "Second"},
+            },
+            report,
+        )
+
+    async def test_dialogs_and_new_tabs_are_reported(self) -> None:
+        fixture = Fixture(page(button("Open")))
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.driver.dialogs.append(DriverDialog("confirm", "Delete it?"))
+        fixture.tabs.tabs.append(DriverTab("tab-2", "about:blank", ""))
+        fixture.driver.url = "https://popup.test/"
+        fixture.driver.title = "Popup"
+
+        report = await fixture.reporter.finish(baseline)
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "dialogs": [{"kind": "confirm", "message": "Delete it?"}],
+                "new_tabs": [
+                    {"tab_id": "tab-2", "url": "https://popup.test/", "title": "Popup"}
+                ],
+            },
+            report,
+        )
+
+    async def test_dialogs_from_before_the_action_are_discarded(self) -> None:
+        fixture = Fixture(page(button("Open")))
+        fixture.driver.dialogs.append(DriverDialog("alert", "old"))
+
+        self.assertEqual({"changed": False}, await fixture.act())
+
+    async def test_an_unobservable_page_says_so_without_failing(self) -> None:
+        fixture = Fixture(page(button("Open")))
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.adapter.capture_failure = (
+            ObservationAdapterFailure.ACCESSIBILITY_CAPTURE
+        )
+
+        report = await fixture.reporter.finish(baseline)
+
+        self.assertEqual({"changed": False, "observed": False}, report)
+
+    async def test_a_dialog_role_appearing_is_reported_without_a_ref(self) -> None:
+        fixture = Fixture(page(button("Open")))
+        modal = ObservationNode("dialog", "Confirm delete", children=(button("Yes"),))
+
+        report = await fixture.act(page(button("Open"), modal))
+
+        roles = [(row["role"], row.get("ref")) for row in report["appeared"]]  # type: ignore[attr-defined]
+        self.assertEqual([("dialog", None), ("button", "@e1")], roles)
+
+
+class ReplacementTests(unittest.IsolatedAsyncioTestCase):
+    async def published(self, *parts: ObservationNode) -> tuple[Fixture, object]:
+        fixture = Fixture(page(*parts))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        return fixture, fixture.engine.resolve(WORKSPACE, TAB, "@e1")
+
+    async def test_a_unique_rerendered_element_is_found_and_the_ref_follows_it(
+        self,
+    ) -> None:
+        fixture, old = await self.published(button("Save"), button("Cancel"))
+        new = object()
+        fixture.adapter.replace_target(old, new)
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", old, listing_limit=5
+        )
+
+        self.assertIs(new, replacement.target)
+        self.assertIs(new, fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+
+    async def test_an_element_that_was_not_unique_is_never_guessed(self) -> None:
+        fixture, old = await self.published(button("Add"), button("Add"))
+        new = object()
+        fixture.adapter.replace_target(old, new)
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", old, listing_limit=5
+        )
+
+        self.assertIsNone(replacement.target)
+
+    async def test_several_candidates_fail_with_those_candidates_listed(self) -> None:
+        fixture, old = await self.published(button("Save"))
+        fixture.adapter.set_page(
+            TAB, page(button("Save"), button("Save"), button("Other"))
+        )
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", old, listing_limit=5
+        )
+
+        self.assertIsNone(replacement.target)
+        self.assertEqual(
+            ["Save", "Save"], [item.descriptor.name for _, item in replacement.listed]
+        )
+        for ref, _ in replacement.listed:
+            self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, ref or ""))
+
+    async def test_a_same_named_element_under_a_different_parent_is_not_a_match(
+        self,
+    ) -> None:
+        def row(name: str, *children: ObservationNode) -> ObservationNode:
+            return ObservationNode("region", name, target=object(), children=children)
+
+        fixture, old = await self.published(row("Cart", button("Remove")))
+        fixture.adapter.set_page(TAB, page(row("Wishlist", button("Remove"))))
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e2", old, listing_limit=5
+        )
+
+        self.assertIsNone(replacement.target)
+
+    async def test_the_detached_target_itself_is_never_a_replacement(self) -> None:
+        fixture, old = await self.published(button("Save"))
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", old, listing_limit=5
+        )
+
+        self.assertIsNone(replacement.target)
+        self.assertEqual((), replacement.listed)
+
+    async def test_nothing_remaining_lists_the_controls_in_the_affected_area(
+        self,
+    ) -> None:
+        fixture, old = await self.published(button("Save"))
+        fixture.adapter.set_page(TAB, page(button("Retry"), button("Close")))
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", old, listing_limit=1
+        )
+
+        self.assertIsNone(replacement.target)
+        self.assertEqual(
+            ["Retry"], [item.descriptor.name for _, item in replacement.listed]
+        )
+
+    async def test_find_results_are_only_replaced_when_the_match_was_exhaustive(
+        self,
+    ) -> None:
+        target = object()
+        fixture = Fixture(page(button("Save", target)))
+        fixture.adapter.set_page(TAB, page(button("Save", target)))
+        await fixture.engine.find(WORKSPACE, TAB, ObservationLookupKind.ROLE, "button")
+        new = object()
+        fixture.adapter.replace_target(target, new)
+
+        replacement = await fixture.engine.replacement_for(
+            WORKSPACE, TAB, "@e1", target, listing_limit=5
+        )
+
+        self.assertIs(new, replacement.target)
+
+
+if __name__ == "__main__":
+    unittest.main()

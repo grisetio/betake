@@ -1161,5 +1161,27 @@ BREAKER_RESET_SECONDS: Final = 24 * 60 * 60
 CHALLENGE_WAIT_SECONDS: Final = 20.0
 
 
+@dataclass(frozen=True)
+class ChangeReportLimits:
+    max_elements: int
+    max_text_chars: int
+    max_dialogs: int
+    max_new_tabs: int
+    quiet_ms: int
+    settle_ms: int
+    observe_ms: int
+
+
+CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
+    max_elements=20,
+    max_text_chars=120,
+    max_dialogs=3,
+    max_new_tabs=3,
+    quiet_ms=150,
+    settle_ms=2_000,
+    observe_ms=3_000,
+)
+
+
 def commands_for(audience: Audience) -> tuple[Command, ...]:
     return tuple(command for command in REGISTRY if command.audience is audience)

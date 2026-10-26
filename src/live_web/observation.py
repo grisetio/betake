@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final, NoReturn, Protocol, cast
 
@@ -59,6 +60,9 @@ INTERACTIVE_ROLES: Final[frozenset[str]] = frozenset(
         "treeitem",
     }
 )
+
+
+DIALOG_ROLES: Final[frozenset[str]] = frozenset({"alertdialog", "dialog"})
 
 
 def is_interactive_role(role: str) -> bool:
@@ -122,6 +126,84 @@ class ObservationMatch:
 
 type ObservationPart = ObservationNode | ObservationFrame
 
+type ElementPath = tuple[tuple[str, str | None], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ElementDescriptor:
+    role: str
+    name: str | None
+    path: ElementPath | None
+    unique: bool
+
+    @property
+    def key(self) -> tuple[str, str | None, ElementPath | None]:
+        return (self.role, self.name, self.path)
+
+
+@dataclass(frozen=True, slots=True)
+class DescribedElement:
+    descriptor: ElementDescriptor
+    target: object | None
+    reportable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PageSurvey:
+    url: str
+    elements: tuple[DescribedElement, ...]
+    token: tuple[int, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Replacement:
+    target: object | None
+    listed: tuple[tuple[str | None, DescribedElement], ...] = ()
+
+
+def describe_page(
+    page: ObservationPage, *, whole: bool = True
+) -> tuple[DescribedElement, ...]:
+    collected: list[tuple[ObservationNode, ElementPath]] = []
+    frames = 0
+    stack: list[tuple[ObservationPart, ElementPath]] = [
+        (part, ()) for part in reversed(page.document.parts)
+    ]
+    while stack:
+        part, path = stack.pop()
+        if isinstance(part, ObservationFrame):
+            frame_path = (*path, ("iframe", str(frames)))
+            frames += 1
+            if part.document is not None:
+                stack.extend(
+                    (child, frame_path) for child in reversed(part.document.parts)
+                )
+            continue
+        if part.role == "text":
+            continue
+        if part.target is not None or part.interactive or part.role in DIALOG_ROLES:
+            collected.append((part, path))
+        child_path = (
+            (*path, (part.role, part.name))
+            if part.name is not None and part.role != "document"
+            else path
+        )
+        stack.extend((child, child_path) for child in reversed(part.children))
+    counts = Counter((node.role, node.name, path) for node, path in collected)
+    return tuple(
+        DescribedElement(
+            ElementDescriptor(
+                node.role,
+                node.name,
+                path,
+                whole and counts[(node.role, node.name, path)] == 1,
+            ),
+            node.target,
+            node.interactive or node.role in DIALOG_ROLES,
+        )
+        for node, path in collected
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class PreparedSnapshot:
@@ -132,6 +214,7 @@ class PreparedSnapshot:
     returned_bytes: int
     total_bytes: int
     _lifecycle_token: tuple[int, int, int]
+    descriptors: Mapping[str, ElementDescriptor] = field(default_factory=dict)
 
     @property
     def truncated(self) -> bool:
@@ -146,6 +229,7 @@ class PreparedFind:
     refs: dict[str, object]
     has_more: bool
     _lifecycle_token: tuple[int, int, int]
+    descriptors: Mapping[str, ElementDescriptor] = field(default_factory=dict)
 
 
 class ObservationAdapterFailure(StrEnum):
@@ -382,6 +466,7 @@ class ObservationEngine:
         self._next_ref: dict[str, int] = {}
         self._active: dict[tuple[str, str], dict[str, object]] = {}
         self._stale: dict[tuple[str, str], set[str]] = {}
+        self._descriptors: dict[tuple[str, str], dict[str, ElementDescriptor]] = {}
         self._generation: dict[tuple[str, str], int] = {}
         self._workspace_generation: dict[str, int] = {}
         self._global_generation = 0
@@ -422,6 +507,11 @@ class ObservationEngine:
                 for public_ref, target_value in candidate_refs.items()
                 if public_ref in visible_refs
             }
+            described = {
+                id(element.target): element.descriptor
+                for element in describe_page(page, whole=target is None)
+                if element.target is not None
+            }
             return PreparedSnapshot(
                 workspace_id=workspace_id,
                 tab_id=tab_id,
@@ -430,6 +520,11 @@ class ObservationEngine:
                 returned_bytes=bounded.returned_bytes,
                 total_bytes=bounded.total_bytes,
                 _lifecycle_token=lifecycle_token,
+                descriptors={
+                    public_ref: described[id(ref_target)]
+                    for public_ref, ref_target in refs.items()
+                    if id(ref_target) in described
+                },
             )
         except (ObservationEngineError, DeadlineExpired):
             raise
@@ -511,13 +606,27 @@ class ObservationEngine:
                 for row in returned
                 if "ref" in row
             }
+            has_more = not full and len(candidates) > selected_limit
+            identities = Counter(
+                (row["role"], row["name"]) for row, _target in candidates
+            )
             return PreparedFind(
                 workspace_id=workspace_id,
                 tab_id=tab_id,
                 matches=returned,
                 refs=returned_refs,
-                has_more=not full and len(candidates) > selected_limit,
+                has_more=has_more,
                 _lifecycle_token=lifecycle_token,
+                descriptors={
+                    str(row["ref"]): ElementDescriptor(
+                        str(row["role"]),
+                        cast("str | None", row["name"]),
+                        None,
+                        not has_more and identities[(row["role"], row["name"])] == 1,
+                    )
+                    for row in returned
+                    if "ref" in row
+                },
             )
         except (ObservationEngineError, DeadlineExpired):
             raise
@@ -584,6 +693,7 @@ class ObservationEngine:
         if previous:
             self._stale.setdefault(key, set()).update(previous)
         self._active[key] = dict(prepared.refs)
+        self._descriptors[key] = dict(prepared.descriptors)
 
     def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object:
         target = self._active.get((workspace_id, tab_id), {}).get(public_ref)
@@ -600,6 +710,105 @@ class ObservationEngine:
         target = self._active.get(key, {}).pop(public_ref, None)
         if target is not None:
             self._stale.setdefault(key, set()).add(public_ref)
+
+    async def survey(self, workspace_id: str, tab_id: str) -> PageSurvey:
+        token = self._generation_token((workspace_id, tab_id))
+        page = await self._capture(tab_id, None)
+        try:
+            self._validate_page(page)
+            return PageSurvey(page.url, describe_page(page), token)
+        except (ObservationEngineError, DeadlineExpired):
+            raise
+        except Exception:  # noqa: BLE001
+            raise ObservationEngineError(
+                ObservationErrorCode.OBSERVATION_FAILED,
+                "observation representation failed",
+            ) from None
+
+    def attach(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        token: tuple[int, int, int],
+        elements: Sequence[DescribedElement],
+    ) -> tuple[str | None, ...]:
+        key = (workspace_id, tab_id)
+        self._require_token(key, token)
+        active = self._active.setdefault(key, {})
+        descriptors = self._descriptors.setdefault(key, {})
+        refs: list[str | None] = []
+        for element in elements:
+            if element.target is None:
+                refs.append(None)
+                continue
+            public_ref = self._reserve_ref(workspace_id, element.target, active)
+            descriptors[public_ref] = element.descriptor
+            refs.append(public_ref)
+        return tuple(refs)
+
+    def active_refs_like(
+        self, workspace_id: str, tab_id: str, descriptor: ElementDescriptor
+    ) -> tuple[str, ...]:
+        key = (workspace_id, tab_id)
+        active = self._active.get(key, {})
+        return tuple(
+            public_ref
+            for public_ref, known in sorted(
+                self._descriptors.get(key, {}).items(),
+                key=lambda item: int(item[0].removeprefix("@e")),
+            )
+            if known.key == descriptor.key and public_ref in active
+        )
+
+    async def replacement_for(
+        self,
+        workspace_id: str,
+        tab_id: str,
+        public_ref: str,
+        stale_target: object,
+        *,
+        listing_limit: int,
+    ) -> Replacement:
+        key = (workspace_id, tab_id)
+        wanted = self._descriptors.get(key, {}).get(public_ref)
+        survey = await self.survey(workspace_id, tab_id)
+        fresh = [
+            element
+            for element in survey.elements
+            if element.target is not None and element.target is not stale_target
+        ]
+        matches = (
+            []
+            if wanted is None or not wanted.unique
+            else [
+                element
+                for element in fresh
+                if element.descriptor.role == wanted.role
+                and element.descriptor.name == wanted.name
+                and (wanted.path is None or element.descriptor.path == wanted.path)
+            ]
+        )
+        if len(matches) == 1 and matches[0].descriptor.unique:
+            self._require_token(key, survey.token)
+            self._active.setdefault(key, {})[public_ref] = matches[0].target
+            self._descriptors.setdefault(key, {})[public_ref] = matches[0].descriptor
+            self._stale.get(key, set()).discard(public_ref)
+            return Replacement(matches[0].target)
+        if len(matches) > 1:
+            area = matches
+        else:
+            area = [element for element in fresh if element.reportable]
+            if wanted is not None and wanted.path:
+                narrowed = [
+                    element
+                    for element in area
+                    if (element.descriptor.path or ())[: len(wanted.path)]
+                    == wanted.path
+                ]
+                area = narrowed or area
+        shown = area[:listing_limit]
+        refs = self.attach(workspace_id, tab_id, survey.token, shown)
+        return Replacement(None, tuple(zip(refs, shown, strict=True)))
 
     def expire_target(self, workspace_id: str, tab_id: str, target: object) -> None:
         key = (workspace_id, tab_id)
@@ -863,9 +1072,17 @@ class ObservationEngine:
 
     def _invalidate_key(self, key: tuple[str, str]) -> None:
         active = self._active.pop(key, {})
+        self._descriptors.pop(key, None)
         if active:
             self._stale.setdefault(key, set()).update(active)
         self._generation[key] = self._generation.get(key, 0) + 1
+
+    def _require_token(self, key: tuple[str, str], token: tuple[int, int, int]) -> None:
+        if self._generation_token(key) != token:
+            raise ObservationEngineError(
+                ObservationErrorCode.BROWSER_STATE_CHANGED,
+                "browser state changed during observation",
+            )
 
     def _generation_token(self, key: tuple[str, str]) -> tuple[int, int, int]:
         self._generation.setdefault(key, 0)

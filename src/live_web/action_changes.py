@@ -1,0 +1,283 @@
+from __future__ import annotations
+
+import asyncio
+from collections import Counter
+from collections.abc import Awaitable, Sequence
+from dataclasses import dataclass
+from typing import Final, TypeVar
+
+from .deadlines import engine_timeout_ms
+from .driver import SemanticDriver
+from .observation import DescribedElement, ObservationEngine, PageSurvey
+from .registry import CHANGE_REPORT_LIMITS, ChangeReportLimits
+from .tab_state import TabState
+
+MIN_BUDGET_MS: Final[int] = 100
+ELLIPSIS: Final[str] = "…"
+
+_Result = TypeVar("_Result")
+
+
+@dataclass(frozen=True)
+class ElementDiff:
+    appeared: tuple[DescribedElement, ...]
+    disappeared: tuple[DescribedElement, ...]
+
+
+@dataclass(frozen=True)
+class ActionBaseline:
+    workspace_id: str
+    tab_id: str
+    generation: int
+    tab_ids: frozenset[str]
+    survey: PageSurvey | None
+
+
+def diff_elements(
+    before: Sequence[DescribedElement], after: Sequence[DescribedElement]
+) -> ElementDiff:
+    def identity(element: DescribedElement) -> tuple[str, str | None]:
+        return (element.descriptor.role, element.descriptor.name)
+
+    def occurrences(
+        elements: Sequence[DescribedElement],
+    ) -> tuple[list[tuple[int, DescribedElement]], Counter[tuple[str, str | None]]]:
+        counts: Counter[tuple[str, str | None]] = Counter()
+        numbered: list[tuple[int, DescribedElement]] = []
+        for element in elements:
+            if not element.reportable:
+                continue
+            numbered.append((counts[identity(element)], element))
+            counts[identity(element)] += 1
+        return numbered, counts
+
+    before_numbered, before_counts = occurrences(before)
+    after_numbered, after_counts = occurrences(after)
+    return ElementDiff(
+        appeared=tuple(
+            element
+            for ordinal, element in after_numbered
+            if ordinal >= before_counts[identity(element)]
+        ),
+        disappeared=tuple(
+            element
+            for ordinal, element in before_numbered
+            if ordinal >= after_counts[identity(element)]
+        ),
+    )
+
+
+def clip_text(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + ELLIPSIS
+
+
+class ActionChangeReporter:
+    def __init__(
+        self,
+        driver: SemanticDriver,
+        observations: ObservationEngine,
+        tabs: TabState,
+        limits: ChangeReportLimits = CHANGE_REPORT_LIMITS,
+    ) -> None:
+        self._driver = driver
+        self._observations = observations
+        self._tabs = tabs
+        self._limits = limits
+
+    async def begin(self, workspace_id: str, tab_id: str) -> ActionBaseline:
+        survey: PageSurvey | None = None
+        tab_ids: frozenset[str] = frozenset()
+        try:
+            self._driver.take_dialogs(tab_id)
+            tab_ids = await self._workspace_tab_ids(workspace_id)
+            survey = await self._bounded(
+                self._observations.survey(workspace_id, tab_id), share=4
+            )
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return ActionBaseline(
+            workspace_id,
+            tab_id,
+            self._observations.generation(workspace_id, tab_id),
+            tab_ids,
+            survey,
+        )
+
+    async def finish(self, baseline: ActionBaseline) -> dict[str, object]:
+        try:
+            await self._settle(baseline.tab_id)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        try:
+            return await self._report(baseline)
+        except Exception:  # noqa: BLE001
+            return {"changed": False, "observed": False}
+
+    async def _report(self, baseline: ActionBaseline) -> dict[str, object]:
+        limits = self._limits
+        changes: dict[str, object] = {}
+        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+
+        dialogs = self._driver.take_dialogs(tab_id)[: limits.max_dialogs]
+        if dialogs:
+            changes["dialogs"] = [
+                {
+                    "kind": dialog.kind,
+                    "message": clip_text(dialog.message, limits.max_text_chars),
+                }
+                for dialog in dialogs
+            ]
+
+        opened = await self._opened_tabs(baseline)
+        if opened:
+            changes["new_tabs"] = opened
+
+        after: PageSurvey | None = None
+        try:
+            after = await self._bounded(
+                self._observations.survey(workspace_id, tab_id), share=2
+            )
+        except Exception:  # noqa: BLE001, S110
+            pass
+        navigated = self._observations.generation(workspace_id, tab_id) != (
+            baseline.generation
+        ) or (
+            after is not None
+            and baseline.survey is not None
+            and after.url != baseline.survey.url
+        )
+        observed = navigated
+        if navigated:
+            changes["navigated"] = await self._navigation(tab_id, after)
+        elif after is not None and baseline.survey is not None:
+            observed = True
+            changes.update(self._element_changes(baseline, baseline.survey, after))
+        report: dict[str, object] = {"changed": bool(changes)}
+        report.update(changes)
+        if not observed:
+            report["observed"] = False
+        return report
+
+    def _element_changes(
+        self, baseline: ActionBaseline, before: PageSurvey, after: PageSurvey
+    ) -> dict[str, object]:
+        limits = self._limits
+        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+        diff = diff_elements(before.elements, after.elements)
+        changes: dict[str, object] = {}
+        if diff.appeared:
+            shown = diff.appeared[: limits.max_elements]
+            refs = self._observations.attach(workspace_id, tab_id, after.token, shown)
+            changes["appeared"] = [
+                self._row(element, ref)
+                for element, ref in zip(shown, refs, strict=True)
+            ]
+            if len(diff.appeared) > len(shown):
+                changes["more_appeared"] = len(diff.appeared) - len(shown)
+        if diff.disappeared:
+            remaining = Counter(
+                (element.descriptor.role, element.descriptor.name)
+                for element in after.elements
+                if element.reportable
+            )
+            claimed: set[str] = set()
+            rows: list[dict[str, object]] = []
+            for element in diff.disappeared:
+                identity = (element.descriptor.role, element.descriptor.name)
+                ref = None
+                if remaining[identity] == 0:
+                    ref = next(
+                        (
+                            candidate
+                            for candidate in self._observations.active_refs_like(
+                                workspace_id, tab_id, element.descriptor
+                            )
+                            if candidate not in claimed
+                        ),
+                        None,
+                    )
+                if ref is not None:
+                    claimed.add(ref)
+                rows.append(self._row(element, ref))
+            for ref in claimed:
+                self._observations.expire_ref(workspace_id, tab_id, ref)
+            changes["disappeared"] = rows[: limits.max_elements]
+            if len(rows) > limits.max_elements:
+                changes["more_disappeared"] = len(rows) - limits.max_elements
+        return changes
+
+    def _row(self, element: DescribedElement, ref: str | None) -> dict[str, object]:
+        row: dict[str, object] = {} if ref is None else {"ref": ref}
+        row["role"] = element.descriptor.role
+        row["name"] = self._name(element)
+        return row
+
+    def _name(self, element: DescribedElement) -> str | None:
+        name = element.descriptor.name
+        return None if name is None else clip_text(name, self._limits.max_text_chars)
+
+    async def _navigation(
+        self, tab_id: str, after: PageSurvey | None
+    ) -> dict[str, object]:
+        url = after.url if after is not None else ""
+        title = ""
+        try:
+            url = await self._driver.get_url(tab_id)
+            title = await self._driver.get_title(tab_id)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return {
+            "url": url,
+            "title": clip_text(title, self._limits.max_text_chars),
+        }
+
+    async def _opened_tabs(self, baseline: ActionBaseline) -> list[dict[str, str]]:
+        opened: list[dict[str, str]] = []
+        try:
+            current = await self._tabs.list_workspace(baseline.workspace_id)
+        except Exception:  # noqa: BLE001
+            return opened
+        for tab, _selected in current:
+            if tab.tab_id in baseline.tab_ids or len(opened) >= (
+                self._limits.max_new_tabs
+            ):
+                continue
+            url, title = tab.url, tab.title
+            try:
+                url = await self._driver.get_url(tab.tab_id)
+                title = await self._driver.get_title(tab.tab_id)
+            except Exception:  # noqa: BLE001, S110
+                pass
+            opened.append(
+                {
+                    "tab_id": tab.tab_id,
+                    "url": url,
+                    "title": clip_text(title, self._limits.max_text_chars),
+                }
+            )
+        return opened
+
+    async def _workspace_tab_ids(self, workspace_id: str) -> frozenset[str]:
+        return frozenset(
+            tab.tab_id for tab, _ in await self._tabs.list_workspace(workspace_id)
+        )
+
+    async def _settle(self, tab_id: str) -> None:
+        budget = min(self._limits.settle_ms, engine_timeout_ms() // 2)
+        if budget < MIN_BUDGET_MS:
+            return
+        await asyncio.wait_for(
+            self._driver.settle(
+                tab_id, quiet_ms=self._limits.quiet_ms, timeout_ms=budget
+            ),
+            budget / 1000 + 0.5,
+        )
+
+    async def _bounded(self, work: Awaitable[_Result], *, share: int) -> _Result:
+        budget = min(self._limits.observe_ms, engine_timeout_ms() // share)
+        if budget < MIN_BUDGET_MS:
+            close = getattr(work, "close", None)
+            if close is not None:
+                close()
+            raise TimeoutError
+        return await asyncio.wait_for(work, budget / 1000)

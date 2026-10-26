@@ -157,6 +157,10 @@ class FakeDriver:
         self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
         self.pending_dialogs: dict[str, list[DriverDialog]] = {}
         self.settle_calls: list[tuple[str, int, int]] = []
+        self.script_calls: list[tuple[str, str, object | None]] = []
+        self.script_results: (
+            Callable[[str, str, object | None], Awaitable[object]] | None
+        ) = None
         self.page_signals: Callable[[DriverPageLoad], Awaitable[PageSignals]] | None = (
             None
         )
@@ -398,6 +402,14 @@ class FakeDriver:
         self.read_targets.append(target)
         self.read_controls.append(tuple(controls))
         return self.rendered_text
+
+    async def run_page_script(
+        self, tab_id: str, script: str, argument: object | None = None
+    ) -> object:
+        self.script_calls.append((tab_id, script, argument))
+        if self.script_results is None:
+            raise RuntimeError("no page script results were scripted")
+        return await self.script_results(tab_id, script, argument)
 
     async def inspect_element(
         self,

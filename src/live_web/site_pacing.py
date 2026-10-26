@@ -136,6 +136,9 @@ class SitePacer:
         self._on_breaker(site, breaker)
         return breaker
 
+    def ensure_open(self, site: str) -> None:
+        self._check(site)
+
     def open_cooldowns(self) -> tuple[tuple[str, SiteBreaker], ...]:
         now = self._now()
         return tuple(

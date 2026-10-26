@@ -349,6 +349,10 @@ class SemanticDriver(Protocol):
         controls: Sequence[object] = (),
     ) -> DriverRenderedText: ...
 
+    async def run_page_script(
+        self, tab_id: str, script: str, argument: object | None = None
+    ) -> object: ...
+
     async def inspect_element(
         self,
         tab_id: str,

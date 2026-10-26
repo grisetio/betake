@@ -2427,6 +2427,21 @@ class CamoufoxDriver:
                 failure_detail="rendered page text could not be read",
             )
 
+    async def run_page_script(
+        self, tab_id: str, script: str, argument: object | None = None
+    ) -> object:
+        page = self._page(tab_id)
+        try:
+            return await asyncio.wait_for(
+                page.evaluate(script, argument), engine_timeout_ms() / 1000
+            )
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error,
+                page=page,
+                failure_detail="the page script could not run",
+            )
+
     async def inspect_element(
         self,
         tab_id: str,

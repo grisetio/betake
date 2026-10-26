@@ -13,6 +13,8 @@ SKILL_DESCRIPTION: Final[str] = (
 GUIDANCE: Final[str] = (
     "live-web drives a real browser that runs in the background with the user's "
     "logins. Your commands get their own tabs, separate from other agents. "
+    "To look something up, run search then fetch the best results together; "
+    "open a page only to interact with it. "
     "Element actions take refs such as @e1 from read, snapshot, or find output."
 )
 

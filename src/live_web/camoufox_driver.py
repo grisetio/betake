@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import functools
+import hashlib
 import importlib.metadata
 import json
 import random
@@ -18,6 +19,7 @@ from typing import Any, NoReturn, Protocol, cast
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
+    BrowserMode,
     DiagnosticStage,
     DocumentChangedHandler,
     DriverChildFrame,
@@ -27,6 +29,7 @@ from .driver import (
     DriverElementTextInspection,
     DriverElementValueInspection,
     DriverFailureError,
+    DriverPageLoad,
     DriverPageOpened,
     DriverRenderedText,
     DriverTab,
@@ -34,6 +37,7 @@ from .driver import (
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
+    LaunchConfiguration,
     LoadState,
     NavigationFailureReason,
     PageClosedHandler,
@@ -59,6 +63,8 @@ from .observation import (
     target_required,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
+from .page_classifier import PageSignals
+from .page_loads import PageLoadTracker, read_page_signals
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -99,6 +105,9 @@ _DISTRIBUTION_PINS: tuple[tuple[str, str], ...] = (
     ("camoufox", PINNED_CAMOUFOX_VERSION),
     ("playwright", PINNED_PLAYWRIGHT_VERSION),
 )
+
+
+BROWSER_MODE = BrowserMode.HEADED
 
 
 @dataclass(frozen=True)
@@ -180,6 +189,9 @@ class CamoufoxSemanticLocators(Protocol):
 
 
 class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
+    @property
+    def url(self) -> str: ...
+
     @property
     def parent_frame(self) -> CamoufoxFrame | None: ...
 
@@ -1764,6 +1776,16 @@ async def _collect_observation_entries(
     return grouped, ordered
 
 
+def _enabled_addons(config: CamoufoxDriverConfig) -> tuple[str, ...]:
+    if config.disable_addons or config.addon_path is None:
+        return ()
+    manifest = json.loads((config.addon_path / "manifest.json").read_text("utf-8"))
+    settings = manifest.get("browser_specific_settings") or manifest.get(
+        "applications", {}
+    )
+    return (f"{settings['gecko']['id']}@{manifest['version']}",)
+
+
 class CamoufoxDriver:
     def __init__(
         self,
@@ -1797,6 +1819,7 @@ class CamoufoxDriver:
         self._cleanup_tasks: set[asyncio.Task[None]] = set()
         self._expected_page_closes: set[CamoufoxPage] = set()
         self._next_tab_number = 1
+        self._page_loads = PageLoadTracker()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -1875,6 +1898,31 @@ class CamoufoxDriver:
             await self._abandon_context()
             raise
         context.on("page", lambda page: self._on_context_page(context, page))
+
+    def launch_configuration(self) -> LaunchConfiguration | None:
+        try:
+            identity = _read_identity(self._config.identity_path)
+            digest = hashlib.sha256(
+                json.dumps(identity, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:16]
+            return LaunchConfiguration(
+                browser_mode=BROWSER_MODE,
+                browser_build=self._config.browser_build,
+                addons=_enabled_addons(self._config),
+                identity_digest=digest,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+
+    def page_load_tab_ids(self) -> tuple[str, ...]:
+        return self._page_loads.tab_ids()
+
+    def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
+        return self._page_loads.take(tab_id)
+
+    async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
+        context = self._require_context()
+        return await read_page_signals(self._page(tab_id), context.cookies, load)
 
     async def _clear_leftover_browsers(
         self, browser_executable: str, profile_lock: ProfileLock
@@ -2703,6 +2751,7 @@ class CamoufoxDriver:
                 cast("CamoufoxPage", closed_page), context
             ),
         )
+        page.on("response", lambda response: self._page_loads.response(page, response))
         page.on(
             "framenavigated",
             lambda frame: self._on_page_frame_navigated(
@@ -2717,6 +2766,8 @@ class CamoufoxDriver:
         if frame.parent_frame is not None:
             return
         tab_id = self._tab_ids.get(page)
+        if tab_id is not None:
+            self._page_loads.navigated(page, tab_id, frame.url)
         if tab_id is None or self._document_changed_handler is None:
             return
         self._document_changed_handler(tab_id)
@@ -2727,6 +2778,7 @@ class CamoufoxDriver:
         if context is not None and context is not self._context:
             return
         tab_id = self._tab_ids.pop(page, None)
+        self._page_loads.forget(page, tab_id)
         if tab_id is None:
             return
         self._pages.pop(tab_id, None)
@@ -2997,6 +3049,7 @@ class CamoufoxDriver:
         self._event_tasks.clear()
 
     def _reset_pages(self) -> None:
+        self._page_loads.reset()
         self._pages.clear()
         self._tab_ids.clear()
         self._startup_pages.clear()

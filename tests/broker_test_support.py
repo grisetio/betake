@@ -7,7 +7,7 @@ import socket
 import struct
 import subprocess
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
@@ -20,6 +20,7 @@ from live_web.driver import (
     DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverPageLoad,
     DriverPageOpened,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -28,6 +29,7 @@ from live_web.driver import (
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
+    LaunchConfiguration,
     LoadState,
     ObservationLookupKind,
     PageOpenedHandler,
@@ -37,6 +39,7 @@ from live_web.driver import (
 )
 from live_web.observation import ObservationAdapterError, ObservationAdapterFailure
 from live_web.output_bounds import normalize_rendered_text, render_page_text
+from live_web.page_classifier import PageSignals
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
 from live_web.supervision import SupervisionPolicy
@@ -144,6 +147,30 @@ class FakeDriver:
         self.navigation_started = threading.Event()
         self.navigation_release = threading.Event()
         self.close_called = threading.Event()
+        self.launch: LaunchConfiguration | None = None
+        self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
+        self.page_signals: Callable[[DriverPageLoad], Awaitable[PageSignals]] | None = (
+            None
+        )
+
+    def launch_configuration(self) -> LaunchConfiguration | None:
+        return self.launch
+
+    def queue_page_load(self, tab_id: str, url: str, status: int = 200) -> None:
+        self.pending_page_loads.setdefault(tab_id, []).append(
+            DriverPageLoad(url, status)
+        )
+
+    def page_load_tab_ids(self) -> tuple[str, ...]:
+        return tuple(self.pending_page_loads)
+
+    def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
+        return tuple(self.pending_page_loads.pop(tab_id, ()))
+
+    async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
+        if self.page_signals is None:
+            raise RuntimeError("no page signals were scripted")
+        return await self.page_signals(load)
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self.page_opened_handler = handler

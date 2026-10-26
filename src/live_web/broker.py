@@ -77,6 +77,7 @@ from .journal import (
     JournalError,
     JournalEvent,
     JournalQuery,
+    LaunchEvent,
     OperationalJournal,
     OwnershipEvent,
     OwnershipKind,
@@ -110,6 +111,7 @@ from .output_bounds import (
     normalize_rendered_text,
     render_page_text,
 )
+from .page_loads import PageLoadRecorder
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
     MAX_FRAME_BYTES,
@@ -473,6 +475,9 @@ class Broker:
         self._takeover_released.set()
         self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
         self._queue_deadlines: set[Deadline] = set()
+        self._page_loads = PageLoadRecorder(
+            driver, self._tabs.owner, self._record_event
+        )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
         self._driver.set_page_closed_handler(self._page_closed)
@@ -638,7 +643,27 @@ class Broker:
                 event_context,
                 generation=generation,
             )
+            if completed_state is BrowserState.RUNNING:
+                self._record_launch_configuration(event_context, generation)
             self._browser_state_changed()
+
+    def _record_launch_configuration(
+        self, base: EventContext | None, generation: int
+    ) -> None:
+        try:
+            configuration = self._driver.launch_configuration()
+            if configuration is None:
+                return
+            event = LaunchEvent(
+                self._event_context(
+                    EventScope.system(), base, browser_generation=generation
+                ),
+                configuration,
+            )
+        except Exception:  # noqa: BLE001
+            return
+        self._page_loads.launch_config = configuration.config_id
+        self._record_event(event)
 
     def _clear_browser_tab_state(self) -> None:
         self._observations.invalidate_all()
@@ -2547,6 +2572,20 @@ class Broker:
                 else BROWSER_CRASHED
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
+        if (
+            journal_request is not None
+            and journal_request.journaled
+            and command is not None
+            and Gate.BROWSER_RUNNING in command.gates
+            and not browser_unhealthy
+            and self._browser_state is BrowserState.RUNNING
+        ):
+            await self._page_loads.record_pending(
+                journal_request.context,
+                credential.workspace_id
+                if isinstance(credential, WorkspaceCredential)
+                else None,
+            )
         if operation_error is not None:
             await self._capture_failure(
                 credential,

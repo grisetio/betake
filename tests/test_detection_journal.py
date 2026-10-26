@@ -10,6 +10,7 @@ from uuid import UUID
 from live_web.driver import BrowserMode, LaunchConfiguration
 from live_web.journal import (
     SCHEMA_VERSION,
+    CommittedEvent,
     EventContext,
     EventScope,
     JournalQuery,
@@ -67,6 +68,47 @@ class Clock:
 
     def __call__(self) -> datetime:
         return self.now
+
+
+def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    old = journal.append(
+        RequestEvent(
+            EventContext(BROKER_ID, EventScope.administrator(), TRACE_ID),
+            RequestPhase.ACCEPTED,
+            "page.snapshot",
+        )
+    )
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TRIGGER journal_events_immutable")
+    for column in (
+        "site",
+        "page_class",
+        "vendor",
+        "rule",
+        "http_status",
+        "page_flags",
+        "launch_config",
+        "browser_mode",
+        "browser_build",
+        "addons",
+        "identity_digest",
+    ):
+        connection.execute(f"ALTER TABLE journal_events DROP COLUMN {column}")
+    connection.execute("DROP TABLE page_load_daily")
+    connection.execute("DROP TABLE launch_configurations")
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = 4 WHERE singleton = 1"
+    )
+    connection.execute(
+        "CREATE TRIGGER journal_events_immutable "
+        "BEFORE UPDATE ON journal_events "
+        "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+    )
+    connection.commit()
+    connection.close()
+    return old
 
 
 class PageLoadJournalTests(unittest.TestCase):
@@ -281,45 +323,8 @@ class PageLoadJournalTests(unittest.TestCase):
                 journal.page_load_report(days)
 
     def test_version_four_journal_is_migrated_in_place(self) -> None:
-        journal = self.open()
-        old = journal.append(
-            RequestEvent(
-                EventContext(BROKER_ID, EventScope.administrator(), TRACE_ID),
-                RequestPhase.ACCEPTED,
-                "page.snapshot",
-            )
-        )
-        journal.close()
+        old = write_version_four_journal(self.directory, self.clock)
         database = self.directory / "operational-journal.sqlite3"
-        connection = sqlite3.connect(database)
-        connection.execute("DROP TRIGGER journal_events_immutable")
-        for column in (
-            "site",
-            "page_class",
-            "vendor",
-            "rule",
-            "http_status",
-            "page_flags",
-            "launch_config",
-            "browser_mode",
-            "browser_build",
-            "addons",
-            "identity_digest",
-        ):
-            connection.execute(f"ALTER TABLE journal_events DROP COLUMN {column}")
-        connection.execute("DROP TABLE page_load_daily")
-        connection.execute("DROP TABLE launch_configurations")
-        connection.execute(
-            "UPDATE journal_metadata SET schema_version = 4 WHERE singleton = 1"
-        )
-        connection.execute(
-            "CREATE TRIGGER journal_events_immutable "
-            "BEFORE UPDATE ON journal_events "
-            "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
-        )
-        connection.commit()
-        connection.close()
-        self.assertIsNotNone(old)
 
         migrated = SQLiteJournal.open(self.directory, clock=self.clock)
         self.addCleanup(migrated.close)

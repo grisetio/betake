@@ -96,6 +96,12 @@ class DriverTab:
 
 
 @dataclass(frozen=True)
+class DriverPageLoad:
+    url: str
+    status: int
+
+
+@dataclass(frozen=True)
 class DriverPageOpened:
     tab: DriverTab
     opener_tab_id: str | None
@@ -156,6 +162,7 @@ if TYPE_CHECKING:
         ObservationNode,
         ObservationPage,
     )
+    from .page_classifier import PageSignals
 
     NAMED_REF_ROLES = _NAMED_REF_ROLES
     DriverAccessibilityNode = ObservationNode
@@ -254,6 +261,16 @@ class SemanticDriver(Protocol):
     def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None: ...
 
     def set_page_closed_handler(self, handler: PageClosedHandler) -> None: ...
+
+    def launch_configuration(self) -> LaunchConfiguration | None: ...
+
+    def page_load_tab_ids(self) -> tuple[str, ...]: ...
+
+    def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]: ...
+
+    async def read_page_signals(
+        self, tab_id: str, load: DriverPageLoad
+    ) -> PageSignals: ...
 
     async def start(self) -> None: ...
 

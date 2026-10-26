@@ -40,8 +40,11 @@ from live_web.tab_state import TabState
 
 
 class FakeFrame:
-    def __init__(self, parent_frame: FakeFrame | None = None) -> None:
+    def __init__(
+        self, parent_frame: FakeFrame | None = None, url: str = "about:blank"
+    ) -> None:
         self.parent_frame = parent_frame
+        self.url = url
 
 
 class FakePage:
@@ -1716,7 +1719,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(events))
             event = events[0]
             self.assertEqual("tab-1", event.tab.tab_id)
-            self.assertEqual(2, len([call for call in page.calls if call[0] == "on"]))
+            self.assertEqual(3, len([call for call in page.calls if call[0] == "on"]))
             self.assertEqual([], driver._pending_created_pages)
             self.assertEqual(page.url, await driver.get_url(event.tab.tab_id))
 
@@ -1765,7 +1768,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(events))
             event = events[0]
             self.assertEqual("tab-1", event.tab.tab_id)
-            self.assertEqual(2, len([call for call in page.calls if call[0] == "on"]))
+            self.assertEqual(3, len([call for call in page.calls if call[0] == "on"]))
             self.assertEqual([], driver._pending_created_pages)
             self.assertEqual(page.url, await driver.get_url(event.tab.tab_id))
 
@@ -2060,7 +2063,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, len({snapshot.tab.tab_id for snapshot in snapshots}))
             self.assertEqual(2, len(driver._pages))
             self.assertEqual(2, len(driver._tab_ids))
-            self.assertEqual(2, len([call for call in popup.calls if call[0] == "on"]))
+            self.assertEqual(3, len([call for call in popup.calls if call[0] == "on"]))
             self.assertEqual(popup.url, await driver.get_url(tab_id))
 
     async def test_externally_closed_page_is_forgotten(self) -> None:

@@ -1177,5 +1177,35 @@ WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
+@dataclass(frozen=True)
+class SitePacing:
+    min_gap_seconds: float
+    burst: int
+
+
+DEFAULT_SITE_PACING: Final = SitePacing(min_gap_seconds=2.0, burst=3)
+ACCOUNT_SITE_PACING: Final = SitePacing(min_gap_seconds=5.0, burst=2)
+ACCOUNT_TIER_SITES: Final[frozenset[str]] = frozenset(
+    {
+        "amazon.com",
+        "facebook.com",
+        "github.com",
+        "google.com",
+        "instagram.com",
+        "linkedin.com",
+        "live.com",
+        "microsoft.com",
+        "microsoftonline.com",
+        "reddit.com",
+        "twitter.com",
+        "x.com",
+        "youtube.com",
+    }
+)
+BREAKER_INITIAL_COOLDOWN_SECONDS: Final = 10 * 60
+BREAKER_MAX_COOLDOWN_SECONDS: Final = 24 * 60 * 60
+BREAKER_RESET_SECONDS: Final = 24 * 60 * 60
+
+
 def commands_for(audience: Audience) -> tuple[Command, ...]:
     return tuple(command for command in REGISTRY if command.audience is audience)

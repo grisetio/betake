@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import asyncio
+import math
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Final
+
+from .deadlines import Deadline, DeadlineClock, DeadlineExpired
+from .page_classifier import LOOPBACK_SITE, PRIVATE_SITE
+from .protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN, ProtocolError
+from .registry import (
+    ACCOUNT_SITE_PACING,
+    ACCOUNT_TIER_SITES,
+    BREAKER_INITIAL_COOLDOWN_SECONDS,
+    BREAKER_MAX_COOLDOWN_SECONDS,
+    BREAKER_RESET_SECONDS,
+    DEFAULT_SITE_PACING,
+    SitePacing,
+)
+
+UNPACED_SITES: Final[frozenset[str]] = frozenset({LOOPBACK_SITE, PRIVATE_SITE})
+PACING_GRACE_MS: Final[int] = 1
+_LEVEL_CEILING: Final[int] = (
+    math.ceil(
+        math.log2(BREAKER_MAX_COOLDOWN_SECONDS / BREAKER_INITIAL_COOLDOWN_SECONDS)
+    )
+    + 1
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SiteBreaker:
+    level: int
+    reopens_at: int
+
+
+def cooldown_seconds(level: int) -> int:
+    return min(
+        BREAKER_MAX_COOLDOWN_SECONDS,
+        BREAKER_INITIAL_COOLDOWN_SECONDS * 2 ** (level - 1),
+    )
+
+
+def format_reopen_time(reopens_at: int) -> str:
+    return datetime.fromtimestamp(reopens_at, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class SiteCoolingDown(ProtocolError):
+    def __init__(self, site: str, reopens_at: int) -> None:
+        super().__init__(
+            SITE_COOLING_DOWN,
+            f"{site} is cooling down after a challenge; automated navigation "
+            f"reopens at {format_reopen_time(reopens_at)}",
+        )
+        self.site = site
+        self.reopens_at = reopens_at
+
+
+class PacingTimeout(ProtocolError):
+    def __init__(self, site: str) -> None:
+        super().__init__(
+            PACING_TIMEOUT,
+            f"{site} navigation pacing would outlast the request deadline",
+        )
+        self.site = site
+
+
+class _SiteState:
+    __slots__ = ("lock", "tokens", "updated")
+
+    def __init__(self, tokens: float, updated: float) -> None:
+        self.lock = asyncio.Lock()
+        self.tokens = tokens
+        self.updated = updated
+
+
+class SitePacer:
+    def __init__(
+        self,
+        clock: DeadlineClock,
+        wall_clock: Callable[[], datetime],
+        *,
+        account_sites: Iterable[str] = (),
+        breakers: Mapping[str, SiteBreaker] | None = None,
+        on_breaker: Callable[[str, SiteBreaker], None] = lambda site, breaker: None,
+        on_wait: Callable[[str, int], None] = lambda site, wait_ms: None,
+    ) -> None:
+        self._clock = clock
+        self._wall_clock = wall_clock
+        self._account_sites = ACCOUNT_TIER_SITES | frozenset(account_sites)
+        self._breakers = dict(breakers or {})
+        self._on_breaker = on_breaker
+        self._on_wait = on_wait
+        self._states: dict[str, _SiteState] = {}
+
+    def pacing_for(self, site: str) -> SitePacing:
+        return (
+            ACCOUNT_SITE_PACING if site in self._account_sites else DEFAULT_SITE_PACING
+        )
+
+    def challenged(self, site: str) -> None:
+        now = self._now()
+        current = self._breakers.get(site)
+        if current is not None and now < current.reopens_at:
+            return
+        prior = (
+            0
+            if current is None or now - current.reopens_at >= BREAKER_RESET_SECONDS
+            else current.level
+        )
+        level = min(prior + 1, _LEVEL_CEILING)
+        breaker = SiteBreaker(level, now + cooldown_seconds(level))
+        self._breakers[site] = breaker
+        self._on_breaker(site, breaker)
+
+    def open_cooldowns(self) -> tuple[tuple[str, SiteBreaker], ...]:
+        now = self._now()
+        return tuple(
+            (site, breaker)
+            for site, breaker in sorted(self._breakers.items())
+            if now < breaker.reopens_at
+        )
+
+    @asynccontextmanager
+    async def navigation(self, site: str, timeout_ms: int) -> AsyncIterator[None]:
+        self._check(site)
+        if site in UNPACED_SITES:
+            yield
+            return
+        arrival = self._clock.time()
+        state = self._states.get(site)
+        if state is None:
+            state = self._states[site] = _SiteState(
+                float(self.pacing_for(site).burst), arrival
+            )
+        budget_ms = max(1, timeout_ms - PACING_GRACE_MS)
+        try:
+            await Deadline(self._clock, budget_ms).run(
+                self._acquire(site, state, arrival + budget_ms / 1000)
+            )
+        except DeadlineExpired:
+            raise PacingTimeout(site) from None
+        finally:
+            waited_ms = round((self._clock.time() - arrival) * 1000)
+            if waited_ms > 0:
+                self._on_wait(site, waited_ms)
+        try:
+            yield
+        finally:
+            state.lock.release()
+
+    async def _acquire(self, site: str, state: _SiteState, give_up_at: float) -> None:
+        await state.lock.acquire()
+        try:
+            self._check(site)
+            pacing = self.pacing_for(site)
+            now = self._clock.time()
+            tokens = min(
+                float(pacing.burst),
+                state.tokens + (now - state.updated) / pacing.min_gap_seconds,
+            )
+            if tokens >= 1:
+                start_at, remaining = now, tokens - 1
+            else:
+                start_at = now + (1 - tokens) * pacing.min_gap_seconds
+                remaining = 0.0
+            if start_at > give_up_at:
+                raise PacingTimeout(site)
+            if start_at > now:
+                await self._clock.sleep_until(start_at)
+                self._check(site)
+            state.tokens, state.updated = remaining, start_at
+        except BaseException:
+            state.lock.release()
+            raise
+
+    def _check(self, site: str) -> None:
+        breaker = self._breakers.get(site)
+        if breaker is not None and self._now() < breaker.reopens_at:
+            raise SiteCoolingDown(site, breaker.reopens_at)
+
+    def _now(self) -> int:
+        return math.ceil(self._wall_clock().timestamp())

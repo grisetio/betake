@@ -27,6 +27,7 @@ from live_web.camoufox_driver import (
     create_or_load_identity,
 )
 from live_web.journal import SQLiteJournal
+from live_web.registry import SearchEngine
 from tests.broker_test_support import run_cli
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
@@ -870,6 +871,7 @@ class CamoufoxLiveHarness:
     journaled = False
     wall_clock: Callable[[], datetime] | None = None
     challenge_wait_seconds: float | None = None
+    search_engines: tuple[SearchEngine, ...] | None = None
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -968,6 +970,11 @@ class CamoufoxLiveHarness:
                 {}
                 if self.challenge_wait_seconds is None
                 else {"challenge_wait_seconds": self.challenge_wait_seconds}
+            ),
+            **(
+                {}
+                if self.search_engines is None
+                else {"search_engines": self.search_engines}
             ),
         )
 

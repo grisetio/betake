@@ -838,6 +838,14 @@ class ObservationEngine:
             if key[0] == workspace_id:
                 self._invalidate_key(key)
 
+    def forget_workspace(self, workspace_id: str) -> None:
+        for table in (self._active, self._stale, self._descriptors, self._generation):
+            for key in tuple(table):
+                if key[0] == workspace_id:
+                    del table[key]
+        self._next_ref.pop(workspace_id, None)
+        self._workspace_generation.pop(workspace_id, None)
+
     def invalidate_all(self) -> None:
         self._global_generation += 1
         for key in set(self._active) | set(self._generation):

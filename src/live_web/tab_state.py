@@ -627,6 +627,64 @@ class TabState:
                 if tab_ids
             }
 
+    async def loaded_workspaces(self) -> frozenset[str]:
+        async with self._lock:
+            return frozenset(
+                record.owner
+                for record in self._records.values()
+                if record.owner is not None and record.loaded and not record.temporary
+            )
+
+    async def workspace_tab_ids(self, workspace_id: str) -> tuple[str, ...]:
+        async with self._lock:
+            return tuple(self._workspace_tab_ids.get(workspace_id, ()))
+
+    async def reclaim(self, workspace_id: str) -> tuple[str, ...]:
+        async with self._creation_lock:
+            async with self._lock:
+                loaded = tuple(
+                    tab_id
+                    for tab_id in self._workspace_tab_ids.get(workspace_id, ())
+                    if self._records[tab_id].loaded
+                    and tab_id not in self._external_page_close_tasks
+                )
+            for tab_id in loaded:
+                await self._unload(workspace_id, tab_id)
+            return loaded
+
+    async def forget(self, workspace_id: str) -> None:
+        await self.reclaim(workspace_id)
+        async with self._creation_lock, self._lock:
+            for tab_id in tuple(self._workspace_tab_ids.pop(workspace_id, ())):
+                self._records.pop(tab_id, None)
+            for tab_id, record in tuple(self._records.items()):
+                if record.owner == workspace_id:
+                    del self._records[tab_id]
+            self._current_tabs.pop(workspace_id, None)
+            self._reserved_creations.pop(workspace_id, None)
+            self._external_replacement_failures.pop(workspace_id, None)
+            for tab_id, (owner, _) in tuple(self._external_page_close_failures.items()):
+                if owner == workspace_id:
+                    del self._external_page_close_failures[tab_id]
+
+    async def _unload(self, workspace_id: str, tab_id: str) -> None:
+        async with self._lock:
+            record = self._records[tab_id]
+            self._expected_page_closes.add(tab_id)
+        try:
+            try:
+                await self._driver.close_tab(tab_id)
+            except ProtocolError as error:
+                if error.code != NOT_FOUND:
+                    raise
+            async with self._lock:
+                record.loaded = False
+                record.restoring = False
+                record.tab = DriverTab(tab_id, record.last_url, record.tab.title)
+        finally:
+            self._expected_page_closes.discard(tab_id)
+        self._on_tab_invalidated(workspace_id, tab_id)
+
     async def claim(self, tab_id: str, workspace_id: str) -> None:
         while True:
             pending: asyncio.Task[TabCloseResult | None] | None = None

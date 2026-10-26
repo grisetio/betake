@@ -74,10 +74,16 @@ EXPECTED = {
 
 
 def paragraph(index: int) -> str:
+    links = (
+        ' See <a href="/products/widget">the widget page</a> or'
+        ' <a href="#top">back to top</a>.'
+        if index == 1
+        else ""
+    )
     return (
         f"<p>Paragraph {index} explains, in plain words, how the fixture article "
         "keeps its sentences long, its commas frequent, and its structure "
-        "ordinary, so that main content extraction has enough text to score.</p>"
+        f"ordinary, so that main content extraction has enough text to score.{links}</p>"
     )
 
 
@@ -250,6 +256,20 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         ):
             self.assertNotIn(boilerplate, page["content"])
         self.assertNotIn("truncated", page)
+
+    def test_fetched_content_keeps_link_targets_but_not_in_page_anchors(
+        self,
+    ) -> None:
+        session = self.session_name()
+
+        [page] = self.session_result(session, "fetch", self.web.url("/article"))[
+            "pages"
+        ]
+
+        self.assertIn(
+            f"[the widget page]({self.web.url('/products/widget')})", page["content"]
+        )
+        self.assertIn("or back to top.", page["content"])
 
     def test_pages_without_an_article_fall_back_to_rendered_text(self) -> None:
         session = self.session_name()

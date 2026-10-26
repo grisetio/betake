@@ -77,6 +77,14 @@ const walk = (node) => {
     }
     return;
   }
+  if (tag === 'A') {
+    const target = node.getAttribute('href') || '';
+    const label = node.textContent.replace(/\s+/g, ' ').trim();
+    if (label && /^https?:/i.test(node.href) && !target.startsWith('#')) {
+      line += `[${label}](${node.href})`;
+      return;
+    }
+  }
   const heading = /^H([1-6])$/.exec(tag);
   const block = blocks.has(tag);
   if (block) flush();

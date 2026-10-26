@@ -54,14 +54,14 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            opened = self.workspace_result(
-                workspace_path, "open", self.pages.challenge_auto_clears_url
+            opened = self.session_result(
+                session, "open", self.pages.challenge_auto_clears_url
             )
             self.assertEqual("Welcome", opened["title"])
-            self.assertIn("Welcome", str(self.workspace_result(workspace_path, "read")))
-            self.workspace_result(workspace_path, "open", self.pages.index_url)
+            self.assertIn("Welcome", str(self.session_result(session, "read")))
+            self.session_result(session, "open", self.pages.index_url)
             self.assertEqual([], self.cooldown_sites(admin_path))
             [load] = self.challenge_loads(admin_path)
             self.assertEqual("cleared_automatically", load["challenge_outcome"])
@@ -72,10 +72,10 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            error = self.workspace_error(
-                workspace_path, "open", self.pages.challenge_url
+            error = self.session_error(
+                session, "open", self.pages.challenge_url
             )
             self.assertEqual("challenge_needs_human", error["code"])
             self.assertEqual(
@@ -83,7 +83,7 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
                 f"<loopback> reopens at {REOPENS}",
                 error["detail"],
             )
-            refused = self.workspace_error(workspace_path, "open", self.pages.index_url)
+            refused = self.session_error(session, "open", self.pages.index_url)
             self.assertEqual("site_cooling_down", refused["code"])
             self.assertEqual(["<loopback>"], self.cooldown_sites(admin_path))
             [load] = self.challenge_loads(admin_path)
@@ -94,10 +94,10 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            opened = self.workspace_result(
-                workspace_path, "open", self.pages.challenge_checkbox_clears_url
+            opened = self.session_result(
+                session, "open", self.pages.challenge_checkbox_clears_url
             )
             self.assertEqual(
                 self.pages.challenge_cleared_url + "?from=checkbox", opened["final_url"]
@@ -109,7 +109,7 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
                     "/challenge/cleared?from=checkbox"
                 ),
             )
-            self.workspace_result(workspace_path, "open", self.pages.index_url)
+            self.session_result(session, "open", self.pages.index_url)
             self.assertEqual([], self.cooldown_sites(admin_path))
             [load] = self.challenge_loads(admin_path)
             self.assertEqual("cleared_by_click", load["challenge_outcome"])
@@ -120,10 +120,10 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            error = self.workspace_error(
-                workspace_path, "open", self.pages.challenge_checkbox_loop_url
+            error = self.session_error(
+                session, "open", self.pages.challenge_checkbox_loop_url
             )
             self.assertEqual("challenge_needs_human", error["code"])
             self.assertEqual(
@@ -143,10 +143,10 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            error = self.workspace_error(
-                workspace_path, "open", self.pages.challenge_puzzle_url
+            error = self.session_error(
+                session, "open", self.pages.challenge_puzzle_url
             )
             self.assertEqual("challenge_needs_human", error["code"])
             self.assertEqual(

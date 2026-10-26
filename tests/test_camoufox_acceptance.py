@@ -26,16 +26,16 @@ from tests.camoufox_live_support import (
     f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
 )
 class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
-    def wait_for_popup(self, workspace_path: Path) -> dict[str, object]:
+    def wait_for_popup(self, session: Path) -> dict[str, object]:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            tabs = self.workspace_result(workspace_path, "tab", "list")["tabs"]
+            tabs = self.session_result(session, "tab", "list")["tabs"]
             self.assertIsInstance(tabs, list)
             for tab in cast("list[dict[str, object]]", tabs):
                 if tab["url"] == self.pages.popup_target_url:
                     return tab
             time.sleep(0.05)
-        self.fail("popup did not enter the workspace tab list")
+        self.fail("popup did not enter the session tab list")
 
     def test_agent_navigation_popup_frame_and_bounded_observation_workflow(
         self,
@@ -45,32 +45,32 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            opener = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.popup_url
+            opener = self.session_result(
+                session, "tab", "new", self.pages.popup_url
             )
             opener_tab = str(opener["tab_id"])
-            self.workspace_result(workspace_path, "wait", "--text", "popup ready")
-            opener_snapshot = self.workspace_result(workspace_path, "snapshot", "-i")
+            self.session_result(session, "wait", "--text", "popup ready")
+            opener_snapshot = self.session_result(session, "snapshot", "-i")
             popup_ref = snapshot_ref(
                 str(opener_snapshot["content"]), 'button "Open popup"'
             )
-            self.workspace_result(workspace_path, "click", f"@{popup_ref}")
-            popup = self.wait_for_popup(workspace_path)
+            self.session_result(session, "click", f"@{popup_ref}")
+            popup = self.wait_for_popup(session)
             popup_tab = str(popup["tab_id"])
 
-            self.workspace_result(workspace_path, "tab", "select", popup_tab)
+            self.session_result(session, "tab", "select", popup_tab)
             self.assertEqual(
                 {"url": self.pages.popup_target_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
             self.assertEqual(
                 {"content": "popup target"},
-                self.workspace_result(workspace_path, "read"),
+                self.session_result(session, "read"),
             )
-            self.workspace_result(workspace_path, "tab", "select", opener_tab)
-            listing = self.workspace_result(workspace_path, "tab", "list")
+            self.session_result(session, "tab", "select", opener_tab)
+            listing = self.session_result(session, "tab", "list")
             current = next(
                 tab
                 for tab in cast("list[dict[str, object]]", listing["tabs"])
@@ -78,12 +78,12 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(opener_tab, current["tab_id"])
 
-            frame_tab = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.rich_url
+            frame_tab = self.session_result(
+                session, "tab", "new", self.pages.rich_url
             )
-            self.workspace_result(workspace_path, "wait", "--text", "frames ready")
-            frame_snapshot = self.workspace_result(
-                workspace_path,
+            self.session_result(session, "wait", "--text", "frames ready")
+            frame_snapshot = self.session_result(
+                session,
                 "snapshot",
                 "-i",
                 "--tab",
@@ -92,15 +92,15 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             child_ref = snapshot_ref(
                 str(frame_snapshot["content"]), 'button "Child action"'
             )
-            self.workspace_result(
-                workspace_path,
+            self.session_result(
+                session,
                 "click",
                 f"@{child_ref}",
                 "--tab",
                 str(frame_tab["tab_id"]),
             )
-            self.workspace_result(
-                workspace_path,
+            self.session_result(
+                session,
                 "wait",
                 "--text",
                 "child clicked",
@@ -108,8 +108,8 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 str(frame_tab["tab_id"]),
             )
 
-            self.workspace_result(workspace_path, "tab", "new", self.pages.bounds_url)
-            bounded_read = self.workspace_result(workspace_path, "read")
+            self.session_result(session, "tab", "new", self.pages.bounds_url)
+            bounded_read = self.session_result(session, "read")
             self.assertTrue(bounded_read["truncated"])
             self.assertLessEqual(int(bounded_read["returned_bytes"]), 16_384)
             self.assertGreater(
@@ -117,42 +117,42 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 int(bounded_read["returned_bytes"]),
             )
             self.assertTrue(bounded_read["recovery"])
-            full_read = self.workspace_result(workspace_path, "read", "--full")
+            full_read = self.session_result(session, "read", "--full")
             self.assertFalse(full_read.get("truncated", False))
             self.assertTrue(str(full_read["content"]).endswith("bounds tail"))
 
-            bounded_snapshot = self.workspace_result(workspace_path, "snapshot")
+            bounded_snapshot = self.session_result(session, "snapshot")
             self.assertTrue(bounded_snapshot["truncated"])
-            full_snapshot = self.workspace_result(workspace_path, "snapshot", "--full")
+            full_snapshot = self.session_result(session, "snapshot", "--full")
             self.assertFalse(full_snapshot.get("truncated", False))
             self.assertIn('button "Bounded button 139', full_snapshot["content"])
 
-            bounded_find = self.workspace_result(
-                workspace_path, "find", "role", "button"
+            bounded_find = self.session_result(
+                session, "find", "role", "button"
             )
             self.assertEqual(100, len(bounded_find["matches"]))
             self.assertTrue(bounded_find["has_more"])
-            limited_find = self.workspace_result(
-                workspace_path, "find", "role", "button", "--limit", "2"
+            limited_find = self.session_result(
+                session, "find", "role", "button", "--limit", "2"
             )
             self.assertEqual(2, len(limited_find["matches"]))
             self.assertTrue(limited_find["has_more"])
-            full_find = self.workspace_result(
-                workspace_path, "find", "role", "button", "--full"
+            full_find = self.session_result(
+                session, "find", "role", "button", "--full"
             )
             self.assertEqual(140, len(full_find["matches"]))
 
-            self.workspace_result(
-                workspace_path, "tab", "new", self.pages.hard_bounds_url
+            self.session_result(
+                session, "tab", "new", self.pages.hard_bounds_url
             )
-            oversized = self.workspace_error(workspace_path, "read", "--full")
+            oversized = self.session_error(session, "read", "--full")
             self.assertEqual("output_too_large", oversized["code"])
 
-            self.workspace_result(
-                workspace_path, "tab", "new", self.pages.hard_link_bounds_url
+            self.session_result(
+                session, "tab", "new", self.pages.hard_link_bounds_url
             )
-            oversized_links = self.workspace_error(
-                workspace_path, "find", "role", "link", "--with-url", "--full"
+            oversized_links = self.session_error(
+                session, "find", "role", "link", "--with-url", "--full"
             )
             self.assertEqual("output_too_large", oversized_links["code"])
 
@@ -164,46 +164,46 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            original = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.rich_url
+            original = self.session_result(
+                session, "tab", "new", self.pages.rich_url
             )
             original_tab = str(original["tab_id"])
-            self.workspace_result(workspace_path, "wait", "--text", "frames ready")
-            email_matches = self.workspace_result(
-                workspace_path, "find", "label", "Email"
+            self.session_result(session, "wait", "--text", "frames ready")
+            email_matches = self.session_result(
+                session, "find", "label", "Email"
             )["matches"]
             self.assertEqual(1, len(email_matches))
             email_ref = str(email_matches[0]["ref"])
-            self.workspace_result(
-                workspace_path, "fill", email_ref, "dogfood@example.test"
+            self.session_result(
+                session, "fill", email_ref, "dogfood@example.test"
             )
 
-            interactive = self.workspace_result(workspace_path, "snapshot", "-i")
+            interactive = self.session_result(session, "snapshot", "-i")
             child_ref = snapshot_ref(
                 str(interactive["content"]), 'button "Child action"'
             )
-            self.workspace_result(workspace_path, "click", f"@{child_ref}")
-            self.workspace_result(workspace_path, "wait", "--text", "child clicked")
-            clicked_matches = self.workspace_result(
-                workspace_path, "find", "text", "child clicked"
+            self.session_result(session, "click", f"@{child_ref}")
+            self.session_result(session, "wait", "--text", "child clicked")
+            clicked_matches = self.session_result(
+                session, "find", "text", "child clicked"
             )["matches"]
             self.assertEqual(1, len(clicked_matches))
             self.assertEqual(
                 {"content": "child clicked"},
-                self.workspace_result(
-                    workspace_path, "read", str(clicked_matches[0]["ref"])
+                self.session_result(
+                    session, "read", str(clicked_matches[0]["ref"])
                 ),
             )
 
-            second = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.next_url
+            second = self.session_result(
+                session, "tab", "new", self.pages.next_url
             )
             second_tab = str(second["tab_id"])
-            self.workspace_result(workspace_path, "tab", "select", original_tab)
+            self.session_result(session, "tab", "select", original_tab)
 
-            listing = self.workspace_result(workspace_path, "tab", "list")
+            listing = self.session_result(session, "tab", "list")
             tabs = cast("list[dict[str, object]]", listing["tabs"])
             self.assertEqual(
                 {original_tab, second_tab},
@@ -213,17 +213,17 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(original_tab, current["tab_id"])
             self.assertEqual(
                 {"url": self.pages.rich_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
 
-            final_email_matches = self.workspace_result(
-                workspace_path, "find", "label", "Email"
+            final_email_matches = self.session_result(
+                session, "find", "label", "Email"
             )["matches"]
             self.assertEqual(1, len(final_email_matches))
             self.assertEqual(
                 {"value": "dogfood@example.test"},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "get",
                     "value",
                     str(final_email_matches[0]["ref"]),
@@ -232,7 +232,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.stop_browser(admin_path)
 
-    def test_workspace_isolation_concurrent_input_and_takeover_workflow(
+    def test_session_isolation_concurrent_input_and_takeover_workflow(
         self,
     ) -> None:
         admin_path = seed_credential_file(
@@ -240,41 +240,39 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            first_path = self.create_workspace(admin_path, "first.credential")
-            second_path = self.create_workspace(admin_path, "second.credential")
-            first_credential = first_path.read_text(encoding="utf-8").strip()
-            second_credential = second_path.read_text(encoding="utf-8").strip()
+            first_session = self.session_name("first")
+            second_session = self.session_name("second")
 
             first_tab = str(
-                self.workspace_result(
-                    first_path,
+                self.session_result(
+                    first_session,
                     "tab",
                     "new",
                     self.pages.input_sequence_url("first"),
                 )["tab_id"]
             )
             second_tab = str(
-                self.workspace_result(
-                    second_path,
+                self.session_result(
+                    second_session,
                     "tab",
                     "new",
                     self.pages.input_sequence_url("second"),
                 )["tab_id"]
             )
-            self.workspace_result(first_path, "wait", "--text", "sequence ready")
-            self.workspace_result(second_path, "wait", "--text", "sequence ready")
+            self.session_result(first_session, "wait", "--text", "sequence ready")
+            self.session_result(second_session, "wait", "--text", "sequence ready")
 
-            foreign_tab = self.workspace_error(
-                first_path, "get", "url", "--tab", second_tab
+            foreign_tab = self.session_error(
+                first_session, "get", "url", "--tab", second_tab
             )
             self.assertEqual("not_found", foreign_tab["code"])
-            first_snapshot = self.workspace_result(first_path, "snapshot", "-i")
+            first_snapshot = self.session_result(first_session, "snapshot", "-i")
             first_ref = snapshot_ref(
                 str(first_snapshot["content"]), 'button "Record input"'
             )
-            foreign_ref = self.workspace_error(second_path, "click", f"@{first_ref}")
+            foreign_ref = self.session_error(second_session, "click", f"@{first_ref}")
             self.assertEqual("not_found", foreign_ref["code"])
-            second_snapshot = self.workspace_result(second_path, "snapshot", "-i")
+            second_snapshot = self.session_result(second_session, "snapshot", "-i")
             second_ref = snapshot_ref(
                 str(second_snapshot["content"]), 'button "Record input"'
             )
@@ -282,11 +280,11 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.pages.clear_input_events()
             with ThreadPoolExecutor(max_workers=2) as executor:
                 first_action = executor.submit(
-                    self.workspace_result, first_path, "click", f"@{first_ref}"
+                    self.session_result, first_session, "click", f"@{first_ref}"
                 )
                 self.assertTrue(self.pages.wait_for_input_event("first:start", 5))
                 second_action = executor.submit(
-                    self.workspace_result, second_path, "click", f"@{second_ref}"
+                    self.session_result, second_session, "click", f"@{second_ref}"
                 )
                 self.assertEqual({}, first_action.result(10))
                 self.assertEqual({}, second_action.result(10))
@@ -294,14 +292,14 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 ["first:start", "first:end", "second:start", "second:end"],
                 self.pages.input_events(),
             )
-            self.workspace_result(first_path, "wait", "--text", "clicks 1")
-            self.workspace_result(second_path, "wait", "--text", "clicks 1")
+            self.session_result(first_session, "wait", "--text", "clicks 1")
+            self.session_result(second_session, "wait", "--text", "clicks 1")
 
             begun = self.admin_cli(admin_path, "takeover", "begin")
             self.assertEqual(0, begun.returncode, begun.stdout + begun.stderr)
             parked = open_command_request(
                 self.root / "broker.sock",
-                first_credential,
+                session=first_session,
                 request_id="parked-live-snapshot",
                 operation="page.snapshot",
                 arguments={"tab_id": first_tab, "interactive": True},
@@ -309,7 +307,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             stale_action = open_command_request(
                 self.root / "broker.sock",
-                second_credential,
+                session=second_session,
                 request_id="stale-live-action",
                 operation="page.click",
                 arguments={"tab_id": second_tab, "ref": f"@{second_ref}"},
@@ -339,27 +337,27 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             stale_error = cast("dict[str, object]", stale_terminal["error"])
             self.assertEqual("browser_state_changed", stale_error["code"])
 
-            blocked = self.workspace_error(
-                second_path, "scroll", "down", "10", "--tab", second_tab
+            blocked = self.session_error(
+                second_session, "scroll", "down", "10", "--tab", second_tab
             )
             self.assertEqual("browser_state_changed", blocked["code"])
-            fresh_second = self.workspace_result(
-                second_path, "snapshot", "-i", "--tab", second_tab
+            fresh_second = self.session_result(
+                second_session, "snapshot", "-i", "--tab", second_tab
             )
             fresh_second_ref = snapshot_ref(
                 str(fresh_second["content"]), 'button "Record input"'
             )
-            self.workspace_result(
-                second_path, "click", f"@{fresh_second_ref}", "--tab", second_tab
+            self.session_result(
+                second_session, "click", f"@{fresh_second_ref}", "--tab", second_tab
             )
-            self.workspace_result(
-                first_path, "click", f"@{parked_ref}", "--tab", first_tab
+            self.session_result(
+                first_session, "click", f"@{parked_ref}", "--tab", first_tab
             )
-            self.workspace_result(
-                first_path, "wait", "--text", "clicks 2", "--tab", first_tab
+            self.session_result(
+                first_session, "wait", "--text", "clicks 2", "--tab", first_tab
             )
-            self.workspace_result(
-                second_path, "wait", "--text", "clicks 2", "--tab", second_tab
+            self.session_result(
+                second_session, "wait", "--text", "clicks 2", "--tab", second_tab
             )
 
             self.stop_browser(admin_path)
@@ -370,25 +368,24 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            credential = workspace_path.read_text(encoding="utf-8").strip()
+            session = self.session_name()
             tab_id = str(
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "tab",
                     "new",
                     self.pages.input_sequence_url("disconnect"),
                 )["tab_id"]
             )
-            self.workspace_result(workspace_path, "wait", "--text", "sequence ready")
-            snapshot = self.workspace_result(workspace_path, "snapshot", "-i")
+            self.session_result(session, "wait", "--text", "sequence ready")
+            snapshot = self.session_result(session, "snapshot", "-i")
             button_ref = snapshot_ref(str(snapshot["content"]), 'button "Record input"')
             arguments = {"tab_id": tab_id, "ref": f"@{button_ref}"}
 
             self.pages.clear_input_events()
             disconnected = open_command_request(
                 self.root / "broker.sock",
-                credential,
+                session=session,
                 request_id="disconnect-after-live-input",
                 operation="page.click",
                 arguments=arguments,
@@ -403,7 +400,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
 
             with open_command_request(
                 self.root / "broker.sock",
-                credential,
+                session=session,
                 request_id="disconnect-after-live-input",
                 operation="page.click",
                 arguments=arguments,
@@ -418,7 +415,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {"content": "sequence ready\nRecord input\nclicks 1"},
-                self.workspace_result(workspace_path, "read", "--tab", tab_id),
+                self.session_result(session, "read", "--tab", tab_id),
             )
 
             self.stop_browser(admin_path)
@@ -439,34 +436,34 @@ class CamoufoxDisabledAddonsTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            tab_id = str(self.workspace_result(workspace_path, "tab", "new")["tab_id"])
+            session = self.session_name()
+            tab_id = str(self.session_result(session, "tab", "new")["tab_id"])
 
             for url, expected_text in (
                 (self.pages.index_url, "index"),
                 (self.pages.next_url, "next"),
                 (self.pages.index_url, "index"),
             ):
-                self.workspace_result(workspace_path, "open", url)
+                self.session_result(session, "open", url)
                 self.assertEqual(
-                    {"url": url}, self.workspace_result(workspace_path, "get", "url")
+                    {"url": url}, self.session_result(session, "get", "url")
                 )
                 self.assertIn(
                     expected_text,
-                    str(self.workspace_result(workspace_path, "read")["content"]),
+                    str(self.session_result(session, "read")["content"]),
                 )
 
-            self.workspace_result(workspace_path, "tab", "close", tab_id)
-            tabs = self.workspace_result(workspace_path, "tab", "list")["tabs"]
+            self.session_result(session, "tab", "close", tab_id)
+            tabs = self.session_result(session, "tab", "list")["tabs"]
             self.assertIsInstance(tabs, list)
             self.assertEqual(1, len(tabs))
             current = cast("list[dict[str, object]]", tabs)[0]
             self.assertTrue(current["current"])
             self.assertEqual("about:blank", current["url"])
-            self.workspace_result(workspace_path, "open", self.pages.next_url)
+            self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
                 "next",
-                self.workspace_result(workspace_path, "read")["content"],
+                self.session_result(session, "read")["content"],
             )
             self.stop_browser(admin_path)
 

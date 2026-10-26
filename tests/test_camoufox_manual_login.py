@@ -36,13 +36,18 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path = self.create_workspace(admin_path)
-            workspace_list = json.loads(
-                self.admin_cli(admin_path, "workspace", "list").stdout
-            )["result"]["workspaces"]
-            self.assertEqual(1, len(workspace_list))
-            workspace_id = str(workspace_list[0]["workspace_id"])
+            session = self.session_name()
             self.start_browser(admin_path)
+            self.session_result(session, "tab", "list")
+            owned = [
+                tab
+                for tab in json.loads(self.admin_cli(admin_path, "tab", "list").stdout)[
+                    "result"
+                ]["tabs"]
+                if tab["ownership"] == "owned"
+            ]
+            self.assertEqual(1, len(owned))
+            session_id = str(owned[0]["session_id"])
 
             login = self.admin_cli(
                 admin_path,
@@ -64,7 +69,7 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
             login_tab = login_tabs[0]
             self.assertEqual("Local HTTPS Login", login_tab["title"])
             self.assertEqual("unowned", login_tab["ownership"])
-            self.assertNotIn("workspace_id", login_tab)
+            self.assertNotIn("session_id", login_tab)
             tab_id = str(login_tab["tab_id"])
 
             if os.environ.get(MANUAL_CHECK_ENV) == "1":
@@ -74,13 +79,13 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(0, released.returncode, released.stdout + released.stderr)
             self.assertEqual({}, json.loads(released.stdout)["result"])
 
-            hidden = self.workspace_error(workspace_path, "get", "url", "--tab", tab_id)
+            hidden = self.session_error(session, "get", "url", "--tab", tab_id)
             self.assertEqual("not_found", hidden["code"])
 
-            claimed = self.admin_cli(admin_path, "tab", "claim", tab_id, workspace_id)
+            claimed = self.admin_cli(admin_path, "tab", "claim", tab_id, session_id)
             self.assertEqual(0, claimed.returncode, claimed.stdout + claimed.stderr)
-            visible = self.workspace_result(
-                workspace_path, "get", "url", "--tab", tab_id
+            visible = self.session_result(
+                session, "get", "url", "--tab", tab_id
             )
             self.assertTrue(str(visible["url"]).startswith("https://127.0.0.1:"))
 
@@ -90,8 +95,8 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
                 released_tab.returncode,
                 released_tab.stdout + released_tab.stderr,
             )
-            hidden_again = self.workspace_error(
-                workspace_path, "get", "url", "--tab", tab_id
+            hidden_again = self.session_error(
+                session, "get", "url", "--tab", tab_id
             )
             self.assertEqual("not_found", hidden_again["code"])
 

@@ -27,7 +27,7 @@ from live_web.camoufox_driver import (
     create_or_load_identity,
 )
 from live_web.journal import SQLiteJournal
-from tests.broker_test_support import run_cli, seed_credential_file
+from tests.broker_test_support import run_cli
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
 BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
@@ -829,12 +829,13 @@ class CamoufoxLiveHarness:
         self._temporary.cleanup()
 
     def cli(
-        self, credential_path: Path, *arguments: str
+        self, caller: Path | str, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(
             self.root,
             arguments,
-            credential_path=credential_path,
+            session=caller if isinstance(caller, str) else None,
+            credential_path=caller if isinstance(caller, Path) else None,
             timeout=PROCESS_TIMEOUT,
         )
 
@@ -857,23 +858,23 @@ class CamoufoxLiveHarness:
         )
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
 
-    def workspace_result(
-        self, workspace_path: Path, *arguments: str
+    def session_result(
+        self, session: str, *arguments: str
     ) -> dict[str, object]:
         if "--json" not in arguments:
             arguments = (*arguments, "--json")
-        completed = self.cli(workspace_path, *arguments)
+        completed = self.cli(session, *arguments)
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         payload = json.loads(completed.stdout)
         self.assertEqual("succeeded", payload["status"], payload)
         return payload["result"]
 
-    def workspace_error(
-        self, workspace_path: Path, *arguments: str
+    def session_error(
+        self, session: str, *arguments: str
     ) -> dict[str, object]:
         if "--json" not in arguments:
             arguments = (*arguments, "--json")
-        completed = self.cli(workspace_path, *arguments)
+        completed = self.cli(session, *arguments)
         self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
         payload = json.loads(completed.stdout)
         self.assertEqual("failed", payload["status"], payload)
@@ -892,14 +893,12 @@ class CamoufoxLiveHarness:
         )
         return Broker(
             self.root / "broker.sock",
-            credentials=(),
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="smoke-administrator",
                     credential=self.admin_credential,
                 ),
             ),
-            workspace_authority_path=self.root / "data" / "workspace-authority.json",
             driver=driver,
             journal_factory=(
                 (lambda: SQLiteJournal.open(self.root / "journal"))
@@ -914,10 +913,5 @@ class CamoufoxLiveHarness:
             ),
         )
 
-    def create_workspace(
-        self, admin_path: Path, credential_name: str = "workspace.credential"
-    ) -> Path:
-        created = json.loads(self.admin_cli(admin_path, "workspace", "create").stdout)
-        return seed_credential_file(
-            self.root / credential_name, created["result"]["credential"]
-        )
+    def session_name(self, label: str = "agent") -> str:
+        return f"camoufox-{label}"

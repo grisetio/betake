@@ -57,16 +57,16 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            self.workspace_result(workspace_path, "tab", "new", self.pages.index_url)
+            self.session_result(session, "tab", "new", self.pages.index_url)
             self.assertEqual({"ok": 1}, self.classes(admin_path))
             row = self.report_row(admin_path)
             self.assertEqual("<loopback>", row["site"])
             self.assertEqual(1, row["loads"])
 
-            unresolved = self.workspace_error(
-                workspace_path, "open", self.pages.challenge_url
+            unresolved = self.session_error(
+                session, "open", self.pages.challenge_url
             )
             self.assertEqual("challenge_needs_human", unresolved["code"])
             self.assertEqual({"ok": 1, "challenge": 1}, self.classes(admin_path))
@@ -83,22 +83,22 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
 
-            self.workspace_result(workspace_path, "open", self.pages.linker_url)
+            self.session_result(session, "open", self.pages.linker_url)
             self.assertEqual({"ok": 2, "challenge": 1}, self.classes(admin_path))
-            snapshot = self.workspace_result(workspace_path, "snapshot", "-i")
+            snapshot = self.session_result(session, "snapshot", "-i")
             link_ref = snapshot_ref(str(snapshot["content"]), 'link "Go next"')
-            self.workspace_result(workspace_path, "click", f"@{link_ref}")
-            self.workspace_result(workspace_path, "wait", "--text", "next")
+            self.session_result(session, "click", f"@{link_ref}")
+            self.session_result(session, "wait", "--text", "next")
             self.assertEqual(
                 {"url": self.pages.next_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
             self.assertEqual({"ok": 3, "challenge": 1}, self.classes(admin_path))
 
-            self.workspace_result(workspace_path, "open", self.pages.redirect_url)
+            self.session_result(session, "open", self.pages.redirect_url)
             self.assertEqual(
                 {"url": self.pages.next_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
             self.assertEqual({"ok": 4, "challenge": 1}, self.classes(admin_path))
             self.assertEqual(5, self.report_row(admin_path)["loads"])
@@ -115,13 +115,13 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            unresolved = self.workspace_error(
-                workspace_path, "open", self.pages.challenge_url
+            unresolved = self.session_error(
+                session, "open", self.pages.challenge_url
             )
             self.assertEqual("challenge_needs_human", unresolved["code"])
-            refused = self.workspace_error(workspace_path, "open", self.pages.index_url)
+            refused = self.session_error(session, "open", self.pages.index_url)
             self.assertEqual("site_cooling_down", refused["code"])
             self.assertEqual(
                 "<loopback> is cooling down after a challenge; automated "
@@ -130,7 +130,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 "site_cooling_down",
-                self.workspace_error(workspace_path, "reload")["code"],
+                self.session_error(session, "reload")["code"],
             )
             self.assertEqual(
                 [
@@ -146,7 +146,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.now += timedelta(minutes=10)
-            self.workspace_result(workspace_path, "open", self.pages.index_url)
+            self.session_result(session, "open", self.pages.index_url)
             self.stop_browser(admin_path)
 
 

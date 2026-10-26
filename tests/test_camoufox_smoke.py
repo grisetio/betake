@@ -31,50 +31,50 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             identity_before = self.identity_path.read_bytes()
 
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            tab = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.index_url
+            tab = self.session_result(
+                session, "tab", "new", self.pages.index_url
             )
             tab_id = tab["tab_id"]
             self.assertTrue(str(tab_id).startswith("tab-"))
-            self.workspace_result(workspace_path, "wait", "--text", "child frame")
+            self.session_result(session, "wait", "--text", "child frame")
 
-            rendered = self.workspace_result(workspace_path, "read")
+            rendered = self.session_result(session, "read")
             self.assertEqual(
                 "index\nbefore frame\n[frame 1]\nchild frame\n[/frame 1]\n"
                 "after frame\nnext",
                 rendered["content"],
             )
 
-            url = self.workspace_result(workspace_path, "get", "url")
+            url = self.session_result(session, "get", "url")
             self.assertEqual(self.pages.index_url, url["url"])
-            title = self.workspace_result(workspace_path, "get", "title")
+            title = self.session_result(session, "get", "title")
             self.assertEqual("Fixture Index", title["title"])
 
-            self.workspace_result(workspace_path, "open", self.pages.next_url)
-            url = self.workspace_result(workspace_path, "get", "url")
+            self.session_result(session, "open", self.pages.next_url)
+            url = self.session_result(session, "get", "url")
             self.assertEqual(self.pages.next_url, url["url"])
 
-            self.workspace_result(workspace_path, "back")
-            url = self.workspace_result(workspace_path, "get", "url")
+            self.session_result(session, "back")
+            url = self.session_result(session, "get", "url")
             self.assertEqual(self.pages.index_url, url["url"])
 
-            self.workspace_result(workspace_path, "forward")
-            url = self.workspace_result(workspace_path, "get", "url")
+            self.session_result(session, "forward")
+            url = self.session_result(session, "get", "url")
             self.assertEqual(self.pages.next_url, url["url"])
 
-            self.workspace_result(workspace_path, "reload")
-            title = self.workspace_result(workspace_path, "get", "title")
+            self.session_result(session, "reload")
+            title = self.session_result(session, "get", "title")
             self.assertEqual("Fixture Next", title["title"])
 
-            listing = self.workspace_result(workspace_path, "tab", "list")
+            listing = self.session_result(session, "tab", "list")
             self.assertTrue(listing["tabs"])
 
-            self.workspace_result(workspace_path, "tab", "close", str(tab_id))
-            self.workspace_result(workspace_path, "open", self.pages.profile_state_url)
-            self.workspace_result(
-                workspace_path, "wait", "--text", "profile state seeded"
+            self.session_result(session, "tab", "close", str(tab_id))
+            self.session_result(session, "open", self.pages.profile_state_url)
+            self.session_result(
+                session, "wait", "--text", "profile state seeded"
             )
 
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
@@ -90,9 +90,9 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.identity_path.read_bytes(),
                 "restart must reuse the persisted identity",
             )
-            self.workspace_result(workspace_path, "open", self.pages.profile_state_url)
-            self.workspace_result(
-                workspace_path, "wait", "--text", "profile state restored"
+            self.session_result(session, "open", self.pages.profile_state_url)
+            self.session_result(
+                session, "wait", "--text", "profile state restored"
             )
 
             self.stop_browser(admin_path)
@@ -104,19 +104,19 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
+            session = self.session_name()
 
-            tab = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.rich_url
+            tab = self.session_result(
+                session, "tab", "new", self.pages.rich_url
             )
             rich_tab = str(tab["tab_id"])
             rich_header = f'[tab={rich_tab} url="{self.pages.rich_url}"]'
 
-            self.workspace_result(
-                workspace_path, "wait", "--text", "frames ready", "--json"
+            self.session_result(
+                session, "wait", "--text", "frames ready", "--json"
             )
 
-            read = self.workspace_result(workspace_path, "read")
+            read = self.session_result(session, "read")
             self.assertEqual(
                 "frames ready\nDocs\n\nHome\nFixture Controls\nEmail\n"
                 "Password\nSave\nfirst item\nsecond item\nProfile body text\n"
@@ -125,7 +125,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 read["content"],
             )
 
-            snapshot = self.workspace_result(workspace_path, "snapshot", "--json")
+            snapshot = self.session_result(session, "snapshot", "--json")
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
                     [
@@ -173,8 +173,8 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("truncated", snapshot)
 
-            interactive = self.workspace_result(
-                workspace_path, "snapshot", "-i", "--json"
+            interactive = self.session_result(
+                session, "snapshot", "-i", "--json"
             )
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
@@ -202,10 +202,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.assertEqual(
-                {}, self.workspace_result(workspace_path, "wait", "@e16", "--json")
+                {}, self.session_result(session, "wait", "@e16", "--json")
             )
-            error = self.workspace_error(
-                workspace_path,
+            error = self.session_error(
+                session,
                 "wait",
                 "@e16",
                 "--state",
@@ -217,38 +217,38 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual(
                 {"value": "seeded@example.test"},
-                self.workspace_result(workspace_path, "get", "value", "@e14", "--json"),
+                self.session_result(session, "get", "value", "@e14", "--json"),
             )
             self.assertEqual(
                 {"value": "text"},
-                self.workspace_result(
-                    workspace_path, "get", "attribute", "@e14", "type", "--json"
+                self.session_result(
+                    session, "get", "attribute", "@e14", "type", "--json"
                 ),
             )
             self.assertEqual(
                 "not_found",
-                self.workspace_error(
-                    workspace_path, "get", "attribute", "@e14", "data-missing"
+                self.session_error(
+                    session, "get", "attribute", "@e14", "data-missing"
                 )["code"],
             )
             self.assertEqual(
                 {"content": "Save"},
-                self.workspace_result(workspace_path, "get", "text", "@e16", "--json"),
+                self.session_result(session, "get", "text", "@e16", "--json"),
             )
 
-            sensitive = self.workspace_error(
-                workspace_path, "get", "value", "@e15", "--json"
+            sensitive = self.session_error(
+                session, "get", "value", "@e15", "--json"
             )
             self.assertEqual("sensitive_input", sensitive["code"])
 
-            scoped = self.workspace_result(workspace_path, "snapshot", "@e16", "--json")
+            scoped = self.session_result(session, "snapshot", "@e16", "--json")
             self.assertEqual(
                 f'{rich_header}\n- button "Save" [ref=e21]',
                 scoped["content"],
             )
 
-            links = self.workspace_result(
-                workspace_path, "find", "role", "link", "--json"
+            links = self.session_result(
+                session, "find", "role", "link", "--json"
             )
             self.assertEqual(
                 [
@@ -260,24 +260,24 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {"content": "Docs"},
-                self.workspace_result(workspace_path, "read", "@e22", "--json"),
+                self.session_result(session, "read", "@e22", "--json"),
             )
-            buttons = self.workspace_result(
-                workspace_path, "find", "role", "button", "--name", "Save", "--json"
+            buttons = self.session_result(
+                session, "find", "role", "button", "--name", "Save", "--json"
             )
             self.assertEqual(
                 [{"ref": "@e25", "role": "button", "name": "Save"}],
                 buttons["matches"],
             )
-            labeled = self.workspace_result(
-                workspace_path, "find", "label", "Email", "--json"
+            labeled = self.session_result(
+                session, "find", "label", "Email", "--json"
             )
             self.assertEqual(
                 [{"ref": "@e26", "role": "textbox", "name": "Email"}],
                 labeled["matches"],
             )
-            items = self.workspace_result(
-                workspace_path, "find", "text", "first item", "--json"
+            items = self.session_result(
+                session, "find", "text", "first item", "--json"
             )
             self.assertEqual(
                 [{"ref": "@e27", "role": "listitem", "name": None}],
@@ -285,19 +285,19 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {"content": "first item"},
-                self.workspace_result(workspace_path, "read", "@e27", "--json"),
+                self.session_result(session, "read", "@e27", "--json"),
             )
 
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "wait", "--url", "*rich.html", "--json"
+                self.session_result(
+                    session, "wait", "--url", "*rich.html", "--json"
                 ),
             )
             self.assertEqual(
                 "wait_timeout",
-                self.workspace_error(
-                    workspace_path,
+                self.session_error(
+                    session,
                     "wait",
                     "--url",
                     "*no-such-path*",
@@ -307,14 +307,14 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "wait", "--text", "Fixture Controls"
+                self.session_result(
+                    session, "wait", "--text", "Fixture Controls"
                 ),
             )
             self.assertEqual(
                 "wait_timeout",
-                self.workspace_error(
-                    workspace_path,
+                self.session_error(
+                    session,
                     "wait",
                     "--text",
                     "never-appears",
@@ -323,21 +323,21 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 )["code"],
             )
 
-            self.workspace_result(workspace_path, "open", self.pages.next_url)
+            self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
                 "stale_ref",
-                self.workspace_error(workspace_path, "read", "@e27", "--json")["code"],
+                self.session_error(session, "read", "@e27", "--json")["code"],
             )
 
-            tab = self.workspace_result(
-                workspace_path, "tab", "new", self.pages.markers_url
+            tab = self.session_result(
+                session, "tab", "new", self.pages.markers_url
             )
             markers_tab = str(tab["tab_id"])
             markers_header = f'[tab={markers_tab} url="{self.pages.markers_url}"]'
-            before = self.workspace_result(workspace_path, "read", "--json")
+            before = self.session_result(session, "read", "--json")
             self.assertEqual({"content": "Marker Check\nstable"}, before)
-            markers_snapshot = self.workspace_result(
-                workspace_path, "snapshot", "--json"
+            markers_snapshot = self.session_result(
+                session, "snapshot", "--json"
             )
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
@@ -352,33 +352,33 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
                 markers_snapshot["content"],
             )
-            markers_interactive = self.workspace_result(
-                workspace_path, "snapshot", "-i", "--json"
+            markers_interactive = self.session_result(
+                session, "snapshot", "-i", "--json"
             )
             self.assertEqual(
                 f'{markers_header}\n- heading "Marker Check" [ref=e29] [level=1]',
                 markers_interactive["content"],
             )
-            found = self.workspace_result(
-                workspace_path, "find", "text", "stable", "--json"
+            found = self.session_result(
+                session, "find", "text", "stable", "--json"
             )
             self.assertEqual(
                 [{"ref": "@e30", "role": "listitem", "name": None}],
                 found["matches"],
             )
-            by_role = self.workspace_result(
-                workspace_path, "find", "role", "heading", "--name", "marker check"
+            by_role = self.session_result(
+                session, "find", "role", "heading", "--name", "marker check"
             )
             self.assertEqual(
                 [{"ref": "@e31", "role": "heading", "name": "Marker Check"}],
                 by_role["matches"],
             )
-            absent = self.workspace_result(
-                workspace_path, "find", "text", "absent-text", "--json"
+            absent = self.session_result(
+                session, "find", "text", "absent-text", "--json"
             )
             self.assertEqual([], absent["matches"])
             self.assertEqual(
-                before, self.workspace_result(workspace_path, "read", "--json")
+                before, self.session_result(session, "read", "--json")
             )
 
             self.assertNotIn(

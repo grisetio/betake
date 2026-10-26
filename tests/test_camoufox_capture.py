@@ -16,8 +16,8 @@ class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin)
-            workspace = self.create_workspace(admin)
-            self.workspace_result(workspace, "tab", "new", self.pages.rich_url)
+            workspace = self.session_name()
+            self.session_result(workspace, "tab", "new", self.pages.rich_url)
             started = self.admin_cli(
                 admin,
                 "diagnostics",
@@ -31,7 +31,7 @@ class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(0, started.returncode, started.stdout + started.stderr)
             self.assertIn("authenticated page data", started.stdout)
-            error = self.workspace_error(workspace, "read", "@e999999")
+            error = self.session_error(workspace, "read", "@e999999")
             self.assertEqual("not_found", error["code"])
             artifacts = list((self.root / "capture").iterdir())
             self.assertEqual(1, len(artifacts))

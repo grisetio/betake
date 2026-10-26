@@ -25,13 +25,13 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            self.workspace_result(workspace_path, "tab", "new", self.pages.actions_url)
-            self.workspace_result(workspace_path, "wait", "--text", "actions ready")
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.pages.actions_url)
+            self.session_result(session, "wait", "--text", "actions ready")
 
             def role_ref(role: str, name: str) -> str:
-                result = self.workspace_result(
-                    workspace_path,
+                result = self.session_result(
+                    session,
                     "find",
                     "role",
                     role,
@@ -51,37 +51,37 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "click", role_ref("button", "Click target")
+                self.session_result(
+                    session, "click", role_ref("button", "Click target")
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "clicked")
+            self.session_result(session, "wait", "--text", "clicked")
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "hover", role_ref("button", "Hover target")
+                self.session_result(
+                    session, "hover", role_ref("button", "Hover target")
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "hovered")
+            self.session_result(session, "wait", "--text", "hovered")
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "check", role_ref("checkbox", "Toggle")
+                self.session_result(
+                    session, "check", role_ref("checkbox", "Toggle")
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "checked")
+            self.session_result(session, "wait", "--text", "checked")
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path, "uncheck", role_ref("checkbox", "Toggle")
+                self.session_result(
+                    session, "uncheck", role_ref("checkbox", "Toggle")
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "unchecked")
+            self.session_result(session, "wait", "--text", "unchecked")
 
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "fill",
                     role_ref("textbox", "Fill input"),
                     "replacement",
@@ -89,8 +89,8 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {"value": "replacement"},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "get",
                     "value",
                     role_ref("textbox", "Fill input"),
@@ -99,8 +99,8 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "type",
                     role_ref("textbox", "Type input"),
                     " appended",
@@ -108,8 +108,8 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {"value": "start appended"},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "get",
                     "value",
                     role_ref("textbox", "Type input"),
@@ -118,28 +118,28 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "press",
                     role_ref("textbox", "Press input"),
                     "Enter",
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "pressed")
+            self.session_result(session, "wait", "--text", "pressed")
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "select",
                     role_ref("combobox", "Choice"),
                     "two",
                 ),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "selected-two")
+            self.session_result(session, "wait", "--text", "selected-two")
             self.assertEqual(
                 {"value": "two"},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "get",
                     "value",
                     role_ref("combobox", "Choice"),
@@ -152,38 +152,38 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 with self.subTest(scroll="element", direction=direction):
                     self.assertEqual(
                         {},
-                        self.workspace_result(
-                            workspace_path,
+                        self.session_result(
+                            session,
                             "scroll",
                             pane_ref,
                             direction,
                             "80",
                         ),
                     )
-                    self.workspace_result(
-                        workspace_path, "wait", "--text", f"pane-{direction}"
+                    self.session_result(
+                        session, "wait", "--text", f"pane-{direction}"
                     )
 
             self.assertEqual(
                 {},
-                self.workspace_result(workspace_path, "hover", pane_ref),
+                self.session_result(session, "hover", pane_ref),
             )
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
                         {},
-                        self.workspace_result(
-                            workspace_path, "scroll", direction, "120"
+                        self.session_result(
+                            session, "scroll", direction, "120"
                         ),
                     )
-                    self.workspace_result(
-                        workspace_path, "wait", "--text", f"page-{direction}"
+                    self.session_result(
+                        session, "wait", "--text", f"page-{direction}"
                     )
 
             self.assertEqual(
                 {},
-                self.workspace_result(
-                    workspace_path,
+                self.session_result(
+                    session,
                     "hover",
                     role_ref("region", "Shadow scroll pane"),
                 ),
@@ -192,42 +192,42 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 with self.subTest(scroll="page-shadow", direction=direction):
                     self.assertEqual(
                         {},
-                        self.workspace_result(
-                            workspace_path, "scroll", direction, "120"
+                        self.session_result(
+                            session, "scroll", direction, "120"
                         ),
                     )
-                    self.workspace_result(
-                        workspace_path, "wait", "--text", f"page-{direction}"
+                    self.session_result(
+                        session, "wait", "--text", f"page-{direction}"
                     )
 
-            self.workspace_result(
-                workspace_path,
+            self.session_result(
+                session,
                 "tab",
                 "new",
                 self.pages.shadow_route_exhausted_url,
             )
-            self.workspace_result(
-                workspace_path, "wait", "--text", "shadow route exhaustion ready"
+            self.session_result(
+                session, "wait", "--text", "shadow route exhaustion ready"
             )
-            exhausted = self.workspace_error(
-                workspace_path, "scroll", "down", "120", "--json"
+            exhausted = self.session_error(
+                session, "scroll", "down", "120", "--json"
             )
             self.assertEqual("browser_crashed", exhausted["code"])
             self.assertEqual(
                 "action failed before visible input started", exhausted["detail"]
             )
 
-            self.workspace_result(
-                workspace_path,
+            self.session_result(
+                session,
                 "tab",
                 "new",
                 self.pages.closed_shadow_route_url,
             )
-            self.workspace_result(
-                workspace_path, "wait", "--text", "shadow route exhaustion ready"
+            self.session_result(
+                session, "wait", "--text", "shadow route exhaustion ready"
             )
-            hidden_route = self.workspace_error(
-                workspace_path, "scroll", "down", "120", "--json"
+            hidden_route = self.session_error(
+                session, "scroll", "down", "120", "--json"
             )
             self.assertEqual("unknown_outcome", hidden_route["code"])
             self.assertEqual(
@@ -235,23 +235,23 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 hidden_route["detail"],
             )
 
-            self.workspace_result(workspace_path, "tab", "new", self.pages.detach_url)
-            detached_snapshot = self.workspace_result(
-                workspace_path, "snapshot", "-i", "--json"
+            self.session_result(session, "tab", "new", self.pages.detach_url)
+            detached_snapshot = self.session_result(
+                session, "snapshot", "-i", "--json"
             )
             remove_ref = snapshot_ref(
                 str(detached_snapshot["content"]), 'button "Remove me"'
             )
-            self.workspace_result(workspace_path, "wait", "--text", "changed")
-            stale = self.workspace_error(
-                workspace_path, "click", f"@{remove_ref}", "--json"
+            self.session_result(session, "wait", "--text", "changed")
+            stale = self.session_error(
+                session, "click", f"@{remove_ref}", "--json"
             )
             self.assertEqual("stale_ref", stale["code"])
             self.assertNotIn("playwright", str(stale).lower())
 
             self.stop_browser(admin_path)
 
-    def test_concurrent_type_commands_in_two_workspaces_keep_their_own_text(
+    def test_concurrent_type_commands_in_two_sessions_keep_their_own_text(
         self,
     ) -> None:
         admin_path = seed_credential_file(
@@ -264,21 +264,21 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
             paths = {
-                name: self.create_workspace(admin_path, f"{name}.credential")
+                name: self.session_name(name)
                 for name in texts
             }
             refs: dict[str, str] = {}
             for name, path in paths.items():
-                self.workspace_result(path, "tab", "new", self.pages.actions_url)
-                self.workspace_result(path, "wait", "--text", "actions ready")
-                snapshot = self.workspace_result(path, "snapshot", "-i")
+                self.session_result(path, "tab", "new", self.pages.actions_url)
+                self.session_result(path, "wait", "--text", "actions ready")
+                snapshot = self.session_result(path, "snapshot", "-i")
                 refs[name] = snapshot_ref(
                     str(snapshot["content"]), 'textbox "Type input"'
                 )
 
             def timed_type(name: str) -> tuple[float, float]:
                 started = time.monotonic()
-                self.workspace_result(
+                self.session_result(
                     paths[name], "type", f"@{refs[name]}", texts[name]
                 )
                 return started, time.monotonic()
@@ -291,7 +291,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for name, path in paths.items():
                 self.assertEqual(
                     {"value": f"start{texts[name]}"},
-                    self.workspace_result(
+                    self.session_result(
                         path, "get", "value", f"@{refs[name]}", "--json"
                     ),
                 )

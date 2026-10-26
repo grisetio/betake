@@ -28,8 +28,8 @@ def refused_loopback_url() -> str:
     f"set {SMOKE_ENV}=1 to run the live Camoufox recovery tests",
 )
 class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
-    def tab_ids(self, workspace_path: Path) -> list[str]:
-        tabs = self.workspace_result(workspace_path, "tab", "list")["tabs"]
+    def tab_ids(self, session: Path) -> list[str]:
+        tabs = self.session_result(session, "tab", "list")["tabs"]
         return [
             cast("dict[str, str]", tab)["tab_id"] for tab in cast("list[object]", tabs)
         ]
@@ -50,27 +50,27 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
         }
         with RunningBroker(self.broker(), start_browser=False) as running:
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            self.workspace_result(workspace_path, "tab", "new", self.pages.index_url)
-            tabs = self.tab_ids(workspace_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.pages.index_url)
+            tabs = self.tab_ids(session)
             generation = running.broker._browser_generation
 
             for reason, url in failing_urls.items():
                 with self.subTest(reason=reason):
-                    error = self.workspace_error(workspace_path, "open", url)
+                    error = self.session_error(session, "open", url)
 
                     self.assertEqual("navigation_failed", error["code"])
                     self.assertIn(reason, cast("str", error["detail"]))
-                    self.assertEqual(tabs, self.tab_ids(workspace_path))
+                    self.assertEqual(tabs, self.tab_ids(session))
                     self.assertEqual(generation, running.broker._browser_generation)
                     self.assertEqual("running", self.browser_state(admin_path))
 
-            self.workspace_result(workspace_path, "open", self.pages.next_url)
+            self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
                 {"url": self.pages.next_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
-            self.assertEqual(tabs, self.tab_ids(workspace_path))
+            self.assertEqual(tabs, self.tab_ids(session))
             self.assertEqual(generation, running.broker._browser_generation)
             self.stop_browser(admin_path)
 
@@ -80,34 +80,34 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         with RunningBroker(self.broker(), start_browser=False) as running:
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            self.workspace_result(workspace_path, "tab", "new", self.pages.recovery_url)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.pages.recovery_url)
             snapshot = cast(
                 "str",
-                self.workspace_result(workspace_path, "snapshot", "-i")["content"],
+                self.session_result(session, "snapshot", "-i")["content"],
             )
             custom = snapshot_ref(snapshot, "Custom choice")
             native = snapshot_ref(snapshot, "Native choice")
             plain = snapshot_ref(snapshot, "Plain button")
-            tabs = self.tab_ids(workspace_path)
+            tabs = self.tab_ids(session)
             generation = running.broker._browser_generation
 
-            custom_error = self.workspace_error(
-                workspace_path, "select", f"@{custom}", "two"
+            custom_error = self.session_error(
+                session, "select", f"@{custom}", "two"
             )
-            check_error = self.workspace_error(workspace_path, "check", f"@{plain}")
+            check_error = self.session_error(session, "check", f"@{plain}")
 
             self.assertEqual("invalid_target", custom_error["code"])
             self.assertEqual("invalid_target", check_error["code"])
             self.assertEqual(generation, running.broker._browser_generation)
-            self.assertEqual(tabs, self.tab_ids(workspace_path))
+            self.assertEqual(tabs, self.tab_ids(session))
             self.assertEqual("running", self.browser_state(admin_path))
 
             self.assertEqual(
                 {},
-                self.workspace_result(workspace_path, "select", f"@{native}", "two"),
+                self.session_result(session, "select", f"@{native}", "two"),
             )
-            self.workspace_result(workspace_path, "wait", "--text", "selected-two")
+            self.session_result(session, "wait", "--text", "selected-two")
             self.assertEqual(generation, running.broker._browser_generation)
             self.stop_browser(admin_path)
 
@@ -161,14 +161,14 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertEqual({}, self.profile_browser_tree())
         self.assertFalse((self.root / "profile-authority.json").exists())
 
-        workspace_path = None
+        session = None
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            workspace_path = self.create_workspace(admin_path)
-            self.workspace_result(workspace_path, "open", self.pages.index_url)
+            session = self.session_name()
+            self.session_result(session, "open", self.pages.index_url)
             self.assertEqual(
                 {"url": self.pages.index_url},
-                self.workspace_result(workspace_path, "get", "url"),
+                self.session_result(session, "get", "url"),
             )
             second = self.profile_browser_tree()
 

@@ -602,7 +602,10 @@ class JournalContractTests(unittest.TestCase):
             connection.close()
 
         self.assertEqual(3, schema_version)
-        self.assertEqual(_JOURNAL_COLUMNS[:-1], columns)
+        self.assertEqual(
+            tuple(name for name in _JOURNAL_COLUMNS if name != "artifact_id"),
+            columns,
+        )
         self.assertIsNotNone(original)
 
     def test_persisted_authority_workspace_id_is_accepted_by_journal_scopes(

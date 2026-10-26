@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -13,10 +14,19 @@ from uuid import UUID
 
 from .authority import _is_workspace_identifier
 from .diagnostics import DiagnosticStage, SanitizedCause
+from .driver import BrowserMode, LaunchConfiguration
+from .page_classifier import FLAG_NAMES, MAX_SITE_LENGTH, RULE_NAMES, PageClass
 from .protocol.errors import STABLE_ERROR_CODES
 from .registry import REGISTRY, command_for_operation
 
-SCHEMA_VERSION: Final[int] = 4
+SCHEMA_VERSION: Final[int] = 5
+PRE_DETECTION_SCHEMA_VERSION: Final[int] = 4
+UNKNOWN_LAUNCH_CONFIG: Final[str] = "unknown"
+MAX_REPORT_DAYS: Final[int] = 3_660
+_LAUNCH_ID = re.compile(r"[0-9a-f]{16}")
+_UNSCORED_CLASSES: Final[frozenset[PageClass]] = frozenset(
+    {PageClass.OK, PageClass.UNCLASSIFIED}
+)
 DEFAULT_MAX_AGE: Final[timedelta] = timedelta(days=30)
 DEFAULT_MAX_BYTES: Final[int] = 100 * 1024 * 1024
 MAX_QUERY_RECORDS: Final[int] = 1_000
@@ -644,6 +654,90 @@ class CaptureEvent:
         return _CAPTURE_TRANSITIONS[self.phase]
 
 
+@dataclass(frozen=True, slots=True)
+class PageLoadEvent:
+    context: EventContext
+    site: str
+    page_class: PageClass
+    vendor: str | None = None
+    rule: str | None = None
+    http_status: int | None = None
+    flags: tuple[str, ...] = ()
+    launch_config: str = UNKNOWN_LAUNCH_CONFIG
+
+    def __post_init__(self) -> None:
+        if type(self.context) is not EventContext:
+            raise JournalValidationError("event context must be typed")
+        if (
+            not isinstance(self.site, str)
+            or not 0 < len(self.site) <= MAX_SITE_LENGTH
+            or any(character.isspace() for character in self.site)
+        ):
+            raise JournalValidationError("page load site must be a bounded name")
+        if type(self.page_class) is not PageClass:
+            raise JournalValidationError("page class must be a declared value")
+        if self.page_class in _UNSCORED_CLASSES:
+            if self.vendor is not None or self.rule is not None:
+                raise JournalValidationError(
+                    "only matched page classes carry a vendor and rule"
+                )
+        elif (
+            not isinstance(self.vendor, str)
+            or not self.vendor
+            or self.rule not in RULE_NAMES
+        ):
+            raise JournalValidationError(
+                "matched page classes require a vendor and a declared rule"
+            )
+        if self.http_status is not None and (
+            type(self.http_status) is not int or not 100 <= self.http_status <= 599
+        ):
+            raise JournalValidationError("HTTP status must be between 100 and 599")
+        if (
+            type(self.flags) is not tuple
+            or len(set(self.flags)) != len(self.flags)
+            or not set(self.flags) <= FLAG_NAMES
+        ):
+            raise JournalValidationError("page flags must be declared note rules")
+        if self.launch_config != UNKNOWN_LAUNCH_CONFIG and not (
+            isinstance(self.launch_config, str)
+            and _LAUNCH_ID.fullmatch(self.launch_config)
+        ):
+            raise JournalValidationError("launch configuration ID is malformed")
+
+    @property
+    def event_type(self) -> str:
+        return "page.load"
+
+
+@dataclass(frozen=True, slots=True)
+class LaunchEvent:
+    context: EventContext
+    configuration: LaunchConfiguration
+
+    def __post_init__(self) -> None:
+        if type(self.context) is not EventContext:
+            raise JournalValidationError("event context must be typed")
+        configuration = self.configuration
+        if (
+            type(configuration) is not LaunchConfiguration
+            or type(configuration.browser_mode) is not BrowserMode
+            or not isinstance(configuration.browser_build, str)
+            or not configuration.browser_build
+            or type(configuration.addons) is not tuple
+            or not all(
+                isinstance(addon, str) and addon for addon in configuration.addons
+            )
+            or not isinstance(configuration.identity_digest, str)
+            or not _LAUNCH_ID.fullmatch(configuration.identity_digest)
+        ):
+            raise JournalValidationError("launch configuration must be typed")
+
+    @property
+    def event_type(self) -> str:
+        return "launch.configured"
+
+
 JournalEvent = (
     RequestEvent
     | DriverFailureEvent
@@ -655,10 +749,25 @@ JournalEvent = (
     | WarningEvent
     | RetentionEvent
     | CaptureEvent
+    | PageLoadEvent
+    | LaunchEvent
 )
 
 _TransitionEvent = (
     BrokerEvent | BrowserEvent | TakeoverEvent | OwnershipEvent | CaptureEvent
+)
+_DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
+    ("site", "TEXT"),
+    ("page_class", "TEXT"),
+    ("vendor", "TEXT"),
+    ("rule", "TEXT"),
+    ("http_status", "INTEGER"),
+    ("page_flags", "TEXT"),
+    ("launch_config", "TEXT"),
+    ("browser_mode", "TEXT"),
+    ("browser_build", "TEXT"),
+    ("addons", "TEXT"),
+    ("identity_digest", "TEXT"),
 )
 _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "sequence",
@@ -682,7 +791,35 @@ _JOURNAL_COLUMNS: Final[tuple[str, ...]] = (
     "event_count",
     "record_bytes",
     "artifact_id",
+    *(name for name, _ in _DETECTION_COLUMNS),
 )
+_PRE_DETECTION_COLUMNS: Final[tuple[str, ...]] = _JOURNAL_COLUMNS[
+    : -len(_DETECTION_COLUMNS)
+]
+_DETECTION_TABLES: Final[tuple[str, ...]] = (
+    """
+    CREATE TABLE launch_configurations (
+        config_id TEXT PRIMARY KEY,
+        browser_mode TEXT NOT NULL,
+        browser_build TEXT NOT NULL,
+        addons TEXT NOT NULL,
+        identity_digest TEXT NOT NULL,
+        first_seen_us INTEGER NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE page_load_daily (
+        day TEXT NOT NULL,
+        site TEXT NOT NULL,
+        page_class TEXT NOT NULL,
+        vendor TEXT NOT NULL,
+        launch_config TEXT NOT NULL,
+        loads INTEGER NOT NULL CHECK (loads > 0),
+        PRIMARY KEY (day, site, page_class, vendor, launch_config)
+    ) WITHOUT ROWID
+    """,
+)
+_UNEXPORTED_FIELDS: Final[frozenset[str]] = frozenset({"site"})
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
     "outcome",
@@ -696,6 +833,7 @@ _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "sanitized_cause",
     "event_count",
     "artifact_id",
+    *(name for name, _ in _DETECTION_COLUMNS),
 )
 
 
@@ -888,6 +1026,67 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         outcome=lambda event: None,
         prefix="capture.",
     ),
+    PageLoadEvent: _EventCodec[PageLoadEvent](
+        fields=lambda event: {
+            "site": event.site,
+            "page_class": event.page_class.value,
+            "vendor": event.vendor,
+            "rule": event.rule,
+            "http_status": event.http_status,
+            "page_flags": ",".join(event.flags) or None,
+            "launch_config": event.launch_config,
+        },
+        payload=lambda event: (
+            event.site,
+            event.page_class.value,
+            event.vendor or "",
+            event.rule or "",
+            "" if event.http_status is None else str(event.http_status),
+            ",".join(event.flags),
+            event.launch_config,
+        ),
+        decode=lambda context, row, discriminator: PageLoadEvent(
+            context=context,
+            site=row["site"],
+            page_class=PageClass(row["page_class"]),
+            vendor=row["vendor"],
+            rule=row["rule"],
+            http_status=row["http_status"],
+            flags=tuple(row["page_flags"].split(",")) if row["page_flags"] else (),
+            launch_config=row["launch_config"],
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        name="page.load",
+    ),
+    LaunchEvent: _EventCodec[LaunchEvent](
+        fields=lambda event: {
+            "launch_config": event.configuration.config_id,
+            "browser_mode": event.configuration.browser_mode.value,
+            "browser_build": event.configuration.browser_build,
+            "addons": ",".join(event.configuration.addons),
+            "identity_digest": event.configuration.identity_digest,
+        },
+        payload=lambda event: (
+            event.configuration.config_id,
+            event.configuration.browser_mode.value,
+            event.configuration.browser_build,
+            ",".join(event.configuration.addons),
+            event.configuration.identity_digest,
+        ),
+        decode=lambda context, row, discriminator: LaunchEvent(
+            context=context,
+            configuration=LaunchConfiguration(
+                browser_mode=BrowserMode(row["browser_mode"]),
+                browser_build=row["browser_build"],
+                addons=tuple(row["addons"].split(",")) if row["addons"] else (),
+                identity_digest=row["identity_digest"],
+            ),
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        name="launch.configured",
+    ),
 }
 
 _CODEC_BY_NAME: Final[dict[str, _EventCodec[Any]]] = {
@@ -996,7 +1195,7 @@ def project_record(record: CommittedEvent) -> dict[str, object]:
         {
             name: value
             for name, value in _encoded_fields(event).items()
-            if value is not None
+            if value is not None and name not in _UNEXPORTED_FIELDS
         }
     )
     return document
@@ -1211,8 +1410,70 @@ def _existing_path(path: Path) -> bool:
     return True
 
 
+@dataclass(frozen=True, slots=True)
+class PageLoadRow:
+    site: str
+    launch_config: str | None
+    loads: int
+    classes: Mapping[PageClass, int]
+    vendors: Mapping[str, int]
+
+    @property
+    def non_ok_rate(self) -> float:
+        flagged = sum(
+            count
+            for page_class, count in self.classes.items()
+            if page_class not in _UNSCORED_CLASSES
+        )
+        return flagged / self.loads
+
+
+@dataclass(frozen=True, slots=True)
+class PageLoadReport:
+    days: int
+    rows: tuple[PageLoadRow, ...]
+    launches: tuple[LaunchConfiguration, ...]
+
+
+def _build_report(
+    days: int,
+    split_by_launch: bool,
+    counts: list[tuple[str, str, str, str, int]],
+    launches: Mapping[str, LaunchConfiguration],
+) -> PageLoadReport:
+    grouped: dict[tuple[str, str | None], dict[PageClass, int]] = {}
+    vendors: dict[tuple[str, str | None], dict[str, int]] = {}
+    for site, launch_config, page_class, vendor, loads in counts:
+        key = (site, launch_config if split_by_launch else None)
+        classes = grouped.setdefault(key, dict.fromkeys(PageClass, 0))
+        classes[PageClass(page_class)] += loads
+        if vendor:
+            by_vendor = vendors.setdefault(key, {})
+            by_vendor[vendor] = by_vendor.get(vendor, 0) + loads
+    rows = [
+        PageLoadRow(
+            site=site,
+            launch_config=launch_config,
+            loads=sum(classes.values()),
+            classes=classes,
+            vendors=dict(sorted(vendors.get((site, launch_config), {}).items())),
+        )
+        for (site, launch_config), classes in grouped.items()
+    ]
+    rows.sort(key=lambda row: (-row.non_ok_rate, -row.loads, row.site))
+    used = sorted(
+        {row.launch_config for row in rows if row.launch_config is not None}
+        & launches.keys()
+    )
+    return PageLoadReport(days, tuple(rows), tuple(launches[key] for key in used))
+
+
 class OperationalJournal(Protocol):
     def append(self, event: JournalEvent) -> CommittedEvent: ...
+
+    def page_load_report(
+        self, days: int, *, split_by_launch: bool = False
+    ) -> PageLoadReport: ...
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage: ...
 
@@ -1353,7 +1614,8 @@ class SQLiteJournal:
                 sanitized_cause TEXT,
                 event_count INTEGER,
                 record_bytes INTEGER NOT NULL,
-                artifact_id TEXT
+                artifact_id TEXT,
+                {", ".join(f"{name} {kind}" for name, kind in _DETECTION_COLUMNS)}
             );
             CREATE INDEX journal_events_scope_sequence
                 ON journal_events(workspace_id, sequence DESC);
@@ -1362,9 +1624,37 @@ class SQLiteJournal:
             CREATE TRIGGER journal_events_immutable
                 BEFORE UPDATE ON journal_events
                 BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END;
+            {";".join(_DETECTION_TABLES)};
             COMMIT;
             """
         )
+
+    @staticmethod
+    def _migrate_pre_detection_schema(connection: sqlite3.Connection) -> None:
+        columns = tuple(
+            row[1] for row in connection.execute("PRAGMA table_info(journal_events)")
+        )
+        if columns != _PRE_DETECTION_COLUMNS:
+            raise JournalError("journal schema columns are missing or malformed")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for name, kind in _DETECTION_COLUMNS:
+                connection.execute(
+                    f"ALTER TABLE journal_events ADD COLUMN {name} {kind}"
+                )
+            for statement in _DETECTION_TABLES:
+                connection.execute(statement)
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
 
     @staticmethod
     def _validate_schema(connection: sqlite3.Connection) -> None:
@@ -1377,6 +1667,9 @@ class SQLiteJournal:
             ).fetchone()
         except sqlite3.Error as error:
             raise JournalError("journal schema is missing or malformed") from error
+        if row is not None and row[0] == PRE_DETECTION_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_detection_schema(connection)
+            row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
         columns = tuple(
@@ -1384,6 +1677,14 @@ class SQLiteJournal:
         )
         if columns != _JOURNAL_COLUMNS:
             raise JournalError("journal schema columns are missing or malformed")
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if not {"page_load_daily", "launch_configurations"} <= tables:
+            raise JournalError("journal schema is missing the detection tables")
         trigger = connection.execute(
             """
             SELECT sql FROM sqlite_master
@@ -1457,45 +1758,100 @@ class SQLiteJournal:
             raise JournalValidationError(
                 f"journal event exceeds the {MAX_EVENT_BYTES}-byte limit"
             )
-        fields = _encoded_fields(event)
+        values: dict[str, object | None] = {
+            "timestamp_us": timestamp_us,
+            "event_type": event.event_type,
+            "broker_instance_id": str(context.broker_instance_id),
+            "trace_id": None if context.trace_id is None else str(context.trace_id),
+            "scope_kind": context.scope.kind.value,
+            "workspace_id": context.scope.workspace_id,
+            "browser_generation": context.browser_generation,
+            "record_bytes": record_bytes,
+            **_encoded_fields(event),
+        }
         cursor = self._connection.execute(
-            """
-            INSERT INTO journal_events (
-                timestamp_us, event_type, broker_instance_id, trace_id,
-                scope_kind, workspace_id, operation, browser_generation,
-                outcome, error_code, queue_duration_us, execution_duration_us,
-                state_domain, state_from, state_to,
-                diagnostic_stage, sanitized_cause, event_count, record_bytes,
-                artifact_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                timestamp_us,
-                event.event_type,
-                str(context.broker_instance_id),
-                None if context.trace_id is None else str(context.trace_id),
-                context.scope.kind.value,
-                context.scope.workspace_id,
-                fields["operation"],
-                context.browser_generation,
-                fields["outcome"],
-                fields["error_code"],
-                fields["queue_duration_us"],
-                fields["execution_duration_us"],
-                fields["state_domain"],
-                fields["state_from"],
-                fields["state_to"],
-                fields["diagnostic_stage"],
-                fields["sanitized_cause"],
-                fields["event_count"],
-                record_bytes,
-                fields["artifact_id"],
-            ),
+            f"INSERT INTO journal_events ({', '.join(values)}) "
+            f"VALUES ({', '.join('?' for _ in values)})",
+            tuple(values.values()),
         )
         sequence = cursor.lastrowid
         if sequence is None:
             raise sqlite3.DatabaseError("sequence was not assigned")
+        self._aggregate(event, timestamp_us)
         return sequence
+
+    def _aggregate(self, event: JournalEvent, timestamp_us: int) -> None:
+        if isinstance(event, PageLoadEvent):
+            self._connection.execute(
+                """
+                INSERT INTO page_load_daily
+                    (day, site, page_class, vendor, launch_config, loads)
+                VALUES (?, ?, ?, ?, ?, 1)
+                ON CONFLICT (day, site, page_class, vendor, launch_config)
+                DO UPDATE SET loads = loads + 1
+                """,
+                (
+                    _timestamp_from_us(timestamp_us).date().isoformat(),
+                    event.site,
+                    event.page_class.value,
+                    event.vendor or "",
+                    event.launch_config,
+                ),
+            )
+        elif isinstance(event, LaunchEvent):
+            configuration = event.configuration
+            self._connection.execute(
+                """
+                INSERT OR IGNORE INTO launch_configurations
+                    (config_id, browser_mode, browser_build, addons,
+                     identity_digest, first_seen_us)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    configuration.config_id,
+                    configuration.browser_mode.value,
+                    configuration.browser_build,
+                    ",".join(configuration.addons),
+                    configuration.identity_digest,
+                    timestamp_us,
+                ),
+            )
+
+    def page_load_report(
+        self, days: int, *, split_by_launch: bool = False
+    ) -> PageLoadReport:
+        if type(days) is not int or not 1 <= days <= MAX_REPORT_DAYS:
+            raise JournalValidationError(
+                f"report period must be between 1 and {MAX_REPORT_DAYS} days"
+            )
+        first_day = (self._clock().date() - timedelta(days=days - 1)).isoformat()
+        try:
+            counts = [
+                (row[0], row[1], row[2], row[3], row[4])
+                for row in self._connection.execute(
+                    """
+                    SELECT site, launch_config, page_class, vendor, SUM(loads)
+                    FROM page_load_daily WHERE day >= ?
+                    GROUP BY site, launch_config, page_class, vendor
+                    """,
+                    (first_day,),
+                )
+            ]
+            launches = {
+                row["config_id"]: LaunchConfiguration(
+                    browser_mode=BrowserMode(row["browser_mode"]),
+                    browser_build=row["browser_build"],
+                    addons=tuple(row["addons"].split(",")) if row["addons"] else (),
+                    identity_digest=row["identity_digest"],
+                )
+                for row in self._connection.execute(
+                    "SELECT * FROM launch_configurations"
+                )
+            }
+        except (sqlite3.Error, ValueError) as error:
+            self._failed = True
+            raise JournalError("journal report failed") from error
+        return _build_report(days, split_by_launch, counts, launches)
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage:
         if type(scope) is not QueryScope or type(query) is not JournalQuery:

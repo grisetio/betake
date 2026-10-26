@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -60,6 +61,31 @@ def invalid_target(detail: str) -> DriverFailureError:
         detail,
         INVALID_TARGET,
     )
+
+
+class BrowserMode(StrEnum):
+    HEADED = "headed"
+    HEADLESS = "headless"
+
+
+@dataclass(frozen=True)
+class LaunchConfiguration:
+    browser_mode: BrowserMode
+    browser_build: str
+    addons: tuple[str, ...]
+    identity_digest: str
+
+    @property
+    def config_id(self) -> str:
+        material = "\0".join(
+            (
+                self.browser_mode.value,
+                self.browser_build,
+                *self.addons,
+                self.identity_digest,
+            )
+        )
+        return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)

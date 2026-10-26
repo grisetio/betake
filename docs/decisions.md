@@ -18,7 +18,7 @@ The [October 3 engine assessment](research/engine-matrix-2026-10.md#engine-asses
 
 The browser runs headless. A headed browser opens windows that take focus and compete with the user's screen, which makes it unusable as a background service. Hidden headed windows also stall pointer input. Human takeover, which needs a visible browser, is deferred and will need its own design.
 
-The [headless detectability study](research/headless-detection-2026-10.md) found no headless label exposed to pages. Headless still changes the display the browser reports, so the identity must present one consistent device. Challenge rates are measured per site in real use rather than assumed.
+The [headless detectability study](research/headless-detection-2026-10.md) found no headless label exposed to pages. Headless still changes the display the browser reports, so the identity must present one consistent device. Sites bind logged-in accounts to the device they observe, so the browser presents one common device that never changes between launches, and moving to it is a single device change for those accounts. An identity written by an earlier version is replaced once, and the old file stays beside it. Challenge rates are measured per site in real use rather than assumed.
 
 ## Detection measurement
 

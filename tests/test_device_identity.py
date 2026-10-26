@@ -51,6 +51,9 @@ class DeviceIdentityTests(unittest.TestCase):
 
         self.assertNotIn("screen.colorDepth", config)
         self.assertNotIn("screen.pixelDepth", config)
+        self.assertNotIn(
+            "layout.css.devPixelsPerPx", device_identity.DEVICE_PREFERENCES
+        )
 
     def test_identity_pins_languages_and_time_zone(self) -> None:
         config = self.config(self.generate())
@@ -91,6 +94,9 @@ class DeviceIdentityTests(unittest.TestCase):
         self.assertEqual("macos", kwargs["os"])
         self.assertEqual(self.config(identity), kwargs["config"])
         self.assertEqual(identity["fingerprint"], kwargs["fingerprint"])
+
+    def test_webgpu_is_disabled_for_every_launch(self) -> None:
+        self.assertIs(False, device_identity.DEVICE_PREFERENCES["dom.webgpu.enabled"])
 
     def test_different_identities_draw_different_seeds(self) -> None:
         first = self.generate()

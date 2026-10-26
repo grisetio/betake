@@ -21,6 +21,13 @@ MICROPHONE_LABEL = "MacBook Pro Microphone"
 CAMERA_LABEL = "FaceTime HD Camera"
 SPEAKER_LABEL = "MacBook Pro Speakers"
 
+DEVICE_PREFERENCES: Mapping[str, object] = {
+    "dom.webgpu.enabled": False,
+    "privacy.baselineFingerprintingProtection.overrides": (
+        "-EfficientCanvasRandomization"
+    ),
+}
+
 _WEBGL_ENABLED_FLAG = "webGl2Enabled"
 _SEED_LIMIT = 2**32 - 1
 

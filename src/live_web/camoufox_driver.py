@@ -18,6 +18,7 @@ from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import (
     DEVICE_OS,
+    DEVICE_PREFERENCES,
     IDENTITY_VERSION,
     new_identity,
 )
@@ -303,7 +304,7 @@ class AsyncCamoufoxTransport:
             executable_path=option_path,
             ff_version=launch.firefox_version,
             **addon_options,
-            headless=False,
+            headless=True,
             main_world_eval=False,
             i_know_what_im_doing=True,
             ignore_https_errors=launch.ignore_https_errors,
@@ -314,6 +315,7 @@ class AsyncCamoufoxTransport:
                 "extensions.formautofill.addresses.enabled": False,
                 "extensions.formautofill.creditCards.enabled": False,
                 "browser.sessionstore.resume_from_crash": False,
+                **DEVICE_PREFERENCES,
             },
             user_data_dir=str(launch.user_data_dir),
             **_identity_launch_kwargs(launch.identity),

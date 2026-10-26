@@ -354,7 +354,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             transport=transport,
         )
 
-    async def test_official_transport_uses_the_persistent_headed_safety_options(
+    async def test_official_transport_uses_the_persistent_headless_safety_options(
         self,
     ) -> None:
         captured: dict[str, object] = {}
@@ -416,7 +416,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         expected_options = dict(option_call)
         expected_options["executable_path"] = "/runtime/camoufox"
         self.assertEqual(expected_options, from_options)
-        self.assertIs(False, option_call["headless"])
+        self.assertIs(True, option_call["headless"])
         self.assertIs(False, option_call["main_world_eval"])
         self.assertIs(True, option_call["i_know_what_im_doing"])
         self.assertIs(False, option_call["ignore_https_errors"])
@@ -432,6 +432,12 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, preferences["browser.formfill.enable"])
         self.assertIs(False, preferences["extensions.formautofill.addresses.enabled"])
         self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])
+        self.assertIs(False, preferences["dom.webgpu.enabled"])
+        self.assertEqual(
+            "-EfficientCanvasRandomization",
+            preferences["privacy.baselineFingerprintingProtection.overrides"],
+        )
+        self.assertNotIn("layout.css.devPixelsPerPx", preferences)
         self.assertIs(True, captured["closed"])
 
     async def test_official_transport_excludes_all_addons_when_disabled(self) -> None:
@@ -546,7 +552,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(from_options, dict)
         self.assertEqual(str(executable), from_options["executable_path"])
 
-    async def test_start_launches_one_headed_persistent_context(self) -> None:
+    async def test_start_launches_one_headless_persistent_context(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             transport = FakeTransport()

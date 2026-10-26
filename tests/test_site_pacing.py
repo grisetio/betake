@@ -397,7 +397,8 @@ class BreakerTests(PacerCase):
         saved = dict(self.breakers)
         await self.clock.advance(60)
 
-        restarted = self.pacer(breakers=saved)
+        restarted = self.pacer()
+        restarted.restore(saved)
         with self.assertRaises(SiteCoolingDown):
             await self.navigate(restarted, "example.com")
 

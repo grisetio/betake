@@ -21,6 +21,7 @@ from .journal import (
     _query_plan,
     _timestamp_to_us,
 )
+from .site_pacing import SiteBreaker
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ class _FailureInjectionJournal:
         self._clock = clock
         self._records: list[CommittedEvent] = []
         self._attempts = {"append": 0, "commit": 0, "query": 0}
+        self._breakers: dict[str, SiteBreaker] = {}
         self._failed = False
         self._closed = False
 
@@ -94,6 +96,17 @@ class _FailureInjectionJournal:
             raise JournalError("injected journal commit failure")
         self._records.append(candidate)
         return candidate
+
+    def breaker_states(self) -> dict[str, SiteBreaker]:
+        self._require_open()
+        return dict(self._breakers)
+
+    def save_breaker(self, site: str, breaker: SiteBreaker) -> None:
+        self._require_open()
+        self._breakers[site] = breaker
+
+    def record_pacing_wait(self, site: str, wait_ms: int) -> None:
+        self._require_open()
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage:
         self._require_open()

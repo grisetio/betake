@@ -30,6 +30,7 @@ from .deadlines import (
     DeadlineExpired,
     EventLoopClock,
     engine_deadline,
+    engine_timeout_ms,
 )
 from .diagnostics import (
     MAX_DEBUG_EVENTS,
@@ -81,6 +82,7 @@ from .journal import (
     OperationalJournal,
     OwnershipEvent,
     OwnershipKind,
+    PageLoadEvent,
     QueryPage,
     QueryScope,
     RequestEvent,
@@ -112,6 +114,7 @@ from .output_bounds import (
     normalize_rendered_text,
     render_page_text,
 )
+from .page_classifier import registrable_site
 from .page_loads import PageLoadRecorder
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
@@ -164,6 +167,7 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
+from .site_pacing import BREAKER_CLASSES, SiteBreaker, SitePacer, format_reopen_time
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
 
@@ -391,6 +395,7 @@ class Broker:
         journal_factory: Callable[[], OperationalJournal] | None = None,
         capture_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
+        account_sites: Iterable[str] = (),
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -477,7 +482,14 @@ class Broker:
         self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
         self._queue_deadlines: set[Deadline] = set()
         self._page_loads = PageLoadRecorder(
-            driver, self._tabs.owner, self._record_event
+            driver, self._tabs.owner, self._record_page_load
+        )
+        self._pacing = SitePacer(
+            self._clock,
+            self._wall_clock,
+            account_sites=account_sites,
+            on_breaker=self._persist_breaker,
+            on_wait=self._persist_pacing_wait,
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
@@ -1103,6 +1115,7 @@ class Broker:
                         BrokerPhase.STARTED,
                     )
                 )
+                self._pacing.restore(journal.breaker_states())
             except BaseException:
                 journal.close()
                 raise
@@ -1451,6 +1464,38 @@ class Broker:
             journal.append(event)
         except JournalError:
             self._latch_journal_failure()
+
+    def _record_page_load(self, event: JournalEvent) -> None:
+        if isinstance(event, PageLoadEvent) and event.page_class in BREAKER_CLASSES:
+            self._pacing.challenged(event.site)
+        self._record_event(event)
+
+    def _persist_breaker(self, site: str, breaker: SiteBreaker) -> None:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            return
+        try:
+            journal.save_breaker(site, breaker)
+        except JournalError:
+            self._latch_journal_failure()
+
+    def _persist_pacing_wait(self, site: str, wait_ms: int) -> None:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            return
+        try:
+            journal.record_pacing_wait(site, wait_ms)
+        except JournalError:
+            self._latch_journal_failure()
+
+    @asynccontextmanager
+    async def _paced_navigation(self, url: str | None) -> AsyncIterator[None]:
+        site = None if url is None else registrable_site(url)
+        if site is None:
+            yield
+            return
+        async with self._pacing.navigation(site, engine_timeout_ms()):
+            yield
 
     def _event_context(
         self,
@@ -3319,7 +3364,17 @@ class Broker:
             )
         except JournalError:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
-        return project_report(report)
+        return {
+            **project_report(report),
+            "cooldowns": [
+                {
+                    "site": site,
+                    "level": breaker.level,
+                    "reopens_at": format_reopen_time(breaker.reopens_at),
+                }
+                for site, breaker in self._pacing.open_cooldowns()
+            ],
+        }
 
     def _list_logs(
         self,
@@ -3495,32 +3550,35 @@ class Broker:
             return self._export_logs(credential, arguments)
         if operation == "page.open":
             assert workspace_action_target is not None
-            navigated = await self._driver.navigate(
-                workspace_action_target.tab.tab_id,
-                cast("str", arguments["url"]),
-                wait_until=LoadState.DOM_CONTENT_LOADED,
-            )
+            url = cast("str", arguments["url"])
+            async with self._paced_navigation(url):
+                navigated = await self._driver.navigate(
+                    workspace_action_target.tab.tab_id,
+                    url,
+                    wait_until=LoadState.DOM_CONTENT_LOADED,
+                )
             return await self._record_navigation(
                 workspace_action_target.key.workspace_id, navigated
             )
         if operation in {"page.back", "page.forward", "page.reload"}:
             assert workspace_action_target is not None
-            if operation == "page.reload":
-                navigated = await self._driver.reload(
-                    workspace_action_target.tab.tab_id,
-                    wait_until=LoadState.DOM_CONTENT_LOADED,
-                )
-            else:
-                direction = (
-                    HistoryDirection.BACK
-                    if operation == "page.back"
-                    else HistoryDirection.FORWARD
-                )
-                navigated = await self._driver.traverse_history(
-                    workspace_action_target.tab.tab_id,
-                    direction,
-                    wait_until=LoadState.DOM_CONTENT_LOADED,
-                )
+            async with self._paced_navigation(workspace_action_target.tab.url):
+                if operation == "page.reload":
+                    navigated = await self._driver.reload(
+                        workspace_action_target.tab.tab_id,
+                        wait_until=LoadState.DOM_CONTENT_LOADED,
+                    )
+                else:
+                    direction = (
+                        HistoryDirection.BACK
+                        if operation == "page.back"
+                        else HistoryDirection.FORWARD
+                    )
+                    navigated = await self._driver.traverse_history(
+                        workspace_action_target.tab.tab_id,
+                        direction,
+                        wait_until=LoadState.DOM_CONTENT_LOADED,
+                    )
             return await self._record_navigation(
                 workspace_action_target.key.workspace_id, navigated
             )
@@ -3720,20 +3778,21 @@ class Broker:
             }
         if operation == "tab.new":
             workspace = cast("WorkspaceCredential", credential)
-            tab = await self._tabs.create(workspace.workspace_id)
-            self._record_ownership(
-                OwnershipKind.TAB_OPENED,
-                event_context,
-                workspace_id=workspace.workspace_id,
-            )
-            url = arguments.get("url")
-            if url is not None:
-                tab = await self._driver.navigate(
-                    tab.tab_id,
-                    cast("str", url),
-                    wait_until=LoadState.DOM_CONTENT_LOADED,
+            url = cast("str | None", arguments.get("url"))
+            async with self._paced_navigation(url):
+                tab = await self._tabs.create(workspace.workspace_id)
+                self._record_ownership(
+                    OwnershipKind.TAB_OPENED,
+                    event_context,
+                    workspace_id=workspace.workspace_id,
                 )
-                await self._tabs.record_navigation(workspace.workspace_id, tab)
+                if url is not None:
+                    tab = await self._driver.navigate(
+                        tab.tab_id,
+                        url,
+                        wait_until=LoadState.DOM_CONTENT_LOADED,
+                    )
+                    await self._tabs.record_navigation(workspace.workspace_id, tab)
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "tab.select":
             assert workspace_action_target is not None

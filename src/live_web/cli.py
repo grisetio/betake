@@ -408,6 +408,13 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
             f"\t{launch.get('browser_build')}\t{','.join(map(str, addons)) or '-'}"
             f"\t{launch.get('identity_digest')}\n"
         )
+    for cooldown in result.get("cooldowns", ()):
+        out.write(
+            f"cooldown\t{cooldown['site']}\t{cooldown['level']}"
+            f"\t{cooldown['reopens_at']}\n"
+        )
+    for waited in result.get("pacing", ()):
+        out.write(f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n")
 
 
 def _render_success(

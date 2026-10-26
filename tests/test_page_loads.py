@@ -327,6 +327,7 @@ class BrokerPageLoadTests(unittest.TestCase):
             ),
             journal_factory=lambda: SQLiteJournal.open(directory),
             supervision=FIRST_RESTART_ONLY,
+            wall_clock=lambda: datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC),
         )
 
     def request(
@@ -434,6 +435,7 @@ class BrokerPageLoadTests(unittest.TestCase):
             [
                 "secret-host.example\t3\t33.3%\tok=2,challenge=1\tcloudflare=1\t-",
                 "example.org\t1\t0.0%\tok=1\t-\t-",
+                "cooldown\tsecret-host.example\t1\t2026-03-01T12:10:00Z",
             ],
             lines,
         )

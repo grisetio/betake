@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired
-from .page_classifier import LOOPBACK_SITE, PRIVATE_SITE
+from .page_classifier import LOOPBACK_SITE, PRIVATE_SITE, PageClass
 from .protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN, ProtocolError
 from .registry import (
     ACCOUNT_SITE_PACING,
@@ -21,6 +21,9 @@ from .registry import (
     SitePacing,
 )
 
+BREAKER_CLASSES: Final[frozenset[PageClass]] = frozenset(
+    {PageClass.CHALLENGE, PageClass.BLOCKED}
+)
 UNPACED_SITES: Final[frozenset[str]] = frozenset({LOOPBACK_SITE, PRIVATE_SITE})
 PACING_GRACE_MS: Final[int] = 1
 _LEVEL_CEILING: Final[int] = (
@@ -84,14 +87,13 @@ class SitePacer:
         wall_clock: Callable[[], datetime],
         *,
         account_sites: Iterable[str] = (),
-        breakers: Mapping[str, SiteBreaker] | None = None,
         on_breaker: Callable[[str, SiteBreaker], None] = lambda site, breaker: None,
         on_wait: Callable[[str, int], None] = lambda site, wait_ms: None,
     ) -> None:
         self._clock = clock
         self._wall_clock = wall_clock
         self._account_sites = ACCOUNT_TIER_SITES | frozenset(account_sites)
-        self._breakers = dict(breakers or {})
+        self._breakers: dict[str, SiteBreaker] = {}
         self._on_breaker = on_breaker
         self._on_wait = on_wait
         self._states: dict[str, _SiteState] = {}
@@ -100,6 +102,9 @@ class SitePacer:
         return (
             ACCOUNT_SITE_PACING if site in self._account_sites else DEFAULT_SITE_PACING
         )
+
+    def restore(self, breakers: Mapping[str, SiteBreaker]) -> None:
+        self._breakers = dict(breakers)
 
     def challenged(self, site: str) -> None:
         now = self._now()

@@ -208,6 +208,28 @@ class SitePacingBrokerTests(unittest.TestCase):
 
         self.assertIn("reopens at 2026-03-01T12:30:00Z", blocked["detail"])
 
+    def test_reopening_a_remembered_tab_follows_site_pacing(self) -> None:
+        admin = seed_credential_file(
+            self.root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+        )
+        driver = SiteDriver()
+        with RunningBroker(self.broker(driver)):
+            self.challenge()
+            for action in ("stop", "start"):
+                run_cli(self.root, ["admin", "browser", action], credential_path=admin)
+            navigations = len(driver.navigation_calls)
+            refused = self.error_of(self.request("page.get_url"))
+            held = (len(driver.navigation_calls), set(driver.tabs))
+            self.wall.now = NOW + timedelta(minutes=10)
+            reopened = self.request("page.get_url")
+
+        self.assertEqual("site_cooling_down", refused["code"])
+        self.assertEqual((navigations, set()), held)
+        self.assertEqual("succeeded", reopened["status"])
+        self.assertEqual(
+            ("tab-1", CHALLENGED + "/final"), driver.navigation_calls[-1][:2]
+        )
+
     def test_pacing_is_shared_across_sessions(self) -> None:
         driver = SiteDriver()
         driver.navigation_delay = 0.05

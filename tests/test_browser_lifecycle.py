@@ -71,14 +71,6 @@ class _CloseSeededTabDuringStartingDriver(FakeDriver):
         return tab
 
 
-class _CloseSeededTabDuringRecoveryDriver(FakeDriver):
-    async def create_tab(self, url: str | None = None) -> DriverTab:
-        tab = await super().create_tab(url)
-        if self.recover_calls and self.create_tab_calls == 4:
-            await self.emit_page_closed("tab-3")
-        return tab
-
-
 class _CloseCreatedTabDriver(FakeDriver):
     def __init__(self, close_on_calls: set[int]) -> None:
         super().__init__()
@@ -296,32 +288,6 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
         self.assertEqual({"tab-2"}, open_tabs)
 
-    def test_recovery_retries_a_tab_closed_before_ownership_assignment(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = _CloseCreatedTabDriver({2})
-            with RunningBroker(
-                self.broker(root, driver), start_browser=False
-            ) as running:
-                self.start(
-                    root,
-                    request_id="start-before-recovery-retry",
-                )
-                recovering = asyncio.run_coroutine_threadsafe(
-                    running.broker._recover_browser(), running.loop
-                )
-                recovering.result(2)
-                tabs = self.request(
-                    root,
-                    self.default_session,
-                    "tab.list",
-                    request_id="tabs-after-recovery-retry",
-                )
-                open_tabs = set(driver.tabs)
-
-        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, open_tabs)
-
     def test_administrator_start_launches_and_seeds_each_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -352,7 +318,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([None], driver.start_calls)
         self.assertEqual(2, driver.next_tab)
 
-    def test_observation_crash_recovers_with_fresh_tabs_and_invalid_refs(self) -> None:
+    def test_observation_crash_recovers_with_remembered_tabs_and_stale_refs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CrashingObservationDriver()
@@ -415,10 +381,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         status_result = cast("Mapping[str, object]", status["result"])
         self.assertEqual("running", status_result["browser_state"])
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
-        self.assertEqual("not_found", invalidated_error["code"])
+        self.assertEqual("stale_ref", invalidated_error["code"])
         tab_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tab_items])
         self.assertEqual("succeeded", observed["status"])
         self.assertEqual([None], driver.start_calls)
         self.assertEqual([None], driver.recover_calls)
@@ -476,7 +442,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         status_result = cast("Mapping[str, object]", status["result"])
         self.assertEqual("running", status_result["browser_state"])
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
-        self.assertEqual("not_found", invalidated_error["code"])
+        self.assertEqual("stale_ref", invalidated_error["code"])
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(1, len(driver.action_calls))
 
@@ -537,7 +503,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([], stop_calls_at_close)
         self.assertEqual([None, None], driver.start_calls)
 
-    def test_stop_clears_browser_state_and_restart_creates_a_fresh_tab(self) -> None:
+    def test_stop_clears_browser_state_and_restart_reopens_the_remembered_tab(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
@@ -599,10 +565,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         stopped_error = cast("Mapping[str, object]", while_stopped["error"])
         self.assertEqual("not_running", stopped_error["code"])
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
-        self.assertEqual("not_found", invalidated_error["code"])
+        self.assertEqual("stale_ref", invalidated_error["code"])
         tabs_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tabs_result["tabs"])
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tab_items])
         self.assertEqual([None], stop_calls_at_close)
         self.assertEqual([None, None], driver.start_calls)
         self.assertEqual([], driver.action_calls)
@@ -692,7 +658,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         tab_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tab_items])
 
     def test_crash_recovery_waits_for_an_in_flight_observation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -784,125 +750,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
-        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tab_items])
-
-    def test_failed_session_seeding_closes_the_context_before_retry(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = FakeDriver()
-            with RunningBroker(
-                self.broker(root, driver),
-                start_browser=False,
-            ):
-                self.start(
-                    root,
-                    request_id="start-before-seeding-failure",
-                    sessions=(self.default_session, self.second_session),
-                )
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-before-seeding-failure",
-                )
-                driver.create_tab_failure_on_call = 4
-                failed_start = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.start",
-                    request_id="start-with-seeding-failure",
-                )
-                failed_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-seeding-failure",
-                )
-                stop_calls_at_close = list(driver.stop_calls)
-                retried = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.start",
-                    request_id="retry-after-seeding-failure",
-                )
-                first_tabs = self.request(
-                    root,
-                    self.default_session,
-                    "tab.list",
-                    request_id="first-tabs-after-seeding-retry",
-                )
-                second_tabs = self.request(
-                    root,
-                    self.second_session,
-                    "tab.list",
-                    request_id="second-tabs-after-seeding-retry",
-                )
-
-        self.assertEqual("failed", failed_start["status"])
-        status_result = cast("Mapping[str, object]", failed_status["result"])
-        self.assertEqual("failed", status_result["browser_state"])
-        self.assertEqual([None, None], stop_calls_at_close)
-        self.assertEqual("succeeded", retried["status"])
-        first_result = cast("Mapping[str, object]", first_tabs["result"])
-        first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
-        second_result = cast("Mapping[str, object]", second_tabs["result"])
-        second_items = cast("list[Mapping[str, object]]", second_result["tabs"])
-        self.assertEqual(["tab-4"], [tab["tab_id"] for tab in first_items])
-        self.assertEqual(["tab-5"], [tab["tab_id"] for tab in second_items])
-
-    def test_failed_recovery_seeding_closes_context_before_retry(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = FakeDriver()
-            with RunningBroker(
-                self.broker(root, driver),
-                start_browser=False,
-            ) as running:
-                self.start(
-                    root,
-                    request_id="start-before-recovery-seeding-failure",
-                    sessions=(self.default_session, self.second_session),
-                )
-                driver.create_tab_failure_on_call = 4
-                failed_recovery = asyncio.run_coroutine_threadsafe(
-                    running.broker._recover_browser(), running.loop
-                )
-                with self.assertRaisesRegex(RuntimeError, "tab creation failed"):
-                    failed_recovery.result(2)
-                failed_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-recovery-seeding-failure",
-                )
-                self.assertEqual([None], driver.stop_calls)
-                retried = self.start(
-                    root,
-                    request_id="retry-after-recovery-seeding-failure",
-                    sessions=(self.default_session, self.second_session),
-                )
-                first_tabs = self.request(
-                    root,
-                    self.default_session,
-                    "tab.list",
-                    request_id="first-tabs-after-recovery-seeding-retry",
-                )
-                second_tabs = self.request(
-                    root,
-                    self.second_session,
-                    "tab.list",
-                    request_id="second-tabs-after-recovery-seeding-retry",
-                )
-
-        status_result = cast("Mapping[str, object]", failed_status["result"])
-        self.assertEqual("failed", status_result["browser_state"])
-        self.assertEqual("succeeded", retried["status"])
-        first_result = cast("Mapping[str, object]", first_tabs["result"])
-        first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
-        second_result = cast("Mapping[str, object]", second_tabs["result"])
-        second_items = cast("list[Mapping[str, object]]", second_result["tabs"])
-        self.assertEqual(["tab-4"], [tab["tab_id"] for tab in first_items])
-        self.assertEqual(["tab-5"], [tab["tab_id"] for tab in second_items])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tab_items])
 
     def test_rejected_transitions_and_failed_start_retry_are_explicit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1165,7 +1013,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         recovered_tab_items = cast(
             "list[Mapping[str, object]]", recovered_tab_result["tabs"]
         )
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in recovered_tab_items])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in recovered_tab_items])
         failed_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", failed_result["browser_state"])
         self.assertEqual([None, None], driver.recover_calls)
@@ -1417,45 +1265,6 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
         self.assertEqual({"tab-2"}, open_tabs)
 
-    def test_external_page_close_during_recovery_replaces_the_closed_tab(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = _CloseSeededTabDuringRecoveryDriver()
-            with RunningBroker(
-                self.broker(root, driver),
-                start_browser=False,
-            ) as running:
-                self.start(
-                    root,
-                    request_id="start-before-recovery-close",
-                    sessions=(self.default_session, self.second_session),
-                )
-                recovering = asyncio.run_coroutine_threadsafe(
-                    running.broker._recover_browser(), running.loop
-                )
-                recovering.result(2)
-                first_tabs = self.request(
-                    root,
-                    self.default_session,
-                    "tab.list",
-                    request_id="first-tabs-after-recovery-close",
-                )
-                second_tabs = self.request(
-                    root,
-                    self.second_session,
-                    "tab.list",
-                    request_id="second-tabs-after-recovery-close",
-                )
-                open_tabs = set(driver.tabs)
-
-        self.assertEqual(
-            ["tab-5"], [tab["tab_id"] for tab in first_tabs["result"]["tabs"]]
-        )
-        self.assertEqual(
-            ["tab-4"], [tab["tab_id"] for tab in second_tabs["result"]["tabs"]]
-        )
-        self.assertEqual({"tab-4", "tab-5"}, open_tabs)
-
     def test_broker_requested_close_does_not_duplicate_ref_invalidation(self) -> None:
         driver = _CloseEventDriver()
         observations = ObservationEngine(driver)
@@ -1603,8 +1412,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual("succeeded", stopped["status"])
         self.assertEqual("succeeded", started["status"])
-        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, open_tabs)
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual(set(), open_tabs)
 
     def test_recovery_waits_for_external_replacement_before_resetting_tabs(
         self,
@@ -1640,8 +1449,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 open_tabs = set(driver.tabs)
 
         self.assertEqual([None], driver.recover_calls)
-        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertEqual({"tab-3"}, open_tabs)
+        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertEqual(set(), open_tabs)
 
     def test_stop_surfaces_external_replacement_failure(self) -> None:
         driver = FakeDriver()
@@ -1750,7 +1559,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("browser_crashed", failed["error"]["code"])
         self.assertEqual("running", status["result"]["browser_state"])
         self.assertEqual([None], driver.recover_calls)
-        self.assertEqual(3, driver.create_tab_calls)
+        self.assertEqual(2, driver.create_tab_calls)
 
     def test_external_page_close_invalidates_in_flight_observation_and_replaces_tab(
         self,

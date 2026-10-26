@@ -168,10 +168,15 @@ from .registry import (
 from .session import SessionIdentity, session_identity
 from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
-from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
+from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 
 _READ_CHUNK_BYTES = 64 * 1024
 _MAX_WORKSPACE_TABS = 8
+_TAB_LOAD_BY_OPERATION = {
+    "page.open": TabLoad.BLANK,
+    "tab.select": TabLoad.DEFERRED,
+    "tab.close": TabLoad.DEFERRED,
+}
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
@@ -448,13 +453,13 @@ class Broker:
             on_tab_invalidated=self._observations.invalidate_tab,
             on_tab_opened=self._record_lazy_tab_opened,
             before_ownership_assignment=before_tab_ownership_assignment,
+            restore_navigation=self._restore_tab_navigation,
         )
         self._action_changes = ActionChangeReporter(
             driver, self._observations, self._tabs
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._restart_pending = False
-        self._restart_lost_tab_ids: dict[str, list[str]] = {}
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
         self._administrator_tab_lock = asyncio.Lock()
         self._browser_lifecycle_lock = asyncio.Lock()
@@ -500,6 +505,7 @@ class Broker:
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
+        self._driver.set_navigation_handler(self._tabs.navigated)
         self._driver.set_page_closed_handler(self._page_closed)
 
     def _document_changed(self, tab_id: str) -> None:
@@ -541,60 +547,45 @@ class Broker:
         if closed.replacement_error is not None:
             self._page_close_failures.append(closed.replacement_error)
 
-    async def _seed_workspace_tabs(
-        self, event_context: EventContext | None = None
-    ) -> dict[str, str]:
-        seeded: dict[str, str] = {}
-        for workspace_id in tuple(self._restart_lost_tab_ids):
-            tab = await self._tabs.create(workspace_id)
-            seeded[workspace_id] = tab.tab_id
-            self._record_ownership(
-                OwnershipKind.TAB_OPENED,
-                event_context,
-                workspace_id=workspace_id,
-                browser_generation=self._browser_generation,
-            )
-        return seeded
-
     async def _discard_tabs_for_restart(self) -> None:
-        discarded = await self._tabs.clear()
+        await self._tabs.suspend()
         self._restart_pending = True
-        for workspace_id, tab_ids in discarded.items():
-            lost = self._restart_lost_tab_ids.setdefault(workspace_id, [])
-            lost.extend(tab_id for tab_id in tab_ids if tab_id not in lost)
 
-    def _announce_restart(self, seeded: Mapping[str, str]) -> None:
+    async def _announce_restart(self) -> None:
         if not self._restart_pending:
             return
         restarted_at = self._wall_clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for workspace_id, tab_id in seeded.items():
+        for workspace_id, tab_ids in (await self._tabs.remembered()).items():
             queue = self._workspace_warnings.setdefault(workspace_id, deque())
-            lost = list(self._restart_lost_tab_ids.get(workspace_id, ()))
             for earlier in tuple(queue):
-                if earlier.get("code") != BROWSER_RESTARTED:
-                    continue
-                queue.remove(earlier)
-                earlier_lost = cast("list[str]", earlier["lost_tab_ids"])
-                lost = [
-                    *earlier_lost,
-                    *(item for item in lost if item not in earlier_lost),
-                ]
-            listed = ", ".join(lost) if lost else "none"
+                if earlier.get("code") == BROWSER_RESTARTED:
+                    queue.remove(earlier)
             queue.append(
                 {
                     "code": BROWSER_RESTARTED,
                     "detail": (
-                        f"the browser restarted at {restarted_at}; every earlier "
-                        f"ref is invalid; lost tabs: {listed}; the session now "
-                        f"has tab {tab_id}; tab IDs may be reused"
+                        f"the browser restarted at {restarted_at}; this session's "
+                        "earlier refs are gone; its tabs reopen at their last URL "
+                        f"when used: {', '.join(tab_ids)}"
                     ),
                     "restarted_at": restarted_at,
-                    "lost_tab_ids": lost,
-                    "tab_id": tab_id,
+                    "tab_ids": list(tab_ids),
                 }
             )
         self._restart_pending = False
-        self._restart_lost_tab_ids.clear()
+
+    async def _restore_tab_navigation(
+        self, workspace_id: str, tab: DriverTab, url: str
+    ) -> DriverTab:
+        async with self._paced_navigation(url):
+            navigated = await self._driver.navigate(
+                tab.tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED
+            )
+        cleared, unresolved = await self._clear_challenge(navigated)
+        await self._tabs.record_navigation(workspace_id, cleared)
+        if unresolved is not None:
+            raise unresolved
+        return cleared
 
     def _require_idle_lifecycle(self) -> None:
         if self._browser_lifecycle_lock.locked():
@@ -740,7 +731,7 @@ class Broker:
         await self._drain_page_close_tasks()
         self._clear_browser_tab_state()
         try:
-            await self._tabs.clear()
+            await self._tabs.suspend()
         finally:
             if context_known_open:
                 await self._driver.stop()
@@ -762,11 +753,10 @@ class Broker:
                 await self._driver.start()
                 context_known_open = True
                 await self._tabs.open()
-                seeded = await self._seed_workspace_tabs(event_context)
                 page_close_error = await self._drain_page_close_tasks()
                 if page_close_error is not None:
                     raise page_close_error
-                self._announce_restart(seeded)
+                await self._announce_restart()
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -861,11 +851,10 @@ class Broker:
                 await self._driver.recover()
                 context_known_open = True
                 await self._tabs.open()
-                seeded = await self._seed_workspace_tabs(event_context)
                 replacement_error = await self._drain_page_close_tasks()
                 if replacement_error is not None:
                     raise replacement_error
-                self._announce_restart(seeded)
+                await self._announce_restart()
             except BaseException:
                 await self._cleanup_failed_browser_transition(
                     context_known_open=context_known_open
@@ -2952,11 +2941,14 @@ class Broker:
         )
 
     async def _workspace_tab(
-        self, caller: _Caller, requested_tab_id: object | None
+        self,
+        caller: _Caller,
+        requested_tab_id: object | None,
+        load: TabLoad = TabLoad.RESTORED,
     ) -> tuple[str, DriverTab]:
         workspace = cast("SessionIdentity", caller)
         return workspace.workspace_id, await self._tabs.resolve(
-            workspace.workspace_id, requested_tab_id
+            workspace.workspace_id, requested_tab_id, load=load
         )
 
     def _require_post_takeover_observation(self, key: WorkspaceTabKey) -> None:
@@ -2967,8 +2959,9 @@ class Broker:
         self,
         caller: _Caller,
         requested_tab_id: object | None,
+        load: TabLoad = TabLoad.RESTORED,
     ) -> _WorkspaceActionTarget:
-        workspace_id, tab = await self._workspace_tab(caller, requested_tab_id)
+        workspace_id, tab = await self._workspace_tab(caller, requested_tab_id, load)
         return _WorkspaceActionTarget(
             key=WorkspaceTabKey(workspace_id, tab.tab_id),
             tab=tab,
@@ -3629,7 +3622,9 @@ class Broker:
         workspace_action_target: _WorkspaceActionTarget | None = None
         if command.targets_existing_tab:
             workspace_action_target = await self._resolve_workspace_action_target(
-                caller, arguments.get("tab_id")
+                caller,
+                arguments.get("tab_id"),
+                _TAB_LOAD_BY_OPERATION.get(operation, TabLoad.RESTORED),
             )
             if command.input_lane is not InputLane.REQUIRED:
                 self._require_post_takeover_observation(workspace_action_target.key)
@@ -3911,16 +3906,17 @@ class Broker:
             return {"title": await self._driver.get_title(tab.tab_id)}
         if operation == "tab.list":
             workspace = cast("SessionIdentity", caller)
-            tabs = await self._tabs.list_workspace(workspace.workspace_id)
+            tabs = await self._tabs.list_workspace_tabs(workspace.workspace_id)
             return {
                 "tabs": [
                     {
-                        "tab_id": tab.tab_id,
-                        "url": tab.url,
-                        "title": tab.title,
-                        "current": current,
+                        "tab_id": entry.tab.tab_id,
+                        "url": entry.tab.url,
+                        "title": entry.tab.title,
+                        "current": entry.current,
+                        **({} if entry.loaded else {"loaded": False}),
                     }
-                    for tab, current in tabs
+                    for entry in tabs
                 ],
                 "count": len(tabs),
                 "limit": _MAX_WORKSPACE_TABS,

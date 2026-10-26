@@ -211,7 +211,7 @@ class ManualLoginContractTests(unittest.TestCase):
                     root / "broker.sock",
                     request_id="parked-after-failed-login",
                     operation="page.get_url",
-                    arguments={"tab_id": "tab-2"},
+                    arguments={"tab_id": "tab-1"},
                 )
                 with parked:
                     self.assertEqual("accepted", receive_message(parked)["type"])

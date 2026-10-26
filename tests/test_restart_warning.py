@@ -23,7 +23,7 @@ from tests.test_browser_supervision import (
 )
 
 RESTARTED_AT = datetime(2026, 10, 25, 12, 0, 0, tzinfo=UTC)
-WARNING_KEYS = {"code", "detail", "restarted_at", "lost_tab_ids", "tab_id"}
+WARNING_KEYS = {"code", "detail", "restarted_at", "tab_ids"}
 
 
 def warnings_of(response: Mapping[str, object]) -> list[dict[str, object]]:
@@ -85,18 +85,17 @@ class RestartWarningTests(_SupervisionTestCase):
         self.assertEqual("succeeded", idle["status"])
         (warning,) = warnings_of(idle)
         self.assertEqual("browser_restarted", warning["code"])
-        self.assertEqual(["tab-2"], warning["lost_tab_ids"])
-        self.assertEqual("tab-5", warning["tab_id"])
+        self.assertEqual(["tab-2"], warning["tab_ids"])
         self.assertEqual("2026-10-25T12:00:00Z", warning["restarted_at"])
         self.assertEqual(
-            "the browser restarted at 2026-10-25T12:00:00Z; every earlier ref is "
-            "invalid; lost tabs: tab-2; the session now has tab tab-5; "
-            "tab IDs may be reused",
+            "the browser restarted at 2026-10-25T12:00:00Z; this session's "
+            "earlier refs are gone; its tabs reopen at their last URL when "
+            "used: tab-2",
             warning["detail"],
         )
         self.assertEqual([], warnings_of(repeat))
 
-    def test_the_session_that_triggered_recovery_lists_every_tab_it_lost(
+    def test_the_session_that_triggered_recovery_lists_every_tab_it_has(
         self,
     ) -> None:
         driver = _FailingDriver()
@@ -110,8 +109,7 @@ class RestartWarningTests(_SupervisionTestCase):
                 again = self.request(root, FIRST_SESSION, "tab.list")
 
         (warning,) = warnings_of(next_response)
-        self.assertEqual(["tab-1", "tab-3"], warning["lost_tab_ids"])
-        self.assertEqual("tab-4", warning["tab_id"])
+        self.assertEqual(["tab-1", "tab-3"], warning["tab_ids"])
         self.assertEqual([], warnings_of(again))
 
     def test_an_operator_stop_then_start_warns_every_session(self) -> None:
@@ -125,12 +123,12 @@ class RestartWarningTests(_SupervisionTestCase):
                 second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual(
-            [("browser_restarted", ["tab-1"], "tab-3")],
-            [(w["code"], w["lost_tab_ids"], w["tab_id"]) for w in warnings_of(first)],
+            [("browser_restarted", ["tab-1"])],
+            [(w["code"], w["tab_ids"]) for w in warnings_of(first)],
         )
         self.assertEqual(
-            [("browser_restarted", ["tab-2"], "tab-4")],
-            [(w["code"], w["lost_tab_ids"], w["tab_id"]) for w in warnings_of(second)],
+            [("browser_restarted", ["tab-2"])],
+            [(w["code"], w["tab_ids"]) for w in warnings_of(second)],
         )
 
     def test_repeated_restarts_before_the_next_request_collapse_into_one_warning(
@@ -148,8 +146,7 @@ class RestartWarningTests(_SupervisionTestCase):
                 repeat = self.request(root, SECOND_SESSION, "tab.list")
 
         (warning,) = warnings_of(idle)
-        self.assertEqual(["tab-2", "tab-4", "tab-6"], warning["lost_tab_ids"])
-        self.assertEqual("tab-8", warning["tab_id"])
+        self.assertEqual(["tab-2"], warning["tab_ids"])
         self.assertEqual([], warnings_of(repeat))
 
     def test_a_restart_after_a_delivered_warning_warns_again(self) -> None:
@@ -163,9 +160,8 @@ class RestartWarningTests(_SupervisionTestCase):
                 self.restart_by_operator(root)
                 second = self.request(root, SECOND_SESSION, "tab.list")
 
-        self.assertEqual(["tab-2"], warnings_of(first)[0]["lost_tab_ids"])
-        self.assertEqual(["tab-4"], warnings_of(second)[0]["lost_tab_ids"])
-        self.assertEqual("tab-6", warnings_of(second)[0]["tab_id"])
+        self.assertEqual(["tab-2"], warnings_of(first)[0]["tab_ids"])
+        self.assertEqual(["tab-2"], warnings_of(second)[0]["tab_ids"])
 
     def test_a_failed_restart_attempt_does_not_warn_until_a_restart_succeeds(
         self,
@@ -188,7 +184,7 @@ class RestartWarningTests(_SupervisionTestCase):
         self.assertEqual([], warnings_of(unavailable))
         self.assertEqual("succeeded", started["status"])
         (warning,) = warnings_of(recovered)
-        self.assertEqual(["tab-2"], warning["lost_tab_ids"])
+        self.assertEqual(["tab-2"], warning["tab_ids"])
 
     def test_the_warning_carries_no_url_title_or_page_data(self) -> None:
         driver = _FailingDriver()
@@ -245,8 +241,8 @@ class RestartWarningCliTests(_SupervisionTestCase):
         self.assertEqual(0, plain.returncode)
         self.assertEqual(
             "browser_restarted: the browser restarted at 2026-10-25T12:00:00Z; "
-            "every earlier ref is invalid; lost tabs: tab-1; the session now "
-            "has tab tab-3; tab IDs may be reused\n"
+            "this session's earlier refs are gone; its tabs reopen at their "
+            "last URL when used: tab-1\n"
             "Try:\n"
             "  live-web get url\n"
             "  live-web snapshot\n",
@@ -255,8 +251,8 @@ class RestartWarningCliTests(_SupervisionTestCase):
         self.assertEqual("", plain_again.stderr)
         document = json.loads(structured.stdout)
         self.assertEqual(
-            [("browser_restarted", ["tab-3"], "tab-5")],
-            [(w["code"], w["lost_tab_ids"], w["tab_id"]) for w in document["warnings"]],
+            [("browser_restarted", ["tab-1"])],
+            [(w["code"], w["tab_ids"]) for w in document["warnings"]],
         )
         self.assertEqual("", structured.stderr)
 

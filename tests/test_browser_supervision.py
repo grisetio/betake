@@ -419,7 +419,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
         self.assertEqual("running", status)
         self.assertEqual([None], driver.recover_calls)
         self.assertGreater(after, generation)
-        self.assertEqual("not_found", self.error_code(click))
+        self.assertEqual("stale_ref", self.error_code(click))
 
     def test_concurrent_failures_share_one_probe_and_one_restart(self) -> None:
         driver = _FailingDriver()

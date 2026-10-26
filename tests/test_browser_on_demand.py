@@ -224,7 +224,35 @@ class IdleStopTests(_SupervisionTestCase):
         self.assertEqual([None, None], driver.start_calls)
         warnings = cast("list[Mapping[str, object]]", resumed["warnings"])
         self.assertEqual(["browser_restarted"], [item["code"] for item in warnings])
-        self.assertEqual(["tab-1"], warnings[0]["lost_tab_ids"])
+        self.assertEqual(["tab-1"], warnings[0]["tab_ids"])
+
+    def test_the_next_command_after_an_idle_stop_reopens_the_tab_at_its_last_url(
+        self,
+    ) -> None:
+        driver = FakeDriver("https://example.test/")
+        clock = _ManualClock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.idle_broker(root, driver, clock) as running:
+                self.request(
+                    root, FIRST_SESSION, "page.open", {"url": "https://example.test/a"}
+                )
+                opened = list(driver.navigation_calls)
+                self.advance(running, clock, IDLE)
+                self.wait_until(lambda: self.status(root) == "stopped_idle")
+                resumed = self.request(root, FIRST_SESSION, "page.get_url")
+                tabs = self.request(root, FIRST_SESSION, "tab.list")
+
+        self.assertEqual("succeeded", resumed["status"])
+        self.assertEqual(
+            [("tab-1", "https://example.test/a/final")],
+            [
+                (tab_id, url)
+                for tab_id, url, _ in driver.navigation_calls[len(opened) :]
+            ],
+        )
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
+        self.assertNotIn("loaded", tabs["result"]["tabs"][0])
 
     def test_an_operator_stop_after_an_idle_stop_still_holds(self) -> None:
         driver = FakeDriver("https://example.test/")

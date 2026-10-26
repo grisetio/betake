@@ -5,7 +5,7 @@ import unittest
 
 from live_web.driver import DriverPageOpened
 from live_web.protocol import ProtocolError
-from live_web.tab_state import TabState
+from live_web.tab_state import TabLoad, TabState
 from tests.broker_test_support import FakeDriver
 
 
@@ -294,6 +294,74 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(ProtocolError) as raised:
             await tabs.create("workspace-1")
+
+        self.assertEqual("browser_state_changed", raised.exception.code)
+
+    async def test_suspended_tabs_keep_their_ids_and_reopen_under_them(self) -> None:
+        driver = FakeDriver()
+        tabs = TabState(
+            driver,
+            workspace_limit=3,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        await tabs.create("workspace-2")
+        await tabs.create_unowned("https://unowned.test/")
+        await tabs.create("workspace-1")
+        await tabs.suspend()
+        driver.tabs.clear()
+        await tabs.open()
+
+        remembered = await tabs.remembered()
+        listed = await tabs.list_workspace_tabs("workspace-1")
+        snapshots = await tabs.snapshots()
+        reopened = await tabs.resolve("workspace-1", "tab-1")
+
+        self.assertEqual(
+            {"workspace-1": ("tab-1", "tab-4"), "workspace-2": ("tab-2",)}, remembered
+        )
+        self.assertEqual(
+            [("tab-1", False, False), ("tab-4", True, False)],
+            [(entry.tab.tab_id, entry.current, entry.loaded) for entry in listed],
+        )
+        self.assertEqual((), snapshots)
+        self.assertEqual("tab-1", reopened.tab_id)
+        self.assertEqual({"tab-1"}, set(driver.tabs))
+
+    async def test_deferred_resolution_does_not_reopen_a_suspended_tab(self) -> None:
+        driver = FakeDriver()
+        tabs = TabState(
+            driver,
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        await tabs.suspend()
+        driver.tabs.clear()
+        await tabs.open()
+
+        located = await tabs.resolve("workspace-1", None, load=TabLoad.DEFERRED)
+
+        self.assertEqual("tab-1", located.tab_id)
+        self.assertEqual({}, driver.tabs)
+        self.assertEqual(1, driver.create_tab_calls)
+
+    async def test_suspended_tabs_cannot_reopen_before_the_browser_accepts_pages(
+        self,
+    ) -> None:
+        tabs = TabState(
+            FakeDriver(),
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        await tabs.suspend()
+
+        with self.assertRaises(ProtocolError) as raised:
+            await tabs.resolve("workspace-1", "tab-1")
 
         self.assertEqual("browser_state_changed", raised.exception.code)
 

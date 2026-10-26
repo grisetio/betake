@@ -260,6 +260,7 @@ class FakeDriver:
             self.start_failures -= 1
             raise RuntimeError("fake browser start failed")
         self.healthy = True
+        self.tabs.clear()
 
     async def check_health(self) -> None:
         self.health_calls += 1

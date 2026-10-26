@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from enum import Enum, auto
+from urllib.parse import urlsplit
 
-from .driver import DriverPageOpened, DriverTab, SemanticDriver
+from .driver import DriverPageOpened, DriverTab, LoadState, SemanticDriver
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, TAB_LIMIT_REACHED
 
@@ -40,10 +42,37 @@ class TabSnapshot:
     current: bool
 
 
+class TabLoad(Enum):
+    DEFERRED = auto()
+    BLANK = auto()
+    RESTORED = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceTab:
+    tab: DriverTab
+    current: bool
+    loaded: bool
+
+
+RestoreNavigation = Callable[[str, DriverTab, str], Awaitable[DriverTab]]
+
+
 @dataclass
 class _TabRecord:
     owner: str | None
     tab: DriverTab
+    loaded: bool = True
+    restoring: bool = False
+    last_url: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.last_url:
+            self.last_url = self.tab.url
+
+
+def _restorable(url: str) -> bool:
+    return urlsplit(url).scheme.lower() in {"http", "https"}
 
 
 class TabState:
@@ -57,8 +86,14 @@ class TabState:
         before_ownership_assignment: (
             Callable[[str, str], Awaitable[None]] | None
         ) = None,
+        restore_navigation: RestoreNavigation | None = None,
     ) -> None:
         self._driver = driver
+        self._restore_navigation = (
+            self._navigate_restored
+            if restore_navigation is None
+            else restore_navigation
+        )
         self._workspace_limit = workspace_limit
         self._on_tab_invalidated = on_tab_invalidated
         self._on_tab_opened = on_tab_opened
@@ -128,6 +163,78 @@ class TabState:
         )
 
     async def resolve(
+        self,
+        workspace_id: str,
+        requested_tab_id: object | None,
+        *,
+        load: TabLoad = TabLoad.RESTORED,
+    ) -> DriverTab:
+        tab = await self._locate(workspace_id, requested_tab_id)
+        if load is TabLoad.DEFERRED:
+            return tab
+        return await self._load(workspace_id, tab.tab_id, load)
+
+    async def _load(self, workspace_id: str, tab_id: str, load: TabLoad) -> DriverTab:
+        async with self._lock:
+            record = self._records.get(tab_id)
+            if record is None or record.owner != workspace_id:
+                raise ProtocolError(NOT_FOUND, "tab was not found")
+            if record.loaded:
+                return record.tab
+        async with self._creation_lock:
+            async with self._lock:
+                if record.loaded:
+                    return record.tab
+                if not self._accepting_pages:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED,
+                        "browser context changed before page creation",
+                    )
+                url = record.last_url
+            opened = await self._driver.create_tab(tab_id=tab_id)
+            try:
+                async with self._lock:
+                    record.tab = opened
+                    record.loaded = True
+                    record.restoring = True
+            except BaseException:
+                await self._close_unassigned_tab(tab_id)
+                raise
+        try:
+            if load is TabLoad.BLANK or not _restorable(url):
+                record.restoring = False
+                return opened
+            return await self._restore_navigation(workspace_id, opened, url)
+        except BaseException:
+            await self._abandon_reopen(record)
+            raise
+        finally:
+            if record.loaded and self._on_tab_opened is not None:
+                self._on_tab_opened(workspace_id)
+
+    async def _abandon_reopen(self, record: _TabRecord) -> None:
+        async with self._lock:
+            if not record.restoring:
+                return
+            record.restoring = False
+            record.loaded = False
+            tab_id = record.tab.tab_id
+            record.tab = DriverTab(tab_id, record.last_url, record.tab.title)
+        try:
+            await self._close_unassigned_tab(tab_id)
+        except Exception:  # noqa: BLE001
+            return
+
+    async def _navigate_restored(
+        self, workspace_id: str, tab: DriverTab, url: str
+    ) -> DriverTab:
+        navigated = await self._driver.navigate(
+            tab.tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED
+        )
+        await self.record_navigation(workspace_id, navigated)
+        return navigated
+
+    async def _locate(
         self, workspace_id: str, requested_tab_id: object | None
     ) -> DriverTab:
         requested_id = None if requested_tab_id is None else str(requested_tab_id)
@@ -221,16 +328,33 @@ class TabState:
             if record is None or record.owner != workspace_id:
                 raise ProtocolError(NOT_FOUND, "tab was not found")
             record.tab = tab
+            record.last_url = tab.url
+            record.restoring = False
         self._on_tab_invalidated(workspace_id, tab.tab_id)
+
+    def navigated(self, tab_id: str, url: str) -> None:
+        record = self._records.get(tab_id)
+        if record is not None and record.loaded and not record.restoring:
+            record.last_url = url
 
     async def list_workspace(
         self, workspace_id: str
     ) -> tuple[tuple[DriverTab, bool], ...]:
-        await self.resolve(workspace_id, None)
+        return tuple(
+            (entry.tab, entry.current)
+            for entry in await self.list_workspace_tabs(workspace_id)
+        )
+
+    async def list_workspace_tabs(self, workspace_id: str) -> tuple[WorkspaceTab, ...]:
+        await self.resolve(workspace_id, None, load=TabLoad.DEFERRED)
         async with self._lock:
             current_id = self._current_tabs[workspace_id]
             return tuple(
-                (self._records[tab_id].tab, tab_id == current_id)
+                WorkspaceTab(
+                    self._records[tab_id].tab,
+                    tab_id == current_id,
+                    self._records[tab_id].loaded,
+                )
                 for tab_id in self._workspace_tab_ids[workspace_id]
             )
 
@@ -337,7 +461,7 @@ class TabState:
                     return tab
 
     async def select(self, workspace_id: str, tab_id: object) -> DriverTab:
-        tab = await self.resolve(workspace_id, tab_id)
+        tab = await self.resolve(workspace_id, tab_id, load=TabLoad.DEFERRED)
         async with self._lock:
             self._current_tabs[workspace_id] = tab.tab_id
         return tab
@@ -349,7 +473,7 @@ class TabState:
         *,
         on_closed: Callable[[TabCloseResult], None] | None = None,
     ) -> TabCloseResult:
-        tab = await self.resolve(workspace_id, tab_id)
+        tab = await self.resolve(workspace_id, tab_id, load=TabLoad.DEFERRED)
         result = await self._close(
             tab.tab_id,
             expected_owner=workspace_id,
@@ -381,6 +505,7 @@ class TabState:
                             ),
                         )
                         for record in self._records.values()
+                        if record.loaded
                     )
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
@@ -406,6 +531,31 @@ class TabState:
             self._external_replacement_failures.clear()
             self._external_page_close_failures.clear()
             return discarded
+
+    async def suspend(self) -> None:
+        async with self._creation_lock, self._lock:
+            self._accepting_pages = False
+            for tab_id, record in tuple(self._records.items()):
+                if record.owner is None:
+                    del self._records[tab_id]
+                    continue
+                record.loaded = False
+                record.restoring = False
+                record.tab = DriverTab(tab_id, record.last_url, record.tab.title)
+            self._reserved_creations.clear()
+            self._expected_page_closes.clear()
+            self._closed_before_recording.clear()
+            self._external_page_close_tasks.clear()
+            self._external_replacement_failures.clear()
+            self._external_page_close_failures.clear()
+
+    async def remembered(self) -> dict[str, tuple[str, ...]]:
+        async with self._lock:
+            return {
+                workspace_id: tuple(tab_ids)
+                for workspace_id, tab_ids in self._workspace_tab_ids.items()
+                if tab_ids
+            }
 
     async def claim(self, tab_id: str, workspace_id: str) -> None:
         while True:
@@ -438,8 +588,11 @@ class TabState:
         existing = self._external_page_close_tasks.get(tab_id)
         if existing is not None:
             return None
-        if tab_id not in self._records:
+        record = self._records.get(tab_id)
+        if record is None:
             self._closed_before_recording.add(tab_id)
+            return None
+        if not record.loaded:
             return None
         task = asyncio.create_task(self.external_page_closed(tab_id))
         self._external_page_close_tasks[tab_id] = task
@@ -486,7 +639,10 @@ class TabState:
                     if record is None or record.owner is None:
                         raise ProtocolError(NOT_FOUND, "owned tab was not found")
                     owner = record.owner
-                    record.owner = None
+                    if record.loaded:
+                        record.owner = None
+                    else:
+                        del self._records[tab_id]
                     self._remove_owned_id(owner, tab_id)
                     break
             assert pending is not None
@@ -584,10 +740,12 @@ class TabState:
             ):
                 raise ProtocolError(NOT_FOUND, "tab was not found")
             owner = record.owner
+            loaded = record.loaded
             self._expected_page_closes.add(tab_id)
 
         async def close_and_reconcile() -> TabCloseResult:
-            await self._driver.close_tab(tab_id)
+            if loaded:
+                await self._driver.close_tab(tab_id)
             result = await self._reconcile_closed(
                 tab_id,
                 expected_owner=owner,

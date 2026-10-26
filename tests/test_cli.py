@@ -381,10 +381,9 @@ class CliContractTests(unittest.TestCase):
     def test_restart_warning_prints_to_stderr_with_the_recovery_hint(self) -> None:
         warning = {
             "code": "browser_restarted",
-            "detail": "the browser restarted at 2026-10-25T12:00:00Z; every earlier ref is invalid",
+            "detail": "the browser restarted at 2026-10-25T12:00:00Z; this session's earlier refs are gone; its tabs reopen at their last URL when used: tab-1",
             "restarted_at": "2026-10-25T12:00:00Z",
-            "lost_tab_ids": ["tab-1"],
-            "tab_id": "tab-2",
+            "tab_ids": ["tab-1"],
         }
         result = ClientResult("request-1", {"url": "about:blank"}, (warning,))
         stdout = io.StringIO()
@@ -407,13 +406,41 @@ class CliContractTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    def test_tab_list_marks_tabs_that_are_not_loaded(self) -> None:
+        tabs = [
+            {
+                "tab_id": "tab-1",
+                "url": "https://a.test/",
+                "title": "A",
+                "current": False,
+                "loaded": False,
+            },
+            {"tab_id": "tab-2", "url": "about:blank", "title": "", "current": True},
+        ]
+        result = ClientResult("request-1", {"tabs": tabs, "count": 2, "limit": 8}, ())
+        stdout = io.StringIO()
+
+        status = main(
+            ["tab", "list"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "tabs: 2/8\n"
+            "  tab-1\thttps://a.test/\tA\t(not loaded)\n"
+            "* tab-2\tabout:blank\n",
+            stdout.getvalue(),
+        )
+
     def test_restart_warning_is_part_of_the_json_document(self) -> None:
         warning = {
             "code": "browser_restarted",
             "detail": "the browser restarted",
             "restarted_at": "2026-10-25T12:00:00Z",
-            "lost_tab_ids": ["tab-1"],
-            "tab_id": "tab-2",
+            "tab_ids": ["tab-1"],
         }
         result = ClientResult("request-1", {"url": "about:blank"}, (warning,))
         stdout = io.StringIO()

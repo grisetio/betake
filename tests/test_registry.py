@@ -58,6 +58,7 @@ WORKSPACE_SYNTAXES = {
 ADMIN_SYNTAXES = {
     "live-web admin setup",
     "live-web admin status",
+    "live-web admin detection report [--since DURATION] [--by-launch] [--full]",
     "live-web admin diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
     "live-web admin diagnostics capture status",
     "live-web admin diagnostics capture stop",
@@ -84,6 +85,7 @@ ADMIN_SYNTAXES = {
 ADMIN_PATHS = {
     ("admin", "setup"),
     ("admin", "status"),
+    ("admin", "detection", "report"),
     ("admin", "diagnostics", "capture", "start"),
     ("admin", "diagnostics", "capture", "status"),
     ("admin", "diagnostics", "capture", "stop"),
@@ -149,6 +151,7 @@ class RegistryContractTests(unittest.TestCase):
             "admin.setup": CoordinationTurn.NONE,
             "admin.broker.serve": CoordinationTurn.NONE,
             "admin.status": CoordinationTurn.NONE,
+            "admin.detection.report": CoordinationTurn.NONE,
             "admin.diagnostics.capture.start": CoordinationTurn.NONE,
             "admin.diagnostics.capture.status": CoordinationTurn.NONE,
             "admin.diagnostics.capture.stop": CoordinationTurn.NONE,
@@ -451,6 +454,7 @@ class RegistryContractTests(unittest.TestCase):
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "admin.logs.list": (PlainResult.LOG_LIST, None),
                 "admin.logs.export": (PlainResult.LOG_EXPORT, "content"),
+                "admin.detection.report": (PlainResult.DETECTION_REPORT, None),
                 "admin.diagnostics.capture.start": (PlainResult.FIELD, "warning"),
                 "admin.diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
                 "admin.status": (PlainResult.STATUS, None),
@@ -479,6 +483,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.list": "tabs",
                 "admin.workspace.list": "workspaces",
                 "admin.tab.list": "tabs",
+                "admin.detection.report": "rows",
             },
             {
                 command.operation: command.output_bound_field
@@ -523,6 +528,7 @@ class RegistryContractTests(unittest.TestCase):
             "admin.logs.list",
             "admin.logs.export",
             "admin.setup",
+            "admin.detection.report",
             "admin.broker.serve",
             "admin.broker.shutdown",
         }
@@ -565,6 +571,7 @@ class RegistryContractTests(unittest.TestCase):
             "admin.setup",
             "admin.broker.serve",
             "admin.status",
+            "admin.detection.report",
             "admin.diagnostics.capture.start",
             "admin.diagnostics.capture.status",
             "admin.diagnostics.capture.stop",

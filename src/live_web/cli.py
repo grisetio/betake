@@ -362,6 +362,54 @@ def _render_log_continuation(result: Mapping[str, object], err: TextIO) -> None:
     err.writelines(f"  {invocation}\n" for invocation in recovery)
 
 
+def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
+    rows = result.get("rows")
+    launches = result.get("launches")
+    if not isinstance(rows, list) or not isinstance(launches, list):
+        raise RuntimeError(  # noqa: TRY004
+            "broker returned an invalid detection report result"
+        )
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise RuntimeError(  # noqa: TRY004
+                "broker returned an invalid detection report result"
+            )
+        classes = row.get("classes")
+        vendors = row.get("vendors")
+        rate = row.get("non_ok_rate")
+        if (
+            not isinstance(row.get("site"), str)
+            or not isinstance(row.get("loads"), int)
+            or not isinstance(rate, (int, float))
+            or not isinstance(classes, Mapping)
+            or not isinstance(vendors, Mapping)
+        ):
+            raise RuntimeError(  # noqa: TRY004
+                "broker returned an invalid detection report result"
+            )
+        counts = ",".join(f"{name}={count}" for name, count in classes.items())
+        named = ",".join(f"{name}={count}" for name, count in vendors.items())
+        out.write(
+            f"{row['site']}\t{row['loads']}\t{rate:.1%}\t{counts or '-'}"
+            f"\t{named or '-'}\t{row.get('launch', '-')}\n"
+        )
+    for launch in launches:
+        if not isinstance(launch, Mapping):
+            raise RuntimeError(  # noqa: TRY004
+                "broker returned an invalid detection report result"
+            )
+        addons = launch.get("addons")
+        if not isinstance(addons, list):
+            raise RuntimeError(  # noqa: TRY004
+                "broker returned an invalid detection report result"
+            )
+        out.write(
+            f"launch {launch.get('launch')}\t{launch.get('browser_mode')}"
+            f"\t{launch.get('browser_build')}\t{','.join(map(str, addons)) or '-'}"
+            f"\t{launch.get('identity_digest')}\n"
+        )
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -506,6 +554,9 @@ def _render_success(
             marker = "* " if current else "  "
             suffix = f"\t{title}" if title else ""
             out.write(f"{marker}{tab_id}\t{url}{suffix}\n")
+        return
+    if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
+        _render_detection_report(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.CAPTURE_STATUS:
         active = response.result.get("active")

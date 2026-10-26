@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import tempfile
 import unittest
@@ -42,6 +43,8 @@ from tests.broker_test_support import (
     RunningBroker,
     open_command_request,
     receive_message,
+    run_cli,
+    seed_credential_file,
 )
 from tests.test_detection_journal import (
     HEADED,
@@ -303,6 +306,7 @@ class PageLoadRecorderTests(RecorderHarness):
 
 class BrokerPageLoadTests(unittest.TestCase):
     credential = "e5" * 32
+    request_ids = itertools.count()
 
     def broker(self, root: Path, driver: FakeDriver, directory: Path) -> Broker:
         return Broker(
@@ -335,7 +339,7 @@ class BrokerPageLoadTests(unittest.TestCase):
         with open_command_request(
             root / "broker.sock",
             credential,
-            request_id=f"request-{operation}",
+            request_id=f"request-{next(self.request_ids)}",
             operation=operation,
             arguments={} if arguments is None else arguments,
         ) as connection:
@@ -348,14 +352,15 @@ class BrokerPageLoadTests(unittest.TestCase):
                 self, tab_id: str, url: str, *, wait_until: LoadState
             ) -> DriverTab:
                 tab = await super().navigate(tab_id, url, wait_until=wait_until)
-                self.queue_page_load(tab_id, url, 403)
+                self.queue_page_load(tab_id, url, 200 if "ok=1" in url else 403)
                 return tab
 
         driver = NavigatingDriver()
         driver.launch = HEADED
 
         async def scripted(load: DriverPageLoad) -> PageSignals:
-            return signals(load.url, load.status, SECRET_TITLE)
+            title = SECRET_TITLE if load.status == 403 else "Home"
+            return signals(load.url, load.status, title)
 
         driver.page_signals = scripted
         return driver
@@ -397,6 +402,52 @@ class BrokerPageLoadTests(unittest.TestCase):
         self.assertEqual(
             ("secret-host.example", 1, HEADED.config_id),
             (report.rows[0].site, report.rows[0].loads, report.rows[0].launch_config),
+        )
+
+    def test_admin_report_shows_counts_per_site_and_launch_configuration(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "journal"
+            admin = seed_credential_file(
+                root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
+            )
+            with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
+                for url in (
+                    "https://www.secret-host.example/a?ok=1",
+                    "https://shop.secret-host.example/b?ok=1",
+                    SECRET_URL,
+                    "https://quiet.example.org/?ok=1",
+                ):
+                    self.request(root, self.credential, "page.open", {"url": url})
+                plain = run_cli(
+                    root, ["admin", "detection", "report"], credential_path=admin
+                )
+                split = run_cli(
+                    root,
+                    ["admin", "detection", "report", "--by-launch", "--json"],
+                    credential_path=admin,
+                )
+
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        lines = plain.stdout.splitlines()
+        self.assertEqual(
+            [
+                "secret-host.example\t3\t33.3%\tok=2,challenge=1\tcloudflare=1\t-",
+                "example.org\t1\t0.0%\tok=1\t-\t-",
+            ],
+            lines,
+        )
+        payload = json.loads(split.stdout)["result"]
+        self.assertEqual(
+            {HEADED.config_id},
+            {row["launch"] for row in payload["rows"]},
+        )
+        self.assertEqual(
+            [{"mode": "headed", "build": HEADED.browser_build}],
+            [
+                {"mode": l["browser_mode"], "build": l["browser_build"]}
+                for l in payload["launches"]
+            ],
         )
 
     def test_no_stored_column_log_export_or_output_carries_page_data(self) -> None:

@@ -103,6 +103,7 @@ class ParserContractTests(unittest.TestCase):
                 "--tabs",
                 "release",
             ): "admin.workspace.close",
+            ("admin", "detection", "report"): "admin.detection.report",
             ("admin", "tab", "list"): "admin.tab.list",
             ("admin", "tab", "claim", "tab-1", "workspace-1"): "admin.tab.claim",
             ("admin", "tab", "release", "tab-1"): "admin.tab.release",

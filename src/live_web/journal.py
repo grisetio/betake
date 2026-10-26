@@ -1468,6 +1468,37 @@ def _build_report(
     return PageLoadReport(days, tuple(rows), tuple(launches[key] for key in used))
 
 
+def project_report(report: PageLoadReport) -> dict[str, object]:
+    return {
+        "days": report.days,
+        "rows": [
+            {
+                "site": row.site,
+                "loads": row.loads,
+                "non_ok_rate": round(row.non_ok_rate, 4),
+                "classes": {
+                    page_class.value: count
+                    for page_class, count in row.classes.items()
+                    if count
+                },
+                "vendors": dict(row.vendors),
+                **({} if row.launch_config is None else {"launch": row.launch_config}),
+            }
+            for row in report.rows
+        ],
+        "launches": [
+            {
+                "launch": launch.config_id,
+                "browser_mode": launch.browser_mode.value,
+                "browser_build": launch.browser_build,
+                "addons": list(launch.addons),
+                "identity_digest": launch.identity_digest,
+            }
+            for launch in report.launches
+        ],
+    }
+
+
 class OperationalJournal(Protocol):
     def append(self, event: JournalEvent) -> CommittedEvent: ...
 

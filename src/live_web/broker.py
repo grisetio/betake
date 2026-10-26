@@ -92,6 +92,7 @@ from .journal import (
     WarningEvent,
     WarningKind,
     project_record,
+    project_report,
 )
 from .observation import (
     PAGE_NOT_OBSERVABLE_DETAIL,
@@ -189,6 +190,7 @@ _JOURNAL_FAILED_DETAIL = (
     "the operational journal failed; repair storage and restart the broker"
 )
 _LOG_LIST_DEFAULT_RECORDS = 100
+_MILLISECONDS_PER_DAY = 86_400_000
 _LOG_EXPORT_DEFAULT_BYTES = 16_384
 _LOG_EXPORT_FULL_BYTES = HARD_OUTPUT_BYTES
 _JOURNAL_FAILURE_ALLOWED = frozenset(
@@ -3310,6 +3312,22 @@ class Broker:
             "newest_sequence": page.retained_range.newest_sequence,
         }
 
+    def _detection_report(
+        self, arguments: Mapping[str, object]
+    ) -> Mapping[str, object]:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
+        since_ms = cast("int", arguments["since_ms"])
+        try:
+            report = journal.page_load_report(
+                -(-since_ms // _MILLISECONDS_PER_DAY),
+                split_by_launch=arguments.get("by_launch") is True,
+            )
+        except JournalError:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+        return project_report(report)
+
     def _list_logs(
         self,
         credential: _AuthenticatedCredential,
@@ -3476,6 +3494,8 @@ class Broker:
                 ) from error
             self._capture_event("admin.diagnostics.capture.purge", CapturePhase.PURGED)
             return {"purged": removed}
+        if operation == "admin.detection.report":
+            return self._detection_report(arguments)
         if operation in {"logs.list", "admin.logs.list"}:
             return self._list_logs(credential, arguments)
         if operation in {"logs.export", "admin.logs.export"}:

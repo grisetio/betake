@@ -74,6 +74,7 @@ class PlainResult(Enum):
     TAB_LIST = "tab_list"
     WORKSPACE_CREDENTIAL = "workspace_credential"
     WORKSPACE_LIST = "workspace_list"
+    DETECTION_REPORT = "detection_report"
 
 
 class CommonOption(Enum):
@@ -927,6 +928,29 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=ADMIN_LOG_EXPORT_OPTIONS,
         plain_result=PlainResult.LOG_EXPORT,
         plain_result_field="content",
+    ),
+    _admin(
+        ("admin", "detection", "report"),
+        "admin.detection.report",
+        "Report page load challenge and block rates per site.",
+        OBS,
+        coordination_turn=CoordinationTurn.NONE,
+        arguments=(
+            OPTION(
+                "since_ms",
+                "--since",
+                ArgumentType.DURATION,
+                "DURATION",
+                required=False,
+                default=7 * 86_400_000,
+                max_duration_ms=3_660 * 86_400_000,
+            ),
+            FLAG("by_launch", "--by-launch"),
+        ),
+        declared_common_options=ADMIN_SERVICE_OPTIONS,
+        output_bound=OutputBound.LIST,
+        output_bound_field="rows",
+        plain_result=PlainResult.DETECTION_REPORT,
     ),
     _admin(
         ("admin", "diagnostics", "capture", "start"),

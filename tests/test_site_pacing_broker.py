@@ -160,6 +160,7 @@ class SitePacingBrokerTests(unittest.TestCase):
         driver = SiteDriver()
         with RunningBroker(self.broker(driver)):
             self.challenge()
+            tabs_before = driver.create_tab_calls
             refused = {
                 operation: self.error_of(self.request(operation, arguments))["code"]
                 for operation, arguments in (
@@ -177,7 +178,8 @@ class SitePacingBrokerTests(unittest.TestCase):
         self.assertEqual(1, len(driver.navigation_calls))
         self.assertEqual([], driver.reload_calls)
         self.assertEqual([], driver.history_calls)
-        self.assertEqual(1, tabs["result"]["count"])  # type: ignore[index]
+        self.assertEqual(tabs_before, driver.create_tab_calls)
+        self.assertEqual("succeeded", tabs["status"])
 
     def test_commands_that_do_not_navigate_are_never_delayed_or_refused(self) -> None:
         driver = SiteDriver()

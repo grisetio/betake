@@ -64,13 +64,13 @@ class PacerCase(unittest.IsolatedAsyncioTestCase):
         self.waits: list[tuple[str, int]] = []
         self.starts: list[tuple[str, float]] = []
 
-    def pacer(self, **options: object) -> SitePacer:
+    def pacer(self, account_sites: tuple[str, ...] = ()) -> SitePacer:
         return SitePacer(
             self.clock,
             self.clock.wall,
+            account_sites=account_sites,
             on_breaker=lambda site, breaker: self.breakers.append((site, breaker)),
             on_wait=lambda site, wait_ms: self.waits.append((site, wait_ms)),
-            **options,  # type: ignore[arg-type]
         )
 
     async def navigate(
@@ -87,9 +87,16 @@ class PacerCase(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
 
     def start(
-        self, pacer: SitePacer, site: str, **options: object
+        self,
+        pacer: SitePacer,
+        site: str,
+        *,
+        timeout_ms: int = 30_000,
+        release: asyncio.Event | None = None,
     ) -> asyncio.Task[None]:
-        return asyncio.ensure_future(self.navigate(pacer, site, **options))  # type: ignore[arg-type]
+        return asyncio.ensure_future(
+            self.navigate(pacer, site, timeout_ms=timeout_ms, release=release)
+        )
 
     def start_times(self, site: str) -> list[float]:
         return [started for name, started in self.starts if name == site]

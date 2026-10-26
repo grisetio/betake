@@ -24,7 +24,7 @@ The [headless detectability study](research/headless-detection-2026-10.md) found
 
 The agent states what it wants and live-web decides how. Work with one right answer belongs to deterministic code: sessions, tabs, popups, consent banners, waiting for pages to settle, re-finding elements after re-renders, pacing, and recovery. The agent spends context only on decisions that need judgment, receives guidance only when it needs it, and never spends a call working around the tool.
 
-Most agent browsing is search then read, so both are single calls, and reads can run in parallel within one call. Actions report what they changed, so an agent does not re-observe the page after each step. Interactive commands remain for work that needs them. Interface changes are judged by measured tool calls, tokens, and task success on a benchmark of real tasks.
+Most agent browsing is search then read, so both are single calls, and reads can run in parallel within one call. Actions report what they changed, so an agent does not re-observe the page after each step. Interactive commands remain for work that needs them. Interface changes are judged by measured tool calls, tokens, and task success on a benchmark of real tasks. The guidance agents load is generated from the same registry as the CLI help, so it can never describe a command the CLI lacks, and the benchmark measures exactly what agents receive.
 
 ## Sessions
 

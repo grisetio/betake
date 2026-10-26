@@ -1,0 +1,44 @@
+from __future__ import annotations
+
+import subprocess
+import sys
+import unittest
+
+from live_web.cli import render_help
+from live_web.skill import SKILL_NAME, render_skill
+
+MAX_SKILL_BYTES = 8 * 1024
+
+
+class GeneratedSkillTests(unittest.TestCase):
+    def test_frontmatter_names_the_skill_and_describes_when_to_use_it(self) -> None:
+        header, separator, _ = render_skill().removeprefix("---\n").partition("---\n")
+
+        self.assertTrue(separator)
+        fields = dict(line.split(": ", 1) for line in header.splitlines())
+        self.assertEqual(SKILL_NAME, fields["name"])
+        self.assertTrue(fields["description"])
+        self.assertNotIn(": ", fields["description"])
+
+    def test_the_skill_embeds_the_current_model_help(self) -> None:
+        self.assertIn(render_help(), render_skill())
+
+    def test_the_skill_never_mentions_workspaces_credentials_or_admin(self) -> None:
+        skill = render_skill().lower()
+
+        for word in ("workspace", "credential", "live-web admin"):
+            with self.subTest(word=word):
+                self.assertNotIn(word, skill)
+
+    def test_the_skill_stays_small(self) -> None:
+        self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)
+
+    def test_the_module_prints_the_skill(self) -> None:
+        completed = subprocess.run(
+            [sys.executable, "-m", "live_web.skill"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        self.assertEqual(render_skill(), completed.stdout)

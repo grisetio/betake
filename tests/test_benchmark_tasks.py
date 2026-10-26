@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import unittest
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+from benchmark.checks import Evidence, judge_all
+from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
+from benchmark.tasks import ALL_TASKS, LOOPBACK_TASKS, PUBLIC_TASKS, select_tasks
+
+REGISTER_FORM = {
+    "full_name": "Ada Lovelace",
+    "email": "ada@example.test",
+    "plan": "team",
+    "billing": "yearly",
+    "seats": "12",
+    "newsletter": "yes",
+    "notes": "Needs SSO",
+}
+SHIPPING_FORM = {
+    "first_name": "Grace",
+    "last_name": "Hopper",
+    "street": "12 Harbor Street",
+    "city": "Bergen",
+    "postal_code": "5003",
+    "country": "no",
+    "speed": "pickup",
+    "pickup_point": "central-station",
+    "gift": "yes",
+    "delivery_notes": "Ring twice",
+}
+
+
+@dataclass(frozen=True)
+class Scenario:
+    right: str
+    wrong: str
+    gets: tuple[str, ...] = ()
+    posts: tuple[tuple[str, dict[str, str]], ...] = ()
+
+
+SCENARIOS = {
+    "form-register": Scenario(
+        "Reference {receipt}",
+        "Reference REF-000000",
+        posts=(("/form/register", REGISTER_FORM),),
+    ),
+    "form-shipping": Scenario(
+        "Reference {receipt}",
+        "Reference REF-000000",
+        posts=(("/form/shipping", SHIPPING_FORM),),
+    ),
+    "listing-lookup": Scenario("It costs $41.50.", "It costs $14.50.", ("/listing",)),
+    "listing-count": Scenario(
+        f"{LISTING_TOOLS_COUNT} items.", f"{LISTING_TOOLS_COUNT + 1} items."
+    ),
+    "docs-retry": Scenario(
+        "6 attempts, first wait 400 ms.",
+        "4 attempts, first wait 400 ms.",
+        ("/docs/", "/docs/reference/retry-policy"),
+    ),
+    "docs-removed-flag": Scenario(
+        "Removed in 3.4.0.", "Removed in 3.1.0.", ("/docs/changelog",)
+    ),
+    "article-detail": Scenario(
+        "Marta Okonkwo recommends 72 percent.",
+        "Marta Okonkwo recommends 80 percent.",
+    ),
+    "search-then-read": Scenario(
+        "It says 18 hours.",
+        "It says 12 hours.",
+        ("/search?q=cold+brew", "/search/result/1"),
+    ),
+    "reviews-load-more": Scenario(
+        "Dmitri left 1 star; 20 reviews.",
+        "Ana left 2 stars; 20 reviews.",
+        ("/reviews", "/reviews/more?offset=5"),
+    ),
+    "shop-compare": Scenario(
+        "Ridgeline Supply at $143.50.",
+        "Northfield Outfitters at $143.90.",
+        (
+            "/shop-a/p/trailhead-40l",
+            "/shop-b/p/trailhead-40l",
+            "/shop-b/shipping",
+        ),
+    ),
+    "shop-in-stock": Scenario(
+        "Brisa Gooseneck 1.0L at $38.00.", "Pico Travel 0.8L at $29.00."
+    ),
+}
+
+
+def judge(task_id: str, answer: str, scenario: Scenario) -> bool:
+    site = FixtureSite()
+    for path in scenario.gets:
+        site.handle("GET", path)
+    for path, fields in scenario.posts:
+        site.handle("POST", path, urlencode(fields).encode())
+    submissions, requests = site.snapshot()
+    receipt = submissions[-1].receipt if submissions else "none"
+    task = next(task for task in ALL_TASKS if task.id == task_id)
+    passed, _ = judge_all(
+        task.checks, Evidence(answer.format(receipt=receipt), submissions, requests)
+    )
+    return passed
+
+
+class TaskCatalogueTests(unittest.TestCase):
+    def test_size_and_unique_ids(self) -> None:
+        ids = [task.id for task in ALL_TASKS]
+
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(10 <= len(ALL_TASKS) <= 15)
+
+    def test_public_tasks_are_flagged_and_loopback_tasks_are_not(self) -> None:
+        self.assertTrue(all(task.public for task in PUBLIC_TASKS))
+        self.assertFalse(any(task.public for task in LOOPBACK_TASKS))
+
+    def test_loopback_tasks_cover_the_required_fixtures(self) -> None:
+        prompts = " ".join(task.prompt for task in LOOPBACK_TASKS)
+
+        for needle in (
+            "/form/",
+            "/listing",
+            "/docs/",
+            "/article/",
+            "/shop-a/",
+            "/shop-b/",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, prompts)
+
+    def test_prompts_render_without_placeholders(self) -> None:
+        for task in ALL_TASKS:
+            with self.subTest(task=task.id):
+                rendered = task.render_prompt("http://127.0.0.1:9")
+                self.assertNotIn("{base}", rendered)
+                self.assertIn("live-web", rendered)
+
+    def test_every_loopback_task_has_a_scenario(self) -> None:
+        self.assertEqual({task.id for task in LOOPBACK_TASKS}, set(SCENARIOS))
+
+    def test_every_task_has_a_check(self) -> None:
+        for task in ALL_TASKS:
+            with self.subTest(task=task.id):
+                self.assertTrue(task.checks)
+
+
+class TaskSuccessChecksTests(unittest.TestCase):
+    def test_correct_work_passes_and_decoy_answer_fails(self) -> None:
+        for task_id, scenario in SCENARIOS.items():
+            with self.subTest(task=task_id):
+                self.assertTrue(judge(task_id, scenario.right, scenario))
+                self.assertFalse(judge(task_id, scenario.wrong, scenario))
+
+    def test_correct_answer_without_reading_the_pages_fails(self) -> None:
+        for task_id in (
+            "docs-retry",
+            "docs-removed-flag",
+            "search-then-read",
+            "reviews-load-more",
+            "shop-compare",
+        ):
+            scenario = SCENARIOS[task_id]
+            with self.subTest(task=task_id):
+                guessed = Scenario(scenario.right, scenario.wrong)
+                self.assertFalse(judge(task_id, scenario.right, guessed))
+
+    def test_forms_fail_without_a_submission(self) -> None:
+        for task_id in ("form-register", "form-shipping"):
+            with self.subTest(task=task_id):
+                empty = Scenario("Reference REF-000000", "")
+                self.assertFalse(judge(task_id, empty.right, empty))
+
+    def test_register_form_fails_when_a_field_is_wrong(self) -> None:
+        wrong = Scenario(
+            "Reference {receipt}",
+            "",
+            posts=(("/form/register", {**REGISTER_FORM, "seats": "2"}),),
+        )
+
+        self.assertFalse(judge("form-register", wrong.right, wrong))
+
+    def test_shipping_form_fails_when_gift_is_unticked(self) -> None:
+        fields = {key: value for key, value in SHIPPING_FORM.items() if key != "gift"}
+        wrong = Scenario("Reference {receipt}", "", posts=(("/form/shipping", fields),))
+
+        self.assertFalse(judge("form-shipping", wrong.right, wrong))
+
+    def test_public_checks_accept_the_expected_facts(self) -> None:
+        answers = {
+            "public-search": "https://peps.python.org/pep-0008/ says 79 characters.",
+            "public-article": "Born in 1912 in Maida Vale.",
+            "public-docs": "Added in Python 3.12.",
+        }
+        for task in PUBLIC_TASKS:
+            with self.subTest(task=task.id):
+                passed, _ = judge_all(task.checks, Evidence(answers[task.id]))
+                self.assertTrue(passed)
+                passed, _ = judge_all(task.checks, Evidence("I could not find it."))
+                self.assertFalse(passed)
+
+
+class SelectTasksTests(unittest.TestCase):
+    def test_default_selection_excludes_public_tasks(self) -> None:
+        self.assertEqual(LOOPBACK_TASKS, select_tasks(False, ()))
+
+    def test_public_flag_adds_public_tasks(self) -> None:
+        self.assertEqual(ALL_TASKS, select_tasks(True, ()))
+
+    def test_explicit_ids_keep_their_order(self) -> None:
+        chosen = select_tasks(False, ("shop-compare", "form-register"))
+
+        self.assertEqual(["shop-compare", "form-register"], [t.id for t in chosen])
+
+    def test_unknown_task_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            select_tasks(False, ("missing",))
+
+    def test_public_task_without_the_flag_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            select_tasks(False, ("public-docs",))
+
+
+if __name__ == "__main__":
+    unittest.main()

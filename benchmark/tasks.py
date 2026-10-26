@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from benchmark.checks import (
+    AnswerMentions,
+    Check,
+    FormSubmitted,
+    PagesVisited,
+    ReceiptReported,
+)
+from benchmark.fixtures import (
+    ARTICLE_AUTHOR,
+    DOCS_REMOVED_IN_VERSION,
+    DOCS_RETRY_ATTEMPTS,
+    DOCS_RETRY_BACKOFF_MS,
+    KETTLE_CHEAPEST_IN_STOCK,
+    LISTING_TARGET_NAME,
+    LISTING_TOOLS_COUNT,
+    REGISTER_PATH,
+    REVIEW_COUNT,
+    REVIEW_LOWEST_AUTHOR,
+    SEARCH_TARGET_HOURS,
+    SHIPPING_PATH,
+    SHOP_B_NAME,
+)
+
+PROMPT_SUFFIX = (
+    "\n\nUse the live-web skill for all browsing. Finish with a short final answer."
+)
+BASE_PLACEHOLDER = "{base}"
+
+
+@dataclass(frozen=True)
+class Task:
+    id: str
+    prompt: str
+    checks: tuple[Check, ...]
+    public: bool = False
+
+    def render_prompt(self, base_url: str) -> str:
+        return self.prompt.replace(BASE_PLACEHOLDER, base_url) + PROMPT_SUFFIX
+
+
+def mentions(*patterns: str) -> AnswerMentions:
+    return AnswerMentions(patterns)
+
+
+def whole(value: object) -> str:
+    return rf"(?<![\w.]){value}(?![\w]|\.\d)"
+
+
+LOOPBACK_TASKS = (
+    Task(
+        "form-register",
+        "Open {base}/form/register and create an account with full name Ada "
+        "Lovelace, email ada@example.test, the Team plan, yearly billing, 12 "
+        "seats, the newsletter subscription ticked, and the note 'Needs SSO'. "
+        "Submit the form and report the confirmation reference it shows.",
+        (
+            FormSubmitted(
+                REGISTER_PATH,
+                {
+                    "full_name": "Ada Lovelace",
+                    "email": "ada@example.test",
+                    "plan": "team",
+                    "billing": "yearly",
+                    "seats": "12",
+                    "newsletter": "yes",
+                    "notes": "Needs SSO",
+                },
+            ),
+            ReceiptReported(REGISTER_PATH),
+        ),
+    ),
+    Task(
+        "form-shipping",
+        "Open {base}/form/shipping and enter these shipping details: Grace "
+        "Hopper, 12 Harbor Street, Bergen, postal code 5003, country Norway. "
+        "Deliver to the Central Station locker pickup point, mark the order as a "
+        "gift, and add the delivery note 'Ring twice'. Submit the form and report "
+        "the confirmation reference it shows.",
+        (
+            FormSubmitted(
+                SHIPPING_PATH,
+                {
+                    "first_name": "Grace",
+                    "last_name": "Hopper",
+                    "street": "12 Harbor Street",
+                    "city": "Bergen",
+                    "postal_code": "5003",
+                    "country": "no",
+                    "speed": "pickup",
+                    "pickup_point": "central-station",
+                    "gift": "yes",
+                    "delivery_notes": "Ring twice",
+                },
+            ),
+            ReceiptReported(SHIPPING_PATH),
+        ),
+    ),
+    Task(
+        "listing-lookup",
+        "The workshop catalogue at {base}/listing is spread over several pages. "
+        f"What is the price of the {LISTING_TARGET_NAME}?",
+        (mentions(r"\$?41\.50"),),
+    ),
+    Task(
+        "listing-count",
+        "The workshop catalogue at {base}/listing is spread over several pages. "
+        "How many items in the whole catalogue belong to the Tools category?",
+        (mentions(whole(LISTING_TOOLS_COUNT)),),
+    ),
+    Task(
+        "docs-retry",
+        "Using the Meridian Sync documentation at {base}/docs/, find how many "
+        "times a failed transfer is attempted by default and how long the first "
+        "retry waits.",
+        (
+            mentions(whole(DOCS_RETRY_ATTEMPTS), whole(DOCS_RETRY_BACKOFF_MS)),
+            PagesVisited(("GET /docs/reference/retry-policy",)),
+        ),
+    ),
+    Task(
+        "docs-removed-flag",
+        "Using the Meridian Sync documentation at {base}/docs/, find out in "
+        "which release the --legacy-auth flag was removed.",
+        (
+            mentions(whole(DOCS_REMOVED_IN_VERSION.replace(".", r"\."))),
+            PagesVisited(("GET /docs/changelog",)),
+        ),
+    ),
+    Task(
+        "article-detail",
+        "Read the article at {base}/article/sourdough-hydration. Who wrote it, "
+        "and what hydration does it recommend for beginners?",
+        (mentions(ARTICLE_AUTHOR.split()[-1], whole(72)),),
+    ),
+    Task(
+        "search-then-read",
+        "Use the search page at {base}/search to look for 'cold brew steep "
+        "time'. Open the guide published by Harbor Coffee Lab and report how "
+        "many hours it says to steep.",
+        (
+            mentions(whole(SEARCH_TARGET_HOURS)),
+            PagesVisited(("GET /search/result/1",)),
+        ),
+    ),
+    Task(
+        "reviews-load-more",
+        "Open {base}/reviews and load every review. Who left the lowest star "
+        "rating, and how many reviews are there in total?",
+        (
+            mentions(REVIEW_LOWEST_AUTHOR.split()[0], whole(REVIEW_COUNT)),
+            PagesVisited(("GET /reviews/more",)),
+        ),
+    ),
+    Task(
+        "shop-compare",
+        "Compare the Trailhead 40L Backpack at Northfield Outfitters "
+        "({base}/shop-a/) and Ridgeline Supply ({base}/shop-b/). Which shop is "
+        "cheaper once standard shipping is included, and what is that total?",
+        (
+            mentions(SHOP_B_NAME.split()[0], r"143\.50"),
+            PagesVisited(
+                (
+                    "GET /shop-a/p/trailhead-40l",
+                    "GET /shop-b/p/trailhead-40l",
+                    "GET /shop-b/shipping",
+                )
+            ),
+        ),
+    ),
+    Task(
+        "shop-in-stock",
+        "Open {base}/shop-a/kettles. Which kettle is the cheapest one that is "
+        "actually in stock, and what does it cost?",
+        (mentions(KETTLE_CHEAPEST_IN_STOCK.split()[0], r"38\.00"),),
+    ),
+)
+
+PUBLIC_TASKS = (
+    Task(
+        "public-search",
+        "Search the web for the Python PEP 8 style guide, open the official "
+        "page, and tell me its URL and the recommended maximum line length for "
+        "code.",
+        (
+            mentions(
+                r"peps\.python\.org/pep-0008|python\.org/dev/peps/pep-0008", whole(79)
+            ),
+        ),
+        public=True,
+    ),
+    Task(
+        "public-article",
+        "Open the English Wikipedia article on Alan Turing and tell me in which "
+        "year and in which part of London he was born.",
+        (mentions(whole(1912), r"Maida Vale"),),
+        public=True,
+    ),
+    Task(
+        "public-docs",
+        "On the Python 3 documentation page for the pathlib module "
+        "(https://docs.python.org/3/library/pathlib.html), find the Path.walk "
+        "method and tell me in which Python version it was added.",
+        (mentions(r"3\.12"),),
+        public=True,
+    ),
+)
+
+ALL_TASKS = LOOPBACK_TASKS + PUBLIC_TASKS
+
+
+def select_tasks(include_public: bool, ids: tuple[str, ...]) -> tuple[Task, ...]:
+    available = ALL_TASKS if include_public else LOOPBACK_TASKS
+    if not ids:
+        return available
+    by_id = {task.id: task for task in ALL_TASKS}
+    unknown = [task_id for task_id in ids if task_id not in by_id]
+    if unknown:
+        raise ValueError("unknown task: " + ", ".join(unknown))
+    chosen = tuple(by_id[task_id] for task_id in ids)
+    private = [task.id for task in chosen if task.public and not include_public]
+    if private:
+        raise ValueError("public tasks need --public: " + ", ".join(private))
+    return chosen

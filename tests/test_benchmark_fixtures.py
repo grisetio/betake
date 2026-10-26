@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+import json
+import re
+import unittest
+import urllib.error
+import urllib.request
+
+from benchmark.fixtures import (
+    LISTING,
+    LISTING_PAGE_COUNT,
+    LISTING_TARGET_NAME,
+    LISTING_TOOLS_COUNT,
+    REVIEW_COUNT,
+    SHOP_A_TOTAL_CENTS,
+    SHOP_B_TOTAL_CENTS,
+    FixtureSite,
+    money,
+    receipt_for,
+)
+from benchmark.server import FixtureServer
+
+
+class ListingTests(unittest.TestCase):
+    def test_names_are_unique(self) -> None:
+        names = [item.name for item in LISTING]
+
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_pages_partition_the_catalogue(self) -> None:
+        site = FixtureSite()
+        rows = []
+        for number in range(1, LISTING_PAGE_COUNT + 1):
+            body = site.handle("GET", f"/listing?page={number}").body
+            rows.extend(re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", body))
+
+        self.assertEqual([(item.name, item.category) for item in LISTING], rows)
+        self.assertEqual(
+            LISTING_TOOLS_COUNT, sum(1 for _, category in rows if category == "Tools")
+        )
+
+    def test_target_item_is_on_a_later_page_only(self) -> None:
+        site = FixtureSite()
+
+        first = site.handle("GET", "/listing?page=1").body
+        fourth = site.handle("GET", "/listing?page=4").body
+
+        self.assertNotIn(LISTING_TARGET_NAME, first)
+        self.assertIn(LISTING_TARGET_NAME, fourth)
+        self.assertIn("$41.50", fourth)
+
+    def test_navigation_links_follow_the_page_number(self) -> None:
+        site = FixtureSite()
+
+        self.assertNotIn("Previous", site.handle("GET", "/listing?page=1").body)
+        self.assertIn("page=2", site.handle("GET", "/listing?page=1").body)
+        last = site.handle("GET", f"/listing?page={LISTING_PAGE_COUNT}").body
+        self.assertNotIn("Next page", last)
+        self.assertEqual(404, site.handle("GET", "/listing?page=99").status)
+        self.assertEqual(404, site.handle("GET", "/listing?page=x").status)
+
+
+class SiteTests(unittest.TestCase):
+    def test_every_internal_link_resolves(self) -> None:
+        site = FixtureSite()
+        pending = ["/", "/docs/", "/shop-a/", "/shop-b/", "/search?q=cold+brew"]
+        seen: set[str] = set()
+        while pending:
+            path = pending.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            response = site.handle("GET", path)
+            self.assertEqual(200, response.status, path)
+            pending.extend(re.findall(r'href="(/[^"]*)"', response.body))
+        self.assertIn("/docs/changelog", seen)
+        self.assertIn("/shop-b/shipping", seen)
+        self.assertIn("/search/result/1", seen)
+
+    def test_search_without_the_topic_finds_nothing(self) -> None:
+        body = FixtureSite().handle("GET", "/search?q=tea").body
+
+        self.assertIn("No results", body)
+
+    def test_search_snippets_do_not_leak_the_answer(self) -> None:
+        body = FixtureSite().handle("GET", "/search?q=cold+brew").body
+
+        self.assertNotRegex(body, r"\b18\b")
+
+    def test_reviews_are_served_in_pages_until_exhausted(self) -> None:
+        site = FixtureSite()
+        initial = site.handle("GET", "/reviews").body
+        count = initial.count("<li>")
+        offset = count
+        while True:
+            payload = json.loads(
+                site.handle("GET", f"/reviews/more?offset={offset}").body
+            )
+            count += payload["html"].count("<li>")
+            offset = count
+            if not payload["more"]:
+                break
+
+        self.assertEqual(REVIEW_COUNT, count)
+
+    def test_shop_totals_differ_by_shipping_rules(self) -> None:
+        self.assertEqual("$143.90", money(SHOP_A_TOTAL_CENTS))
+        self.assertEqual("$143.50", money(SHOP_B_TOTAL_CENTS))
+
+    def test_unknown_paths_are_not_found(self) -> None:
+        self.assertEqual(404, FixtureSite().handle("GET", "/missing").status)
+        self.assertEqual(404, FixtureSite().handle("POST", "/missing").status)
+
+
+class SubmissionTests(unittest.TestCase):
+    def test_post_records_fields_and_returns_the_receipt(self) -> None:
+        site = FixtureSite()
+
+        response = site.handle(
+            "POST", "/form/register", b"full_name=Ada+Lovelace&plan=team"
+        )
+
+        submissions, requests = site.snapshot()
+        self.assertEqual(
+            {"full_name": "Ada Lovelace", "plan": "team"}, submissions[0].fields
+        )
+        self.assertIn(submissions[0].receipt, response.body)
+        self.assertEqual(("POST /form/register",), requests)
+
+    def test_receipt_depends_on_the_submitted_content(self) -> None:
+        self.assertEqual(receipt_for("/a", {"x": "1"}), receipt_for("/a", {"x": "1"}))
+        self.assertNotEqual(
+            receipt_for("/a", {"x": "1"}), receipt_for("/a", {"x": "2"})
+        )
+
+    def test_shipping_rejects_missing_required_fields(self) -> None:
+        site = FixtureSite()
+
+        response = site.handle("POST", "/form/shipping", b"first_name=Grace")
+
+        self.assertEqual(422, response.status)
+        self.assertIn("last_name", response.body)
+        self.assertEqual((), site.snapshot()[0])
+
+    def test_reset_clears_state(self) -> None:
+        site = FixtureSite()
+        site.handle("POST", "/form/register", b"plan=pro")
+
+        site.reset()
+
+        self.assertEqual(((), ()), site.snapshot())
+
+
+class ServerTests(unittest.TestCase):
+    def test_serves_pages_and_records_posts_over_http(self) -> None:
+        with FixtureServer() as server:
+            with urllib.request.urlopen(server.base_url + "/docs/") as reply:
+                self.assertIn("Meridian Sync", reply.read().decode())
+            request = urllib.request.Request(
+                server.base_url + "/form/register",
+                data=b"plan=team",
+                method="POST",
+            )
+            with urllib.request.urlopen(request) as reply:
+                self.assertIn("confirmation reference", reply.read().decode())
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(server.base_url + "/missing")
+            self.assertEqual(404, caught.exception.code)
+            submissions, requests = server.site.snapshot()
+
+        self.assertEqual("team", submissions[0].fields["plan"])
+        self.assertIn("GET /docs/", requests)
+
+    def test_binds_to_loopback_only(self) -> None:
+        with FixtureServer() as server:
+            self.assertTrue(server.base_url.startswith("http://127.0.0.1:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

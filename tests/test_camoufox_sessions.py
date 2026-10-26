@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import json
 import os
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import (
+    BROWSER_TIMEOUT,
+    SMOKE_ENV,
+    CamoufoxLiveHarness,
+    snapshot_ref,
+)
 
 
 @unittest.skipUnless(os.environ.get(SMOKE_ENV) == "1", f"set {SMOKE_ENV}=1")
@@ -58,6 +64,27 @@ class CamoufoxSessionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "Fixture Linker", self.session_result(second, "get", "title")["title"]
             )
+
+            self.stop_browser(admin_path)
+
+    def test_a_broker_started_without_a_browser_serves_an_agent_open(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            status = json.loads(self.admin_cli(admin_path, "status").stdout)
+            self.assertEqual("stopped_idle", status["result"]["browser_state"])
+
+            session = self.session_name("on-demand")
+            self.session_result(
+                session, "open", self.pages.index_url, "--timeout", BROWSER_TIMEOUT
+            )
+            self.assertEqual(
+                "Fixture Index", self.session_result(session, "get", "title")["title"]
+            )
+
+            status = json.loads(self.admin_cli(admin_path, "status").stdout)
+            self.assertEqual("running", status["result"]["browser_state"])
 
             self.stop_browser(admin_path)
 

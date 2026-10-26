@@ -24,6 +24,7 @@ from live_web.installation import (
     setup_installation,
 )
 from live_web.protocol import ProtocolError
+from live_web.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
 
@@ -136,6 +137,64 @@ class InstallationCliTests(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, message),
                 ):
                     InstallationPaths.from_environment()
+
+    def test_from_environment_extends_the_account_tier_with_registrable_domains(
+        self,
+    ) -> None:
+        cases = (
+            (None, ()),
+            ("", ()),
+            ("bank.example", ("bank.example",)),
+            (" Bank.Example , example.org", ("bank.example", "example.org")),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/live-web-installation"))
+                if value is not None:
+                    environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
+                with mock.patch.dict(os.environ, environment, clear=True):
+                    self.assertEqual(
+                        expected, InstallationPaths.from_environment().account_sites
+                    )
+
+        for value in ("www.bank.example,", ",", "https://bank.example", "com", "a b"):
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/live-web-installation"))
+                environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
+                with (
+                    mock.patch.dict(os.environ, environment, clear=True),
+                    self.assertRaisesRegex(RuntimeError, "LIVE_WEB_ACCOUNT_TIER_SITES"),
+                ):
+                    InstallationPaths.from_environment()
+
+    def test_production_broker_paces_configured_account_sites_strictly(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = InstallationPaths(
+                data_dir=root / "data",
+                runtime_dir=root / "runtime",
+                browser_dir=make_browser_dir(root),
+                credential_path=root / "secrets" / "admin.credential",
+                account_sites=("bank.example",),
+            )
+            with mock.patch(
+                "live_web.camoufox_driver._generate_identity",
+                return_value=VALID_IDENTITY,
+            ):
+                setup_installation(paths)
+
+            broker = create_production_broker(
+                root / "broker.sock",
+                paths,
+                transport=cast("CamoufoxTransport", FakeTransport()),
+            )
+
+            self.assertEqual(
+                ACCOUNT_SITE_PACING, broker._pacing.pacing_for("bank.example")
+            )
+            self.assertEqual(
+                DEFAULT_SITE_PACING, broker._pacing.pacing_for("example.org")
+            )
 
     def test_setup_rejects_any_missing_or_invalid_addon_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -21,6 +21,7 @@ from .camoufox_driver import (
     read_browser_build,
 )
 from .journal import SQLiteJournal
+from .page_classifier import registrable_site
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -53,6 +54,19 @@ def _parse_addon_paths(value: str | None) -> tuple[Path, ...]:
     return paths
 
 
+def _parse_account_sites(value: str | None) -> tuple[str, ...]:
+    if not value:
+        return ()
+    sites = tuple(entry.strip().lower() for entry in value.split(","))
+    for site in sites:
+        if registrable_site(f"https://{site}/") != site:
+            raise RuntimeError(
+                "LIVE_WEB_ACCOUNT_TIER_SITES must list registrable domains "
+                "separated by commas"
+            )
+    return sites
+
+
 @dataclass(frozen=True)
 class InstallationPaths:
     data_dir: Path
@@ -61,6 +75,7 @@ class InstallationPaths:
     credential_path: Path
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
+    account_sites: tuple[str, ...] = ()
 
     @classmethod
     def from_environment(cls) -> InstallationPaths:
@@ -83,6 +98,9 @@ class InstallationPaths:
                 os.environ.get("LIVE_WEB_CAMOUFOX_ADDON_PATH")
             ),
             disable_addons=disable_addons_value == "1",
+            account_sites=_parse_account_sites(
+                os.environ.get("LIVE_WEB_ACCOUNT_TIER_SITES")
+            ),
         )
 
     @property
@@ -298,4 +316,5 @@ def create_production_broker(
         driver=driver,
         journal_factory=lambda: SQLiteJournal.open(paths.journal_dir),
         capture_dir=paths.capture_dir,
+        account_sites=paths.account_sites,
     )

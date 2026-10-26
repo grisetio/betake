@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import socket
+import stat
 import uuid
 from collections import deque
 from collections.abc import (
@@ -1395,6 +1396,7 @@ class Broker:
             raise RuntimeError("broker is already started")
         self._closing = False
         self.socket_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _remove_dead_socket(self.socket_path)
         if self.socket_path.exists():
             raise FileExistsError(self.socket_path)
         journal = self._journal_factory() if self._journal_factory is not None else None
@@ -4349,3 +4351,20 @@ class Broker:
         raise ProtocolError(
             UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"
         )
+
+
+def _remove_dead_socket(path: Path) -> None:
+    try:
+        if not stat.S_ISSOCK(path.lstat().st_mode):
+            return
+    except FileNotFoundError:
+        return
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.connect(str(path))
+    except ConnectionRefusedError:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+    finally:
+        probe.close()

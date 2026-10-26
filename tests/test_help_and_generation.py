@@ -5,7 +5,12 @@ from typing import ClassVar
 
 from live_web.cli import parse_command, render_help
 from live_web.reference import bounded_output_recovery, format_recovery
-from live_web.registry import REGISTRY, Audience, CommonOption
+from live_web.registry import (
+    COMMON_ARGUMENTS,
+    REGISTRY,
+    SHARED_OPTION_SUMMARIES,
+    Audience,
+)
 
 
 class HelpContractTests(unittest.TestCase):
@@ -28,10 +33,6 @@ class HelpContractTests(unittest.TestCase):
                 help_text = render_help(topic).lower()
                 self.assertNotIn("workspace", help_text)
                 self.assertNotIn("credential", help_text)
-
-    def test_model_help_announces_the_one_time_restart_warning(self) -> None:
-        self.assertIn("browser_restarted", render_help())
-        self.assertNotIn("browser_restarted", render_help(("admin",)))
 
     def test_administrator_help_is_available_only_on_explicit_topic(self) -> None:
         help_text = render_help(("admin",))
@@ -67,18 +68,40 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("--debug", render_help(("logs",)))
         self.assertNotIn("--debug", render_help(("admin", "broker", "shutdown")))
 
-    def test_model_help_shows_accepted_syntax_for_debug_commands(self) -> None:
+    def test_model_help_states_each_shared_option_once_with_its_exceptions(
+        self,
+    ) -> None:
         help_text = render_help()
-        debug_commands = [
-            command
-            for command in REGISTRY
-            if command.audience is Audience.MODEL
-            and CommonOption.DEBUG in command.accepted_common_options
+        commands = [
+            command for command in REGISTRY if command.audience is Audience.MODEL
         ]
-        self.assertTrue(debug_commands)
-        for command in debug_commands:
+        for command in commands:
             with self.subTest(command=command.path):
-                self.assertIn(command.accepted_syntax(), help_text)
+                self.assertIn(f"  {command.listed_syntax()}\n", help_text)
+        for option in SHARED_OPTION_SUMMARIES:
+            flag = COMMON_ARGUMENTS[option].flags[0]
+            with self.subTest(option=flag):
+                self.assertNotIn(f"[{flag}", help_text)
+                (line,) = [
+                    line
+                    for line in help_text.splitlines()
+                    if line.startswith(f"  {flag} ")
+                ]
+                _, _, exceptions = line.partition(" Not on ")
+                named = set(exceptions.removesuffix(".").split(", ")) - {""}
+                lacking = {
+                    " ".join(command.path)
+                    for command in commands
+                    if option not in command.accepted_common_options
+                }
+                self.assertEqual(lacking, named)
+
+    def test_administrator_help_keeps_full_syntax(self) -> None:
+        help_text = render_help(("admin",))
+        for command in REGISTRY:
+            if command.audience is Audience.ADMINISTRATOR:
+                with self.subTest(command=command.path):
+                    self.assertIn(command.accepted_syntax(), help_text)
 
 
 class RecoveryContractTests(unittest.TestCase):

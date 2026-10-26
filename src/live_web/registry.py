@@ -270,6 +270,13 @@ COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
         "full", ArgumentType.BOOLEAN, flags=("--full",), required=False, default=False
     ),
 }
+SHARED_OPTION_SUMMARIES: Final[dict[CommonOption, str]] = {
+    CommonOption.TIMEOUT: "Limit how long the command runs once started.",
+    CommonOption.QUEUE_TIMEOUT: "Limit how long the command waits to start.",
+    CommonOption.JSON: "Print the result as JSON.",
+    CommonOption.DEBUG: "Print a request trace to stderr.",
+}
+SHARED_OPTIONS: Final[frozenset[CommonOption]] = frozenset(SHARED_OPTION_SUMMARIES)
 
 
 @dataclass(frozen=True)
@@ -351,6 +358,11 @@ class Command:
 
     def accepted_syntax(self) -> str:
         return self._syntax_with_common_options(self.accepted_common_options)
+
+    def listed_syntax(self) -> str:
+        return self._syntax_with_common_options(
+            self.accepted_common_options - SHARED_OPTIONS
+        )
 
     def _semantic_arguments(self) -> tuple[Argument, ...]:
         return self.arguments + tuple(
@@ -691,7 +703,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("search",),
         "web.search",
-        "Search the web in one call; lists title, URL, and snippet per result.",
+        "Search the web; lists title, URL, and snippet per result.",
         OBS,
         arguments=(
             TEXT("query", "QUERY"),
@@ -712,8 +724,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("fetch",),
         "web.fetch",
-        "Read up to eight pages in parallel; returns main content, "
-        "and long pages end with the command that continues them.",
+        "Read up to eight pages in parallel and return their main content; "
+        "a long page ends with the command that continues it.",
         OBS,
         arguments=(
             Argument(
@@ -737,7 +749,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("open",),
         "page.open",
-        "Open an HTTP or HTTPS URL.",
+        "Open an HTTP or HTTPS URL in the current tab.",
         ACT,
         arguments=(URL(),),
         plain_result=PlainResult.NAVIGATION,
@@ -767,7 +779,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("read",),
         "page.read",
-        "Read rendered text from the page or an observed element, with refs on its links, buttons, and form controls.",
+        "Read the page or a ref as text, with refs on its links, buttons, and form controls.",
         OBS,
         arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,
@@ -778,7 +790,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("snapshot",),
         "page.snapshot",
-        "Take an accessibility snapshot of the page or an observed element.",
+        "Show the accessibility tree of the page or a ref; -i keeps interactive elements.",
         OBS,
         arguments=(FLAG("interactive", "-i"), REF(False)),
         output_bound=OutputBound.CONTENT,
@@ -790,7 +802,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("find", "role"),
         "page.find_role",
-        "Find elements by accessibility role.",
+        "Find elements by accessibility role; --with-url adds link targets.",
         OBS,
         arguments=_semantic_find_arguments(
             TEXT("role", "ROLE"),
@@ -830,7 +842,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("click",),
         "page.click",
-        "Click an observed element.",
+        "Click a ref.",
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
@@ -840,7 +852,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("hover",),
         "page.hover",
-        "Hover over an observed element.",
+        "Hover over a ref.",
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
@@ -850,7 +862,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("check",),
         "page.check",
-        "Check an observed control.",
+        "Check a checkbox or radio button.",
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
@@ -860,7 +872,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("uncheck",),
         "page.uncheck",
-        "Uncheck an observed control.",
+        "Uncheck a checkbox.",
         ACT,
         arguments=(REF(),),
         input_lane=INPUT,
@@ -870,7 +882,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("fill",),
         "page.fill",
-        "Replace an observed control's value.",
+        "Replace a field's value.",
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
@@ -880,7 +892,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("type",),
         "page.type",
-        "Append text to an observed control.",
+        "Type after a field's current value.",
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
@@ -890,7 +902,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("press",),
         "page.press",
-        "Press a key on an observed element.",
+        "Press a key, such as Enter, on a ref.",
         ACT,
         arguments=(REF(), TEXT("key", "KEY")),
         input_lane=INPUT,
@@ -900,7 +912,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("select",),
         "page.select",
-        "Select a value in an observed control.",
+        "Choose an option in a select control.",
         ACT,
         arguments=(REF(), TEXT("value", "VALUE")),
         input_lane=INPUT,
@@ -910,7 +922,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("scroll",),
         "page.scroll",
-        "Scroll the page or an observed element.",
+        "Scroll the page or a ref.",
         ACT,
         arguments=(
             REF(False),
@@ -924,7 +936,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("wait",),
         "page.wait_ref",
-        "Wait for an observed element.",
+        "Wait until a ref is visible or hidden.",
         OBS,
         arguments=(
             REF(),
@@ -943,7 +955,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("wait",),
         "page.wait_url",
-        "Wait for a URL glob.",
+        "Wait until the URL matches a glob.",
         OBS,
         arguments=(
             OPTION("url_glob", "--url", ArgumentType.TEXT, "GLOB", required=True),
@@ -953,7 +965,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("wait",),
         "page.wait_text",
-        "Wait for literal text.",
+        "Wait until literal text appears.",
         OBS,
         arguments=(OPTION("text", "--text", ArgumentType.TEXT, "TEXT", required=True),),
         timeout_default_ms=30_000,
@@ -976,7 +988,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("get", "text"),
         "page.get_text",
-        "Get rendered text from an observed element.",
+        "Get a ref's rendered text.",
         OBS,
         arguments=(REF(),),
         output_bound=OutputBound.CONTENT,
@@ -987,7 +999,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("get", "value"),
         "page.get_value",
-        "Get the current value of an observed element.",
+        "Get a field's current value.",
         OBS,
         arguments=(REF(),),
         plain_result_field="value",
@@ -995,7 +1007,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("get", "attribute"),
         "page.get_attribute",
-        "Get a named attribute from an observed element.",
+        "Get a ref's attribute.",
         OBS,
         arguments=(REF(), TEXT("name", "NAME")),
         plain_result_field="value",
@@ -1003,7 +1015,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "list"),
         "tab.list",
-        "List up to eight owned tabs and show the current tab.",
+        "List your tabs and mark the current one.",
         OBS,
         declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
@@ -1013,7 +1025,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "new"),
         "tab.new",
-        "Create and select an owned tab; each session can own eight.",
+        "Open a new current tab; you can hold eight.",
         ACT,
         arguments=(URL(False),),
         declared_common_options=NO_TAB_OPTIONS,
@@ -1024,7 +1036,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "select"),
         "tab.select",
-        "Select the session's current tab.",
+        "Make a tab current.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
@@ -1034,7 +1046,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "close"),
         "tab.close",
-        "Close an owned tab; closing the last creates a blank current tab.",
+        "Close a tab; closing the last leaves a blank one.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
@@ -1064,7 +1076,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("request", "status"),
         "request.status",
-        "Get one request's terminal state.",
+        "Get the final outcome of an earlier request.",
         OBS,
         arguments=(ID("request_id", "REQUEST_ID"),),
         declared_common_options=STATUS_OPTIONS,

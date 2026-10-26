@@ -12,11 +12,11 @@ from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .protocol import ProtocolError
-from .protocol.warning_codes import BROWSER_RESTARTED
 from .reference import format_recovery, format_warning
 from .registry import (
     COMMON_ARGUMENTS,
     REGISTRY,
+    SHARED_OPTION_SUMMARIES,
     Argument,
     ArgumentType,
     Audience,
@@ -231,18 +231,38 @@ def render_help(prefix: Sequence[str] = ()) -> str:
         f"{heading}:",
     ]
     for command in commands:
-        lines.append(f"  {command.accepted_syntax()}")
-        lines.append(f"      {command.summary}")
-    if audience is Audience.MODEL and not path:
-        lines.extend(
-            [
-                "",
-                "Durations use ms, s, m, or h units. Element actions accept broker refs only.",
-                "Each session owns at most eight tabs; overflow popups close with a warning.",
-                f"After a browser restart, the next response warns once with {BROWSER_RESTARTED}: earlier refs are gone and each tab reopens at its last URL when used.",
-            ]
+        syntax = (
+            command.listed_syntax()
+            if audience is Audience.MODEL
+            else command.accepted_syntax()
         )
+        lines.append(f"  {syntax}")
+        lines.append(f"      {command.summary}")
+    if audience is Audience.MODEL:
+        lines.extend(["", "Options:", *_shared_option_lines(commands)])
+        lines.extend(["", "Durations use ms, s, m, or h units."])
     return "\n".join(lines) + "\n"
+
+
+def _shared_option_lines(commands: Sequence[Command]) -> list[str]:
+    lines = []
+    for option, summary in SHARED_OPTION_SUMMARIES.items():
+        lacking = list(
+            dict.fromkeys(
+                " ".join(command.path)
+                for command in commands
+                if option not in command.accepted_common_options
+            )
+        )
+        if len(lacking) == len({command.path for command in commands}):
+            continue
+        argument = COMMON_ARGUMENTS[option]
+        usage = " ".join(filter(None, (argument.flags[0], argument.metavar)))
+        line = f"  {usage}  {summary}"
+        if lacking:
+            line += f" Not on {', '.join(lacking)}."
+        lines.append(line)
+    return lines
 
 
 def _help_index(argv: Sequence[str]) -> int | None:

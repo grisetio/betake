@@ -6,13 +6,7 @@ from typing import Final
 from .cli import render_help
 
 SKILL_NAME: Final[str] = "live-web"
-SKILL_DESCRIPTION: Final[str] = (
-    "Use whenever a task needs the live web, such as looking something up, "
-    "checking current facts, prices, news, or docs, reading a link, or doing "
-    "anything on a site or in an account the user is logged in to, like "
-    "checking orders, filling forms, or sending messages. Also use when another "
-    "web tool is blocked, hits a login wall, or cannot render the page."
-)
+SKILL_DESCRIPTION: Final[str] = "Use for anything that needs the web."
 GUIDANCE: Final[str] = (
     "live-web is a real browser running in the background, signed in to the "
     "user's accounts. Your tabs are your own; other agents cannot see or use "

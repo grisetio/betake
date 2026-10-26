@@ -20,13 +20,13 @@ from tests.camoufox_live_support import (
 class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
     def open_page(self, admin_path: Path) -> tuple[Path, dict[str, str]]:
         self.start_browser(admin_path)
-        workspace_path = self.create_workspace(admin_path)
-        self.workspace_result(
-            workspace_path, "tab", "new", self.pages.action_changes_url
+        session = self.session_name()
+        self.session_result(
+            session, "tab", "new", self.pages.action_changes_url
         )
-        self.workspace_result(workspace_path, "wait", "--text", "changes ready")
+        self.session_result(session, "wait", "--text", "changes ready")
         content = cast(
-            "str", self.workspace_result(workspace_path, "snapshot", "-i")["content"]
+            "str", self.session_result(session, "snapshot", "-i")["content"]
         )
         refs = {
             label: f"@{snapshot_ref(content, needle)}"
@@ -40,16 +40,16 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 "share": 'button "Share"',
             }.items()
         }
-        return workspace_path, refs
+        return session, refs
 
     def test_a_navigating_click_reports_the_new_url_and_title(self) -> None:
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path, refs = self.open_page(admin_path)
+            session, refs = self.open_page(admin_path)
 
-            result = self.workspace_result(workspace_path, "click", refs["next"])
+            result = self.session_result(session, "click", refs["next"])
 
             self.assertEqual(
                 {
@@ -68,9 +68,9 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path, refs = self.open_page(admin_path)
+            session, refs = self.open_page(admin_path)
 
-            result = self.workspace_result(workspace_path, "click", refs["delete"])
+            result = self.session_result(session, "click", refs["delete"])
 
             self.assertEqual(
                 {
@@ -79,7 +79,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 },
                 result,
             )
-            self.workspace_result(workspace_path, "wait", "--text", "kept")
+            self.session_result(session, "wait", "--text", "kept")
             self.stop_browser(admin_path)
 
     def test_a_click_reports_controls_it_revealed_with_usable_refs(self) -> None:
@@ -87,9 +87,9 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path, refs = self.open_page(admin_path)
+            session, refs = self.open_page(admin_path)
 
-            result = self.workspace_result(workspace_path, "click", refs["reveal"])
+            result = self.session_result(session, "click", refs["reveal"])
 
             appeared = cast("list[dict[str, str]]", result["appeared"])
             self.assertEqual(True, result["changed"])
@@ -97,8 +97,8 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 [("button", "Confirm"), ("button", "Dismiss")],
                 [(row["role"], row["name"]) for row in appeared],
             )
-            self.workspace_result(workspace_path, "click", appeared[0]["ref"])
-            self.workspace_result(workspace_path, "wait", "--text", "confirm")
+            self.session_result(session, "click", appeared[0]["ref"])
+            self.session_result(session, "wait", "--text", "confirm")
             self.stop_browser(admin_path)
 
     def test_a_rerendered_element_is_found_again_and_clicked(self) -> None:
@@ -106,13 +106,13 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path, refs = self.open_page(admin_path)
-            self.workspace_result(workspace_path, "click", refs["rerender"])
+            session, refs = self.open_page(admin_path)
+            self.session_result(session, "click", refs["rerender"])
 
-            result = self.workspace_result(workspace_path, "click", refs["apply"])
+            result = self.session_result(session, "click", refs["apply"])
 
             self.assertEqual({"changed": False}, result)
-            self.workspace_result(workspace_path, "wait", "--text", "applied")
+            self.session_result(session, "wait", "--text", "applied")
             self.stop_browser(admin_path)
 
     def test_an_ambiguous_rerender_fails_with_a_fresh_listing(self) -> None:
@@ -120,10 +120,10 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         with RunningBroker(self.broker(), start_browser=False):
-            workspace_path, refs = self.open_page(admin_path)
-            self.workspace_result(workspace_path, "click", refs["split"])
+            session, refs = self.open_page(admin_path)
+            self.session_result(session, "click", refs["split"])
 
-            error = self.workspace_error(workspace_path, "click", refs["share"])
+            error = self.session_error(session, "click", refs["share"])
 
             self.assertEqual("stale_ref", error["code"])
             self.assertEqual(2, str(error["detail"]).count('button "Share"'))

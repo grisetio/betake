@@ -6,7 +6,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -19,10 +19,10 @@ from live_web.observation import ObservationEngine
 from live_web.protocol import ProtocolError
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -61,18 +61,9 @@ class ScriptedClickDriver(FakeDriver):
 
 
 class ActionReportTests(unittest.TestCase):
-    credential = "98" * 32
-
     def broker(self, root: Path, driver: FakeDriver, observations) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             observations=observations,
             administrator_credentials=(
@@ -93,13 +84,10 @@ class ActionReportTests(unittest.TestCase):
         results: list[tuple[int, str, str]] = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, engine)):
                 for arguments in commands:
                     completed = run_cli(
-                        root, arguments, credential_path=credential_path
+                        root, arguments
                     )
                     results.append(
                         (completed.returncode, completed.stdout, completed.stderr)
@@ -243,18 +231,15 @@ class ActionReportTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
-                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                run_cli(root, ("snapshot", "-i"))
                 driver.page_snapshot = snapshot(
                     button("Save", new), button("Cancel", other)
                 )
                 clicked = run_cli(
-                    root, ("click", "@e1"), credential_path=credential_path
+                    root, ("click", "@e1")
                 )
-                refs = observations.active_refs("workspace-1", "tab-1")
+                refs = observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
 
         self.assertEqual(0, clicked.returncode, clicked.stderr)
         self.assertEqual(
@@ -273,18 +258,15 @@ class ActionReportTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
-                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                run_cli(root, ("snapshot", "-i"))
                 driver.page_snapshot = snapshot(
                     button("Save", first), button("Save", second)
                 )
                 clicked = run_cli(
-                    root, ("click", "@e1", "--json"), credential_path=credential_path
+                    root, ("click", "@e1", "--json")
                 )
-                refs = observations.active_refs("workspace-1", "tab-1")
+                refs = observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
 
         error = json.loads(clicked.stdout)["error"]
         self.assertEqual("stale_ref", error["code"])
@@ -313,14 +295,11 @@ class ActionReportTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
-                run_cli(root, ("snapshot", "-i"), credential_path=credential_path)
+                run_cli(root, ("snapshot", "-i"))
                 driver.page_snapshot = snapshot(button("Save", new))
                 clicked = run_cli(
-                    root, ("click", "@e1", "--json"), credential_path=credential_path
+                    root, ("click", "@e1", "--json")
                 )
 
         self.assertEqual("stale_ref", json.loads(clicked.stdout)["error"]["code"])

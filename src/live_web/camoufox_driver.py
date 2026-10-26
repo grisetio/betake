@@ -110,7 +110,7 @@ _DISTRIBUTION_PINS: tuple[tuple[str, str], ...] = (
 )
 
 
-BROWSER_MODE = BrowserMode.HEADED
+BROWSER_MODE = BrowserMode.HEADLESS
 
 
 @dataclass(frozen=True)
@@ -304,7 +304,7 @@ class AsyncCamoufoxTransport:
             executable_path=option_path,
             ff_version=launch.firefox_version,
             **addon_options,
-            headless=True,
+            headless=BROWSER_MODE is BrowserMode.HEADLESS,
             main_world_eval=False,
             i_know_what_im_doing=True,
             ignore_https_errors=launch.ignore_https_errors,

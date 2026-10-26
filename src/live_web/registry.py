@@ -1205,6 +1205,7 @@ ACCOUNT_TIER_SITES: Final[frozenset[str]] = frozenset(
 BREAKER_INITIAL_COOLDOWN_SECONDS: Final = 10 * 60
 BREAKER_MAX_COOLDOWN_SECONDS: Final = 24 * 60 * 60
 BREAKER_RESET_SECONDS: Final = 24 * 60 * 60
+CHALLENGE_WAIT_SECONDS: Final = 20.0
 
 
 def commands_for(audience: Audience) -> tuple[Command, ...]:

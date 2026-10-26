@@ -13,6 +13,7 @@ from uuid import UUID
 
 from live_web.authority import AdministratorCredential, WorkspaceCredential
 from live_web.broker import Broker
+from live_web.challenges import ChallengeResolution
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
 from live_web.journal import (
     UNKNOWN_LAUNCH_CONFIG,
@@ -27,8 +28,10 @@ from live_web.journal import (
 )
 from live_web.page_classifier import (
     AbckState,
+    ChallengeOutcome,
     PageClass,
     PageSignals,
+    classify,
 )
 from live_web.page_loads import (
     MAX_PENDING_LOADS_PER_TAB,
@@ -319,6 +322,67 @@ class PageLoadRecorderTests(RecorderHarness):
         self.assertEqual(("tab-2", "tab-3"), self.driver.page_load_tab_ids())
         await self.recorder.record_pending(CONTEXT, None)
         self.assertEqual(("tab-2",), self.driver.page_load_tab_ids())
+
+
+class ChallengeResolutionRecordingTests(RecorderHarness):
+    def resolution(
+        self, url: str, outcome: ChallengeOutcome = ChallengeOutcome.CLEARED_BY_CLICK
+    ) -> ChallengeResolution:
+        return ChallengeResolution(
+            url, classify(signals(url, 403, SECRET_TITLE)), outcome
+        )
+
+    async def test_a_resolved_load_records_the_landing_classification_and_outcome(
+        self,
+    ) -> None:
+        async def cleared(load: DriverPageLoad) -> PageSignals:
+            return signals(load.url, load.status, "Home")
+
+        self.driver.page_signals = cleared
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        (event,) = self.recorded()
+        self.assertIs(PageClass.CHALLENGE, event.page_class)
+        self.assertEqual("cloudflare_challenge_title", event.rule)
+        self.assertEqual(403, event.http_status)
+        self.assertIs(ChallengeOutcome.CLEARED_BY_CLICK, event.challenge_outcome)
+
+    async def test_a_resolution_is_claimed_by_one_load_only(self) -> None:
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        self.assertEqual(
+            [ChallengeOutcome.CLEARED_BY_CLICK, None],
+            [event.challenge_outcome for event in self.recorded()],
+        )
+
+    async def test_a_resolution_without_a_matching_load_is_still_recorded(self) -> None:
+        self.recorder.resolved(
+            "tab-1", self.resolution(SECRET_URL, ChallengeOutcome.UNRESOLVED)
+        )
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        (event,) = self.recorded()
+        self.assertIs(ChallengeOutcome.UNRESOLVED, event.challenge_outcome)
+        self.assertIsNone(event.http_status)
+
+    async def test_resolutions_wait_for_the_scope_that_owns_the_tab(self) -> None:
+        self.owners["tab-2"] = "workspace-2"
+        self.recorder.resolved("tab-2", self.resolution(SECRET_URL))
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        self.assertEqual([], self.recorded())
+        await self.recorder.record_pending(CONTEXT, "workspace-2")
+
+        self.assertEqual(1, len(self.recorded()))
 
 
 class BrokerPageLoadTests(unittest.TestCase):

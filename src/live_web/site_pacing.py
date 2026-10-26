@@ -9,7 +9,13 @@ from datetime import UTC, datetime
 from typing import Final
 
 from .deadlines import Deadline, DeadlineClock, DeadlineExpired
-from .page_classifier import LOOPBACK_SITE, PRIVATE_SITE, PageClass
+from .page_classifier import (
+    CLEARED_OUTCOMES,
+    LOOPBACK_SITE,
+    PRIVATE_SITE,
+    ChallengeOutcome,
+    PageClass,
+)
 from .protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN, ProtocolError
 from .registry import (
     ACCOUNT_SITE_PACING,
@@ -38,6 +44,14 @@ _LEVEL_CEILING: Final[int] = (
 class SiteBreaker:
     level: int
     reopens_at: int
+
+
+def opens_breaker(
+    page_class: PageClass, challenge_outcome: ChallengeOutcome | None
+) -> bool:
+    if page_class is PageClass.CHALLENGE:
+        return challenge_outcome not in CLEARED_OUTCOMES
+    return page_class in BREAKER_CLASSES
 
 
 def cooldown_seconds(level: int) -> int:
@@ -106,11 +120,11 @@ class SitePacer:
     def restore(self, breakers: Mapping[str, SiteBreaker]) -> None:
         self._breakers = dict(breakers)
 
-    def challenged(self, site: str) -> None:
+    def challenged(self, site: str) -> SiteBreaker:
         now = self._now()
         current = self._breakers.get(site)
         if current is not None and now < current.reopens_at:
-            return
+            return current
         prior = (
             0
             if current is None or now - current.reopens_at >= BREAKER_RESET_SECONDS
@@ -120,6 +134,7 @@ class SitePacer:
         breaker = SiteBreaker(level, now + cooldown_seconds(level))
         self._breakers[site] = breaker
         self._on_breaker(site, breaker)
+        return breaker
 
     def open_cooldowns(self) -> tuple[tuple[str, SiteBreaker], ...]:
         now = self._now()

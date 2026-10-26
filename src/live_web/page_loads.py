@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Final
 from urllib.parse import urldefrag
 
+from .challenges import ChallengeResolution
 from .driver import DriverPageLoad, SemanticDriver
 from .journal import (
     UNKNOWN_LAUNCH_CONFIG,
@@ -19,6 +20,8 @@ from .page_classifier import (
     BODY_PREFIX_LIMIT,
     CLASSIFICATION_BUDGET_SECONDS,
     AbckState,
+    ChallengeOutcome,
+    Classification,
     PageSignals,
     abck_state,
     classify_within_budget,
@@ -127,6 +130,25 @@ class PageLoadRecorder:
         self._owner_of = owner_of
         self._record = record
         self.launch_config = UNKNOWN_LAUNCH_CONFIG
+        self._resolutions: dict[str, deque[ChallengeResolution]] = {}
+
+    def resolved(self, tab_id: str, resolution: ChallengeResolution) -> None:
+        self._resolutions.setdefault(
+            tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
+        ).append(resolution)
+
+    def _claim(self, tab_id: str, url: str) -> ChallengeResolution | None:
+        queue = self._resolutions.get(tab_id)
+        if queue is None:
+            return None
+        for resolution in queue:
+            if _document_key(resolution.url) == _document_key(url):
+                queue.remove(resolution)
+                return resolution
+        return None
+
+    def _unclaimed(self, tab_id: str) -> tuple[ChallengeResolution, ...]:
+        return tuple(self._resolutions.pop(tab_id, ()))
 
     async def record_pending(
         self, context: EventContext, workspace_id: str | None
@@ -154,22 +176,59 @@ class PageLoadRecorder:
             site = registrable_site(load.url)
             if site is None:
                 continue
-            classification = await classify_within_budget(
-                functools.partial(self._driver.read_page_signals, tab_id, load),
-                max(0.0, deadline - loop.time()),
+            resolution = self._claim(tab_id, load.url)
+            if resolution is None:
+                classification = await classify_within_budget(
+                    functools.partial(self._driver.read_page_signals, tab_id, load),
+                    max(0.0, deadline - loop.time()),
+                )
+            else:
+                classification = resolution.classification
+            self._append(
+                context,
+                site,
+                classification,
+                load.status,
+                None if resolution is None else resolution.outcome,
             )
-            try:
-                self._record(
-                    PageLoadEvent(
+        for tab_id in self._resolution_tab_ids():
+            if await self._owner_of(tab_id) != workspace_id:
+                continue
+            for resolution in self._unclaimed(tab_id):
+                site = registrable_site(resolution.url)
+                if site is not None:
+                    self._append(
                         context,
                         site,
-                        classification.page_class,
-                        classification.vendor,
-                        classification.rule,
-                        load.status,
-                        classification.flags,
-                        self.launch_config,
+                        resolution.classification,
+                        None,
+                        resolution.outcome,
                     )
+
+    def _resolution_tab_ids(self) -> tuple[str, ...]:
+        return tuple(tab_id for tab_id, queue in self._resolutions.items() if queue)
+
+    def _append(
+        self,
+        context: EventContext,
+        site: str,
+        classification: Classification,
+        status: int | None,
+        outcome: ChallengeOutcome | None,
+    ) -> None:
+        try:
+            self._record(
+                PageLoadEvent(
+                    context,
+                    site,
+                    classification.page_class,
+                    classification.vendor,
+                    classification.rule,
+                    status,
+                    classification.flags,
+                    self.launch_config,
+                    outcome,
                 )
-            except JournalValidationError:
-                continue
+            )
+        except JournalValidationError:
+            return

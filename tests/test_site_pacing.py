@@ -5,7 +5,12 @@ import math
 import unittest
 from datetime import UTC, datetime
 
-from live_web.page_classifier import LOOPBACK_SITE, registrable_site
+from live_web.page_classifier import (
+    LOOPBACK_SITE,
+    ChallengeOutcome,
+    PageClass,
+    registrable_site,
+)
 from live_web.protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN
 from live_web.registry import (
     ACCOUNT_SITE_PACING,
@@ -18,6 +23,7 @@ from live_web.site_pacing import (
     SiteBreaker,
     SiteCoolingDown,
     SitePacer,
+    opens_breaker,
 )
 
 EPOCH = 1_800_000_000
@@ -299,7 +305,47 @@ class DeadlineTests(PacerCase):
         self.assertTrue(later.done())
 
 
+class BreakerRuleTests(unittest.TestCase):
+    def test_only_challenges_the_tool_did_not_clear_open_the_breaker(self) -> None:
+        opens = {
+            outcome: opens_breaker(PageClass.CHALLENGE, outcome)
+            for outcome in (None, *ChallengeOutcome)
+        }
+
+        self.assertEqual(
+            {
+                None: True,
+                ChallengeOutcome.CLEARED_AUTOMATICALLY: False,
+                ChallengeOutcome.CLEARED_BY_CLICK: False,
+                ChallengeOutcome.UNRESOLVED: True,
+            },
+            opens,
+        )
+
+    def test_blocks_open_the_breaker_and_other_classes_do_not(self) -> None:
+        self.assertEqual(
+            {PageClass.BLOCKED},
+            {
+                page_class
+                for page_class in PageClass
+                if page_class is not PageClass.CHALLENGE
+                and opens_breaker(page_class, None)
+            },
+        )
+
+
 class BreakerTests(PacerCase):
+    async def test_challenged_returns_the_breaker_in_force(self) -> None:
+        pacer = self.pacer()
+
+        first = pacer.challenged("example.com")
+        repeated = pacer.challenged("example.com")
+
+        self.assertEqual(
+            SiteBreaker(1, EPOCH + BREAKER_INITIAL_COOLDOWN_SECONDS), first
+        )
+        self.assertEqual(first, repeated)
+
     async def test_a_challenge_opens_the_breaker_and_names_the_reopen_time(
         self,
     ) -> None:

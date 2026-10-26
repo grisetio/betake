@@ -24,6 +24,7 @@ from .authority import (
     load_administrator_authority,
 )
 from .capture_store import CaptureStore, CaptureStoreError
+from .challenges import ChallengeHandler, ChallengeNeedsHuman
 from .deadlines import (
     Deadline,
     DeadlineClock,
@@ -114,7 +115,7 @@ from .output_bounds import (
     normalize_rendered_text,
     render_page_text,
 )
-from .page_classifier import registrable_site
+from .page_classifier import ChallengeOutcome, registrable_site
 from .page_loads import PageLoadRecorder
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
@@ -155,6 +156,7 @@ from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
 from .reference import bounded_output_recovery
 from .registry import (
+    CHALLENGE_WAIT_SECONDS,
     COMMON_ARGUMENTS,
     ArgumentType,
     Authority,
@@ -167,7 +169,7 @@ from .registry import (
     OutputBound,
     command_for_operation,
 )
-from .site_pacing import BREAKER_CLASSES, SiteBreaker, SitePacer, format_reopen_time
+from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabState, WorkspaceTabKey
 
@@ -396,6 +398,7 @@ class Broker:
         capture_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         account_sites: Iterable[str] = (),
+        challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._workspace_authority = WorkspaceAuthorityStore(
@@ -490,6 +493,9 @@ class Broker:
             account_sites=account_sites,
             on_breaker=self._persist_breaker,
             on_wait=self._persist_pacing_wait,
+        )
+        self._challenges = ChallengeHandler(
+            driver, self._clock, wait_seconds=challenge_wait_seconds
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
@@ -1466,7 +1472,9 @@ class Broker:
             self._latch_journal_failure()
 
     def _record_page_load(self, event: JournalEvent) -> None:
-        if isinstance(event, PageLoadEvent) and event.page_class in BREAKER_CLASSES:
+        if isinstance(event, PageLoadEvent) and opens_breaker(
+            event.page_class, event.challenge_outcome
+        ):
             self._pacing.challenged(event.site)
         self._record_event(event)
 
@@ -2920,6 +2928,35 @@ class Broker:
         await self._tabs.record_navigation(workspace_id, tab)
         return {"tab_id": tab.tab_id, "final_url": tab.url, "title": tab.title}
 
+    async def _record_cleared_navigation(
+        self, workspace_id: str, tab: DriverTab
+    ) -> Mapping[str, object]:
+        cleared, unresolved = await self._clear_challenge(tab)
+        recorded = await self._record_navigation(workspace_id, cleared)
+        if unresolved is not None:
+            raise unresolved
+        return recorded
+
+    async def _clear_challenge(
+        self, tab: DriverTab
+    ) -> tuple[DriverTab, ChallengeNeedsHuman | None]:
+        resolution = await self._challenges.resolve(tab.tab_id)
+        if resolution is None:
+            return tab, None
+        self._page_loads.resolved(tab.tab_id, resolution)
+        unresolved = None
+        site = registrable_site(resolution.url)
+        if resolution.outcome is ChallengeOutcome.UNRESOLVED and site is not None:
+            unresolved = ChallengeNeedsHuman(
+                resolution, site, self._pacing.challenged(site).reopens_at
+            )
+        current = DriverTab(
+            tab.tab_id,
+            await self._driver.get_url(tab.tab_id),
+            await self._driver.get_title(tab.tab_id),
+        )
+        return current, unresolved
+
     @staticmethod
     def _protocol_error_for_observation(
         error: ObservationEngineError,
@@ -3557,7 +3594,7 @@ class Broker:
                     url,
                     wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
-            return await self._record_navigation(
+            return await self._record_cleared_navigation(
                 workspace_action_target.key.workspace_id, navigated
             )
         if operation in {"page.back", "page.forward", "page.reload"}:
@@ -3579,7 +3616,7 @@ class Broker:
                         direction,
                         wait_until=LoadState.DOM_CONTENT_LOADED,
                     )
-            return await self._record_navigation(
+            return await self._record_cleared_navigation(
                 workspace_action_target.key.workspace_id, navigated
             )
         if operation == "page.read":
@@ -3792,7 +3829,11 @@ class Broker:
                         url,
                         wait_until=LoadState.DOM_CONTENT_LOADED,
                     )
-                    await self._tabs.record_navigation(workspace.workspace_id, tab)
+            if url is not None:
+                tab, unresolved = await self._clear_challenge(tab)
+                await self._tabs.record_navigation(workspace.workspace_id, tab)
+                if unresolved is not None:
+                    raise unresolved
             return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         if operation == "tab.select":
             assert workspace_action_target is not None

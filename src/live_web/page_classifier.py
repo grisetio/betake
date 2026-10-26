@@ -50,6 +50,11 @@ class ChallengeOutcome(StrEnum):
     UNRESOLVED = "unresolved"
 
 
+CLEARED_OUTCOMES: Final[frozenset[ChallengeOutcome]] = frozenset(
+    {ChallengeOutcome.CLEARED_AUTOMATICALLY, ChallengeOutcome.CLEARED_BY_CLICK}
+)
+
+
 class Zone(StrEnum):
     TITLE = "title"
     URL = "url"

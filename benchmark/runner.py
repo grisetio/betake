@@ -32,13 +32,16 @@ class RunConfig:
     browser_dir: Path
     addon_path: str | None
     executable_dir: Path
+    pi_executable: str = "pi"
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     include_public: bool = False
 
 
-def pi_command(model: str, skill_dir: Path, prompt: str) -> list[str]:
+def pi_command(
+    model: str, skill_dir: Path, prompt: str, executable: str = "pi"
+) -> list[str]:
     return [
-        "pi",
+        executable,
         "-p",
         "--mode",
         "json",
@@ -103,7 +106,10 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         executable_dir=config.executable_dir,
     ) as broker:
         command = pi_command(
-            config.model, config.skill_dir, task.render_prompt(server.base_url)
+            config.model,
+            config.skill_dir,
+            task.render_prompt(server.base_url),
+            config.pi_executable,
         )
         run, elapsed, exit_code, timed_out = run_pi(
             command, broker.agent_environment(), broker.work_dir, config.timeout_seconds

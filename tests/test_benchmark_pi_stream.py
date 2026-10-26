@@ -165,6 +165,15 @@ class ClassifyBypassTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual("direct_fetch", classify_bypass(command))
 
+    def test_reading_the_skill_file_is_not_a_bypass(self) -> None:
+        for command in (
+            "cat /skills/live-web/SKILL.md",
+            "sed -n '1,200p' /skills/live-web/SKILL.md",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(classify_bypass(command))
+        self.assertIsNotNone(classify_bypass("cat SKILL.md; cat secrets"))
+
     def test_fetcher_names_inside_live_web_arguments_are_not_bypasses(self) -> None:
         self.assertIsNone(classify_bypass("live-web open 'http://x.test/curl'"))
 

@@ -10,6 +10,7 @@ DIRECT_FETCH_PATTERN = re.compile(
     r"|urllib|urlopen|requests\.|httpx"
 )
 LIVE_WEB_PATTERN = re.compile(r"(?<![\w./-])live-web(?![\w-])")
+SKILL_READ_PATTERN = re.compile(r"^\s*(cat|head|sed|bat|less)\b[^;&|]*\bSKILL\.md\s*$")
 COMMAND_SEPARATOR_PATTERN = re.compile(r"[\n;|&]+")
 
 
@@ -71,6 +72,8 @@ class PiRun:
 
 
 def classify_bypass(command: str) -> str | None:
+    if SKILL_READ_PATTERN.match(command) is not None:
+        return None
     if LIVE_WEB_PATTERN.search(command) is None:
         return "no_live_web"
     if DIRECT_FETCH_PATTERN.search(_before_live_web(command)) is not None:

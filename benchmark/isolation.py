@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -86,3 +87,21 @@ def process_environment(
         os.pathsep + existing if existing else ""
     )
     return environment
+
+
+WRAPPER_MARKERS = (b"LIVE_WEB_", b"--extension", b"--skill")
+WRAPPER_SCAN_BYTES = 1 << 20
+
+
+def resolve_pi_executable(executable: str) -> str:
+    found = shutil.which(executable)
+    if found is None:
+        raise IsolationError(f"Pi executable not found: {executable}")
+    with open(found, "rb") as handle:
+        head = handle.read(WRAPPER_SCAN_BYTES)
+    if head.startswith(b"#!") and any(marker in head for marker in WRAPPER_MARKERS):
+        raise IsolationError(
+            f"{found} is a wrapper that injects live-web variables, extensions, "
+            "or skills; pass the underlying Pi binary with --pi"
+        )
+    return found

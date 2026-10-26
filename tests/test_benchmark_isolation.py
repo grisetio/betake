@@ -15,6 +15,7 @@ from benchmark.isolation import (
     isolated_variables,
     managed_roots,
     process_environment,
+    resolve_pi_executable,
     refuse_managed_paths,
 )
 
@@ -138,6 +139,38 @@ class ProcessEnvironmentTests(unittest.TestCase):
 
     def test_unrelated_variables_pass_through(self) -> None:
         self.assertEqual("/home/someone", self.environment(broker=False)["HOME"])
+
+
+class PiExecutableTests(unittest.TestCase):
+    def script(self, directory: str, text: str) -> str:
+        path = Path(directory) / "pi"
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o755)
+        return str(path)
+
+    def test_accepts_a_plain_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.script(directory, '#!/bin/bash\nexec "/opt/pi/bin/pi" "$@"\n')
+
+            self.assertEqual(path, resolve_pi_executable(path))
+
+    def test_refuses_wrappers_that_inject_environment_extensions_or_skills(
+        self,
+    ) -> None:
+        for text in (
+            "#!/bin/bash\nexport LIVE_WEB_SOCKET_PATH=/x\nexec pi\n",
+            '#!/bin/bash\nexec pi --extension /x.ts "$@"\n',
+            '#!/bin/bash\nexec pi --skill /x "$@"\n',
+        ):
+            with self.subTest(text=text):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = self.script(directory, text)
+                    with self.assertRaises(IsolationError):
+                        resolve_pi_executable(path)
+
+    def test_refuses_a_missing_executable(self) -> None:
+        with self.assertRaises(IsolationError):
+            resolve_pi_executable("/nonexistent/pi")
 
 
 class IsolatedBrokerTests(unittest.TestCase):

@@ -7,7 +7,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from benchmark.broker import BrokerStartError
-from benchmark.isolation import ADDON_PATH_ENV, BROWSER_DIR_ENV, IsolationError
+from benchmark.isolation import (
+    ADDON_PATH_ENV,
+    BROWSER_DIR_ENV,
+    IsolationError,
+    resolve_pi_executable,
+)
 from benchmark.report import render_summary
 from benchmark.runner import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -32,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--public", action="store_true", help="include tasks that use public sites"
     )
     run.add_argument("--task", action="append", default=[], help="task id")
+    run.add_argument("--pi", default="pi", help="Pi executable, not a wrapper")
     run.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     run.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     return parser
@@ -54,6 +60,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
+    try:
+        pi_executable = resolve_pi_executable(arguments.pi)
+    except IsolationError as error:
+        print(f"benchmark stopped: {error}", file=sys.stderr)
+        return 1
     config = RunConfig(
         model=arguments.model,
         skill_dir=skill_dir,
@@ -62,6 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         browser_dir=Path(browser_value),
         addon_path=os.environ.get(ADDON_PATH_ENV),
         executable_dir=Path(sys.executable).parent,
+        pi_executable=pi_executable,
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
     )

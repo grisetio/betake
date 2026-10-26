@@ -20,6 +20,18 @@ The browser runs headless. A headed browser opens windows that take focus and co
 
 The [headless detectability study](research/headless-detection-2026-10.md) found no headless label exposed to pages. Headless still changes the display the browser reports, so the identity must present one consistent device. Sites bind logged-in accounts to the device they observe, so the browser presents one common device that never changes between launches, and moving to it is a single device change for those accounts. Challenge rates are measured per site in real use rather than assumed.
 
+## Model-facing interface
+
+The agent states what it wants and live-web decides how. Work with one right answer belongs to deterministic code: sessions, tabs, popups, consent banners, waiting for pages to settle, re-finding elements after re-renders, pacing, and recovery. The agent spends context only on decisions that need judgment, receives guidance only when it needs it, and never spends a call working around the tool.
+
+Most agent browsing is search then read, so both are single calls, and reads can run in parallel within one call. Actions report what they changed, so an agent does not re-observe the page after each step. Interactive commands remain for work that needs them. Interface changes are judged by measured tool calls, tokens, and task success on a benchmark of real tasks.
+
+## Site pacing and challenges
+
+Agents gain speed from parallel work across sites, never from pushing one site harder. Each site and each logged-in account has fixed limits, stricter for accounts, because the detection threshold is invisible and finding it live means crossing it from the user's own address. Any challenge or block pauses automated traffic to that site for a growing cooldown, and the agent is told when the site is available again. Limits loosen only when the detection report shows a site stays clean.
+
+The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. The agent does not solve puzzles, because failed or unusual attempts escalate and put accounts at risk. Puzzles that cannot be avoided go to the human as the last resort.
+
 ## Detection measurement
 
 Challenge and block rates are measured per site from real use, because no lab target predicts them. The local journal records the registrable domain and a challenge classification for each page load. It never records full URLs, titles, or page text; the classifier reads them only in memory. Domains stay on this machine: they appear in the local journal and in administrator reports, never in exported logs.

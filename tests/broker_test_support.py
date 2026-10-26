@@ -14,6 +14,7 @@ from typing import Self
 
 from live_web.broker import Broker
 from live_web.driver import (
+    DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
@@ -152,6 +153,8 @@ class FakeDriver:
         self.close_called = threading.Event()
         self.launch: LaunchConfiguration | None = None
         self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
+        self.pending_dialogs: dict[str, list[DriverDialog]] = {}
+        self.settle_calls: list[tuple[str, int, int]] = []
         self.page_signals: Callable[[DriverPageLoad], Awaitable[PageSignals]] | None = (
             None
         )
@@ -172,6 +175,12 @@ class FakeDriver:
 
     def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
         return tuple(self.pending_page_loads.pop(tab_id, ()))
+
+    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
+        return tuple(self.pending_dialogs.pop(tab_id, ()))
+
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
+        self.settle_calls.append((tab_id, quiet_ms, timeout_ms))
 
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
         if self.page_signals is None:

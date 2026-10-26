@@ -176,11 +176,13 @@ class FakeContext:
         self.page_handler: object | None = None
         self.calls: list[tuple[object, ...]] = []
         self.close_handlers: list[object] = []
+        self.event_handlers: dict[str, list[object]] = {}
         self.cookies_failure: Exception | None = None
         self.cookies_calls: list[str] = []
 
     def on(self, event: str, handler: object) -> None:
         self.calls.append(("on", event))
+        self.event_handlers.setdefault(event, []).append(handler)
         if event == "page":
             self.page_handler = handler
         if event == "close":

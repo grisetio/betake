@@ -28,6 +28,7 @@ from .driver import (
     DiagnosticStage,
     DocumentChangedHandler,
     DriverChildFrame,
+    DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
@@ -68,6 +69,7 @@ from .observation import (
     target_required,
 )
 from .output_bounds import normalize_rendered_text, render_page_text
+from .page_activity import PageActivityTracker
 from .page_classifier import PageSignals
 from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .profile_lock import ProfileLock
@@ -1361,6 +1363,39 @@ _LINK_URL_SCRIPT = r"""
 }
 """
 
+_SETTLE_SCRIPT = r"""
+({ quietMs, maxMs }) => new Promise((resolve) => {
+  let quietTimer = null;
+  let observer = null;
+  const finish = () => {
+    if (observer !== null) observer.disconnect();
+    clearTimeout(quietTimer);
+    clearTimeout(limitTimer);
+    resolve(null);
+  };
+  const limitTimer = setTimeout(finish, maxMs);
+  const arm = () => {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(finish, quietMs);
+  };
+  const begin = () => {
+    observer = new MutationObserver(arm);
+    observer.observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    arm();
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', begin, { once: true });
+  } else {
+    begin();
+  }
+})
+"""
+
 _WAIT_POLL_SECONDS = 0.1
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
@@ -1873,6 +1908,7 @@ class CamoufoxDriver:
         self._expected_page_closes: set[CamoufoxPage] = set()
         self._next_tab_number = 1
         self._page_loads = PageLoadTracker()
+        self._activity = PageActivityTracker()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -1951,6 +1987,10 @@ class CamoufoxDriver:
             await self._abandon_context()
             raise
         context.on("page", lambda page: self._on_context_page(context, page))
+        context.on("request", lambda request: self._track_request(request, True))
+        for event in ("requestfinished", "requestfailed"):
+            context.on(event, lambda request: self._track_request(request, False))
+        context.on("dialog", self._answer_dialog)
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         try:
@@ -1983,6 +2023,38 @@ class CamoufoxDriver:
 
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
         return await click_checkbox_with_pointer(self._page(tab_id))
+
+    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
+        return self._activity.take_dialogs(tab_id)
+
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
+        page = self._page(tab_id)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_ms / 1000
+
+        def busy() -> bool:
+            return bool(self._activity.pending_requests(page) or self._event_pages)
+
+        while True:
+            remaining_ms = int((deadline - loop.time()) * 1000)
+            if remaining_ms <= 0 or page.is_closed():
+                return
+            if busy():
+                await asyncio.sleep(_WAIT_POLL_SECONDS)
+                continue
+            try:
+                await asyncio.wait_for(
+                    page.evaluate(
+                        _SETTLE_SCRIPT,
+                        {"quietMs": min(quiet_ms, remaining_ms), "maxMs": remaining_ms},
+                    ),
+                    remaining_ms / 1000 + 0.5,
+                )
+            except Exception:  # noqa: BLE001
+                await asyncio.sleep(_WAIT_POLL_SECONDS)
+                continue
+            if not busy():
+                return
 
     async def _clear_leftover_browsers(
         self, browser_executable: str, profile_lock: ProfileLock
@@ -2796,6 +2868,25 @@ class CamoufoxDriver:
         )
         return tab_id
 
+    def _track_request(self, request: Any, started: bool) -> None:
+        try:
+            page = request.frame.page
+        except Exception:  # noqa: BLE001
+            return
+        if started:
+            self._activity.request_started(page, request)
+        else:
+            self._activity.request_ended(page, request)
+
+    async def _answer_dialog(self, dialog: Any) -> None:
+        tab_id = self._tab_ids.get(dialog.page)
+        if tab_id is not None:
+            self._activity.dialog_opened(tab_id, str(dialog.type), str(dialog.message))
+        try:
+            await dialog.dismiss()
+        except Exception:  # noqa: BLE001, S110
+            pass
+
     def _on_page_frame_navigated(
         self, page: CamoufoxPage, frame: CamoufoxFrame
     ) -> None:
@@ -2815,6 +2906,7 @@ class CamoufoxDriver:
             return
         tab_id = self._tab_ids.pop(page, None)
         self._page_loads.forget(page, tab_id)
+        self._activity.forget(page, tab_id)
         if tab_id is None:
             return
         self._pages.pop(tab_id, None)
@@ -3086,6 +3178,7 @@ class CamoufoxDriver:
 
     def _reset_pages(self) -> None:
         self._page_loads.reset()
+        self._activity.reset()
         self._pages.clear()
         self._tab_ids.clear()
         self._startup_pages.clear()

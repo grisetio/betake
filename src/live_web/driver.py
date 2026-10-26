@@ -102,6 +102,12 @@ class DriverPageLoad:
 
 
 @dataclass(frozen=True)
+class DriverDialog:
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
 class DriverPageOpened:
     tab: DriverTab
     opener_tab_id: str | None
@@ -275,6 +281,10 @@ class SemanticDriver(Protocol):
     async def read_current_page_signals(self, tab_id: str) -> PageSignals: ...
 
     async def click_challenge_checkbox(self, tab_id: str) -> bool: ...
+
+    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]: ...
+
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None: ...
 
     async def start(self) -> None: ...
 

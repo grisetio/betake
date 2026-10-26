@@ -30,7 +30,7 @@ Most agent browsing is search then read, so both are single calls, and reads can
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.
 
-A session sees and acts only on its own tabs, and another session's tabs and refs are unknown to it. Sessions run concurrently and wait on each other only where the browser cannot run two operations at once. A session holds at most 8 tabs. After 30 idle minutes its tabs close and release their memory, and its next command continues it.
+A session sees and acts only on its own tabs, and another session's tabs and refs are unknown to it. Sessions run concurrently and wait on each other only where the browser cannot run two operations at once. A session holds at most 8 tabs. After 30 idle minutes its tabs close and release their memory, and its next command continues it. The browser itself starts when an agent first needs it and stops once every session is idle, so it costs nothing while unused; only an operator stop keeps it down.
 
 ## Site pacing and challenges
 

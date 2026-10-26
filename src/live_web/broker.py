@@ -153,7 +153,11 @@ from .protocol.errors import (
 )
 from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
-from .protocol.warning_codes import BROWSER_RESTARTED, POPUP_CLOSED_TAB_LIMIT
+from .protocol.warning_codes import (
+    BROWSER_RESTARTED,
+    POPUP_CLOSED_TAB_LIMIT,
+    TABS_RECLAIMED,
+)
 from .read_refs import read_text
 from .reference import bounded_output_recovery
 from .registry import (
@@ -162,6 +166,8 @@ from .registry import (
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
     SEARCH_ENGINES,
+    SESSION_FORGET_SECONDS,
+    SESSION_TABS_RECLAIM_SECONDS,
     ArgumentType,
     Authority,
     Command,
@@ -175,6 +181,7 @@ from .registry import (
     command_for_operation,
 )
 from .session import SessionIdentity, session_identity
+from .session_activity import SessionActivity
 from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
@@ -487,6 +494,9 @@ class Broker:
         self._desired_running = False
         self._operator_stopped = False
         self._last_session_activity = 0.0
+        self._session_activity = SessionActivity(self._clock.time)
+        self._session_wake = asyncio.Event()
+        self._session_reaper_task: asyncio.Task[None] | None = None
         self._on_demand_start: asyncio.Task[None] | None = None
         self._driver_possibly_open = False
         self._failure_streak = 0
@@ -591,7 +601,7 @@ class Broker:
         for workspace_id, tab_ids in (await self._tabs.remembered()).items():
             queue = self._workspace_warnings.setdefault(workspace_id, deque())
             for earlier in tuple(queue):
-                if earlier.get("code") == BROWSER_RESTARTED:
+                if earlier.get("code") in {BROWSER_RESTARTED, TABS_RECLAIMED}:
                     queue.remove(earlier)
             queue.append(
                 {
@@ -915,6 +925,7 @@ class Broker:
     def _browser_state_changed(self) -> None:
         self._restart_attempt_done.set()
         self._supervisor_wake.set()
+        self._session_wake.set()
 
     def _schedule_restart(self) -> None:
         self._next_restart_at = self._clock.time() + self._supervision.restart_delay(
@@ -1082,8 +1093,11 @@ class Broker:
             return
         await self._attempt_restart(event_context, operation)
 
-    async def _sleep_or_wake(self, until: float | None) -> bool:
-        wake = asyncio.ensure_future(self._supervisor_wake.wait())
+    async def _sleep_or_wake(
+        self, until: float | None, event: asyncio.Event | None = None
+    ) -> bool:
+        wake_event = self._supervisor_wake if event is None else event
+        wake = asyncio.ensure_future(wake_event.wait())
         waits: set[asyncio.Future[object]] = {wake}
         timer: asyncio.Future[None] | None = None
         if until is not None:
@@ -1091,7 +1105,7 @@ class Broker:
             waits.add(timer)
         try:
             done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            self._supervisor_wake.clear()
+            wake_event.clear()
         finally:
             pending = tuple(task for task in waits if not task.done())
             for task in pending:
@@ -1129,6 +1143,157 @@ class Broker:
                         await self._probe_running_browser()
             else:
                 await self._sleep_or_wake(None)
+
+    async def _reap_sessions(self) -> None:
+        while not self._closing:
+            try:
+                next_due = await self._reap_idle_sessions()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                next_due = self._clock.time() + SESSION_TABS_RECLAIM_SECONDS
+            if self._closing:
+                return
+            await self._sleep_or_wake(next_due, self._session_wake)
+
+    async def _reap_idle_sessions(self) -> float | None:
+        now = self._clock.time()
+        loaded = await self._tabs.loaded_workspaces()
+        upcoming: list[float] = []
+        for session_id in self._session_activity.sessions():
+            last = self._session_activity.last(session_id)
+            if last is None:
+                continue
+            forget_at = last + SESSION_FORGET_SECONDS
+            reclaim_at = last + SESSION_TABS_RECLAIM_SECONDS
+            if now >= forget_at:
+                if self._session_in_flight(session_id):
+                    upcoming.append(now + SESSION_FORGET_SECONDS)
+                else:
+                    await self._forget_session(session_id, session_id in loaded)
+                continue
+            upcoming.append(forget_at)
+            if session_id not in loaded:
+                continue
+            if now < reclaim_at:
+                upcoming.append(reclaim_at)
+            elif self._session_in_flight(session_id):
+                upcoming.append(now + SESSION_TABS_RECLAIM_SECONDS)
+            else:
+                await self._reclaim_session(session_id)
+        return min(upcoming, default=None)
+
+    def _session_in_flight(self, session_id: str) -> bool:
+        return (
+            self._session_activity.busy(session_id)
+            or self._workspace_command_lock(session_id).locked()
+        )
+
+    def _session_is_idle_for(self, session_id: str, seconds: float) -> bool:
+        last = self._session_activity.last(session_id)
+        return (
+            last is not None
+            and self._clock.time() >= last + seconds
+            and not self._session_in_flight(session_id)
+        )
+
+    def _tabs_can_be_closed(self) -> bool:
+        return (
+            not self._closing
+            and self._browser_state is BrowserState.RUNNING
+            and not self._takeover_active
+            and not self._browser_lifecycle_lock.locked()
+        )
+
+    @asynccontextmanager
+    async def _tab_reclamation_turn(self, session_id: str) -> AsyncIterator[None]:
+        lock = self._workspace_command_lock(session_id)
+        await lock.acquire()
+        self._active_browser_requests += 1
+        self._browser_requests_idle.clear()
+        try:
+            yield
+        finally:
+            self._active_browser_requests -= 1
+            if self._active_browser_requests == 0:
+                self._browser_requests_idle.set()
+            lock.release()
+
+    async def _reclaim_session(self, session_id: str) -> None:
+        if not self._tabs_can_be_closed() or not self._session_is_idle_for(
+            session_id, SESSION_TABS_RECLAIM_SECONDS
+        ):
+            return
+        generation = self._browser_generation
+        async with self._tab_reclamation_turn(session_id):
+            try:
+                reclaimed = await self._tabs.reclaim(session_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                self._mark_browser_unhealthy(None, BROWSER_CRASHED, generation)
+                return
+            if reclaimed:
+                await self._announce_reclaim(session_id)
+
+    async def _announce_reclaim(self, session_id: str) -> None:
+        tab_ids = await self._tabs.workspace_tab_ids(session_id)
+        queue = self._workspace_warnings.setdefault(session_id, deque())
+        if any(
+            warning.get("code") in {BROWSER_RESTARTED, TABS_RECLAIMED}
+            for warning in queue
+        ):
+            return
+        reclaimed_at = self._wall_clock().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        queue.append(
+            {
+                "code": TABS_RECLAIMED,
+                "detail": (
+                    f"this session was idle and its tabs were closed at {reclaimed_at} "
+                    "to free browser memory; its earlier refs are gone; its tabs "
+                    f"reopen at their last URL when used: {', '.join(tab_ids)}"
+                ),
+                "reclaimed_at": reclaimed_at,
+                "tab_ids": list(tab_ids),
+            }
+        )
+
+    async def _forget_session(self, session_id: str, has_loaded_tabs: bool) -> None:
+        if has_loaded_tabs and not self._tabs_can_be_closed():
+            return
+        if not self._session_is_idle_for(session_id, SESSION_FORGET_SECONDS):
+            return
+        generation = self._browser_generation
+        async with self._tab_reclamation_turn(session_id):
+            try:
+                await self._tabs.forget(session_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                self._mark_browser_unhealthy(None, BROWSER_CRASHED, generation)
+                return
+            self._drop_session_state(session_id)
+
+    def _drop_session_state(self, session_id: str) -> None:
+        self._workspace_warnings.pop(session_id, None)
+        self._observations.forget_workspace(session_id)
+        self._takeover_tabs_requiring_observation = {
+            key
+            for key in self._takeover_tabs_requiring_observation
+            if key.workspace_id != session_id
+        }
+        if self._session_activity.busy(session_id):
+            return
+        scope = f"session:{session_id}"
+        for key in [key for key in self._requests if key[0] == scope]:
+            del self._requests[key]
+        for key in [key for key in self._request_journals if key[0] == scope]:
+            del self._request_journals[key]
+        for key in [key for key in self._request_statuses if key[0] == session_id]:
+            del self._request_statuses[key]
+        self._sessions.pop(session_id, None)
+        self._session_activity.drop(session_id)
+        self._workspace_command_locks.pop(session_id, None)
 
     def _note_session_activity(self) -> None:
         self._last_session_activity = self._clock.time()
@@ -1185,14 +1350,20 @@ class Broker:
 
     def _start_supervisor(self) -> None:
         self._supervisor_wake.clear()
+        self._session_wake.clear()
         self._supervisor_task = asyncio.create_task(
             self._supervise_browser(), name="browser-supervisor"
+        )
+        self._session_reaper_task = asyncio.create_task(
+            self._reap_sessions(), name="session-reaper"
         )
 
     async def _stop_supervisor(self) -> bool:
         task, self._supervisor_task = self._supervisor_task, None
+        reaper, self._session_reaper_task = self._session_reaper_task, None
         probe, self._probe_task = self._probe_task, None
         self._supervisor_wake.set()
+        self._session_wake.set()
         self._restart_attempt_done.set()
         cancelled = False
         if probe is not None and not probe.done():
@@ -1204,6 +1375,11 @@ class Broker:
         if task is not None:
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        if reaper is not None:
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(reaper, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         return cancelled
@@ -1941,6 +2117,7 @@ class Broker:
     ) -> None:
         queue_deadline: Deadline | None = None
         discard_queue_deadline_on_exit = False
+        counted_session: str | None = None
         try:
             raw_socket = writer.get_extra_info("socket")
             if (
@@ -1957,6 +2134,10 @@ class Broker:
             if caller is None:
                 await self._reject(writer)
                 return
+            if isinstance(caller, SessionIdentity) and self._session_activity.touch(
+                caller.workspace_id
+            ):
+                self._session_wake.set()
             if handshake.role is not ConnectionRole.COMMAND:
                 raise ProtocolViolation(
                     INVALID_HANDSHAKE,
@@ -1979,6 +2160,9 @@ class Broker:
             await _send_message(writer, welcome)
 
             request = Request.parse(await messages.receive())
+            if isinstance(caller, SessionIdentity):
+                counted_session = caller.workspace_id
+                self._session_activity.begin(counted_session)
             command = command_for_operation(request.operation)
             if request.debug and (
                 command is None
@@ -2081,6 +2265,8 @@ class Broker:
         except (_PeerClosedConnection, ConnectionError):
             pass
         finally:
+            if counted_session is not None:
+                self._session_activity.end(counted_session)
             if discard_queue_deadline_on_exit and queue_deadline is not None:
                 self._queue_deadlines.discard(queue_deadline)
             writer.close()
@@ -2118,6 +2304,7 @@ class Broker:
         for deadline in self._queue_deadlines:
             deadline.resume()
         self._takeover_released.set()
+        self._session_wake.set()
         self._note_session_activity()
         self._record_takeover_transition(TakeoverPhase.RELEASED, event_context)
 
@@ -2249,6 +2436,8 @@ class Broker:
                 self._queue_deadlines.discard(execution.queue_deadline)
             if execution.workspace_lock is not None:
                 execution.workspace_lock.release()
+            if isinstance(caller, SessionIdentity):
+                self._session_activity.touch(caller.workspace_id)
 
     async def _complete_terminal(
         self,

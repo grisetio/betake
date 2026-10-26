@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
+import time
 import unittest
 from pathlib import Path
 from typing import cast
@@ -144,6 +146,50 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             for record in PsProcessTable().snapshot()
             if not record.defunct and tree.get(record.pid) == record.started
         }
+
+    def test_a_killed_browser_comes_back_with_each_tab_at_its_last_url(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False) as running:
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "open", self.pages.index_url)
+            self.session_result(session, "tab", "new", self.pages.next_url)
+            tab_ids = self.tab_ids(session)
+            generation = running.broker._browser_generation
+
+            for pid in self.profile_browser_tree():
+                os.kill(pid, signal.SIGKILL)
+            deadline = time.monotonic() + 90
+            while (
+                running.broker._browser_generation == generation
+                or self.browser_state(admin_path) != "running"
+            ):
+                self.assertLess(time.monotonic(), deadline, "browser did not restart")
+                time.sleep(0.5)
+
+            first = json.loads(self.cli(session, "tab", "list", "--json").stdout)
+            listed = cast("list[dict[str, object]]", first["result"]["tabs"])
+            self.assertEqual(
+                [(tab_id, False) for tab_id in tab_ids],
+                [(tab["tab_id"], tab.get("loaded", True)) for tab in listed],
+            )
+            (warning,) = first["warnings"]
+            self.assertEqual("browser_restarted", warning["code"])
+            self.assertEqual(tab_ids, warning["tab_ids"])
+            read = self.session_result(session, "read")
+            self.assertIn("next", cast("str", read["content"]))
+            self.assertEqual(
+                {"url": self.pages.next_url},
+                self.session_result(session, "get", "url"),
+            )
+            self.assertEqual(
+                {"url": self.pages.index_url},
+                self.session_result(session, "get", "url", "--tab", tab_ids[0]),
+            )
+            self.assertEqual(tab_ids, self.tab_ids(session))
+            self.stop_browser(admin_path)
 
     def test_closing_the_broker_without_a_stop_removes_the_browser_and_frees_the_profile(
         self,

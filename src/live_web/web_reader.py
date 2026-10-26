@@ -191,7 +191,7 @@ class WebReader:
         while True:
             attempts += 1
             try:
-                return await self._driver.run_page_script(
+                raw = await self._driver.run_page_script(
                     tab.tab_id,
                     SEARCH_RESULTS_SCRIPT,
                     {
@@ -217,6 +217,20 @@ class WebReader:
                     quiet_ms=FETCH_LIMITS.quiet_ms,
                     timeout_ms=engine_timeout_ms(FETCH_LIMITS.settle_ms),
                 )
+                tab = await self._settled(tab)
+                continue
+            if raw or attempts >= SEARCH_LIMITS.script_attempts:
+                return raw
+            settled = await self._settled(tab)
+            if settled == tab:
+                return raw
+            tab = settled
+
+    async def _settled(self, tab: DriverTab) -> DriverTab:
+        cleared, unresolved = await self._clear_challenge(tab)
+        if unresolved is not None:
+            raise unresolved
+        return cleared
 
     async def _fetch_within_budget(
         self,

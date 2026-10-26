@@ -24,7 +24,7 @@ from live_web.driver import (
 from live_web.journal import SQLiteJournal
 from live_web.page_classifier import AbckState, PageSignals
 from live_web.protocol import ProtocolError
-from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES
+from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
@@ -327,7 +327,7 @@ class SearchTests(ReaderBrokerTestCase):
         self.driver.engine_results["google.test"] = [
             raw_result("example.org", "g", "From Google")
         ]
-        self.driver.script_failures["ddg.test"] = 2
+        self.driver.script_failures["ddg.test"] = SEARCH_LIMITS.script_attempts
         with RunningBroker(self.broker()):
             result = self.result_of(self.search())
 

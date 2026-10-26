@@ -9,6 +9,7 @@ from live_web.challenges import (
     ChallengeHandler,
     ChallengeNeedsHuman,
     ChallengeResolution,
+    SettledPage,
 )
 from live_web.deadlines import Deadline, engine_deadline
 from live_web.driver import DriverTab
@@ -20,7 +21,7 @@ from live_web.page_classifier import (
     PageSignals,
     classify,
 )
-from live_web.registry import CHALLENGE_WAIT_SECONDS
+from live_web.registry import CHALLENGE_WAIT_SECONDS, CONSENT_WALL_WAIT_SECONDS
 from tests.broker_test_support import FakeDriver
 
 REOPENS_AT = int(datetime(2026, 1, 20, 12, 10, tzinfo=UTC).timestamp())
@@ -43,6 +44,17 @@ AUTOMATIC = page("Just a moment...")
 CHECKBOX = page("Just a moment...", frames=(CLOUDFLARE_WIDGET,))
 PUZZLE = page(frames=("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html",))
 BLOCKED = page(body="Sorry, you have been blocked")
+CONSENT_WALL = PageSignals(
+    "https://consent.google.com/d?continue=https://www.google.com/search?q%3Dx",
+    "Personalization settings & cookies",
+    200,
+    (),
+    (),
+    AbckState.ABSENT,
+    "Reject all Accept all",
+    21,
+)
+COOKIE_BANNER = page("Cookie preferences")
 
 
 class ManualClock:
@@ -81,10 +93,13 @@ class Scenario:
     async def resolve(
         self, timeout_ms: int | None = None
     ) -> ChallengeResolution | None:
+        return (await self.settle(timeout_ms)).resolution
+
+    async def settle(self, timeout_ms: int | None = None) -> SettledPage:
         if timeout_ms is None:
-            return await self.handler.resolve(TAB)
+            return await self.handler.settle(TAB)
         with engine_deadline(Deadline(self.clock, timeout_ms)):
-            return await self.handler.resolve(TAB)
+            return await self.handler.settle(TAB)
 
 
 def clears_after(seconds: float, challenge: PageSignals) -> Scenario:
@@ -286,6 +301,49 @@ class CheckboxChallengeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(ChallengeOutcome.UNRESOLVED, resolution.outcome)
         self.assertEqual(1, len(scenario.driver.checkbox_clicks))
         self.assertLess(scenario.waited, 1.0)
+
+
+class ConsentWallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_consent_wall_is_waited_out_until_it_redirects(self) -> None:
+        scenario = clears_after(4.0, CONSENT_WALL)
+
+        self.assertEqual(SettledPage(None, True), await scenario.settle())
+        self.assertGreaterEqual(scenario.waited, 4.0)
+        self.assertLess(scenario.waited, 5.0)
+
+    async def test_a_consent_wall_that_stays_gives_up_at_the_bound(self) -> None:
+        scenario = Scenario(lambda clock, clicks: CONSENT_WALL)
+
+        self.assertIsNone(await scenario.resolve())
+        self.assertEqual(CONSENT_WALL_WAIT_SECONDS, scenario.waited)
+
+    async def test_a_consent_wall_wait_is_bound_by_the_request_deadline(
+        self,
+    ) -> None:
+        scenario = Scenario(lambda clock, clicks: CONSENT_WALL)
+
+        self.assertIsNone(await scenario.resolve(timeout_ms=3_000))
+        self.assertLessEqual(
+            scenario.waited, (3_000 - CHALLENGE_DEADLINE_RESERVE_MS) / 1000
+        )
+
+    async def test_a_cookie_banner_on_an_ordinary_page_costs_no_wait(self) -> None:
+        scenario = Scenario(lambda clock, clicks: COOKIE_BANNER)
+
+        self.assertEqual(SettledPage(None, False), await scenario.settle())
+        self.assertEqual(0.0, scenario.waited)
+
+    async def test_a_challenge_behind_a_consent_wall_is_still_handled(self) -> None:
+        scenario = Scenario(
+            lambda clock, clicks: (
+                CONSENT_WALL if clock.now - scenario.started < 2.0 else AUTOMATIC
+            )
+        )
+
+        resolution = await scenario.resolve()
+
+        assert resolution is not None
+        self.assertIs(ChallengeOutcome.UNRESOLVED, resolution.outcome)
 
 
 class PuzzleChallengeTests(unittest.IsolatedAsyncioTestCase):

@@ -494,7 +494,7 @@ SEARCH_LIMITS: Final = SearchLimits(
     engine_timeout_ms=20_000,
     render_wait_ms=4_000,
     stable_ms=150,
-    script_attempts=2,
+    script_attempts=3,
     snippet_chars=240,
     title_chars=160,
 )
@@ -1350,6 +1350,7 @@ BREAKER_INITIAL_COOLDOWN_SECONDS: Final = 10 * 60
 BREAKER_MAX_COOLDOWN_SECONDS: Final = 24 * 60 * 60
 BREAKER_RESET_SECONDS: Final = 24 * 60 * 60
 CHALLENGE_WAIT_SECONDS: Final = 20.0
+CONSENT_WALL_WAIT_SECONDS: Final = 10.0
 BROWSER_IDLE_STOP_SECONDS: Final = 30 * 60
 
 

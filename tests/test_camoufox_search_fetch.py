@@ -8,15 +8,26 @@ import unittest
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
-from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES
+from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
 SLOW_SECONDS = 1.0
 EMPTY_RESULTS = b"<html><body><p>Nothing matched.</p></body></html>"
+CONSENT_WALL_SECONDS = SEARCH_LIMITS.render_wait_ms / 1000 + 1.0
+
+
+def consent_wall(destination: str) -> bytes:
+    return (
+        "<html><head><title>Personalization settings &amp; cookies</title></head>"
+        "<body><button>Reject all</button><button>Accept all</button><script>"
+        f"setTimeout(() => location.replace({destination!r}), "
+        f"{int(CONSENT_WALL_SECONDS * 1000)});"
+        "</script></body></html>"
+    ).encode()
 
 EXPECTED = {
     "duckduckgo": [
@@ -116,6 +127,12 @@ class SearchFetchPages:
             def do_GET(self) -> None:
                 parsed = urlparse(self.path)
                 status, body = pages.respond(parsed.path, parse_qs(parsed.query))
+                if status == 302:
+                    self.send_response(status)
+                    self.send_header("Location", body.decode())
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 self.send_response(status)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -136,9 +153,14 @@ class SearchFetchPages:
             name = path.removeprefix("/engine/")
             asked = " ".join(query.get("q", [])).lower()
             fixture = ENGINE_FIXTURES / f"{name}.html"
+            if name in asked and "walled" in asked and "passed" not in query:
+                destination = f"{path}?q={quote(name)}&passed=1"
+                return 302, f"/consent?continue={quote(destination)}".encode()
             if name in asked and fixture.is_file():
                 return 200, fixture.read_bytes()
             return 200, EMPTY_RESULTS
+        if path == "/consent":
+            return 200, consent_wall(query["continue"][0])
         if path == "/article":
             return 200, article_page("Fixture Article", 8)
         if path == "/long":
@@ -229,6 +251,22 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
             "   https://example.org/google/one?a=1&b=2\n"
             "   The first organic snippet.\n",
             plain.stdout[: plain.stdout.index("2. ")],
+        )
+
+    def test_results_behind_a_consent_wall_are_read_after_it_redirects(
+        self,
+    ) -> None:
+        session = self.session_name()
+
+        result = self.session_result(session, "search", "bing walled")
+
+        self.assertEqual("bing", result["engine"])
+        self.assertEqual(
+            EXPECTED["bing"],
+            [
+                (item["title"], item["url"], item["snippet"])
+                for item in result["results"]
+            ],
         )
 
     def test_the_limit_bounds_the_results(self) -> None:

@@ -642,6 +642,11 @@ STATUS_RULES: Final[tuple[Rule, ...]] = (
     _status("http_5xx_status", "origin", PageClass.ERROR, range(500, 600)),
 )
 
+CONSENT_WALL_RULES: Final[frozenset[str]] = frozenset(
+    rule.name
+    for rule in CONTENT_RULES
+    if rule.page_class is PageClass.CONSENT and rule.zone is Zone.URL
+)
 RULE_NAMES: Final[frozenset[str]] = frozenset(
     rule.name for rule in (*CONTENT_RULES, *STATUS_RULES)
 )

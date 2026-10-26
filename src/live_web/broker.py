@@ -3009,9 +3009,16 @@ class Broker:
     async def _clear_challenge(
         self, tab: DriverTab
     ) -> tuple[DriverTab, ChallengeNeedsHuman | None]:
-        resolution = await self._challenges.resolve(tab.tab_id)
+        settled = await self._challenges.settle(tab.tab_id)
+        resolution = settled.resolution
         if resolution is None:
-            return tab, None
+            if not settled.left_consent_wall:
+                return tab, None
+            return DriverTab(
+                tab.tab_id,
+                await self._driver.get_url(tab.tab_id),
+                await self._driver.get_title(tab.tab_id),
+            ), None
         self._page_loads.resolved(tab.tab_id, resolution)
         unresolved = None
         site = registrable_site(resolution.url)

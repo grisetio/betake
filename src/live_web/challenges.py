@@ -8,13 +8,15 @@ from .driver import SemanticDriver
 from .page_classifier import (
     CHALLENGE_KIND_SEVERITY,
     ChallengeKind,
+    CONSENT_WALL_RULES,
     ChallengeOutcome,
     Classification,
+    UNCLASSIFIED,
     PageClass,
     classify_within_budget,
 )
 from .protocol.errors import CHALLENGE_NEEDS_HUMAN, ProtocolError
-from .registry import CHALLENGE_WAIT_SECONDS
+from .registry import CHALLENGE_WAIT_SECONDS, CONSENT_WALL_WAIT_SECONDS
 from .site_pacing import format_reopen_time
 
 CHALLENGE_POLL_SECONDS: Final[float] = 0.25
@@ -37,6 +39,12 @@ class ChallengeResolution:
     @property
     def kind(self) -> ChallengeKind:
         return self.classification.challenge_kind or ChallengeKind.PUZZLE
+
+
+@dataclass(frozen=True, slots=True)
+class SettledPage:
+    resolution: ChallengeResolution | None
+    left_consent_wall: bool
 
 
 class ChallengeNeedsHuman(ProtocolError):
@@ -68,8 +76,16 @@ class ChallengeHandler:
         self._wait_seconds = wait_seconds
         self._poll_seconds = poll_seconds
 
-    async def resolve(self, tab_id: str) -> ChallengeResolution | None:
+    async def settle(self, tab_id: str) -> SettledPage:
         landing = await self._classify(tab_id)
+        walled = _is_consent_wall(landing)
+        if walled:
+            landing = await self._leave_consent_wall(tab_id)
+        return SettledPage(await self._resolve(tab_id, landing), walled)
+
+    async def _resolve(
+        self, tab_id: str, landing: Classification
+    ) -> ChallengeResolution | None:
         if landing.page_class is not PageClass.CHALLENGE:
             return None
         url = await self._driver.get_url(tab_id)
@@ -81,11 +97,7 @@ class ChallengeHandler:
 
         if landing.challenge_kind not in WAITABLE_KINDS:
             return resolution(ChallengeOutcome.UNRESOLVED)
-        budget = min(
-            self._wait_seconds,
-            max(0, engine_timeout_ms() - CHALLENGE_DEADLINE_RESERVE_MS) / 1000,
-        )
-        give_up_at = self._clock.time() + budget
+        give_up_at = self._clock.time() + self._budget(self._wait_seconds)
         clicked = False
         while True:
             current = await self._classify(tab_id)
@@ -111,6 +123,23 @@ class ChallengeHandler:
                 return resolution(ChallengeOutcome.UNRESOLVED)
             await self._clock.sleep_until(min(give_up_at, now + self._poll_seconds))
 
+    async def _leave_consent_wall(self, tab_id: str) -> Classification:
+        give_up_at = self._clock.time() + self._budget(CONSENT_WALL_WAIT_SECONDS)
+        while True:
+            now = self._clock.time()
+            if now >= give_up_at:
+                return UNCLASSIFIED
+            await self._clock.sleep_until(min(give_up_at, now + self._poll_seconds))
+            current = await self._classify(tab_id)
+            if not _is_consent_wall(current):
+                return current
+
+    def _budget(self, seconds: float) -> float:
+        return min(
+            seconds,
+            max(0, engine_timeout_ms() - CHALLENGE_DEADLINE_RESERVE_MS) / 1000,
+        )
+
     async def _classify(self, tab_id: str) -> Classification:
         return await classify_within_budget(
             lambda: self._driver.read_current_page_signals(tab_id),
@@ -122,6 +151,13 @@ class ChallengeHandler:
             return await self._driver.click_challenge_checkbox(tab_id)
         except Exception:  # noqa: BLE001
             return False
+
+
+def _is_consent_wall(classification: Classification) -> bool:
+    return (
+        classification.page_class is PageClass.CONSENT
+        and classification.rule in CONSENT_WALL_RULES
+    )
 
 
 def _severity(classification: Classification) -> int:

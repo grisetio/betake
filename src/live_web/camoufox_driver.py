@@ -119,7 +119,7 @@ class CamoufoxDriverConfig:
     browser_dir: Path
     identity_path: Path
     profile_authority_path: Path
-    addon_path: Path | None = None
+    addon_paths: tuple[Path, ...] = ()
     browser_build: str = PINNED_BROWSER_BUILD
     ignore_https_errors: bool = False
     disable_addons: bool = False
@@ -132,7 +132,7 @@ class CamoufoxLaunch:
     user_data_dir: Path
     identity: Mapping[str, object]
     firefox_version: int | None = None
-    addon_path: Path | None = None
+    addon_paths: tuple[Path, ...] = ()
     ignore_https_errors: bool = False
     disable_addons: bool = False
 
@@ -292,11 +292,15 @@ class AsyncCamoufoxTransport:
             )
         launch_options_fn = cast("Callable[..., dict[str, object]]", launch_options)
         addon_options: dict[str, object] = {}
-        if launch.disable_addons or launch.addon_path is not None:
+        if launch.disable_addons or launch.addon_paths:
             from camoufox import DefaultAddons
 
             addon_options = {
-                "addons": ([] if launch.disable_addons else [str(launch.addon_path)]),
+                "addons": (
+                    []
+                    if launch.disable_addons
+                    else [str(addon_path) for addon_path in launch.addon_paths]
+                ),
                 "exclude_addons": [DefaultAddons.UBO],
             }
         options = await asyncio.to_thread(
@@ -304,6 +308,7 @@ class AsyncCamoufoxTransport:
             executable_path=option_path,
             ff_version=launch.firefox_version,
             **addon_options,
+            allow_addon_new_tab=False,
             headless=BROWSER_MODE is BrowserMode.HEADLESS,
             main_world_eval=False,
             i_know_what_im_doing=True,
@@ -1901,7 +1906,7 @@ class CamoufoxDriver:
             user_data_dir=self._config.profile_dir,
             identity=identity,
             firefox_version=firefox_version,
-            addon_path=self._config.addon_path,
+            addon_paths=self._config.addon_paths,
             ignore_https_errors=self._config.ignore_https_errors,
             disable_addons=self._config.disable_addons,
         )

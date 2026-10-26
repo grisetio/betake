@@ -141,7 +141,7 @@ class CamoufoxAddonLifecycleTests(unittest.IsolatedAsyncioTestCase):
             user_data_dir=self.profile_dir,
             identity=self.identity,
             firefox_version=int(build.partition(".")[0]),
-            addon_path=self.addon_path,
+            addon_paths=(self.addon_path,),
         )
 
     async def navigate(self, page: CamoufoxPage, path: str) -> None:

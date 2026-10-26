@@ -391,7 +391,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             user_data_dir=Path("/runtime/profile"),
             identity=VALID_IDENTITY,
             firefox_version=156,
-            addon_path=Path("/nix/store/ubo"),
+            addon_paths=(Path("/nix/store/ubo"), Path("/nix/store/consent")),
         )
         with (
             mock.patch.dict(
@@ -423,7 +423,10 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("/runtime/profile", option_call["user_data_dir"])
         self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
         self.assertEqual(156, option_call["ff_version"])
-        self.assertEqual(["/nix/store/ubo"], option_call["addons"])
+        self.assertEqual(
+            ["/nix/store/ubo", "/nix/store/consent"], option_call["addons"]
+        )
+        self.assertIs(False, option_call["allow_addon_new_tab"])
         self.assertEqual([StubDefaultAddons.UBO], option_call["exclude_addons"])
         preferences = option_call["firefox_user_prefs"]
         assert isinstance(preferences, dict)
@@ -472,7 +475,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
             identity=VALID_IDENTITY,
-            addon_path=Path("/nix/store/ubo"),
+            addon_paths=(Path("/nix/store/ubo"), Path("/nix/store/consent")),
             disable_addons=True,
         )
         with (
@@ -587,26 +590,27 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_uses_packaged_browser_version_and_addon(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            addon_path = root / "ubo"
-            addon_path.mkdir()
+            addon_paths = (root / "ubo", root / "consent")
+            for addon_path in addon_paths:
+                addon_path.mkdir()
             transport = FakeTransport()
-            config = dataclasses.replace(self.config(root), addon_path=addon_path)
+            config = dataclasses.replace(self.config(root), addon_paths=addon_paths)
             driver = CamoufoxDriver(config, transport=transport)
 
             await driver.start()
 
             self.assertEqual(1, len(transport.launches))
             self.assertEqual(156, transport.launches[0].firefox_version)
-            self.assertEqual(addon_path, transport.launches[0].addon_path)
+            self.assertEqual(addon_paths, transport.launches[0].addon_paths)
 
     async def test_start_carries_addon_disable_setting_to_launch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            addon_path = root / "ubo"
+            addon_paths = (root / "ubo", root / "consent")
             transport = FakeTransport()
             config = dataclasses.replace(
                 self.config(root),
-                addon_path=addon_path,
+                addon_paths=addon_paths,
                 disable_addons=True,
             )
             driver = CamoufoxDriver(config, transport=transport)
@@ -614,7 +618,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await driver.start()
 
             self.assertEqual(1, len(transport.launches))
-            self.assertEqual(addon_path, transport.launches[0].addon_path)
+            self.assertEqual(addon_paths, transport.launches[0].addon_paths)
             self.assertIs(True, transport.launches[0].disable_addons)
 
     async def test_start_rejects_a_browser_build_outside_the_pin(self) -> None:

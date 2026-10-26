@@ -86,9 +86,7 @@ class ActionReportTests(unittest.TestCase):
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, engine)):
                 for arguments in commands:
-                    completed = run_cli(
-                        root, arguments
-                    )
+                    completed = run_cli(root, arguments)
                     results.append(
                         (completed.returncode, completed.stdout, completed.stderr)
                     )
@@ -236,9 +234,7 @@ class ActionReportTests(unittest.TestCase):
                 driver.page_snapshot = snapshot(
                     button("Save", new), button("Cancel", other)
                 )
-                clicked = run_cli(
-                    root, ("click", "@e1")
-                )
+                clicked = run_cli(root, ("click", "@e1"))
                 refs = observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
 
         self.assertEqual(0, clicked.returncode, clicked.stderr)
@@ -263,9 +259,7 @@ class ActionReportTests(unittest.TestCase):
                 driver.page_snapshot = snapshot(
                     button("Save", first), button("Save", second)
                 )
-                clicked = run_cli(
-                    root, ("click", "@e1", "--json")
-                )
+                clicked = run_cli(root, ("click", "@e1", "--json"))
                 refs = observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
 
         error = json.loads(clicked.stdout)["error"]
@@ -298,9 +292,7 @@ class ActionReportTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, observations)):
                 run_cli(root, ("snapshot", "-i"))
                 driver.page_snapshot = snapshot(button("Save", new))
-                clicked = run_cli(
-                    root, ("click", "@e1", "--json")
-                )
+                clicked = run_cli(root, ("click", "@e1", "--json"))
 
         self.assertEqual("stale_ref", json.loads(clicked.stdout)["error"]["code"])
         self.assertEqual([("click", "tab-1", old)], driver.action_calls)

@@ -94,9 +94,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             tabs = self.tab_ids(session)
             generation = running.broker._browser_generation
 
-            custom_error = self.session_error(
-                session, "select", f"@{custom}", "two"
-            )
+            custom_error = self.session_error(session, "select", f"@{custom}", "two")
             check_error = self.session_error(session, "check", f"@{plain}")
 
             self.assertEqual("invalid_target", custom_error["code"])

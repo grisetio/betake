@@ -29,6 +29,7 @@ def consent_wall(destination: str) -> bytes:
         "</script></body></html>"
     ).encode()
 
+
 EXPECTED = {
     "duckduckgo": [
         (

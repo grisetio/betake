@@ -228,9 +228,7 @@ class RestartWarningCliTests(_SupervisionTestCase):
                 self.request(root, ADMINISTRATOR, "admin.browser.stop")
                 self.request(root, ADMINISTRATOR, "admin.browser.start")
                 plain = run_cli(root, ["get", "url"], session=FIRST_SESSION)
-                plain_again = run_cli(
-                    root, ["get", "url"], session=FIRST_SESSION
-                )
+                plain_again = run_cli(root, ["get", "url"], session=FIRST_SESSION)
                 self.request(root, ADMINISTRATOR, "admin.browser.stop")
                 self.request(root, ADMINISTRATOR, "admin.browser.start")
                 structured = run_cli(

@@ -180,14 +180,10 @@ class SnapshotContractTests(unittest.TestCase):
             broker = self.broker(root, driver, observations=state)
             with RunningBroker(broker):
                 driver.page_snapshot = observed(first_target)
-                first = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                first = run_cli(root, ("snapshot", "--json"))
                 run_cli(root, ("tab", "new"))
                 driver.page_snapshot = observed(second_target)
-                second = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                second = run_cli(root, ("snapshot", "--json"))
                 driver.page_snapshot = observed(replacement_target)
                 replacement = run_cli(
                     root,
@@ -275,17 +271,13 @@ class SnapshotContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 driver.capture_failure = ObservationAdapterFailure.MALFORMED_CAPTURE
-                failed = run_cli(
-                    root, ("snapshot", "--json")
+                failed = run_cli(root, ("snapshot", "--json"))
+                preserved = run_cli(root, ("read", "@e1", "--json"))
+                active_refs = dict(
+                    observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
                 )
-                preserved = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
-                active_refs = dict(observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual(
@@ -313,13 +305,9 @@ class SnapshotContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 driver.capture_failure = ObservationAdapterFailure.TRANSPORT
-                failed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                failed = run_cli(root, ("snapshot", "--json"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual("browser_crashed", json.loads(failed.stdout)["error"]["code"])
@@ -348,9 +336,7 @@ class SnapshotContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 driver.capture_failure = ObservationAdapterFailure.TARGET_DETACHED
                 detached = run_cli(
                     root,
@@ -364,7 +350,9 @@ class SnapshotContractTests(unittest.TestCase):
                     root,
                     ("read", "@e1", "--json"),
                 )
-                active_refs = dict(observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
+                active_refs = dict(
+                    observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
+                )
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
@@ -412,18 +400,12 @@ class SnapshotContractTests(unittest.TestCase):
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
                 driver.page_snapshot = observed(object())
-                first = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                first = run_cli(root, ("snapshot", "--json"))
                 driver.page_snapshot = observed(object())
-                second = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                second = run_cli(root, ("snapshot", "--json"))
             with RunningBroker(self.broker(root, driver)):
                 driver.page_snapshot = observed(object())
-                restarted = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                restarted = run_cli(root, ("snapshot", "--json"))
 
         self.assertIn("[ref=e1]", json.loads(first.stdout)["result"]["content"])
         self.assertIn("[ref=e2]", json.loads(second.stdout)["result"]["content"])
@@ -489,9 +471,7 @@ class SnapshotContractTests(unittest.TestCase):
                         (DriverAccessibilityNode("text", long_name),)
                     ),
                 )
-                bounded = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                bounded = run_cli(root, ("snapshot", "--json"))
                 full = run_cli(
                     root,
                     ("snapshot", "--full", "--json"),
@@ -528,9 +508,7 @@ class SnapshotContractTests(unittest.TestCase):
                         )
                     ),
                 )
-                active = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                active = run_cli(root, ("snapshot", "--json"))
 
                 driver.page_snapshot = DriverPageSnapshot(
                     "https://example.test/",
@@ -607,7 +585,9 @@ class SnapshotContractTests(unittest.TestCase):
                 )
                 with mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 5_000):
                     failed = request(root, "debug-frame-too-large", debug=True)
-                active_ref_count = len(observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
+                active_ref_count = len(
+                    observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
+                )
 
         self.assertEqual("succeeded", first["status"])
         self.assertEqual("failed", failed["status"])

@@ -102,9 +102,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 requests = (
                     (
                         "page.wait_ref",
@@ -177,9 +175,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                 ("wait", "--network-idle"),
             ):
                 with self.subTest(arguments=arguments):
-                    completed = run_cli(
-                        root, arguments
-                    )
+                    completed = run_cli(root, arguments)
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
                     self.assertTrue(completed.stderr.startswith("live-web: error: "))
@@ -229,12 +225,8 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
-                tabs_before = run_cli(
-                    root, ("tab", "list", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
+                tabs_before = run_cli(root, ("tab", "list", "--json"))
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 completed = run_cli(
                     root,
@@ -247,9 +239,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                         "--json",
                     ),
                 )
-                tabs_after = run_cli(
-                    root, ("tab", "list", "--json")
-                )
+                tabs_after = run_cli(root, ("tab", "list", "--json"))
                 active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
         self.assertEqual(0, observed.returncode)
@@ -326,12 +316,8 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
-                completed = run_cli(
-                    root, ("get", "text", "@e1")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
+                completed = run_cli(root, ("get", "text", "@e1"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual(0, completed.returncode)
@@ -361,12 +347,8 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
-                value = run_cli(
-                    root, ("get", "value", "@e1")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
+                value = run_cli(root, ("get", "value", "@e1"))
                 attribute = run_cli(
                     root,
                     ("get", "attribute", "@e1", "aria-label", "--json"),
@@ -412,9 +394,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 terminal = self.wire_request(
                     root,
@@ -462,9 +442,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 terminal = self.wire_request(
                     root,
                     "page.get_text",
@@ -515,9 +493,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 results = [
                     run_cli(
@@ -567,13 +543,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations=observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
-                visible = run_cli(
-                    root, ("wait", "@e1", "--json")
-                )
+                visible = run_cli(root, ("wait", "@e1", "--json"))
                 driver.element_visibility[target] = False
                 hidden = run_cli(
                     root,

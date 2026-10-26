@@ -105,9 +105,7 @@ class ProcessEnvironmentTests(unittest.TestCase):
         environment = self.environment(broker=False)
 
         self.assertEqual("/tmp/lwb-x/broker.sock", environment["LIVE_WEB_SOCKET_PATH"])
-        self.assertEqual(
-            [], [name for name in environment if "CREDENTIAL" in name]
-        )
+        self.assertEqual([], [name for name in environment if "CREDENTIAL" in name])
 
     def test_broker_receives_the_installation_credential(self) -> None:
         environment = self.environment(broker=True)

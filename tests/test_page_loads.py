@@ -445,9 +445,7 @@ class BrokerPageLoadTests(unittest.TestCase):
             directory = root / "journal"
             write_version_four_journal(directory, Clock(datetime.now(UTC)))
             with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
-                terminal = self.request(
-                    root, None, "page.open", {"url": SECRET_URL}
-                )
+                terminal = self.request(root, None, "page.open", {"url": SECRET_URL})
                 self.assertEqual("succeeded", terminal["status"])
             journal = SQLiteJournal.open(directory)
             records = journal.query(
@@ -537,9 +535,7 @@ class BrokerPageLoadTests(unittest.TestCase):
                     ("logs.export", {}),
                 ):
                     outputs.append(
-                        json.dumps(
-                            self.request(root, None, operation, arguments)
-                        )
+                        json.dumps(self.request(root, None, operation, arguments))
                     )
                 for operation in ("admin.logs.list", "admin.logs.export"):
                     outputs.append(

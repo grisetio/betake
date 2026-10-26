@@ -65,9 +65,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("<loopback>", row["site"])
             self.assertEqual(1, row["loads"])
 
-            unresolved = self.session_error(
-                session, "open", self.pages.challenge_url
-            )
+            unresolved = self.session_error(session, "open", self.pages.challenge_url)
             self.assertEqual("challenge_needs_human", unresolved["code"])
             self.assertEqual({"ok": 1, "challenge": 1}, self.classes(admin_path))
             self.assertEqual({"cloudflare": 1}, self.report_row(admin_path)["vendors"])
@@ -117,9 +115,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            unresolved = self.session_error(
-                session, "open", self.pages.challenge_url
-            )
+            unresolved = self.session_error(session, "open", self.pages.challenge_url)
             self.assertEqual("challenge_needs_human", unresolved["code"])
             refused = self.session_error(session, "open", self.pages.index_url)
             self.assertEqual("site_cooling_down", refused["code"])

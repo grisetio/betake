@@ -26,9 +26,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            tab = self.session_result(
-                session, "tab", "new", self.pages.delayed_url
-            )
+            tab = self.session_result(session, "tab", "new", self.pages.delayed_url)
             self.assertEqual(
                 "tab", str(tab["tab_id"])[:3], "the first tab must be created"
             )
@@ -39,9 +37,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual({"content": "after"}, delayed_read)
 
             self.session_result(session, "tab", "new", self.pages.detach_url)
-            detach_snapshot = self.session_result(
-                session, "snapshot", "-i", "--json"
-            )
+            detach_snapshot = self.session_result(session, "snapshot", "-i", "--json")
             remove_ref = snapshot_ref(
                 str(detach_snapshot["content"]), 'button "Remove me"'
             )
@@ -53,15 +49,11 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                     session, "wait", f"@{hide_ref}", "--state", "hidden"
                 ),
             )
-            detached = self.session_error(
-                session, "read", f"@{remove_ref}", "--json"
-            )
+            detached = self.session_error(session, "read", f"@{remove_ref}", "--json")
             self.assertEqual("stale_ref", detached["code"])
             self.assertNotIn("playwright", str(detached).lower())
 
-            self.session_result(
-                session, "tab", "new", self.pages.frame_order_url
-            )
+            self.session_result(session, "tab", "new", self.pages.frame_order_url)
             self.session_result(session, "wait", "--text", "Child link")
             ordered = self.session_result(
                 session, "find", "role", "link", "--limit", "2", "--json"
@@ -72,14 +64,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertTrue(ordered["has_more"])
 
-            tab = self.session_result(
-                session, "tab", "new", self.pages.rich_url
-            )
+            tab = self.session_result(session, "tab", "new", self.pages.rich_url)
             rich_tab = str(tab["tab_id"])
             rich_header = f'[tab={rich_tab} url="{self.pages.rich_url}"]'
-            self.session_result(
-                session, "wait", "--text", "frames ready", "--json"
-            )
+            self.session_result(session, "wait", "--text", "frames ready", "--json")
             text_matches = self.session_result(
                 session, "find", "text", "frames ready", "--json"
             )["matches"]
@@ -102,23 +90,17 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             snapshot = self.session_result(session, "snapshot", "--json")
             snapshot_ref(str(snapshot["content"]), 'button "Save"')
             self.session_result(session, "read", "--json")
-            find = self.session_result(
-                session, "find", "role", "button", "--json"
-            )
+            find = self.session_result(session, "find", "role", "button", "--json")
             self.assertEqual(2, len(find["matches"]))
             resnapshot = self.session_result(session, "snapshot", "--json")
             save_ref = snapshot_ref(str(resnapshot["content"]), 'button "Save"')
-            scoped = self.session_result(
-                session, "snapshot", f"@{save_ref}", "--json"
-            )
+            scoped = self.session_result(session, "snapshot", f"@{save_ref}", "--json")
             self.assertTrue(
                 scoped["content"].startswith(f'{rich_header}\n- button "Save" [ref='),
                 scoped["content"],
             )
 
-            interactive = self.session_result(
-                session, "snapshot", "-i", "--json"
-            )
+            interactive = self.session_result(session, "snapshot", "-i", "--json")
             password_ref = snapshot_ref(
                 str(interactive["content"]), 'textbox "Password"'
             )
@@ -134,9 +116,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertNotIn("seeded-secret", json.dumps(observed))
 
             self.session_result(session, "open", self.pages.next_url)
-            error = self.session_error(
-                session, "snapshot", f"@{save_ref}", "--json"
-            )
+            error = self.session_error(session, "snapshot", f"@{save_ref}", "--json")
             self.assertEqual("stale_ref", error["code"])
 
             url_tab = self.session_result(
@@ -229,16 +209,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             self.pages.clear_mutation_events()
 
             first_snapshot = self.session_result(session, "snapshot", "--json")
-            first_find = self.session_result(
-                session, "find", "role", "link", "--json"
-            )
+            first_find = self.session_result(session, "find", "role", "link", "--json")
             first_read = self.session_result(session, "read", "--json")
-            second_snapshot = self.session_result(
-                session, "snapshot", "--json"
-            )
-            second_find = self.session_result(
-                session, "find", "role", "link", "--json"
-            )
+            second_snapshot = self.session_result(session, "snapshot", "--json")
+            second_find = self.session_result(session, "find", "role", "link", "--json")
             second_read = self.session_result(session, "read", "--json")
 
             def without_refs(content: object) -> str:

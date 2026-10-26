@@ -184,9 +184,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 RunningBroker(self.broker(root, driver)),
                 ThreadPoolExecutor(max_workers=1) as executor,
             ):
-                self.run_cli(
-                    root, "tab", "list", "--json", session=self.second_session
-                )
+                self.run_cli(root, "tab", "list", "--json", session=self.second_session)
                 opened_future = executor.submit(
                     self.run_cli,
                     root,
@@ -225,9 +223,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                         opened = opened_future.result(5)
 
         self.assertEqual(0, opened.returncode)
-        self.assertEqual(
-            "not_found", json.loads(healthy.stdout)["error"]["code"]
-        )
+        self.assertEqual("not_found", json.loads(healthy.stdout)["error"]["code"])
         self.assertEqual(
             {
                 "type": "result",

@@ -33,9 +33,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             session = self.session_name()
 
-            tab = self.session_result(
-                session, "tab", "new", self.pages.index_url
-            )
+            tab = self.session_result(session, "tab", "new", self.pages.index_url)
             tab_id = tab["tab_id"]
             self.assertTrue(str(tab_id).startswith("tab-"))
             self.session_result(session, "wait", "--text", "child frame")
@@ -73,9 +71,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.session_result(session, "tab", "close", str(tab_id))
             self.session_result(session, "open", self.pages.profile_state_url)
-            self.session_result(
-                session, "wait", "--text", "profile state seeded"
-            )
+            self.session_result(session, "wait", "--text", "profile state seeded")
 
             status = json.loads(self.admin_cli(admin_path, "status").stdout)
             self.assertEqual("running", status["result"]["browser_state"])
@@ -91,9 +87,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 "restart must reuse the persisted identity",
             )
             self.session_result(session, "open", self.pages.profile_state_url)
-            self.session_result(
-                session, "wait", "--text", "profile state restored"
-            )
+            self.session_result(session, "wait", "--text", "profile state restored")
 
             self.stop_browser(admin_path)
 
@@ -106,15 +100,11 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            tab = self.session_result(
-                session, "tab", "new", self.pages.rich_url
-            )
+            tab = self.session_result(session, "tab", "new", self.pages.rich_url)
             rich_tab = str(tab["tab_id"])
             rich_header = f'[tab={rich_tab} url="{self.pages.rich_url}"]'
 
-            self.session_result(
-                session, "wait", "--text", "frames ready", "--json"
-            )
+            self.session_result(session, "wait", "--text", "frames ready", "--json")
 
             snapshot = self.session_result(session, "snapshot", "--json")
             self.assertEqual(
@@ -164,9 +154,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("truncated", snapshot)
 
-            interactive = self.session_result(
-                session, "snapshot", "-i", "--json"
-            )
+            interactive = self.session_result(session, "snapshot", "-i", "--json")
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
                     [
@@ -192,9 +180,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 interactive["content"],
             )
 
-            self.assertEqual(
-                {}, self.session_result(session, "wait", "@e16", "--json")
-            )
+            self.assertEqual({}, self.session_result(session, "wait", "@e16", "--json"))
             error = self.session_error(
                 session,
                 "wait",
@@ -218,18 +204,16 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 "not_found",
-                self.session_error(
-                    session, "get", "attribute", "@e14", "data-missing"
-                )["code"],
+                self.session_error(session, "get", "attribute", "@e14", "data-missing")[
+                    "code"
+                ],
             )
             self.assertEqual(
                 {"content": "Save"},
                 self.session_result(session, "get", "text", "@e16", "--json"),
             )
 
-            sensitive = self.session_error(
-                session, "get", "value", "@e15", "--json"
-            )
+            sensitive = self.session_error(session, "get", "value", "@e15", "--json")
             self.assertEqual("sensitive_input", sensitive["code"])
 
             scoped = self.session_result(session, "snapshot", "@e16", "--json")
@@ -238,9 +222,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 scoped["content"],
             )
 
-            links = self.session_result(
-                session, "find", "role", "link", "--json"
-            )
+            links = self.session_result(session, "find", "role", "link", "--json")
             self.assertEqual(
                 [
                     {"ref": "@e22", "role": "link", "name": "Docs"},
@@ -260,16 +242,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 [{"ref": "@e25", "role": "button", "name": "Save"}],
                 buttons["matches"],
             )
-            labeled = self.session_result(
-                session, "find", "label", "Email", "--json"
-            )
+            labeled = self.session_result(session, "find", "label", "Email", "--json")
             self.assertEqual(
                 [{"ref": "@e26", "role": "textbox", "name": "Email"}],
                 labeled["matches"],
             )
-            items = self.session_result(
-                session, "find", "text", "first item", "--json"
-            )
+            items = self.session_result(session, "find", "text", "first item", "--json")
             self.assertEqual(
                 [{"ref": "@e27", "role": "listitem", "name": None}],
                 items["matches"],
@@ -281,9 +259,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual(
                 {},
-                self.session_result(
-                    session, "wait", "--url", "*rich.html", "--json"
-                ),
+                self.session_result(session, "wait", "--url", "*rich.html", "--json"),
             )
             self.assertEqual(
                 "wait_timeout",
@@ -298,9 +274,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 {},
-                self.session_result(
-                    session, "wait", "--text", "Fixture Controls"
-                ),
+                self.session_result(session, "wait", "--text", "Fixture Controls"),
             )
             self.assertEqual(
                 "wait_timeout",
@@ -330,16 +304,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_error(session, "read", "@e27", "--json")["code"],
             )
 
-            tab = self.session_result(
-                session, "tab", "new", self.pages.markers_url
-            )
+            tab = self.session_result(session, "tab", "new", self.pages.markers_url)
             markers_tab = str(tab["tab_id"])
             markers_header = f'[tab={markers_tab} url="{self.pages.markers_url}"]'
             before = self.session_result(session, "read", "--json")
             self.assertEqual({"content": "Marker Check\nstable"}, before)
-            markers_snapshot = self.session_result(
-                session, "snapshot", "--json"
-            )
+            markers_snapshot = self.session_result(session, "snapshot", "--json")
             self.assertEqual(
                 "\n".join(  # noqa: FLY002 - line list mirrors snapshot structure
                     [
@@ -360,9 +330,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 f'{markers_header}\n- heading "Marker Check" [ref=e36] [level=1]',
                 markers_interactive["content"],
             )
-            found = self.session_result(
-                session, "find", "text", "stable", "--json"
-            )
+            found = self.session_result(session, "find", "text", "stable", "--json")
             self.assertEqual(
                 [{"ref": "@e37", "role": "listitem", "name": None}],
                 found["matches"],
@@ -378,9 +346,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "find", "text", "absent-text", "--json"
             )
             self.assertEqual([], absent["matches"])
-            self.assertEqual(
-                before, self.session_result(session, "read", "--json")
-            )
+            self.assertEqual(before, self.session_result(session, "read", "--json"))
 
             self.assertNotIn(
                 "seeded-secret",

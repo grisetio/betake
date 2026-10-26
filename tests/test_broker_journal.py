@@ -122,7 +122,6 @@ class _UncertainClickDriver(FakeDriver):
 
 
 class BrokerJournalContractTests(unittest.TestCase):
-
     def broker(
         self,
         root: Path,
@@ -315,7 +314,9 @@ class BrokerJournalContractTests(unittest.TestCase):
             stored = b"".join(path.read_bytes() for path in journal_directory.iterdir())
             journal = SQLiteJournal.open(journal_directory)
             projections = (
-                journal.query(QueryScope.workspace(DEFAULT_WORKSPACE_ID), JournalQuery()),
+                journal.query(
+                    QueryScope.workspace(DEFAULT_WORKSPACE_ID), JournalQuery()
+                ),
                 journal.query(QueryScope.workspace("workspace-2"), JournalQuery()),
             )
             journal.close()
@@ -333,7 +334,10 @@ class BrokerJournalContractTests(unittest.TestCase):
             all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in records)
         )
         self.assertTrue(
-            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in next_page_records)
+            all(
+                record["session_id"] == DEFAULT_WORKSPACE_ID
+                for record in next_page_records
+            )
         )
         self.assertTrue(
             all(record["operation"] == "page.get_title" for record in records)
@@ -353,7 +357,10 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertTrue(exported_records)
         self.assertTrue(
-            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in exported_records)
+            all(
+                record["session_id"] == DEFAULT_WORKSPACE_ID
+                for record in exported_records
+            )
         )
         visible = (
             repr(records)
@@ -1232,15 +1239,11 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                record["session_id"] == DEFAULT_WORKSPACE_ID
-                for record in first_history
+                record["session_id"] == DEFAULT_WORKSPACE_ID for record in first_history
             )
         )
         self.assertTrue(
-            all(
-                record["session_id"] == other_session_id
-                for record in second_history
-            )
+            all(record["session_id"] == other_session_id for record in second_history)
         )
         for history in (first_history, second_history):
             history_types = {record["event_type"] for record in history}
@@ -1290,16 +1293,9 @@ class BrokerJournalContractTests(unittest.TestCase):
             and record.get("outcome") == "failed"
         )
         self.assertFalse(
-            any(
-                record.get("trace_id") == recovery_trace
-                for record in first_history
-            )
+            any(record.get("trace_id") == recovery_trace for record in first_history)
         )
-        visible = (
-            repr(admin_history)
-            + repr(first_history)
-            + repr(second_history)
-        )
+        visible = repr(admin_history) + repr(first_history) + repr(second_history)
         for prohibited in (
             other_session,
             login_url,
@@ -1531,7 +1527,10 @@ class BrokerJournalContractTests(unittest.TestCase):
             [record["sequence"] for record in exported_records],
         )
         self.assertTrue(
-            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in exported_records)
+            all(
+                record["session_id"] == DEFAULT_WORKSPACE_ID
+                for record in exported_records
+            )
         )
         for secret in (
             "workspace-one-history-secret",

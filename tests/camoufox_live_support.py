@@ -918,9 +918,7 @@ class CamoufoxLiveHarness:
         )
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
 
-    def session_result(
-        self, session: str, *arguments: str
-    ) -> dict[str, object]:
+    def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
             arguments = (*arguments, "--json")
         completed = self.cli(session, *arguments)
@@ -929,9 +927,7 @@ class CamoufoxLiveHarness:
         self.assertEqual("succeeded", payload["status"], payload)
         return payload["result"]
 
-    def session_error(
-        self, session: str, *arguments: str
-    ) -> dict[str, object]:
+    def session_error(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
             arguments = (*arguments, "--json")
         completed = self.cli(session, *arguments)

@@ -361,9 +361,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 tabs = self.tab_ids(root)
                 read = self.request(root, FIRST_SESSION, "page.get_title")
                 driver.click_error = DeadlineExpired()
-                click = self.request(
-                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
-                )
+                click = self.request(root, FIRST_SESSION, "page.click", {"ref": "@e1"})
                 driver.click_error = None
                 self.assert_browser_untouched(root, running, driver, generation, tabs)
 
@@ -387,9 +385,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 tabs = self.tab_ids(root)
                 failed = self.request(root, FIRST_SESSION, "page.get_title")
                 self.assert_browser_untouched(root, running, driver, generation, tabs)
-                click = self.request(
-                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
-                )
+                click = self.request(root, FIRST_SESSION, "page.click", {"ref": "@e1"})
 
         self.assertEqual("browser_crashed", self.error_code(failed))
         self.assertNotIn("private engine failure", repr(failed))
@@ -410,9 +406,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 generation = running.broker._browser_generation
                 failed = self.request(root, FIRST_SESSION, "page.get_title")
                 status = self.status(root)
-                click = self.request(
-                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
-                )
+                click = self.request(root, FIRST_SESSION, "page.click", {"ref": "@e1"})
                 after = running.broker._browser_generation
 
         self.assertEqual("browser_crashed", self.error_code(failed))

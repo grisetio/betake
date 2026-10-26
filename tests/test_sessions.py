@@ -272,7 +272,8 @@ class SessionContractTests(unittest.TestCase):
                     root, ("request", "status", request_id, "--json"), session=SECOND
                 )
                 missing = run_cli(
-                    root, ("request", "status", "no-such-request", "--json"),
+                    root,
+                    ("request", "status", "no-such-request", "--json"),
                     session=SECOND,
                 )
 

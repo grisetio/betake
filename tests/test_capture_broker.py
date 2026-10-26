@@ -181,9 +181,9 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertEqual([], list((root / "capture").iterdir()))
                 self.assertEqual(
                     "failed",
-                    self.request(
-                        socket, NO_CREDENTIAL, "page.read", {"ref": "@e999"}
-                    )["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.read", {"ref": "@e999"})[
+                        "status"
+                    ],
                 )
                 self.assertTrue(
                     self.request(socket, admin, "admin.diagnostics.capture.status")[
@@ -508,7 +508,10 @@ class CaptureBrokerTests(unittest.TestCase):
                         status = None
                         for _attempt in range(100):
                             status = self.request(socket, admin, "admin.status")
-                            if status["result"]["browser_state"] == "stopped_by_operator":  # type: ignore[index]
+                            if (
+                                status["result"]["browser_state"]
+                                == "stopped_by_operator"
+                            ):  # type: ignore[index]
                                 break
                             threading.Event().wait(0.01)
                         self.assertIsNotNone(status)

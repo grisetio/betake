@@ -21,13 +21,9 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
     def open_page(self, admin_path: Path) -> tuple[Path, dict[str, str]]:
         self.start_browser(admin_path)
         session = self.session_name()
-        self.session_result(
-            session, "tab", "new", self.pages.action_changes_url
-        )
+        self.session_result(session, "tab", "new", self.pages.action_changes_url)
         self.session_result(session, "wait", "--text", "changes ready")
-        content = cast(
-            "str", self.session_result(session, "snapshot", "-i")["content"]
-        )
+        content = cast("str", self.session_result(session, "snapshot", "-i")["content"])
         refs = {
             label: f"@{snapshot_ref(content, needle)}"
             for label, needle in {

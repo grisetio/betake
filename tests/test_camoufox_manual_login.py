@@ -84,9 +84,7 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
 
             claimed = self.admin_cli(admin_path, "tab", "claim", tab_id, session_id)
             self.assertEqual(0, claimed.returncode, claimed.stdout + claimed.stderr)
-            visible = self.session_result(
-                session, "get", "url", "--tab", tab_id
-            )
+            visible = self.session_result(session, "get", "url", "--tab", tab_id)
             self.assertTrue(str(visible["url"]).startswith("https://127.0.0.1:"))
 
             released_tab = self.admin_cli(admin_path, "tab", "release", tab_id)
@@ -95,9 +93,7 @@ class CamoufoxManualLoginTests(CamoufoxLiveHarness, unittest.TestCase):
                 released_tab.returncode,
                 released_tab.stdout + released_tab.stderr,
             )
-            hidden_again = self.session_error(
-                session, "get", "url", "--tab", tab_id
-            )
+            hidden_again = self.session_error(session, "get", "url", "--tab", tab_id)
             self.assertEqual("not_found", hidden_again["code"])
 
             self.stop_browser(admin_path)

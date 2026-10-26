@@ -63,9 +63,7 @@ class ElementActionContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 active_before = observations.active_refs("workspace-1", "tab-1")
                 cases = (
                     (("click", "@e1"), ("click", "tab-1", target)),
@@ -155,9 +153,7 @@ class ElementActionContractTests(unittest.TestCase):
             root = Path(directory)
             for arguments in invalid_commands:
                 with self.subTest(arguments=arguments):
-                    completed = run_cli(
-                        root, arguments
-                    )
+                    completed = run_cli(root, arguments)
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
                     self.assertTrue(completed.stderr.startswith("live-web: error: "))
@@ -224,9 +220,7 @@ class ElementActionContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 first = run_cli(
                     root,
                     ("click", "@e1", "--json"),
@@ -330,9 +324,7 @@ class ElementActionContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, observations)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 failed = run_cli(
                     root,
                     ("click", "@e1", "--json"),

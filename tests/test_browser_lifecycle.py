@@ -242,7 +242,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             cast("Mapping[str, object]", running_status["result"])["browser_state"],
         )
 
-    def test_workspace_browser_request_after_an_operator_stop_returns_not_running(self) -> None:
+    def test_workspace_browser_request_after_an_operator_stop_returns_not_running(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver("https://example.test/")
@@ -318,7 +320,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([None], driver.start_calls)
         self.assertEqual(2, driver.next_tab)
 
-    def test_observation_crash_recovers_with_remembered_tabs_and_stale_refs(self) -> None:
+    def test_observation_crash_recovers_with_remembered_tabs_and_stale_refs(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CrashingObservationDriver()
@@ -503,7 +507,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([], stop_calls_at_close)
         self.assertEqual([None, None], driver.start_calls)
 
-    def test_stop_clears_browser_state_and_restart_reopens_the_remembered_tab(self) -> None:
+    def test_stop_clears_browser_state_and_restart_reopens_the_remembered_tab(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
@@ -1629,7 +1635,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("about:blank", replacement["result"]["url"])
         self.assertEqual(2, driver.create_tab_calls)
 
-    def test_non_browser_operations_remain_available_after_an_operator_stop(self) -> None:
+    def test_non_browser_operations_remain_available_after_an_operator_stop(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()

@@ -939,7 +939,10 @@ class Broker:
     async def _start_browser_on_demand(self) -> None:
         task = self._on_demand_start
         if task is None or task.done():
-            if self._browser_state is not BrowserState.STOPPED or self._operator_stopped:
+            if (
+                self._browser_state is not BrowserState.STOPPED
+                or self._operator_stopped
+            ):
                 return
             task = asyncio.create_task(
                 self._run_on_demand_start(), name="browser-on-demand-start"

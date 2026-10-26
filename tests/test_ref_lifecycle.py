@@ -106,9 +106,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 completed = run_cli(
                     root,
                     ("read", "@e1", "--json"),
@@ -252,13 +250,9 @@ class RefLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                observed = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                observed = run_cli(root, ("snapshot", "--json"))
                 driver.emit_document_changed("tab-1")
-                stale = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                stale = run_cli(root, ("read", "@e1", "--json"))
 
         self.assertEqual(0, observed.returncode)
         self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
@@ -339,16 +333,10 @@ class RefLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
                 run_cli(root, ("snapshot",))
-                detached = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                detached = run_cli(root, ("read", "@e1", "--json"))
                 driver.detached = False
-                expired = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
-                connected = run_cli(
-                    root, ("read", "@e2", "--json")
-                )
+                expired = run_cli(root, ("read", "@e1", "--json"))
+                connected = run_cli(root, ("read", "@e2", "--json"))
 
         self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
         self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
@@ -434,9 +422,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                     root,
                     ("tab", "close", "tab-1"),
                 )
-                reused = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                reused = run_cli(root, ("read", "@e1", "--json"))
 
         self.assertEqual(0, closed.returncode)
         self.assertEqual("stale_ref", json.loads(reused.stdout)["error"]["code"])
@@ -462,9 +448,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 claimed = self.run_admin_cli(
                     root, "tab", "claim", "tab-1", DEFAULT_WORKSPACE_ID
                 )
-                stale = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                stale = run_cli(root, ("read", "@e1", "--json"))
 
         self.assertEqual(0, released.returncode)
         self.assertEqual(0, claimed.returncode)
@@ -491,9 +475,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 run_cli(root, ("snapshot",))
                 driver.next_tab = 1
                 closed = self.run_admin_cli(root, "tab", "close", "tab-1")
-                stale = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                stale = run_cli(root, ("read", "@e1", "--json"))
 
         self.assertEqual(0, closed.returncode)
         self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
@@ -651,16 +633,10 @@ class RefLifecycleContractTests(unittest.TestCase):
                         )
                     ),
                 )
-                failed = run_cli(
-                    root, ("snapshot", "--json")
-                )
-                invalidated = run_cli(
-                    root, ("read", "@e1", "--json")
-                )
+                failed = run_cli(root, ("snapshot", "--json"))
+                invalidated = run_cli(root, ("read", "@e1", "--json"))
                 driver.page_snapshot = observed("After failure")
-                after_failure = run_cli(
-                    root, ("snapshot", "--json")
-                )
+                after_failure = run_cli(root, ("snapshot", "--json"))
 
         self.assertEqual(0, failed.returncode)
         self.assertIn("[ref=e2]", json.loads(failed.stdout)["result"]["content"])

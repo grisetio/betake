@@ -273,12 +273,16 @@ class SemanticFindContractTests(unittest.TestCase):
                     root,
                     ("find", "text", "Match", "--json"),
                 )
-                default_active = set(observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
+                default_active = set(
+                    observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
+                )
                 full = run_cli(
                     root,
                     ("find", "text", "Match", "--full", "--json"),
                 )
-                full_active = set(observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
+                full_active = set(
+                    observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1")
+                )
 
         result = json.loads(completed.stdout)["result"]
         self.assertEqual(0, completed.returncode)

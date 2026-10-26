@@ -48,9 +48,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            opener = self.session_result(
-                session, "tab", "new", self.pages.popup_url
-            )
+            opener = self.session_result(session, "tab", "new", self.pages.popup_url)
             opener_tab = str(opener["tab_id"])
             self.session_result(session, "wait", "--text", "popup ready")
             opener_snapshot = self.session_result(session, "snapshot", "-i")
@@ -79,9 +77,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(opener_tab, current["tab_id"])
 
-            frame_tab = self.session_result(
-                session, "tab", "new", self.pages.rich_url
-            )
+            frame_tab = self.session_result(session, "tab", "new", self.pages.rich_url)
             self.session_result(session, "wait", "--text", "frames ready")
             frame_snapshot = self.session_result(
                 session,
@@ -129,9 +125,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertFalse(full_snapshot.get("truncated", False))
             self.assertIn('button "Bounded button 139', full_snapshot["content"])
 
-            bounded_find = self.session_result(
-                session, "find", "role", "button"
-            )
+            bounded_find = self.session_result(session, "find", "role", "button")
             self.assertEqual(100, len(bounded_find["matches"]))
             self.assertTrue(bounded_find["has_more"])
             limited_find = self.session_result(
@@ -139,20 +133,14 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(2, len(limited_find["matches"]))
             self.assertTrue(limited_find["has_more"])
-            full_find = self.session_result(
-                session, "find", "role", "button", "--full"
-            )
+            full_find = self.session_result(session, "find", "role", "button", "--full")
             self.assertEqual(140, len(full_find["matches"]))
 
-            self.session_result(
-                session, "tab", "new", self.pages.hard_bounds_url
-            )
+            self.session_result(session, "tab", "new", self.pages.hard_bounds_url)
             oversized = self.session_error(session, "read", "--full")
             self.assertEqual("output_too_large", oversized["code"])
 
-            self.session_result(
-                session, "tab", "new", self.pages.hard_link_bounds_url
-            )
+            self.session_result(session, "tab", "new", self.pages.hard_link_bounds_url)
             oversized_links = self.session_error(
                 session, "find", "role", "link", "--with-url", "--full"
             )
@@ -168,19 +156,15 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            original = self.session_result(
-                session, "tab", "new", self.pages.rich_url
-            )
+            original = self.session_result(session, "tab", "new", self.pages.rich_url)
             original_tab = str(original["tab_id"])
             self.session_result(session, "wait", "--text", "frames ready")
-            email_matches = self.session_result(
-                session, "find", "label", "Email"
-            )["matches"]
+            email_matches = self.session_result(session, "find", "label", "Email")[
+                "matches"
+            ]
             self.assertEqual(1, len(email_matches))
             email_ref = str(email_matches[0]["ref"])
-            self.session_result(
-                session, "fill", email_ref, "dogfood@example.test"
-            )
+            self.session_result(session, "fill", email_ref, "dogfood@example.test")
 
             interactive = self.session_result(session, "snapshot", "-i")
             child_ref = snapshot_ref(
@@ -194,14 +178,10 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(1, len(clicked_matches))
             self.assertEqual(
                 {"content": "child clicked"},
-                self.session_result(
-                    session, "read", str(clicked_matches[0]["ref"])
-                ),
+                self.session_result(session, "read", str(clicked_matches[0]["ref"])),
             )
 
-            second = self.session_result(
-                session, "tab", "new", self.pages.next_url
-            )
+            second = self.session_result(session, "tab", "new", self.pages.next_url)
             second_tab = str(second["tab_id"])
             self.session_result(session, "tab", "select", original_tab)
 
@@ -420,7 +400,9 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 re.sub(
                     r" \[@e\d+\]",
                     "",
-                    str(self.session_result(session, "read", "--tab", tab_id)["content"]),
+                    str(
+                        self.session_result(session, "read", "--tab", tab_id)["content"]
+                    ),
                 ),
             )
 

@@ -74,9 +74,7 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            error = self.session_error(
-                session, "open", self.pages.challenge_url
-            )
+            error = self.session_error(session, "open", self.pages.challenge_url)
             self.assertEqual("challenge_needs_human", error["code"])
             self.assertEqual(
                 "cloudflare automatic did not clear, needs a human; "
@@ -145,9 +143,7 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            error = self.session_error(
-                session, "open", self.pages.challenge_puzzle_url
-            )
+            error = self.session_error(session, "open", self.pages.challenge_puzzle_url)
             self.assertEqual("challenge_needs_human", error["code"])
             self.assertEqual(
                 "hcaptcha puzzle did not clear, needs a human; "

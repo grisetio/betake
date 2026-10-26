@@ -65,16 +65,12 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "hovered")
             self.assertEqual(
                 {"changed": False},
-                self.session_result(
-                    session, "check", role_ref("checkbox", "Toggle")
-                ),
+                self.session_result(session, "check", role_ref("checkbox", "Toggle")),
             )
             self.session_result(session, "wait", "--text", "checked")
             self.assertEqual(
                 {"changed": False},
-                self.session_result(
-                    session, "uncheck", role_ref("checkbox", "Toggle")
-                ),
+                self.session_result(session, "uncheck", role_ref("checkbox", "Toggle")),
             )
             self.session_result(session, "wait", "--text", "unchecked")
 
@@ -160,9 +156,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                             "80",
                         ),
                     )
-                    self.session_result(
-                        session, "wait", "--text", f"pane-{direction}"
-                    )
+                    self.session_result(session, "wait", "--text", f"pane-{direction}")
 
             self.assertEqual(
                 {"changed": False},
@@ -172,13 +166,9 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
                         {"changed": False},
-                        self.session_result(
-                            session, "scroll", direction, "120"
-                        ),
+                        self.session_result(session, "scroll", direction, "120"),
                     )
-                    self.session_result(
-                        session, "wait", "--text", f"page-{direction}"
-                    )
+                    self.session_result(session, "wait", "--text", f"page-{direction}")
 
             self.assertEqual(
                 {"changed": False},
@@ -192,13 +182,9 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
                 with self.subTest(scroll="page-shadow", direction=direction):
                     self.assertEqual(
                         {"changed": False},
-                        self.session_result(
-                            session, "scroll", direction, "120"
-                        ),
+                        self.session_result(session, "scroll", direction, "120"),
                     )
-                    self.session_result(
-                        session, "wait", "--text", f"page-{direction}"
-                    )
+                    self.session_result(session, "wait", "--text", f"page-{direction}")
 
             self.session_result(
                 session,
@@ -209,9 +195,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(
                 session, "wait", "--text", "shadow route exhaustion ready"
             )
-            exhausted = self.session_error(
-                session, "scroll", "down", "120", "--json"
-            )
+            exhausted = self.session_error(session, "scroll", "down", "120", "--json")
             self.assertEqual("browser_crashed", exhausted["code"])
             self.assertEqual(
                 "action failed before visible input started", exhausted["detail"]
@@ -236,16 +220,12 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.session_result(session, "tab", "new", self.pages.detach_url)
-            detached_snapshot = self.session_result(
-                session, "snapshot", "-i", "--json"
-            )
+            detached_snapshot = self.session_result(session, "snapshot", "-i", "--json")
             remove_ref = snapshot_ref(
                 str(detached_snapshot["content"]), 'button "Remove me"'
             )
             self.session_result(session, "wait", "--text", "changed")
-            stale = self.session_error(
-                session, "click", f"@{remove_ref}", "--json"
-            )
+            stale = self.session_error(session, "click", f"@{remove_ref}", "--json")
             self.assertEqual("stale_ref", stale["code"])
             self.assertNotIn("playwright", str(stale).lower())
 
@@ -263,10 +243,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
         }
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
-            paths = {
-                name: self.session_name(name)
-                for name in texts
-            }
+            paths = {name: self.session_name(name) for name in texts}
             refs: dict[str, str] = {}
             for name, path in paths.items():
                 self.session_result(path, "tab", "new", self.pages.actions_url)
@@ -278,9 +255,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
 
             def timed_type(name: str) -> tuple[float, float]:
                 started = time.monotonic()
-                self.session_result(
-                    paths[name], "type", f"@{refs[name]}", texts[name]
-                )
+                self.session_result(paths[name], "type", f"@{refs[name]}", texts[name])
                 return started, time.monotonic()
 
             with ThreadPoolExecutor(max_workers=2) as executor:

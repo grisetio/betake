@@ -14,6 +14,12 @@ Camoufox remains the short-term engine while live-web validates the broker, owne
 
 The [October 3 engine assessment](research/engine-matrix-2026-10.md#engine-assessment) supports this choice. On the targets that separated engines, Camoufox tied the best Chromium configurations. No engine passed DataDome reliably from the tested egress. Chromium leaves more room when live-web needs engine changes, but the measurements do not justify switching today.
 
+## Rendering mode
+
+The browser runs headless. A headed browser opens windows that take focus and compete with the user's screen, which makes it unusable as a background service. Hidden headed windows also stall pointer input. Human takeover, which needs a visible browser, is deferred and will need its own design.
+
+The [headless detectability study](research/headless-detection-2026-10.md) found no headless label exposed to pages. Headless still changes the display the browser reports, so the identity must present one consistent device. Challenge rates are measured per site in real use rather than assumed.
+
 ## Browser failure and recovery
 
 Recovery discards every workspace's tabs and refs, so it needs proof that the browser is gone. A failed request is attributed to the page, the target, the deadline, or the transport, and each has its own stable error. Only a failed liveness probe turns a suspect failure into a browser restart. Otherwise the typed error returns and the browser, tabs, and refs stay as they were.

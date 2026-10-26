@@ -6,14 +6,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_command_request,
+    open_initial_tab,
     receive_message,
     run_cli,
     seed_credential_file,
@@ -21,18 +23,9 @@ from tests.broker_test_support import (
 
 
 class ManualLoginContractTests(unittest.TestCase):
-    workspace_credential = "manual-login-workspace-credential"
-
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="worker",
-                    workspace_id="workspace-1",
-                    credential=self.workspace_credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -51,6 +44,7 @@ class ManualLoginContractTests(unittest.TestCase):
                 root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 login = run_cli(
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
@@ -73,7 +67,7 @@ class ManualLoginContractTests(unittest.TestCase):
                         "url": "about:blank",
                         "title": "",
                         "ownership": "owned",
-                        "workspace_id": "workspace-1",
+                        "session_id": DEFAULT_WORKSPACE_ID,
                         "current": True,
                     },
                     {
@@ -86,7 +80,6 @@ class ManualLoginContractTests(unittest.TestCase):
             },
             json.loads(listed.stdout)["result"],
         )
-        self.assertNotIn(self.workspace_credential, listed.stdout)
 
     def test_login_starts_takeover_and_release_reports_no_login_outcome(self) -> None:
         driver = FakeDriver()
@@ -96,6 +89,7 @@ class ManualLoginContractTests(unittest.TestCase):
                 root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 login = run_cli(
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
@@ -104,7 +98,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 self.assertEqual(0, login.returncode, login.stdout + login.stderr)
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.workspace_credential,
                     request_id="parked-during-login",
                     operation="page.get_url",
                     arguments={"tab_id": "tab-1"},
@@ -133,6 +126,7 @@ class ManualLoginContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 create_tab_gate = driver.block_create_tab()
                 with open_command_request(
                     root / "broker.sock",
@@ -150,7 +144,6 @@ class ManualLoginContractTests(unittest.TestCase):
 
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.workspace_credential,
                     request_id="parked-after-timed-out-login",
                     operation="page.get_url",
                     arguments={"tab_id": "tab-1"},
@@ -196,6 +189,7 @@ class ManualLoginContractTests(unittest.TestCase):
                 root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 login = run_cli(
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
@@ -215,7 +209,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 )
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.workspace_credential,
                     request_id="parked-after-failed-login",
                     operation="page.get_url",
                     arguments={"tab_id": "tab-2"},
@@ -248,6 +241,7 @@ class ManualLoginContractTests(unittest.TestCase):
                 root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 login = run_cli(
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
@@ -256,7 +250,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 self.assertEqual(1, login.returncode)
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.workspace_credential,
                     request_id="parked-after-failed-recovery",
                     operation="page.get_url",
                     arguments={},
@@ -306,10 +299,8 @@ class ManualLoginContractTests(unittest.TestCase):
             admin_path = seed_credential_file(
                 root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
-            workspace_path = seed_credential_file(
-                root / "workspace.credential", self.workspace_credential
-            )
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 login = run_cli(
                     root,
                     ("admin", "login", "https://login.example.test/", "--json"),
@@ -324,7 +315,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 hidden_before_claim = run_cli(
                     root,
                     ("get", "url", "--tab", "tab-2", "--json"),
-                    credential_path=workspace_path,
                 )
                 claimed = run_cli(
                     root,
@@ -333,7 +323,7 @@ class ManualLoginContractTests(unittest.TestCase):
                         "tab",
                         "claim",
                         "tab-2",
-                        "workspace-1",
+                        DEFAULT_WORKSPACE_ID,
                         "--json",
                     ),
                     credential_path=admin_path,
@@ -341,7 +331,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 visible_after_claim = run_cli(
                     root,
                     ("get", "url", "--tab", "tab-2"),
-                    credential_path=workspace_path,
                 )
                 released_tab = run_cli(
                     root,
@@ -351,7 +340,6 @@ class ManualLoginContractTests(unittest.TestCase):
                 hidden_after_release = run_cli(
                     root,
                     ("get", "url", "--tab", "tab-2", "--json"),
-                    credential_path=workspace_path,
                 )
 
         self.assertEqual(0, released_takeover.returncode)
@@ -361,7 +349,7 @@ class ManualLoginContractTests(unittest.TestCase):
         )
         self.assertEqual(0, claimed.returncode, claimed.stdout + claimed.stderr)
         self.assertEqual(
-            {"tab_id": "tab-2", "workspace_id": "workspace-1"},
+            {"tab_id": "tab-2", "session_id": DEFAULT_WORKSPACE_ID},
             json.loads(claimed.stdout)["result"],
         )
         self.assertEqual(0, visible_after_claim.returncode)

@@ -6,7 +6,7 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -28,7 +28,6 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -57,13 +56,6 @@ class WaitAndInspectContractTests(unittest.TestCase):
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             observations=observations,
             administrator_credentials=(
@@ -84,7 +76,6 @@ class WaitAndInspectContractTests(unittest.TestCase):
     ) -> dict[str, object]:
         with open_command_request(
             root / "broker.sock",
-            self.credential,
             request_id=request_id,
             operation=operation,
             arguments=arguments,
@@ -110,12 +101,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 requests = (
                     (
@@ -183,9 +171,6 @@ class WaitAndInspectContractTests(unittest.TestCase):
     def test_sleep_javascript_and_network_idle_waits_remain_unavailable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             for arguments in (
                 ("wait", "--sleep", "1s"),
                 ("wait", "--js", "window.ready"),
@@ -193,7 +178,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
             ):
                 with self.subTest(arguments=arguments):
                     completed = run_cli(
-                        root, arguments, credential_path=credential_path
+                        root, arguments
                     )
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
@@ -205,9 +190,6 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
@@ -219,7 +201,6 @@ class WaitAndInspectContractTests(unittest.TestCase):
                         "250ms",
                         "--json",
                     ),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, completed.returncode)
@@ -247,15 +228,12 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 tabs_before = run_cli(
-                    root, ("tab", "list", "--json"), credential_path=credential_path
+                    root, ("tab", "list", "--json")
                 )
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 completed = run_cli(
@@ -268,10 +246,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
                         "1ms",
                         "--json",
                     ),
-                    credential_path=credential_path,
                 )
                 tabs_after = run_cli(
-                    root, ("tab", "list", "--json"), credential_path=credential_path
+                    root, ("tab", "list", "--json")
                 )
                 active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 
@@ -295,14 +272,10 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("wait", "--text", "Ready [*]", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, completed.returncode)
@@ -316,15 +289,11 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                plain = run_cli(root, ("get", "title"), credential_path=credential_path)
+                plain = run_cli(root, ("get", "title"))
                 structured = run_cli(
                     root,
                     ("get", "title", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, plain.returncode)
@@ -356,15 +325,12 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 completed = run_cli(
-                    root, ("get", "text", "@e1"), credential_path=credential_path
+                    root, ("get", "text", "@e1")
                 )
 
         self.assertEqual(0, observed.returncode)
@@ -394,20 +360,16 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 value = run_cli(
-                    root, ("get", "value", "@e1"), credential_path=credential_path
+                    root, ("get", "value", "@e1")
                 )
                 attribute = run_cli(
                     root,
                     ("get", "attribute", "@e1", "aria-label", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, observed.returncode)
@@ -449,12 +411,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 terminal = self.wire_request(
@@ -502,12 +461,9 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 terminal = self.wire_request(
                     root,
@@ -558,19 +514,15 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 results = [
                     run_cli(
                         root,
                         (*arguments, "--json"),
-                        credential_path=credential_path,
                     )
                     for arguments in (
                         ("get", "text", "@e1"),
@@ -614,22 +566,18 @@ class WaitAndInspectContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations=observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 active_before = dict(observations.active_refs("workspace-1", "tab-1"))
                 visible = run_cli(
-                    root, ("wait", "@e1", "--json"), credential_path=credential_path
+                    root, ("wait", "@e1", "--json")
                 )
                 driver.element_visibility[target] = False
                 hidden = run_cli(
                     root,
                     ("wait", "@e1", "--state", "hidden", "--json"),
-                    credential_path=credential_path,
                 )
                 active_after = dict(observations.active_refs("workspace-1", "tab-1"))
 

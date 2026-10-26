@@ -18,7 +18,7 @@ class Audience(Enum):
 
 
 class Authority(Enum):
-    WORKSPACE = "workspace"
+    SESSION = "session"
     ADMINISTRATOR = "administrator"
 
 
@@ -34,7 +34,7 @@ class InputLane(Enum):
 
 class CoordinationTurn(Enum):
     NONE = "none"
-    WORKSPACE = "workspace"
+    SESSION = "session"
     TAB = "tab"
 
 
@@ -72,8 +72,6 @@ class PlainResult(Enum):
     STATUS = "status"
     CAPTURE_STATUS = "capture_status"
     TAB_LIST = "tab_list"
-    WORKSPACE_CREDENTIAL = "workspace_credential"
-    WORKSPACE_LIST = "workspace_list"
     DETECTION_REPORT = "detection_report"
 
 
@@ -274,7 +272,7 @@ class Command:
             raise ValueError("output bounds require exactly one declared result field")
         coordination_argument = {
             CoordinationTurn.NONE: None,
-            CoordinationTurn.WORKSPACE: "workspace_id",
+            CoordinationTurn.SESSION: "session_id",
             CoordinationTurn.TAB: "tab_id",
         }[self.coordination_turn]
         if coordination_argument is not None and not any(
@@ -290,9 +288,9 @@ class Command:
         ):
             raise ValueError("only administrator commands use coordination turns")
         if self.targets_existing_tab and not (
-            self.authority is Authority.WORKSPACE and self.kind is CommandKind.ACTION
+            self.authority is Authority.SESSION and self.kind is CommandKind.ACTION
         ):
-            raise ValueError("only workspace actions target existing tabs")
+            raise ValueError("only session actions target existing tabs")
 
     @property
     def accepted_common_options(self) -> frozenset[CommonOption]:
@@ -410,7 +408,7 @@ CHOICE = lambda name, metavar, choices: Argument(
     name, ArgumentType.CHOICE, metavar, choices=choices
 )
 
-ALL_WORKSPACE_OPTIONS = frozenset(
+ALL_SESSION_OPTIONS = frozenset(
     {
         CommonOption.TAB,
         CommonOption.TIMEOUT,
@@ -450,10 +448,10 @@ LOG_ARGUMENTS = (
 )
 ADMIN_LOG_ARGUMENTS = (
     OPTION(
-        "workspace_id",
-        "--workspace",
+        "session_id",
+        "--session",
         ArgumentType.IDENTIFIER,
-        "WORKSPACE_ID",
+        "SESSION_ID",
         required=False,
     ),
     *LOG_ARGUMENTS,
@@ -467,14 +465,14 @@ ADMIN_LOG_EXPORT_OPTIONS = LOG_EXPORT_OPTIONS
 BROWSER_GATES = frozenset({Gate.BROWSER_RUNNING})
 
 
-def _workspace(
+def _session(
     path: tuple[str, ...],
     operation: str,
     summary: str,
     kind: CommandKind,
     *,
     arguments: tuple[Argument, ...] = (),
-    declared_common_options: frozenset[CommonOption] = ALL_WORKSPACE_OPTIONS,
+    declared_common_options: frozenset[CommonOption] = ALL_SESSION_OPTIONS,
     input_lane: InputLane = InputLane.NOT_REQUIRED,
     output_bound: OutputBound = OutputBound.NONE,
     output_bound_field: str | None = None,
@@ -491,7 +489,7 @@ def _workspace(
         operation=operation,
         summary=summary,
         audience=Audience.MODEL,
-        authority=Authority.WORKSPACE,
+        authority=Authority.SESSION,
         kind=kind,
         input_lane=input_lane,
         coordination_turn=CoordinationTurn.NONE,
@@ -564,7 +562,7 @@ ACT = CommandKind.ACTION
 INPUT = InputLane.REQUIRED
 
 REGISTRY: Final[tuple[Command, ...]] = (
-    _workspace(
+    _session(
         ("open",),
         "page.open",
         "Open an HTTP or HTTPS URL.",
@@ -573,28 +571,28 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.NAVIGATION,
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("back",),
         "page.back",
         "Go back in the current tab.",
         ACT,
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("forward",),
         "page.forward",
         "Go forward in the current tab.",
         ACT,
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("reload",),
         "page.reload",
         "Reload the current tab.",
         ACT,
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("read",),
         "page.read",
         "Read rendered text from the page or an observed element.",
@@ -605,7 +603,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
     ),
-    _workspace(
+    _session(
         ("snapshot",),
         "page.snapshot",
         "Take an accessibility snapshot of the page or an observed element.",
@@ -617,7 +615,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result_field="content",
         recovery_tags=frozenset({"fresh_snapshot", "interactive_snapshot"}),
     ),
-    _workspace(
+    _session(
         ("find", "role"),
         "page.find_role",
         "Find elements by accessibility role.",
@@ -633,7 +631,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"semantic_lookup"}),
         mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
-    _workspace(
+    _session(
         ("find", "label"),
         "page.find_label",
         "Find elements by label.",
@@ -645,7 +643,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"semantic_lookup"}),
         mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
-    _workspace(
+    _session(
         ("find", "text"),
         "page.find_text",
         "Find elements by literal text.",
@@ -657,7 +655,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"semantic_lookup"}),
         mutually_exclusive_arguments=_FIND_MUTUALLY_EXCLUSIVE,
     ),
-    _workspace(
+    _session(
         ("click",),
         "page.click",
         "Click an observed element.",
@@ -666,7 +664,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("hover",),
         "page.hover",
         "Hover over an observed element.",
@@ -675,7 +673,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("check",),
         "page.check",
         "Check an observed control.",
@@ -684,7 +682,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("uncheck",),
         "page.uncheck",
         "Uncheck an observed control.",
@@ -693,7 +691,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("fill",),
         "page.fill",
         "Replace an observed control's value.",
@@ -702,7 +700,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("type",),
         "page.type",
         "Append text to an observed control.",
@@ -711,7 +709,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("press",),
         "page.press",
         "Press a key on an observed element.",
@@ -720,7 +718,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("select",),
         "page.select",
         "Select a value in an observed control.",
@@ -729,7 +727,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("scroll",),
         "page.scroll",
         "Scroll the page or an observed element.",
@@ -742,7 +740,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         input_lane=INPUT,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("wait",),
         "page.wait_ref",
         "Wait for an observed element.",
@@ -761,7 +759,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ),
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("wait",),
         "page.wait_url",
         "Wait for a URL glob.",
@@ -771,7 +769,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ),
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("wait",),
         "page.wait_text",
         "Wait for literal text.",
@@ -779,7 +777,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(OPTION("text", "--text", ArgumentType.TEXT, "TEXT", required=True),),
         timeout_default_ms=30_000,
     ),
-    _workspace(
+    _session(
         ("get", "url"),
         "page.get_url",
         "Get the current URL.",
@@ -787,14 +785,14 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result_field="url",
         recovery_tags=frozenset({"confirm_url"}),
     ),
-    _workspace(
+    _session(
         ("get", "title"),
         "page.get_title",
         "Get the current title.",
         OBS,
         plain_result_field="title",
     ),
-    _workspace(
+    _session(
         ("get", "text"),
         "page.get_text",
         "Get rendered text from an observed element.",
@@ -805,7 +803,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.CONTENT,
         plain_result_field="content",
     ),
-    _workspace(
+    _session(
         ("get", "value"),
         "page.get_value",
         "Get the current value of an observed element.",
@@ -813,7 +811,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(REF(),),
         plain_result_field="value",
     ),
-    _workspace(
+    _session(
         ("get", "attribute"),
         "page.get_attribute",
         "Get a named attribute from an observed element.",
@@ -821,7 +819,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(REF(), TEXT("name", "NAME")),
         plain_result_field="value",
     ),
-    _workspace(
+    _session(
         ("tab", "list"),
         "tab.list",
         "List up to eight owned tabs and show the current tab.",
@@ -831,10 +829,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
         output_bound_field="tabs",
         plain_result=PlainResult.TAB_LIST,
     ),
-    _workspace(
+    _session(
         ("tab", "new"),
         "tab.new",
-        "Create and select an owned tab; each workspace can own eight.",
+        "Create and select an owned tab; each session can own eight.",
         ACT,
         arguments=(URL(False),),
         declared_common_options=NO_TAB_OPTIONS,
@@ -842,17 +840,17 @@ REGISTRY: Final[tuple[Command, ...]] = (
         timeout_default_ms=10_000,
         targets_existing_tab=False,
     ),
-    _workspace(
+    _session(
         ("tab", "select"),
         "tab.select",
-        "Select the workspace's current tab.",
+        "Select the session's current tab.",
         ACT,
         arguments=(ID("tab_id", "TAB_ID"),),
         declared_common_options=NO_TAB_OPTIONS,
         plain_result_field="tab_id",
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("tab", "close"),
         "tab.close",
         "Close an owned tab; closing the last creates a blank current tab.",
@@ -861,7 +859,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=NO_TAB_OPTIONS,
         timeout_default_ms=10_000,
     ),
-    _workspace(
+    _session(
         ("logs",),
         "logs.list",
         "List sanitized operational records newest first.",
@@ -871,7 +869,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.LOG_LIST,
         gates=frozenset(),
     ),
-    _workspace(
+    _session(
         ("logs", "export"),
         "logs.export",
         "Export sanitized operational records as JSON Lines.",
@@ -882,7 +880,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result_field="content",
         gates=frozenset(),
     ),
-    _workspace(
+    _session(
         ("request", "status"),
         "request.status",
         "Get one request's terminal state.",
@@ -1030,51 +1028,6 @@ REGISTRY: Final[tuple[Command, ...]] = (
         gates=BROWSER_GATES,
     ),
     _admin(
-        ("admin", "workspace", "create"),
-        "admin.workspace.create",
-        "Create a workspace credential.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        plain_result=PlainResult.WORKSPACE_CREDENTIAL,
-    ),
-    _admin(
-        ("admin", "workspace", "list"),
-        "admin.workspace.list",
-        "List workspaces.",
-        OBS,
-        coordination_turn=CoordinationTurn.NONE,
-        output_bound=OutputBound.LIST,
-        output_bound_field="workspaces",
-        plain_result=PlainResult.WORKSPACE_LIST,
-    ),
-    _admin(
-        ("admin", "workspace", "rotate"),
-        "admin.workspace.rotate",
-        "Rotate a workspace credential.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        arguments=(ID("workspace_id", "WORKSPACE_ID"),),
-        plain_result=PlainResult.WORKSPACE_CREDENTIAL,
-    ),
-    _admin(
-        ("admin", "workspace", "close"),
-        "admin.workspace.close",
-        "Close a workspace.",
-        ACT,
-        coordination_turn=CoordinationTurn.WORKSPACE,
-        arguments=(
-            ID("workspace_id", "WORKSPACE_ID"),
-            OPTION(
-                "tabs",
-                "--tabs",
-                ArgumentType.CHOICE,
-                "close|release",
-                required=True,
-                choices=("close", "release"),
-            ),
-        ),
-    ),
-    _admin(
         ("admin", "tab", "list"),
         "admin.tab.list",
         "List all tabs.",
@@ -1087,10 +1040,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _admin(
         ("admin", "tab", "claim"),
         "admin.tab.claim",
-        "Assign an unowned tab to a workspace.",
+        "Assign an unowned tab to a session.",
         ACT,
-        coordination_turn=CoordinationTurn.WORKSPACE,
-        arguments=(ID("tab_id", "TAB_ID"), ID("workspace_id", "WORKSPACE_ID")),
+        coordination_turn=CoordinationTurn.SESSION,
+        arguments=(ID("tab_id", "TAB_ID"), ID("session_id", "SESSION_ID")),
         gates=BROWSER_GATES,
     ),
     _admin(

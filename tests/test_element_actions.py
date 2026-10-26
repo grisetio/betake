@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -22,7 +22,6 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -34,13 +33,6 @@ class ElementActionContractTests(unittest.TestCase):
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             observations=observations,
             administrator_credentials=(
@@ -70,12 +62,9 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 active_before = observations.active_refs("workspace-1", "tab-1")
                 cases = (
@@ -120,7 +109,6 @@ class ElementActionContractTests(unittest.TestCase):
                             completed = run_cli(
                                 root,
                                 (*arguments, *(("--json",) if structured else ())),
-                                credential_path=credential_path,
                             )
                             self.assertEqual(0, completed.returncode)
                             self.assertEqual("", completed.stderr)
@@ -161,13 +149,10 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             for arguments in invalid_commands:
                 with self.subTest(arguments=arguments):
                     completed = run_cli(
-                        root, arguments, credential_path=credential_path
+                        root, arguments
                     )
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
@@ -191,16 +176,12 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
                 for arguments in commands:
                     with self.subTest(arguments=arguments):
                         completed = run_cli(
                             root,
                             (*arguments, "--json"),
-                            credential_path=credential_path,
                         )
                         self.assertEqual(1, completed.returncode)
                         self.assertEqual("", completed.stderr)
@@ -238,22 +219,17 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 first = run_cli(
                     root,
                     ("click", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
                 second = run_cli(
                     root,
                     ("click", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, observed.returncode)
@@ -286,14 +262,10 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
                 failed = run_cli(
                     root,
                     ("scroll", "down", "125", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(1, failed.returncode)
@@ -353,17 +325,13 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 failed = run_cli(
                     root,
                     ("click", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, observed.returncode)

@@ -5,7 +5,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.capture_store import CaptureStore
 from live_web.driver import (
@@ -22,6 +22,7 @@ from live_web.journal import (
 )
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    NO_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -98,7 +99,6 @@ class _BlockingFailingTitleDriver(_BlockingTitleDriver):
 
 
 class CaptureBrokerTests(unittest.TestCase):
-    credential = "e5" * 32
     request_number = 0
 
     def request(self, socket: Path, credential: str, operation: str, arguments=None):
@@ -124,13 +124,6 @@ class CaptureBrokerTests(unittest.TestCase):
     def broker(self, root, driver, wall_clock, *, clock=None):
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="tester",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -166,7 +159,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
                 start = self.request(
@@ -183,13 +176,13 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertIn("authenticated page data", str(start["result"]))
                 self.assertEqual(
                     "succeeded",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
                 self.assertEqual(
                     "failed",
                     self.request(
-                        socket, self.credential, "page.read", {"ref": "@e999"}
+                        socket, NO_CREDENTIAL, "page.read", {"ref": "@e999"}
                     )["status"],
                 )
                 self.assertTrue(
@@ -200,11 +193,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 files = list((root / "capture").iterdir())
                 self.assertEqual(1, len(files))
@@ -292,7 +285,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
                 self.assertFalse(status["result"]["active"])  # type: ignore[index]
@@ -322,7 +315,6 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 with open_command_request(
                     socket,
-                    self.credential,
                     request_id="capture-during-takeover",
                     operation="page.get_title",
                     arguments={},
@@ -383,7 +375,6 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 failed_request = open_command_request(
                     socket_path,
-                    self.credential,
                     request_id="capture-snapshot-deadline",
                     operation="page.get_title",
                     arguments={"timeout_ms": 1000},
@@ -442,7 +433,6 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 failed_request = open_command_request(
                     socket_path,
-                    self.credential,
                     request_id="capture-execution-timeout",
                     operation="page.get_title",
                     arguments={"timeout_ms": 1000},
@@ -497,7 +487,6 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 failed_request = open_command_request(
                     socket,
-                    self.credential,
                     request_id="capture-snapshot-active",
                     operation="page.get_title",
                     arguments={},
@@ -569,7 +558,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual(
                     "succeeded", self.request(socket, admin, "admin.status")["status"]
@@ -644,7 +633,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket_path, self.credential, "page.get_title")[
+                    self.request(socket_path, NO_CREDENTIAL, "page.get_title")[
                         "status"
                     ],
                 )
@@ -785,7 +774,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket_path, self.credential, "page.get_title")[
+                    self.request(socket_path, NO_CREDENTIAL, "page.get_title")[
                         "status"
                     ],
                 )
@@ -888,7 +877,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
@@ -915,7 +904,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket, self.credential, "page.get_title")["status"],
+                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 self.assertEqual(1, len(list((root / "capture").iterdir())))
                 purged = self.request(socket, admin, "admin.diagnostics.capture.purge")

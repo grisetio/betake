@@ -9,10 +9,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, TypeGuard
 from uuid import UUID
 
-from .authority import _is_workspace_identifier
 from .diagnostics import DiagnosticStage, SanitizedCause
 from .driver import BrowserMode, LaunchConfiguration
 from .page_classifier import (
@@ -23,7 +22,7 @@ from .page_classifier import (
     PageClass,
 )
 from .protocol.errors import STABLE_ERROR_CODES
-from .registry import REGISTRY, command_for_operation
+from .registry import command_for_operation
 from .site_pacing import SiteBreaker
 
 SCHEMA_VERSION: Final[int] = 7
@@ -42,6 +41,18 @@ MAX_QUERY_RECORDS: Final[int] = 1_000
 MAX_EVENT_BYTES: Final[int] = 4_096
 MAX_SQLITE_INTEGER: Final[int] = (1 << 63) - 1
 UNRECOGNIZED_OPERATION: Final[str] = "<unrecognized>"
+RETIRED_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {
+        "admin.workspace.create",
+        "admin.workspace.list",
+        "admin.workspace.rotate",
+        "admin.workspace.close",
+    }
+)
+
+
+def _is_workspace_identifier(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(value)
 
 
 class JournalError(RuntimeError):
@@ -357,6 +368,7 @@ class RequestEvent:
             raise JournalValidationError("request phase must be a declared value")
         if not isinstance(self.operation, str) or (
             self.operation != UNRECOGNIZED_OPERATION
+            and self.operation not in RETIRED_OPERATIONS
             and command_for_operation(self.operation) is None
         ):
             raise JournalValidationError(
@@ -583,18 +595,11 @@ class CredentialEvent:
 
     @property
     def operation(self) -> str:
-        action_path = {
-            CredentialAction.CREATED: "create",
-            CredentialAction.ROTATED: "rotate",
-            CredentialAction.CLOSED: "close",
+        return {
+            CredentialAction.CREATED: "admin.workspace.create",
+            CredentialAction.ROTATED: "admin.workspace.rotate",
+            CredentialAction.CLOSED: "admin.workspace.close",
         }[self.action]
-        path = ("admin", "workspace", action_path)
-        command = next((item for item in REGISTRY if item.path == path), None)
-        if command is None:
-            raise JournalValidationError(
-                "credential action has no registered workspace command"
-            )
-        return command.operation
 
 
 @dataclass(frozen=True, slots=True)
@@ -1226,6 +1231,11 @@ class CommittedEvent:
     event: JournalEvent
 
 
+_PROJECTED_SCOPE_KINDS: Final[Mapping[ScopeKind, str]] = {
+    ScopeKind.WORKSPACE: "session"
+}
+
+
 def project_record(record: CommittedEvent) -> dict[str, object]:
 
     event = record.event
@@ -1237,12 +1247,14 @@ def project_record(record: CommittedEvent) -> dict[str, object]:
         ),
         "event_type": event.event_type,
         "broker_instance_id": str(context.broker_instance_id),
-        "scope_kind": context.scope.kind.value,
+        "scope_kind": _PROJECTED_SCOPE_KINDS.get(
+            context.scope.kind, context.scope.kind.value
+        ),
     }
     if context.trace_id is not None:
         document["trace_id"] = str(context.trace_id)
     if context.scope.workspace_id is not None:
-        document["workspace_id"] = context.scope.workspace_id
+        document["session_id"] = context.scope.workspace_id
     if context.browser_generation is not None:
         document["browser_generation"] = context.browser_generation
     document.update(

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.challenges import ChallengeResolution
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
@@ -386,19 +386,11 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
 
 
 class BrokerPageLoadTests(unittest.TestCase):
-    credential = "e5" * 32
     request_ids = itertools.count()
 
     def broker(self, root: Path, driver: FakeDriver, directory: Path) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -414,7 +406,7 @@ class BrokerPageLoadTests(unittest.TestCase):
     def request(
         self,
         root: Path,
-        credential: str,
+        credential: str | None,
         operation: str,
         arguments: dict[str, object] | None = None,
     ) -> dict[str, object]:
@@ -454,7 +446,7 @@ class BrokerPageLoadTests(unittest.TestCase):
             write_version_four_journal(directory, Clock(datetime.now(UTC)))
             with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
                 terminal = self.request(
-                    root, self.credential, "page.open", {"url": SECRET_URL}
+                    root, None, "page.open", {"url": SECRET_URL}
                 )
                 self.assertEqual("succeeded", terminal["status"])
             journal = SQLiteJournal.open(directory)
@@ -500,7 +492,7 @@ class BrokerPageLoadTests(unittest.TestCase):
                     SECRET_URL,
                     "https://quiet.example.org/?ok=1",
                 ):
-                    self.request(root, self.credential, "page.open", {"url": url})
+                    self.request(root, None, "page.open", {"url": url})
                 plain = run_cli(
                     root, ["admin", "detection", "report"], credential_path=admin
                 )
@@ -546,7 +538,7 @@ class BrokerPageLoadTests(unittest.TestCase):
                 ):
                     outputs.append(
                         json.dumps(
-                            self.request(root, self.credential, operation, arguments)
+                            self.request(root, None, operation, arguments)
                         )
                     )
                 for operation in ("admin.logs.list", "admin.logs.export"):

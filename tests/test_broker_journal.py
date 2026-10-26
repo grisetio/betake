@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.cli import parse_command
 from live_web.driver import (
@@ -37,14 +37,18 @@ from live_web.journal import (
 )
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
+    NO_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     _DriverGate,
     open_command_request,
+    open_initial_tab,
     receive_message,
     run_cli,
     seed_credential_file,
+    workspace_id_for,
 )
 
 
@@ -118,7 +122,6 @@ class _UncertainClickDriver(FakeDriver):
 
 
 class BrokerJournalContractTests(unittest.TestCase):
-    credential = "e5" * 32
 
     def broker(
         self,
@@ -128,13 +131,6 @@ class BrokerJournalContractTests(unittest.TestCase):
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -149,16 +145,18 @@ class BrokerJournalContractTests(unittest.TestCase):
     def request(
         self,
         socket_path: Path,
-        credential: str,
+        who: str | None,
         request_id: str,
         operation: str,
         arguments: dict[str, object] | None = None,
         *,
         debug: bool = False,
     ) -> dict[str, object]:
+        administrator = who == DEFAULT_ADMINISTRATOR_CREDENTIAL
         with open_command_request(
             socket_path,
-            credential,
+            who if administrator else None,
+            session=None if administrator else who,
             request_id=request_id,
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -192,7 +190,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 terminal = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "caller-secret-request-id",
                     "page.get_title",
                 )
@@ -234,18 +232,6 @@ class BrokerJournalContractTests(unittest.TestCase):
             journal_directory = root / "journal"
             broker = Broker(
                 root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                    WorkspaceCredential.create(
-                        principal="other",
-                        workspace_id="workspace-2",
-                        credential=other_credential,
-                    ),
-                ),
                 driver=driver,
                 administrator_credentials=(
                     AdministratorCredential.create(
@@ -258,14 +244,14 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "secret-navigation-request-id",
                     "page.open",
                     {"url": secret_url},
                 )
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "workspace-one-title",
                     "page.get_title",
                 )
@@ -278,7 +264,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for index in range(26):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"workspace-one-page-{index}",
                         "page.get_title",
                     )
@@ -290,21 +276,21 @@ class BrokerJournalContractTests(unittest.TestCase):
                     )
                 missing = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "missing-request-status",
                     "request.status",
                     {"request_id": "not-present"},
                 )
                 listed = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "list-logs",
                     "logs.list",
                     {"operation": "page.get_title"},
                 )
                 next_page = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "list-next-logs-page",
                     "logs.list",
                     {
@@ -314,14 +300,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 failed = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "list-failed-logs",
                     "logs.list",
                     {"failed": True, "operation": "request.status"},
                 )
                 exported = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "export-logs",
                     "logs.export",
                     {"operation": "page.get_title"},
@@ -329,7 +315,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             stored = b"".join(path.read_bytes() for path in journal_directory.iterdir())
             journal = SQLiteJournal.open(journal_directory)
             projections = (
-                journal.query(QueryScope.workspace("workspace-1"), JournalQuery()),
+                journal.query(QueryScope.workspace(DEFAULT_WORKSPACE_ID), JournalQuery()),
                 journal.query(QueryScope.workspace("workspace-2"), JournalQuery()),
             )
             journal.close()
@@ -344,10 +330,10 @@ class BrokerJournalContractTests(unittest.TestCase):
             any(newer - older > 1 for newer, older in itertools.pairwise(sequences))
         )
         self.assertTrue(
-            all(record["workspace_id"] == "workspace-1" for record in records)
+            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in records)
         )
         self.assertTrue(
-            all(record["workspace_id"] == "workspace-1" for record in next_page_records)
+            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in next_page_records)
         )
         self.assertTrue(
             all(record["operation"] == "page.get_title" for record in records)
@@ -367,7 +353,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertTrue(exported_records)
         self.assertTrue(
-            all(record["workspace_id"] == "workspace-1" for record in exported_records)
+            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in exported_records)
         )
         visible = (
             repr(records)
@@ -402,6 +388,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker) as running:
+                open_initial_tab(root / "broker.sock")
                 baseline = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -447,12 +434,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker):
+                open_initial_tab(root / "broker.sock")
                 baseline = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "requested-close-history-baseline",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 baseline_sequence = max(record["sequence"] for record in baseline)
                 closed = self.request(
@@ -467,7 +455,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "requested-close-history-after",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
 
         self.assertEqual("succeeded", closed["status"])
@@ -491,12 +479,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker):
+                open_initial_tab(root / "broker.sock")
                 baseline = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "timed-out-close-history-baseline",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 baseline_sequence = max(record["sequence"] for record in baseline)
                 with open_command_request(
@@ -516,7 +505,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "timed-out-close-history-after",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
 
         transitions = [
@@ -543,12 +532,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker):
+                open_initial_tab(root / "broker.sock")
                 baseline = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "failed-requested-close-history-baseline",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 baseline_sequence = max(record["sequence"] for record in baseline)
                 closed = self.request(
@@ -563,7 +553,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "failed-requested-close-history-after",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
 
         transitions = [
@@ -586,6 +576,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker):
+                open_initial_tab(root / "broker.sock")
                 tabs_before = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -598,7 +589,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-tab-close-baseline",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 baseline_sequence = max(record["sequence"] for record in history_before)
                 closed = self.request(
@@ -613,7 +604,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-tab-close-history",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 tabs_after = self.request(
                     root / "broker.sock",
@@ -643,9 +634,10 @@ class BrokerJournalContractTests(unittest.TestCase):
                 lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker):
+                open_initial_tab(root / "broker.sock")
                 opened = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "workspace-open-second-tab",
                     "tab.new",
                 )["result"]
@@ -655,7 +647,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-tab-select-baseline",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 baseline_sequence = max(record["sequence"] for record in baseline)
                 closed = self.request(
@@ -670,7 +662,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin-tab-reselection-history",
                     "admin.logs.list",
-                    {"workspace_id": "workspace-1", "full": True},
+                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
                 )["result"]["records"]
                 tabs_after = self.request(
                     root / "broker.sock",
@@ -737,20 +729,20 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "ordinary-title",
                     "page.get_title",
                 )
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "debugged-title",
                     "page.get_title",
                     debug=True,
                 )
                 records = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "title-history",
                     "logs.list",
                     {"full": True, "operation": "page.get_title"},
@@ -789,13 +781,13 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 failed = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "diagnostic-failure",
                     "page.get_title",
                 )
                 history = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "diagnostic-history",
                     "logs.list",
                     {
@@ -831,7 +823,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 failed = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "failed-recovery-trigger",
                     "page.get_title",
                     debug=True,
@@ -891,14 +883,14 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "before-retention-window",
                     "page.get_title",
                 )
                 clock[0] += timedelta(days=31)
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "after-retention-window",
                     "page.get_title",
                 )
@@ -997,30 +989,18 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertIn("oldest retained sequence", plain.stderr)
         self.assertTrue(plain.stdout)
 
-    def test_operational_transitions_are_sanitized_and_workspace_scoped(self) -> None:
-        other_credential = "f8" * 32
+    def test_operational_transitions_are_sanitized_and_session_scoped(self) -> None:
+        other_session = "private-second-session-name"
         login_url = "https://login.example/private"
         secret_text = "private-page-data" * 2_000
         oversized_text = "private-page-data" * 1_000_000
         driver = _CrashOnceTitleDriver()
-        other_workspace_id = "workspace-2"
+        other_session_id = workspace_id_for(other_session)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             journal_directory = root / "journal"
             broker = Broker(
                 root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                    WorkspaceCredential.create(
-                        principal="other",
-                        workspace_id=other_workspace_id,
-                        credential=other_credential,
-                    ),
-                ),
                 driver=driver,
                 administrator_credentials=(
                     AdministratorCredential.create(
@@ -1031,43 +1011,34 @@ class BrokerJournalContractTests(unittest.TestCase):
                 journal_factory=lambda: SQLiteJournal.open(journal_directory),
             )
             with RunningBroker(broker) as running:
-                created = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "create-workspace",
-                    "admin.workspace.create",
-                )["result"]
-                workspace_id = created["workspace_id"]
-                rotated = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "rotate-workspace",
-                    "admin.workspace.rotate",
-                    {"workspace_id": workspace_id},
-                )["result"]
                 self.request(
                     root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "close-workspace",
-                    "admin.workspace.close",
-                    {"workspace_id": workspace_id, "tabs": "close"},
+                    NO_CREDENTIAL,
+                    "open-session-tab",
+                    "tab.list",
+                )
+                self.request(
+                    root / "broker.sock",
+                    other_session,
+                    "open-other-session-tab",
+                    "tab.list",
                 )
                 opened = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "open-workspace-tab",
                     "tab.new",
                 )["result"]
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "select-workspace-tab",
                     "tab.select",
                     {"tab_id": "tab-1"},
                 )
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "close-workspace-tab",
                     "tab.close",
                     {"tab_id": opened["tab_id"]},
@@ -1084,7 +1055,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "claim-login-tab",
                     "admin.tab.claim",
-                    {"tab_id": login_tab, "workspace_id": "workspace-1"},
+                    {"tab_id": login_tab, "session_id": DEFAULT_WORKSPACE_ID},
                 )
                 self.request(
                     root / "broker.sock",
@@ -1109,7 +1080,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for index in range(7):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"fill-tab-limit-{index}",
                         "tab.new",
                     )
@@ -1121,7 +1092,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 truncated = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "truncated-read",
                     "page.read",
                 )
@@ -1131,7 +1102,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 oversized = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "oversized-read",
                     "page.read",
                     {"full": True},
@@ -1160,7 +1131,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 driver.fail_next_title = True
                 recovery_failure = self.request(
                     root / "broker.sock",
-                    other_credential,
+                    other_session,
                     "trigger-browser-recovery",
                     "page.get_title",
                 )
@@ -1172,17 +1143,17 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.logs.list",
                     {"full": True},
                 )["result"]["records"]
-                workspace_one_history = self.request(
+                first_history = self.request(
                     root / "broker.sock",
-                    self.credential,
-                    "workspace-one-events",
+                    NO_CREDENTIAL,
+                    "first-session-events",
                     "logs.list",
                     {"full": True},
                 )["result"]["records"]
-                workspace_two_history = self.request(
+                second_history = self.request(
                     root / "broker.sock",
-                    other_credential,
-                    "workspace-two-events",
+                    other_session,
+                    "second-session-events",
                     "logs.list",
                     {"full": True},
                 )["result"]["records"]
@@ -1213,8 +1184,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                 "browser.recovered",
                 "takeover.started",
                 "takeover.released",
-                "ownership.workspace_created",
-                "ownership.workspace_closed",
                 "ownership.tab_opened",
                 "ownership.tab_selected",
                 "ownership.tab_closed",
@@ -1222,9 +1191,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                 "ownership.tab_released",
                 "ownership.unowned_tab_opened",
                 "ownership.unowned_tab_closed",
-                "credential.created",
-                "credential.rotated",
-                "credential.closed",
                 "warning.popup_limit",
                 "warning.output_truncated",
                 "warning.output_bound",
@@ -1258,17 +1224,17 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                record["workspace_id"] == "workspace-1"
-                for record in workspace_one_history
+                record["session_id"] == DEFAULT_WORKSPACE_ID
+                for record in first_history
             )
         )
         self.assertTrue(
             all(
-                record["workspace_id"] == other_workspace_id
-                for record in workspace_two_history
+                record["session_id"] == other_session_id
+                for record in second_history
             )
         )
-        for history in (workspace_one_history, workspace_two_history):
+        for history in (first_history, second_history):
             history_types = {record["event_type"] for record in history}
             self.assertIn("browser.started", history_types)
             self.assertIn("takeover.started", history_types)
@@ -1294,7 +1260,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             record
             for record in admin_history
             if record["event_type"] == "ownership.tab_closed"
-            and record.get("workspace_id") == "workspace-1"
+            and record.get("session_id") == DEFAULT_WORKSPACE_ID
         ]
         self.assertEqual(1, len(closed_events))
         close_trace = closed_events[0].get("trace_id")
@@ -1302,7 +1268,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             record
             for record in admin_history
             if record.get("trace_id") == close_trace
-            and record.get("workspace_id") == "workspace-1"
+            and record.get("session_id") == DEFAULT_WORKSPACE_ID
             and record["event_type"].startswith("ownership.")
         ]
         self.assertEqual(
@@ -1311,26 +1277,23 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         recovery_trace = next(
             record["trace_id"]
-            for record in workspace_two_history
+            for record in second_history
             if record.get("operation") == "page.get_title"
             and record.get("outcome") == "failed"
         )
         self.assertFalse(
             any(
                 record.get("trace_id") == recovery_trace
-                for record in workspace_one_history
+                for record in first_history
             )
         )
         visible = (
             repr(admin_history)
-            + repr(workspace_one_history)
-            + repr(workspace_two_history)
+            + repr(first_history)
+            + repr(second_history)
         )
         for prohibited in (
-            self.credential,
-            other_credential,
-            str(created["credential"]),
-            str(rotated["credential"]),
+            other_session,
             login_url,
             login_tab,
             secret_text,
@@ -1344,7 +1307,7 @@ class BrokerJournalContractTests(unittest.TestCase):
     def test_administrator_logs_filter_global_history_and_export_json_lines(
         self,
     ) -> None:
-        other_credential = "f7" * 32
+        other_session = "private-second-session-name"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             journal_directory = root / "journal"
@@ -1353,18 +1316,6 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             broker = Broker(
                 root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                    WorkspaceCredential.create(
-                        principal="other",
-                        workspace_id="workspace-2",
-                        credential=other_credential,
-                    ),
-                ),
                 driver=FakeDriver(),
                 administrator_credentials=(
                     AdministratorCredential.create(
@@ -1377,52 +1328,52 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "workspace-one-history-secret",
                     "page.get_title",
                 )
                 self.request(
                     root / "broker.sock",
-                    other_credential,
+                    other_session,
                     "workspace-two-history-secret",
                     "page.get_title",
                 )
                 for index in range(60):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"workspace-one-page-{index}",
                         "page.get_title",
                     )
                     self.request(
                         root / "broker.sock",
-                        other_credential,
+                        other_session,
                         f"workspace-two-page-{index}",
                         "page.get_title",
                     )
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "failed-request-status",
                     "request.status",
                     {"request_id": "not-present"},
                 )
-                failed_credential = self.request(
+                failed_close = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "failed-workspace-close",
-                    "admin.workspace.close",
-                    {"workspace_id": "workspace-missing", "tabs": "close"},
+                    "failed-tab-close",
+                    "admin.tab.close",
+                    {"tab_id": "tab-missing"},
                 )
-                failed_credential_history = self.request(
+                failed_close_history = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "failed-credential-history",
+                    "failed-tab-close-history",
                     "admin.logs.list",
                     {
                         "failed": True,
                         "full": True,
-                        "operation": "admin.workspace.close",
+                        "operation": "admin.tab.close",
                     },
                 )
                 scoped = run_cli(
@@ -1430,8 +1381,8 @@ class BrokerJournalContractTests(unittest.TestCase):
                     (
                         "admin",
                         "logs",
-                        "--workspace",
-                        "workspace-1",
+                        "--session",
+                        DEFAULT_WORKSPACE_ID,
                         "--operation",
                         "page.get_title",
                         "--json",
@@ -1454,8 +1405,8 @@ class BrokerJournalContractTests(unittest.TestCase):
                     (
                         "admin",
                         "logs",
-                        "--workspace",
-                        "workspace-1",
+                        "--session",
+                        DEFAULT_WORKSPACE_ID,
                         "--failed",
                         "--since",
                         "24h",
@@ -1470,8 +1421,8 @@ class BrokerJournalContractTests(unittest.TestCase):
                     (
                         "admin",
                         "logs",
-                        "--workspace",
-                        "workspace-1",
+                        "--session",
+                        DEFAULT_WORKSPACE_ID,
                         "--before",
                         "1",
                         "--json",
@@ -1484,7 +1435,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "bounded-admin-export",
                     "admin.logs.export",
                     {
-                        "workspace_id": "workspace-1",
+                        "session_id": DEFAULT_WORKSPACE_ID,
                         "operation": "page.get_title",
                     },
                 )
@@ -1494,7 +1445,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "full-admin-export",
                     "admin.logs.export",
                     {
-                        "workspace_id": "workspace-1",
+                        "session_id": DEFAULT_WORKSPACE_ID,
                         "operation": "page.get_title",
                         "full": True,
                     },
@@ -1507,15 +1458,14 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual(0, expired.returncode, expired.stderr)
         self.assertEqual("succeeded", bounded_export["status"])
         self.assertEqual("succeeded", exported["status"])
-        self.assertEqual("not_found", failed_credential["error"]["code"])
-        failed_credential_records = failed_credential_history["result"]["records"]
+        self.assertEqual("not_found", failed_close["error"]["code"])
+        failed_close_records = failed_close_history["result"]["records"]
         self.assertTrue(
             any(
-                record["event_type"] == "credential.closed"
-                and record["operation"] == "admin.workspace.close"
-                and record["outcome"] == "rejected"
+                record["operation"] == "admin.tab.close"
+                and record["outcome"] == "failed"
                 and record["error_code"] == "not_found"
-                for record in failed_credential_records
+                for record in failed_close_records
             )
         )
         scoped_records = json.loads(scoped.stdout)["result"]["records"]
@@ -1532,14 +1482,14 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(scoped_records)
         self.assertTrue(
             all(
-                record["workspace_id"] == "workspace-1"
+                record["session_id"] == DEFAULT_WORKSPACE_ID
                 and record["operation"] == "page.get_title"
                 for record in scoped_records
             )
         )
         self.assertTrue(
-            {record.get("workspace_id") for record in global_records}
-            >= {"workspace-1", "workspace-2"}
+            {record.get("session_id") for record in global_records}
+            >= {DEFAULT_WORKSPACE_ID, workspace_id_for(other_session)}
         )
         self.assertEqual(100, len(global_records))
         self.assertTrue(next_records)
@@ -1548,7 +1498,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertTrue(
             all(
-                record["workspace_id"] == "workspace-1"
+                record["session_id"] == DEFAULT_WORKSPACE_ID
                 and record["operation"] == "request.status"
                 and record["outcome"] == "failed"
                 for record in filtered_records
@@ -1559,7 +1509,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual(
             "admin.logs.export", parse_command(shlex.split(continuation)[1:]).operation
         )
-        self.assertIn("--workspace workspace-1", continuation)
+        self.assertIn(f"--session {DEFAULT_WORKSPACE_ID}", continuation)
         self.assertIn("--before", continuation)
         self.assertEqual(
             [
@@ -1573,12 +1523,12 @@ class BrokerJournalContractTests(unittest.TestCase):
             [record["sequence"] for record in exported_records],
         )
         self.assertTrue(
-            all(record["workspace_id"] == "workspace-1" for record in exported_records)
+            all(record["session_id"] == DEFAULT_WORKSPACE_ID for record in exported_records)
         )
         for secret in (
             "workspace-one-history-secret",
             "workspace-two-history-secret",
-            other_credential,
+            other_session,
             DEFAULT_ADMINISTRATOR_CREDENTIAL,
         ):
             self.assertNotIn(
@@ -1605,13 +1555,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for index in range(30):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"title-{index}",
                         "page.get_title",
                     )
                 first = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "first-log-page",
                     "logs.list",
                 )
@@ -1619,14 +1569,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                 next_before = first_result["next_before"]
                 second = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "second-log-page",
                     "logs.list",
                     {"before_sequence": next_before},
                 )
                 exported = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "bounded-export",
                     "logs.export",
                 )
@@ -1662,14 +1612,14 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 terminal = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "unknown-operation",
                     unknown_operation,
                 )
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 logs = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "unknown-operation-logs",
                     "logs.list",
                 )
@@ -1717,27 +1667,27 @@ class BrokerJournalContractTests(unittest.TestCase):
             ):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "before-large-filter",
                     "page.get_title",
                 )
                 since_underflow = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "large-since-underflow",
                     "logs.list",
                     {"since_ms": 10**15},
                 )
                 since_overflow = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "large-since-overflow",
                     "logs.list",
                     {"since_ms": 10**18},
                 )
                 before = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "large-before",
                     "logs.list",
                     {"before_sequence": 10**19},
@@ -1745,14 +1695,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for index in range(101):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"oversized-since-click-{index}",
                         "page.click",
                         {"ref": "@e999"},
                     )
                 oversized_continuation = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "oversized-since-continuation",
                     "logs.list",
                     {
@@ -1788,7 +1738,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for index in range(1_001):
                     self.request(
                         root / "broker.sock",
-                        self.credential,
+                        NO_CREDENTIAL,
                         f"stale-click-{index}",
                         "page.click",
                         {"ref": "@e999"},
@@ -1801,14 +1751,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                 }
                 page = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "filtered-log-page",
                     "logs.list",
                     filters,
                 )
                 export = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "filtered-log-export",
                     "logs.export",
                     filters,
@@ -1833,9 +1783,6 @@ class BrokerJournalContractTests(unittest.TestCase):
     def test_cli_reads_persisted_history_after_clean_broker_restart(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             admin_path = seed_credential_file(
                 root / "administrator.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
             )
@@ -1844,22 +1791,21 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, FakeDriver(), factory)):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "before-restart",
                     "page.get_title",
                 )
                 before_restart = run_cli(
                     root,
                     ("logs", "--operation", "page.get_title"),
-                    credential_path=credential_path,
                 )
                 before_admin_history = run_cli(
                     root,
                     (
                         "admin",
                         "logs",
-                        "--workspace",
-                        "workspace-1",
+                        "--session",
+                        DEFAULT_WORKSPACE_ID,
                         "--operation",
                         "page.get_title",
                         "--json",
@@ -1870,15 +1816,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                 after_restart = run_cli(
                     root,
                     ("logs", "--operation", "page.get_title"),
-                    credential_path=credential_path,
                 )
                 after_admin_history = run_cli(
                     root,
                     (
                         "admin",
                         "logs",
-                        "--workspace",
-                        "workspace-1",
+                        "--session",
+                        DEFAULT_WORKSPACE_ID,
                         "--operation",
                         "page.get_title",
                         "--json",
@@ -1926,12 +1871,12 @@ class BrokerJournalContractTests(unittest.TestCase):
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "seed-filterable-journal-failure",
-                    "admin.workspace.close",
-                    {"workspace_id": "workspace-missing", "tabs": "close"},
+                    "admin.tab.close",
+                    {"tab_id": "tab-missing"},
                 )
                 failed = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "failed-query",
                     "logs.list",
                 )
@@ -1943,21 +1888,21 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 request_status = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "request-status-after-query-failure",
                     "request.status",
                     {"request_id": "failed-query"},
                 )
                 logs = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "logs-after-query-failure",
                     "logs.list",
                 )
                 admin_filters: dict[str, object] = {
                     "failed": True,
                     "full": True,
-                    "operation": "admin.workspace.close",
+                    "operation": "admin.tab.close",
                 }
                 admin_logs = self.request(
                     root / "broker.sock",
@@ -1988,7 +1933,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(admin_records)
         self.assertTrue(
             all(
-                record["operation"] == "admin.workspace.close"
+                record["operation"] == "admin.tab.close"
                 and record["outcome"] in {"failed", "rejected", "unknown"}
                 for record in admin_records
             )
@@ -2000,7 +1945,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(exported_records)
         self.assertTrue(
             all(
-                record["operation"] == "admin.workspace.close"
+                record["operation"] == "admin.tab.close"
                 and record["outcome"] in {"failed", "rejected", "unknown"}
                 for record in exported_records
             )
@@ -2025,7 +1970,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                     with RunningBroker(broker, start_browser=False):
                         connection = open_command_request(
                             root / "broker.sock",
-                            self.credential,
                             request_id="acceptance-journal-failure",
                             operation="page.get_title",
                             arguments={},
@@ -2075,17 +2019,17 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "status",
                     "admin.status",
                 )
-                authority_change = self.request(
+                state_change = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "create-after-journal-failure",
-                    "admin.workspace.create",
+                    "takeover-after-journal-failure",
+                    "admin.takeover.begin",
                 )
 
         self.assertEqual("journal_failed", failed["error"]["code"])
         self.assertEqual([], driver.start_calls)
         self.assertEqual("journal_failed", status["result"]["broker_state"])
-        self.assertEqual("journal_failed", authority_change["error"]["code"])
+        self.assertEqual("journal_failed", state_change["error"]["code"])
         self.assertEqual([], driver.recover_calls)
 
     def test_concurrent_active_and_queued_work_drains_without_replay_or_deadlock(
@@ -2097,18 +2041,6 @@ class BrokerJournalContractTests(unittest.TestCase):
             root = Path(directory)
             broker = Broker(
                 root / "broker.sock",
-                credentials=(
-                    WorkspaceCredential.create(
-                        principal="researcher",
-                        workspace_id="workspace-1",
-                        credential=self.credential,
-                    ),
-                    WorkspaceCredential.create(
-                        principal="other",
-                        workspace_id="workspace-2",
-                        credential=other_credential,
-                    ),
-                ),
                 driver=driver,
                 administrator_credentials=(
                     AdministratorCredential.create(
@@ -2123,7 +2055,6 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 active = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="active-observation",
                     operation="page.get_title",
                     arguments={},
@@ -2139,7 +2070,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 queued = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="queued-observation",
                     operation="page.get_title",
                     arguments={},
@@ -2166,7 +2096,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 root,
                 driver,
                 lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({21}))
+                    FailurePlan(append_on=frozenset({16}))
                 ),
             )
             with RunningBroker(broker):
@@ -2178,7 +2108,6 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="parked-observation",
                     operation="page.get_title",
                     arguments={},
@@ -2254,13 +2183,13 @@ class BrokerJournalContractTests(unittest.TestCase):
             with RunningBroker(broker):
                 snapshot = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "snapshot",
                     "page.snapshot",
                 )
                 terminal = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "uncertain-click",
                     "page.click",
                     {"ref": "@e1"},
@@ -2292,26 +2221,26 @@ class BrokerJournalContractTests(unittest.TestCase):
                 root,
                 driver,
                 lambda: _FailureInjectionJournal.open(
-                    FailurePlan(append_on=frozenset({18}))
+                    FailurePlan(append_on=frozenset({16}))
                 ),
             )
             with RunningBroker(broker):
                 self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "snapshot-before-click",
                     "page.snapshot",
                 )
                 terminal = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "known-click",
                     "page.click",
                     {"ref": "@e1"},
                 )
                 rejected = self.request(
                     root / "broker.sock",
-                    self.credential,
+                    NO_CREDENTIAL,
                     "after-failure",
                     "page.get_title",
                 )

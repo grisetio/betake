@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.installation import _serve_broker
 from live_web.protocol import ProtocolError
@@ -26,11 +26,6 @@ from tests.test_driver_exit_confirmation import DriverFixture
 def make_broker(root: Path, driver: object) -> Broker:
     return Broker(
         root / "broker.sock",
-        credentials=(
-            WorkspaceCredential.create(
-                principal="one", workspace_id="workspace-1", credential="11" * 32
-            ),
-        ),
         administrator_credentials=(
             AdministratorCredential.create(
                 principal="administrator", credential=DEFAULT_ADMINISTRATOR_CREDENTIAL

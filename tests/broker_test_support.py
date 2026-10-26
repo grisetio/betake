@@ -42,10 +42,17 @@ from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.page_classifier import PageSignals
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import WAIT_TIMEOUT
+from live_web.session import session_identity
 from live_web.supervision import SupervisionPolicy
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
+NO_CREDENTIAL: None = None
+DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
+
+
+def workspace_id_for(session: str) -> str:
+    return session_identity(session).workspace_id
 
 
 FIRST_RESTART_ONLY = SupervisionPolicy(
@@ -77,8 +84,6 @@ class FakeDriver:
     def __init__(
         self,
         url: str | None = None,
-        *,
-        disposition_failures: int = 0,
     ) -> None:
         self.url = url
         self.title = ""
@@ -99,7 +104,6 @@ class FakeDriver:
         self.stop_gate: _DriverGate | None = None
         self.recover_gate: _DriverGate | None = None
         self.capture_gate: _DriverGate | None = None
-        self.disposition_failures = disposition_failures
         self.tabs: dict[str, DriverTab] = {}
         self.next_tab = 1
         self.navigation_calls: list[tuple[str, str, LoadState]] = []
@@ -138,7 +142,6 @@ class FakeDriver:
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
-        self.workspace_dispositions: list[tuple[str, str]] = []
         self.page_opened_handler: PageOpenedHandler | None = None
         self.document_changed_handler: Callable[[str], None] | None = None
         self.page_closed_handler: Callable[[str], None] | None = None
@@ -554,14 +557,6 @@ class FakeDriver:
         self.closed_tabs.append(tab_id)
         self.tabs.pop(tab_id, None)
 
-    async def dispose_workspace_tabs(
-        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-        self.workspace_dispositions.append((workspace_id, disposition))
-        if self.disposition_failures:
-            self.disposition_failures -= 1
-            raise ProtocolError("browser_crashed", "tab disposition failed")
-
     def _new_tab(self, url: str, title: str) -> DriverTab:
         tab = DriverTab(f"tab-{self.next_tab}", url, title)
         self.next_tab += 1
@@ -632,22 +627,26 @@ def receive_message(connection: socket.socket) -> dict[str, object]:
 
 
 def connect_command(
-    socket_path: Path, credential: str, *, timeout: float = 2
+    socket_path: Path,
+    credential: str | None = None,
+    *,
+    session: str | None = None,
+    timeout: float = 2,
 ) -> socket.socket:
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         connection.settimeout(timeout)
         connection.connect(str(socket_path))
-        connection.sendall(
-            encode_frame(
-                {
-                    "type": "hello",
-                    "protocol": {"major": 1, "minors": [0]},
-                    "role": "command",
-                    "credential": credential,
-                }
-            )
-        )
+        hello: dict[str, object] = {
+            "type": "hello",
+            "protocol": {"major": 1, "minors": [0]},
+            "role": "command",
+        }
+        if credential is not None:
+            hello["credential"] = credential
+        if session is not None:
+            hello["session"] = session
+        connection.sendall(encode_frame(hello))
         welcome = receive_message(connection)
         if welcome.get("type") != "welcome":
             raise RuntimeError(f"broker rejected command connection: {welcome!r}")
@@ -678,15 +677,18 @@ def send_command_request(
 
 def open_command_request(
     socket_path: Path,
-    credential: str,
+    credential: str | None = None,
     *,
+    session: str | None = None,
     request_id: str,
     operation: str,
     arguments: Mapping[str, object],
     timeout: float = 2,
     debug: bool = False,
 ) -> socket.socket:
-    connection = connect_command(socket_path, credential, timeout=timeout)
+    connection = connect_command(
+        socket_path, credential, session=session, timeout=timeout
+    )
     try:
         send_command_request(
             connection,
@@ -705,13 +707,19 @@ def run_cli(
     root: Path,
     arguments: Sequence[str],
     *,
-    credential_path: Path,
+    session: str | None = None,
+    credential_path: Path | None = None,
     start_new_session: bool = False,
     timeout: float = 10,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-    environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
+    environment.pop("LIVE_WEB_CREDENTIAL_PATH", None)
+    environment.pop("LIVE_WEB_SESSION", None)
+    if credential_path is not None:
+        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
+    if session is not None:
+        environment["LIVE_WEB_SESSION"] = session
     executable = shutil.which("live-web")
     if executable is None:
         raise RuntimeError("live-web executable was not found")
@@ -724,3 +732,22 @@ def run_cli(
         start_new_session=start_new_session,
         timeout=timeout,
     )
+
+
+def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:
+    with open_command_request(
+        socket_path,
+        session=session,
+        request_id=f"initial-tab-{session or 'default'}",
+        operation="tab.list",
+        arguments={},
+    ) as connection:
+        receive_message(connection)
+        terminal = receive_message(connection)
+    if terminal.get("status") != "succeeded":
+        raise RuntimeError(f"initial tab was not opened: {terminal!r}")
+    result = terminal["result"]
+    assert isinstance(result, dict)
+    tabs = result["tabs"]
+    assert isinstance(tabs, list)
+    return str(tabs[0]["tab_id"])

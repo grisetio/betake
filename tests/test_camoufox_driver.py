@@ -1511,50 +1511,6 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual("Live title", await driver.get_title(tab.tab_id))
 
-    async def test_dispose_workspace_tabs_closes_pages_or_releases_them(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            transport = FakeTransport()
-            driver = await self.started_driver(root, transport)
-            first = await driver.create_tab()
-            second = await driver.create_tab()
-
-            await driver.dispose_workspace_tabs(
-                "workspace-1", (first.tab_id, second.tab_id), "release"
-            )
-            pages = transport.context.pages  # type: ignore[union-attr]
-            for page in pages:
-                self.assertNotIn(("close",), page.calls)
-
-            await driver.dispose_workspace_tabs(
-                "workspace-1", (first.tab_id, second.tab_id), "close"
-            )
-            closed = [page for page in pages if ("close",) in page.calls]
-            self.assertEqual(2, len(closed))
-            with self.assertRaises(camoufox_driver.ProtocolError):
-                await driver.get_url(first.tab_id)
-
-    async def test_disposition_close_failures_map_to_a_stable_error(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            transport = FakeTransport()
-            driver = await self.started_driver(root, transport)
-            first = await driver.create_tab()
-            second = await driver.create_tab()
-            pages = transport.context.pages  # type: ignore[union-attr]
-            pages[0].close_failure = RuntimeError("page already closed")
-
-            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
-                await driver.dispose_workspace_tabs(
-                    "workspace-1", (first.tab_id, second.tab_id), "close"
-                )
-
-            self.assertEqual(BROWSER_CRASHED, caught.exception.code)
-            self.assertNotIn("already closed", caught.exception.detail)
-            self.assertEqual(2, sum(1 for p in pages if ("close",) in p.calls))
-
 
 class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
     def driver(self, root: Path, transport: FakeTransport) -> CamoufoxDriver:

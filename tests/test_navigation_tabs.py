@@ -8,42 +8,29 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     open_command_request,
     receive_message,
     run_cli,
     seed_credential_file,
+    workspace_id_for,
 )
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
-    credential = "33" * 32
+    first_session = "first"
+    second_session = "second"
     admin_credential = "navigation-admin-credential"
 
-    def seed_credential(self, root: Path) -> None:
-        seed_credential_file(root / "workspace.credential", self.credential)
-
-    def broker(
-        self,
-        root: Path,
-        driver: FakeDriver,
-        credentials: tuple[WorkspaceCredential, ...] | None = None,
-    ) -> Broker:
+    def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=credentials
-            or (
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="local-administrator",
@@ -61,13 +48,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self,
         root: Path,
         *arguments: str,
-        credential_path: Path | None = None,
+        session: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        return run_cli(
-            root,
-            arguments,
-            credential_path=credential_path or root / "workspace.credential",
-        )
+        return run_cli(root, arguments, session=session)
 
     def run_admin_cli(
         self, root: Path, *arguments: str
@@ -84,7 +67,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_open_waits_for_dom_content_loaded_and_returns_final_page(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 completed = self.run_cli(
@@ -119,7 +101,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_same_workspace_commands_execute_in_arrival_order(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             driver.block_navigation = True
             with (
@@ -150,7 +131,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_queued_workspace_command_returns_queue_timeout(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             driver.block_navigation = True
             with (
@@ -176,7 +156,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
                             "50ms",
                             "--json",
                         ),
-                        credential_path=root / "workspace.credential",
                         timeout=2,
                     )
                 finally:
@@ -194,55 +173,37 @@ class NavigationAndTabContractTests(unittest.TestCase):
         )
         self.assertEqual([], driver.closed_tabs)
 
-    def test_queued_administrator_operation_does_not_stall_other_workspaces(
+    def test_queued_administrator_operation_does_not_stall_other_sessions(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = root / "first.credential"
-            second_path = root / "second.credential"
-            first_secret = "44" * 32
-            second_secret = "55" * 32
-            for path, secret in (
-                (first_path, first_secret),
-                (second_path, second_secret),
-            ):
-                seed_credential_file(path, secret)
-            credentials = (
-                WorkspaceCredential.create(
-                    principal="first",
-                    workspace_id="workspace-1",
-                    credential=first_secret,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=second_secret,
-                ),
-            )
             driver = FakeDriver()
             driver.block_navigation = True
             with (
-                RunningBroker(self.broker(root, driver, credentials)),
+                RunningBroker(self.broker(root, driver)),
                 ThreadPoolExecutor(max_workers=1) as executor,
             ):
+                self.run_cli(
+                    root, "tab", "list", "--json", session=self.second_session
+                )
                 opened_future = executor.submit(
                     self.run_cli,
                     root,
                     "open",
                     "https://example.test/slow",
                     "--json",
-                    credential_path=first_path,
+                    session=self.first_session,
                 )
                 self.assertTrue(driver.navigation_started.wait(2))
                 with open_command_request(
                     root / "broker.sock",
                     self.admin_credential,
-                    request_id="blocked-admin-close",
-                    operation="admin.workspace.close",
+                    request_id="blocked-admin-claim",
+                    operation="admin.tab.claim",
                     arguments={
-                        "workspace_id": "workspace-1",
-                        "tabs": "close",
+                        "tab_id": "tab-missing",
+                        "session_id": workspace_id_for(self.first_session),
                         "queue_timeout_ms": 500,
                     },
                 ) as connection:
@@ -250,11 +211,10 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     try:
                         healthy = self.run_admin_cli(
                             root,
-                            "workspace",
-                            "close",
-                            "workspace-2",
-                            "--tabs",
-                            "close",
+                            "tab",
+                            "claim",
+                            "tab-missing",
+                            workspace_id_for(self.second_session),
                             "--queue-timeout",
                             "100ms",
                             "--json",
@@ -265,11 +225,13 @@ class NavigationAndTabContractTests(unittest.TestCase):
                         opened = opened_future.result(5)
 
         self.assertEqual(0, opened.returncode)
-        self.assertEqual(0, healthy.returncode)
+        self.assertEqual(
+            "not_found", json.loads(healthy.stdout)["error"]["code"]
+        )
         self.assertEqual(
             {
                 "type": "result",
-                "request_id": "blocked-admin-close",
+                "request_id": "blocked-admin-claim",
                 "status": "failed",
                 "error": {
                     "code": "queue_timeout",
@@ -284,7 +246,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 loopback = self.run_cli(root, "open", "http://127.0.0.1:8080/path")
@@ -313,7 +274,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 initial = self.run_cli(root, "tab", "list", "--json")
@@ -362,38 +322,17 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_foreign_tabs_are_hidden_from_every_workspace_tab_operation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = root / "first.credential"
-            second_path = root / "second.credential"
-            first_secret = "44" * 32
-            second_secret = "55" * 32
-            for path, secret in (
-                (first_path, first_secret),
-                (second_path, second_secret),
-            ):
-                seed_credential_file(path, secret)
-            credentials = (
-                WorkspaceCredential.create(
-                    principal="first",
-                    workspace_id="workspace-1",
-                    credential=first_secret,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=second_secret,
-                ),
-            )
             driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver, credentials)):
+            with RunningBroker(self.broker(root, driver)):
                 first = self.run_cli(
-                    root, "tab", "list", "--json", credential_path=first_path
+                    root, "tab", "list", "--json", session=self.first_session
                 )
                 second = self.run_cli(
-                    root, "tab", "list", "--json", credential_path=second_path
+                    root, "tab", "list", "--json", session=self.second_session
                 )
                 foreign_results = [
                     self.run_cli(
-                        root, *arguments, "--json", credential_path=second_path
+                        root, *arguments, "--json", session=self.second_session
                     )
                     for arguments in (
                         ("get", "url", "--tab", "tab-1"),
@@ -418,7 +357,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 self.run_cli(root, "tab", "list", "--json")
@@ -449,7 +387,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_workspace_rejects_a_ninth_tab_without_calling_the_driver(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 self.run_cli(root, "tab", "list", "--json")
@@ -464,7 +401,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "code": "tab_limit_reached",
-                "detail": "workspace already owns the maximum of 8 tabs",
+                "detail": "session already owns the maximum of 8 tabs",
             },
             json.loads(rejected.stdout)["error"],
         )
@@ -476,7 +413,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 self.run_cli(root, "tab", "list", "--json")
@@ -492,7 +428,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
             [
                 {
                     "code": "popup_closed_tab_limit",
-                    "detail": "popup tab-9 from tab-1 was closed because workspace workspace-1 already owns 8 tabs",
+                    "detail": "popup tab-9 from tab-1 was closed because the session already owns 8 tabs",
                     "tab_id": "tab-9",
                     "opener_tab_id": "tab-1",
                     "limit": 8,
@@ -508,7 +444,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)) as running:
                 self.run_cli(root, "tab", "list", "--json")
@@ -531,14 +466,14 @@ class NavigationAndTabContractTests(unittest.TestCase):
             ],
         )
         classified = {
-            tab["tab_id"]: (tab["ownership"], tab.get("workspace_id"))
+            tab["tab_id"]: (tab["ownership"], tab.get("session_id"))
             for tab in json.loads(all_tabs.stdout)["result"]["tabs"]
         }
         self.assertEqual(
             {
-                "tab-1": ("owned", "workspace-1"),
+                "tab-1": ("owned", DEFAULT_WORKSPACE_ID),
                 "tab-2": ("unowned", None),
-                "tab-3": ("owned", "workspace-1"),
+                "tab-3": ("owned", DEFAULT_WORKSPACE_ID),
             },
             classified,
         )
@@ -546,7 +481,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_overflow_popups_close_and_report_a_workspace_warning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)) as running:
                 self.run_cli(root, "tab", "list", "--json")
@@ -568,7 +502,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertTrue(plain.stdout.startswith("tabs: 8/8\n"))
         self.assertIn("* tab-8\tabout:blank\n", plain.stdout)
         self.assertEqual(
-            "popup_closed_tab_limit: popup tab-9 from tab-1 was closed because workspace workspace-1 already owns 8 tabs\n",
+            "popup_closed_tab_limit: popup tab-9 from tab-1 was closed because the session already owns 8 tabs\n",
             plain.stderr,
         )
         self.assertEqual("", no_repeat.stderr)
@@ -580,7 +514,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
             [
                 {
                     "code": "popup_closed_tab_limit",
-                    "detail": "popup tab-10 from tab-1 was closed because workspace workspace-1 already owns 8 tabs",
+                    "detail": "popup tab-10 from tab-1 was closed because the session already owns 8 tabs",
                     "tab_id": "tab-10",
                     "opener_tab_id": "tab-1",
                     "limit": 8,
@@ -589,76 +523,9 @@ class NavigationAndTabContractTests(unittest.TestCase):
             output["warnings"],
         )
 
-    def test_workspace_close_releases_or_closes_its_tracked_tabs(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            first_path = root / "first.credential"
-            second_path = root / "second.credential"
-            first_secret = "66" * 32
-            second_secret = "77" * 32
-            for path, secret in (
-                (first_path, first_secret),
-                (second_path, second_secret),
-            ):
-                seed_credential_file(path, secret)
-            credentials = (
-                WorkspaceCredential.create(
-                    principal="first",
-                    workspace_id="workspace-1",
-                    credential=first_secret,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=second_secret,
-                ),
-            )
-            driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver, credentials)):
-                self.run_cli(root, "tab", "list", "--json", credential_path=first_path)
-                self.run_cli(root, "tab", "list", "--json", credential_path=second_path)
-                released = self.run_admin_cli(
-                    root,
-                    "workspace",
-                    "close",
-                    "workspace-1",
-                    "--tabs",
-                    "release",
-                    "--json",
-                )
-                closed = self.run_admin_cli(
-                    root,
-                    "workspace",
-                    "close",
-                    "workspace-2",
-                    "--tabs",
-                    "close",
-                    "--json",
-                )
-                remaining = self.run_admin_cli(root, "tab", "list", "--json")
-
-        self.assertEqual(0, released.returncode)
-        self.assertEqual(0, closed.returncode)
-        self.assertEqual(
-            [("workspace-1", "release"), ("workspace-2", "close")],
-            driver.workspace_dispositions,
-        )
-        self.assertEqual(
-            [
-                {
-                    "tab_id": "tab-1",
-                    "url": "about:blank",
-                    "title": "",
-                    "ownership": "unowned",
-                }
-            ],
-            json.loads(remaining.stdout)["result"]["tabs"],
-        )
-
     def test_administrator_can_claim_release_and_close_unowned_tabs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)) as running:
                 self.run_cli(root, "tab", "list", "--json")
@@ -670,7 +537,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     "tab",
                     "claim",
                     openerless.tab_id,
-                    "workspace-1",
+                    DEFAULT_WORKSPACE_ID,
                     "--json",
                 )
                 released = self.run_admin_cli(root, "tab", "release", "tab-1", "--json")
@@ -679,7 +546,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 all_tabs = self.run_admin_cli(root, "tab", "list", "--json")
 
         self.assertEqual(
-            {"tab_id": "tab-2", "workspace_id": "workspace-1"},
+            {"tab_id": "tab-2", "session_id": DEFAULT_WORKSPACE_ID},
             json.loads(claimed.stdout)["result"],
         )
         self.assertEqual(
@@ -707,7 +574,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
     def test_back_forward_and_reload_wait_for_dom_content_loaded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver)):
                 opened = self.run_cli(root, "open", "https://example.test/start")

@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import tempfile
 import threading
 import time
 import unittest
 from collections.abc import Mapping
-from concurrent.futures import CancelledError
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -22,6 +22,7 @@ from live_web.driver import (
 from live_web.observation import ObservationEngine
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
+    DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
@@ -29,6 +30,14 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
+
+ADMINISTRATOR_CREDENTIAL = "browser-lifecycle-administrator"
+
+
+def open_as(socket_path: Path, who: str | None, **keywords: Any) -> socket.socket:
+    if who == ADMINISTRATOR_CREDENTIAL:
+        return open_command_request(socket_path, who, **keywords)
+    return open_command_request(socket_path, session=who, **keywords)
 
 
 class _CrashingObservationDriver(FakeDriver):
@@ -82,20 +91,6 @@ class _CloseCreatedTabDriver(FakeDriver):
         return tab
 
 
-class _GatedDispositionDriver(FakeDriver):
-    def __init__(self) -> None:
-        super().__init__()
-        self.disposition_gate = _DriverGate()
-
-    async def dispose_workspace_tabs(
-        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-        await super().dispose_workspace_tabs(workspace_id, tab_ids, disposition)
-        for tab_id in tab_ids:
-            self.tabs.pop(tab_id, None)
-        await self.disposition_gate.wait()
-
-
 class _GatedCloseDriver(FakeDriver):
     def __init__(self) -> None:
         super().__init__()
@@ -123,8 +118,9 @@ class _CrashingActionDriver(FakeDriver):
 
 
 class BrowserLifecycleContractTests(unittest.TestCase):
-    administrator_credential = "browser-lifecycle-administrator"
-    workspace_credential = "browser-lifecycle-workspace"
+    administrator_credential = ADMINISTRATOR_CREDENTIAL
+    default_session = None
+    second_session = "second"
 
     def broker(
         self,
@@ -132,19 +128,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         driver: FakeDriver,
         *,
         observations: ObservationEngine | None = None,
-        credentials: tuple[WorkspaceCredential, ...] | None = None,
         supervision: SupervisionPolicy | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=credentials
-            or (
-                WorkspaceCredential.create(
-                    principal="workspace-principal",
-                    workspace_id="workspace-1",
-                    credential=self.workspace_credential,
-                ),
-            ),
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="local-administrator",
@@ -156,16 +143,39 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             supervision=supervision,
         )
 
+    def start(
+        self,
+        root: Path,
+        *,
+        request_id: str,
+        sessions: tuple[str | None, ...] = (None,),
+    ) -> dict[str, object]:
+        started = self.request(
+            root,
+            self.administrator_credential,
+            "admin.browser.start",
+            request_id=request_id,
+        )
+        if started["status"] == "succeeded":
+            for session in sessions:
+                self.request(
+                    root,
+                    session,
+                    "tab.list",
+                    request_id=f"{request_id}-seed-{session or 'default'}",
+                )
+        return started
+
     def request(
         self,
         root: Path,
-        credential: str,
+        credential: str | None,
         operation: str,
         *,
         request_id: str,
         arguments: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        with open_command_request(
+        with open_as(
             root / "broker.sock",
             credential,
             request_id=request_id,
@@ -211,7 +221,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver), start_browser=False):
                 result = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="get-while-stopped",
                 )
@@ -228,15 +238,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             driver = _CloseCreatedTabDriver({1})
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                started = self.request(
+                started = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-retries-closed-created-tab",
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-start-retry",
                 )
@@ -253,10 +261,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-retry",
                 )
                 recovering = asyncio.run_coroutine_threadsafe(
@@ -265,7 +271,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 recovering.result(2)
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-recovery-retry",
                 )
@@ -279,10 +285,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                started = self.request(
+                started = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-browser",
                 )
                 status = self.request(
@@ -293,7 +297,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 page = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="get-after-start",
                 )
@@ -321,22 +325,20 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ),
             )
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-crash",
                 )
                 self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.snapshot",
                     request_id="snapshot-before-crash",
                 )
                 driver.crash_failures = 1
                 crashed = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_title",
                     request_id="crashing-observation",
                 )
@@ -348,20 +350,20 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 invalidated = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.click",
                     request_id="click-invalidated-ref",
                     arguments={"ref": "@e1"},
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-recovery",
                 )
                 observed = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_title",
                     request_id="observation-after-recovery",
                 )
@@ -396,21 +398,19 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ),
             )
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-action-crash",
                 )
                 self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.snapshot",
                     request_id="snapshot-before-action-crash",
                 )
                 crashed = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.click",
                     request_id="crashing-action",
                     arguments={"ref": "@e1"},
@@ -423,7 +423,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 invalidated = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.click",
                     request_id="click-old-ref-after-action-recovery",
                     arguments={"ref": "@e1"},
@@ -447,16 +447,14 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY),
                 start_browser=False,
             ):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-failed-recovery",
                 )
                 driver.crash_failures = 1
                 crashed = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_title",
                     request_id="crash-before-failed-recovery",
                 )
@@ -468,19 +466,17 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 before_restart = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="page-before-explicit-restart",
                 )
-                restarted = self.request(
+                restarted = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="explicit-restart-after-failed-recovery",
                 )
                 after_restart = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="page-after-explicit-restart",
                 )
@@ -514,15 +510,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ),
             )
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-stop",
                 )
                 snapshot = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.snapshot",
                     request_id="snapshot-before-stop",
                 )
@@ -534,26 +528,24 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 while_stopped = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="list-while-stopped",
                 )
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="restart-browser",
                 )
                 invalidated = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.click",
                     request_id="click-stale-ref",
                     arguments={"ref": "@e1"},
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="list-after-restart",
                 )
@@ -594,15 +586,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.broker(root, driver, observations=observations),
                 start_browser=False,
             ):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-snapshot-race",
                 )
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
-                    self.workspace_credential,
+                    self.default_session,
                     request_id="snapshot-racing-stop",
                     operation="page.snapshot",
                     arguments={},
@@ -615,7 +605,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         receive_message(snapshot_request),
                     )
                     self.assertTrue(snapshot_gate.entered.wait(2))
-                    with open_command_request(
+                    with open_as(
                         root / "broker.sock",
                         self.administrator_credential,
                         request_id="stop-during-snapshot",
@@ -640,15 +630,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         snapshot_result = receive_message(snapshot_request)
                         stop_result = receive_message(stop_request)
 
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="restart-after-snapshot-race",
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-snapshot-race",
                 )
@@ -659,25 +647,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
         self.assertEqual("succeeded", stop_result["status"])
-        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         tab_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
         self.assertEqual(["tab-2"], [tab["tab_id"] for tab in tab_items])
 
     def test_crash_recovery_waits_for_an_in_flight_observation(self) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CrashingObservationDriver()
@@ -698,27 +673,25 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     root,
                     driver,
                     observations=observations,
-                    credentials=credentials,
                 ),
                 start_browser=False,
             ):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-race",
+                    sessions=(self.default_session, self.second_session),
                 )
                 with (
-                    open_command_request(
+                    open_as(
                         root / "broker.sock",
-                        self.workspace_credential,
+                        self.default_session,
                         request_id="snapshot-racing-recovery",
                         operation="page.snapshot",
                         arguments={},
                     ) as snapshot_request,
-                    open_command_request(
+                    open_as(
                         root / "broker.sock",
-                        second_credential,
+                        self.second_session,
                         request_id="crash-during-snapshot",
                         operation="page.get_title",
                         arguments={},
@@ -754,7 +727,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
                 recovered_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-snapshot-recovery",
                 )
@@ -766,33 +739,31 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("browser_state_changed", snapshot_error["code"])
         crash_error = cast("Mapping[str, object]", crash_result["error"])
         self.assertEqual("browser_crashed", crash_error["code"])
-        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
         self.assertEqual(["tab-3"], [tab["tab_id"] for tab in tab_items])
 
-    def test_failed_workspace_seeding_closes_the_context_before_retry(self) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
+    def test_failed_session_seeding_closes_the_context_before_retry(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
-            driver.create_tab_failure_on_call = 2
             with RunningBroker(
-                self.broker(root, driver, credentials=credentials),
+                self.broker(root, driver),
                 start_browser=False,
             ):
+                self.start(
+                    root,
+                    request_id="start-before-seeding-failure",
+                    sessions=(self.default_session, self.second_session),
+                )
+                self.request(
+                    root,
+                    self.administrator_credential,
+                    "admin.browser.stop",
+                    request_id="stop-before-seeding-failure",
+                )
+                driver.create_tab_failure_on_call = 4
                 failed_start = self.request(
                     root,
                     self.administrator_credential,
@@ -805,6 +776,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.status",
                     request_id="status-after-seeding-failure",
                 )
+                stop_calls_at_close = list(driver.stop_calls)
                 retried = self.request(
                     root,
                     self.administrator_credential,
@@ -813,56 +785,41 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 first_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="first-tabs-after-seeding-retry",
                 )
                 second_tabs = self.request(
                     root,
-                    second_credential,
+                    self.second_session,
                     "tab.list",
                     request_id="second-tabs-after-seeding-retry",
                 )
-                stop_calls_at_close = list(driver.stop_calls)
 
         self.assertEqual("failed", failed_start["status"])
         status_result = cast("Mapping[str, object]", failed_status["result"])
         self.assertEqual("failed", status_result["browser_state"])
-        self.assertEqual([None], stop_calls_at_close)
+        self.assertEqual([None, None], stop_calls_at_close)
         self.assertEqual("succeeded", retried["status"])
         first_result = cast("Mapping[str, object]", first_tabs["result"])
         first_items = cast("list[Mapping[str, object]]", first_result["tabs"])
         second_result = cast("Mapping[str, object]", second_tabs["result"])
         second_items = cast("list[Mapping[str, object]]", second_result["tabs"])
-        self.assertEqual(["tab-2"], [tab["tab_id"] for tab in first_items])
-        self.assertEqual(["tab-3"], [tab["tab_id"] for tab in second_items])
+        self.assertEqual(["tab-4"], [tab["tab_id"] for tab in first_items])
+        self.assertEqual(["tab-5"], [tab["tab_id"] for tab in second_items])
 
     def test_failed_recovery_seeding_closes_context_before_retry(self) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
             with RunningBroker(
-                self.broker(root, driver, credentials=credentials),
+                self.broker(root, driver),
                 start_browser=False,
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-seeding-failure",
+                    sessions=(self.default_session, self.second_session),
                 )
                 driver.create_tab_failure_on_call = 4
                 failed_recovery = asyncio.run_coroutine_threadsafe(
@@ -877,21 +834,20 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="status-after-recovery-seeding-failure",
                 )
                 self.assertEqual([None], driver.stop_calls)
-                retried = self.request(
+                retried = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="retry-after-recovery-seeding-failure",
+                    sessions=(self.default_session, self.second_session),
                 )
                 first_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="first-tabs-after-recovery-seeding-retry",
                 )
                 second_tabs = self.request(
                     root,
-                    second_credential,
+                    self.second_session,
                     "tab.list",
                     request_id="second-tabs-after-recovery-seeding-retry",
                 )
@@ -920,16 +876,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.browser.stop",
                     request_id="stop-while-stopped",
                 )
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-once",
                 )
-                repeated_start = self.request(
+                repeated_start = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-twice",
                 )
                 self.request(
@@ -945,10 +897,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="stop-twice",
                 )
                 driver.start_failures = 1
-                failed_start = self.request(
+                failed_start = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-fails",
                 )
                 failed_status = self.request(
@@ -963,10 +913,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.browser.stop",
                     request_id="stop-while-failed",
                 )
-                retried = self.request(
+                retried = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-after-failure",
                 )
                 driver.stop_failures = 1
@@ -1013,7 +961,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(  # noqa: SIM117
                 self.broker(root, driver), start_browser=False
             ):
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="blocked-start",
@@ -1031,10 +979,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         "admin.status",
                         request_id="status-starting",
                     )
-                    conflicting_start = self.request(
+                    conflicting_start = self.start(
                         root,
-                        self.administrator_credential,
-                        "admin.browser.start",
                         request_id="conflicting-start",
                     )
                     conflicting_stop = self.request(
@@ -1062,13 +1008,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             driver = FakeDriver()
             stop_gate = driver.block_stop()
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-blocked-stop",
                 )
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="blocked-stop",
@@ -1086,10 +1030,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         "admin.status",
                         request_id="status-during-stop",
                     )
-                    conflicting_start = self.request(
+                    conflicting_start = self.start(
                         root,
-                        self.administrator_credential,
-                        "admin.browser.start",
                         request_id="start-during-stop",
                     )
                     conflicting_stop = self.request(
@@ -1117,10 +1059,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery",
                 )
                 recovering = asyncio.run_coroutine_threadsafe(
@@ -1139,10 +1079,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "admin.browser.stop",
                     request_id="stop-during-recovery",
                 )
-                conflicting_start = self.request(
+                conflicting_start = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-during-recovery",
                 )
                 recovery_gate.release()
@@ -1155,7 +1093,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 recovered_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-recovery",
                 )
@@ -1193,41 +1131,27 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual([], stop_calls_at_close)
 
     def test_external_page_close_during_starting_replaces_the_closed_tab(self) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CloseSeededTabDuringStartingDriver()
             with RunningBroker(
-                self.broker(root, driver, credentials=credentials),
+                self.broker(root, driver),
                 start_browser=False,
             ):
-                started = self.request(
+                started = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-with-external-close",
+                    sessions=(self.default_session, self.second_session),
                 )
                 first_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="first-tabs-after-start-close",
                 )
                 second_tabs = self.request(
                     root,
-                    second_credential,
+                    self.second_session,
                     "tab.list",
                     request_id="second-tabs-after-start-close",
                 )
@@ -1249,16 +1173,14 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-timed-out-owned-creation",
                 )
                 creation_gate = driver.block_create_tab()
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
-                    self.workspace_credential,
+                    self.default_session,
                     request_id="timed-out-owned-creation",
                     operation="tab.new",
                     arguments={"timeout_ms": 1},
@@ -1283,58 +1205,6 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("unknown_outcome", timed_out["error"]["code"])
         self.assertEqual({"tab-1"}, open_tabs)
 
-    def test_timed_out_workspace_disposition_reconciles_after_physical_close(
-        self,
-    ) -> None:
-        driver = _GatedDispositionDriver()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.start",
-                    request_id="start-before-workspace-close-timeout",
-                )
-                with open_command_request(
-                    root / "broker.sock",
-                    self.administrator_credential,
-                    request_id="timed-out-workspace-close",
-                    operation="admin.workspace.close",
-                    arguments={
-                        "workspace_id": "workspace-1",
-                        "tabs": "close",
-                        "timeout_ms": 1,
-                    },
-                ) as close_request:
-                    self.assertEqual("accepted", receive_message(close_request)["type"])
-                    self.assertTrue(driver.disposition_gate.entered.wait(2))
-                    time.sleep(0.05)
-                    driver.disposition_gate.release()
-                    closed = receive_message(close_request)
-                tab_list = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.tab.list",
-                    request_id="tabs-after-timed-out-workspace-close",
-                )
-                workspace_list = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.workspace.list",
-                    request_id="workspaces-after-timed-out-workspace-close",
-                )
-                self.assertEqual("succeeded", workspace_list["status"])
-
-        self.assertEqual("failed", closed["status"])
-        self.assertEqual("unknown_outcome", closed["error"]["code"])
-        self.assertEqual([], tab_list["result"]["tabs"])
-        self.assertEqual(
-            ["workspace-1"],
-            [item["workspace_id"] for item in workspace_list["result"]["workspaces"]],
-        )
-        self.assertEqual({}, driver.tabs)
-
     def test_timed_out_stop_does_not_cancel_external_replacement(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
@@ -1342,10 +1212,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-timed-out-stop",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1353,7 +1221,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="timed-out-stop",
@@ -1389,10 +1257,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             running = RunningBroker(self.broker(root, driver), start_browser=False)
             running.__enter__()
             try:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-cancelled-broker-close",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1445,10 +1311,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-close-failure",
                 )
                 asyncio.run_coroutine_threadsafe(
@@ -1467,7 +1331,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-recovery-close-failure",
                 )
@@ -1482,13 +1346,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-requested-close-timeout",
                 )
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="requested-close-timeout",
@@ -1515,31 +1377,17 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual({"tab-2"}, open_tabs)
 
     def test_external_page_close_during_recovery_replaces_the_closed_tab(self) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CloseSeededTabDuringRecoveryDriver()
             with RunningBroker(
-                self.broker(root, driver, credentials=credentials),
+                self.broker(root, driver),
                 start_browser=False,
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-close",
+                    sessions=(self.default_session, self.second_session),
                 )
                 recovering = asyncio.run_coroutine_threadsafe(
                     running.broker._recover_browser(), running.loop
@@ -1547,13 +1395,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 recovering.result(2)
                 first_tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="first-tabs-after-recovery-close",
                 )
                 second_tabs = self.request(
                     root,
-                    second_credential,
+                    self.second_session,
                     "tab.list",
                     request_id="second-tabs-after-recovery-close",
                 )
@@ -1583,15 +1431,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.broker(root, driver, observations=observations),
                 start_browser=False,
             ):
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-requested-close",
                 )
                 self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.snapshot",
                     request_id="snapshot-before-requested-close",
                 )
@@ -1602,7 +1448,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="requested-close",
                     arguments={"tab_id": "tab-1"},
                 )
-                generation = observations.generation("workspace-1", "tab-1")
+                generation = observations.generation(DEFAULT_WORKSPACE_ID, "tab-1")
 
         self.assertEqual("succeeded", closed["status"])
         self.assertEqual(1, generation)
@@ -1614,10 +1460,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-resolve-race",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1625,9 +1469,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
-                    self.workspace_credential,
+                    self.default_session,
                     request_id="resolve-during-external-close",
                     operation="page.get_url",
                     arguments={},
@@ -1647,10 +1491,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-list-close-race",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1658,7 +1500,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="list-during-external-replacement",
@@ -1685,10 +1527,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-stop-close-race",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1696,7 +1536,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
                     self.administrator_credential,
                     request_id="stop-during-external-replacement",
@@ -1708,15 +1548,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     replacement_gate.release()
                     stopped = receive_message(stop_request)
                 driver.create_tab_gate = None
-                started = self.request(
+                started = self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="restart-after-stop-close-race",
                 )
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-stop-close-race",
                 )
@@ -1736,10 +1574,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-recovery-close-race",
                 )
                 replacement_gate = driver.block_create_tab()
@@ -1756,7 +1592,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 recovering.result(2)
                 tabs = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "tab.list",
                     request_id="tabs-after-recovery-close-race",
                 )
@@ -1774,10 +1610,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-stop-replacement-failure",
                 )
                 asyncio.run_coroutine_threadsafe(
@@ -1805,39 +1639,25 @@ class BrowserLifecycleContractTests(unittest.TestCase):
     def test_external_replacement_failure_is_scoped_to_the_owning_workspace(
         self,
     ) -> None:
-        second_credential = "browser-lifecycle-second-workspace"
-        credentials = (
-            WorkspaceCredential.create(
-                principal="workspace-principal",
-                workspace_id="workspace-1",
-                credential=self.workspace_credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second-workspace-principal",
-                workspace_id="workspace-2",
-                credential=second_credential,
-            ),
-        )
         driver = FakeDriver()
         driver.create_tab_failure_on_call = 3
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(
-                self.broker(root, driver, credentials=credentials),
+                self.broker(root, driver),
                 start_browser=False,
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-scoped-replacement-failure",
+                    sessions=(self.default_session, self.second_session),
                 )
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 failed = self.request(
                     root,
-                    second_credential,
+                    self.second_session,
                     "page.get_url",
                     request_id="page-get-url-other-workspace",
                     arguments={"tab_id": "tab-1"},
@@ -1845,7 +1665,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.assertEqual([], driver.recover_calls)
                 owner_failure = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="page-get-url-owning-workspace",
                     arguments={"tab_id": "tab-1"},
@@ -1865,10 +1685,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(
                 self.broker(root, driver), start_browser=False
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-replacement-failure",
                 )
                 asyncio.run_coroutine_threadsafe(
@@ -1912,22 +1730,20 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.broker(root, driver, observations=observations),
                 start_browser=False,
             ) as running:
-                self.request(
+                self.start(
                     root,
-                    self.administrator_credential,
-                    "admin.browser.start",
                     request_id="start-before-external-close",
                 )
                 initial = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.snapshot",
                     request_id="snapshot-before-external-close",
                 )
                 capture_gate = driver.block_capture()
-                with open_command_request(
+                with open_as(
                     root / "broker.sock",
-                    self.workspace_credential,
+                    self.default_session,
                     request_id="snapshot-racing-external-close",
                     operation="page.snapshot",
                     arguments={},
@@ -1947,7 +1763,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     racing = receive_message(snapshot_request)
                 replacement = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="get-replacement-after-external-close",
                 )
@@ -1958,7 +1774,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             "browser_state_changed",
             cast("Mapping[str, object]", racing["error"])["code"],
         )
-        self.assertEqual({}, observations.active_refs("workspace-1", "tab-1"))
+        self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         self.assertEqual("succeeded", replacement["status"])
         self.assertEqual("about:blank", replacement["result"]["url"])
         self.assertEqual(2, driver.create_tab_calls)
@@ -1970,28 +1786,28 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver), start_browser=False):
                 browser_request = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "page.get_url",
                     request_id="stopped-browser-request",
                 )
                 request_status = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "request.status",
                     request_id="lookup-stopped-request",
                     arguments={"request_id": "stopped-browser-request"},
                 )
-                workspaces = self.request(
+                administrator_status = self.request(
                     root,
                     self.administrator_credential,
-                    "admin.workspace.list",
-                    request_id="list-workspaces-while-stopped",
+                    "admin.status",
+                    request_id="administrator-status-while-stopped",
                 )
-                workspace_start = self.request(
+                session_start = self.request(
                     root,
-                    self.workspace_credential,
+                    self.default_session,
                     "admin.browser.start",
-                    request_id="workspace-start-browser",
+                    request_id="session-start-browser",
                 )
 
         self.assertEqual("failed", browser_request["status"])
@@ -2003,10 +1819,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             },
             status_result,
         )
-        workspace_result = cast("Mapping[str, object]", workspaces["result"])
-        listed = cast("list[Mapping[str, object]]", workspace_result["workspaces"])
-        self.assertEqual(["workspace-1"], [item["workspace_id"] for item in listed])
-        start_error = cast("Mapping[str, object]", workspace_start["error"])
+        self.assertEqual("succeeded", administrator_status["status"])
+        start_error = cast("Mapping[str, object]", session_start["error"])
         self.assertEqual("unsupported_operation", start_error["code"])
         self.assertEqual([], driver.start_calls)
 

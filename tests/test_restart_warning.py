@@ -13,12 +13,11 @@ from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     RunningBroker,
     run_cli,
-    seed_credential_file,
 )
 from tests.test_browser_supervision import (
     ADMINISTRATOR,
-    FIRST_WORKSPACE,
-    SECOND_WORKSPACE,
+    FIRST_SESSION,
+    SECOND_SESSION,
     _FailingDriver,
     _SupervisionTestCase,
 )
@@ -45,9 +44,14 @@ class RestartWarningTests(_SupervisionTestCase):
     def crash_and_recover(self, root: Path, driver: _FailingDriver) -> None:
         driver.title_failure = RuntimeError("private engine failure")
         driver.title_kills_browser = True
-        failed = self.request(root, FIRST_WORKSPACE, "page.get_title")
+        failed = self.request(root, FIRST_SESSION, "page.get_title")
         self.assertEqual("browser_crashed", self.error_code(failed))
         self.wait_until(lambda: self.status(root) == "running")
+
+    def open_sessions(self, root: Path) -> None:
+        for session in (FIRST_SESSION, SECOND_SESSION):
+            opened = self.request(root, session, "tab.list")
+            self.assertEqual([], warnings_of(opened))
 
     def restart_by_operator(self, root: Path) -> None:
         self.request(root, ADMINISTRATOR, "admin.browser.stop")
@@ -59,23 +63,24 @@ class RestartWarningTests(_SupervisionTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
-                first = self.request(root, FIRST_WORKSPACE, "tab.list")
-                second = self.request(root, SECOND_WORKSPACE, "tab.list")
+                first = self.request(root, FIRST_SESSION, "tab.list")
+                second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual([], warnings_of(first))
         self.assertEqual([], warnings_of(second))
 
-    def test_automatic_recovery_warns_the_idle_workspace_on_its_first_response(
+    def test_automatic_recovery_warns_the_idle_session_on_its_first_response(
         self,
     ) -> None:
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
-                self.request(root, FIRST_WORKSPACE, "tab.new")
+                self.open_sessions(root)
+                self.request(root, FIRST_SESSION, "tab.new")
                 self.crash_and_recover(root, driver)
-                idle = self.request(root, SECOND_WORKSPACE, "tab.list")
-                repeat = self.request(root, SECOND_WORKSPACE, "tab.list")
+                idle = self.request(root, SECOND_SESSION, "tab.list")
+                repeat = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual("succeeded", idle["status"])
         (warning,) = warnings_of(idle)
@@ -85,37 +90,39 @@ class RestartWarningTests(_SupervisionTestCase):
         self.assertEqual("2026-10-25T12:00:00Z", warning["restarted_at"])
         self.assertEqual(
             "the browser restarted at 2026-10-25T12:00:00Z; every earlier ref is "
-            "invalid; lost tabs: tab-2; the workspace now has tab tab-5; "
+            "invalid; lost tabs: tab-2; the session now has tab tab-5; "
             "tab IDs may be reused",
             warning["detail"],
         )
         self.assertEqual([], warnings_of(repeat))
 
-    def test_the_workspace_that_triggered_recovery_lists_every_tab_it_lost(
+    def test_the_session_that_triggered_recovery_lists_every_tab_it_lost(
         self,
     ) -> None:
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
-                self.request(root, FIRST_WORKSPACE, "tab.new")
+                self.open_sessions(root)
+                self.request(root, FIRST_SESSION, "tab.new")
                 self.crash_and_recover(root, driver)
-                next_response = self.request(root, FIRST_WORKSPACE, "tab.list")
-                again = self.request(root, FIRST_WORKSPACE, "tab.list")
+                next_response = self.request(root, FIRST_SESSION, "tab.list")
+                again = self.request(root, FIRST_SESSION, "tab.list")
 
         (warning,) = warnings_of(next_response)
         self.assertEqual(["tab-1", "tab-3"], warning["lost_tab_ids"])
         self.assertEqual("tab-4", warning["tab_id"])
         self.assertEqual([], warnings_of(again))
 
-    def test_an_operator_stop_then_start_warns_every_workspace(self) -> None:
+    def test_an_operator_stop_then_start_warns_every_session(self) -> None:
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
+                self.open_sessions(root)
                 self.restart_by_operator(root)
-                first = self.request(root, FIRST_WORKSPACE, "tab.list")
-                second = self.request(root, SECOND_WORKSPACE, "tab.list")
+                first = self.request(root, FIRST_SESSION, "tab.list")
+                second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual(
             [("browser_restarted", ["tab-1"], "tab-3")],
@@ -133,11 +140,12 @@ class RestartWarningTests(_SupervisionTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
+                self.open_sessions(root)
                 self.restart_by_operator(root)
                 self.restart_by_operator(root)
                 self.restart_by_operator(root)
-                idle = self.request(root, SECOND_WORKSPACE, "tab.list")
-                repeat = self.request(root, SECOND_WORKSPACE, "tab.list")
+                idle = self.request(root, SECOND_SESSION, "tab.list")
+                repeat = self.request(root, SECOND_SESSION, "tab.list")
 
         (warning,) = warnings_of(idle)
         self.assertEqual(["tab-2", "tab-4", "tab-6"], warning["lost_tab_ids"])
@@ -149,10 +157,11 @@ class RestartWarningTests(_SupervisionTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
+                self.open_sessions(root)
                 self.restart_by_operator(root)
-                first = self.request(root, SECOND_WORKSPACE, "tab.list")
+                first = self.request(root, SECOND_SESSION, "tab.list")
                 self.restart_by_operator(root)
-                second = self.request(root, SECOND_WORKSPACE, "tab.list")
+                second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual(["tab-2"], warnings_of(first)[0]["lost_tab_ids"])
         self.assertEqual(["tab-4"], warnings_of(second)[0]["lost_tab_ids"])
@@ -166,13 +175,14 @@ class RestartWarningTests(_SupervisionTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.running(root, driver):
+                self.open_sessions(root)
                 driver.title_failure = RuntimeError("private engine failure")
                 driver.title_kills_browser = True
-                self.request(root, FIRST_WORKSPACE, "page.get_title")
+                self.request(root, FIRST_SESSION, "page.get_title")
                 self.assertEqual("failed", self.status(root))
-                unavailable = self.request(root, SECOND_WORKSPACE, "tab.list")
+                unavailable = self.request(root, SECOND_SESSION, "tab.list")
                 started = self.request(root, ADMINISTRATOR, "admin.browser.start")
-                recovered = self.request(root, SECOND_WORKSPACE, "tab.list")
+                recovered = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
         self.assertEqual([], warnings_of(unavailable))
@@ -187,12 +197,12 @@ class RestartWarningTests(_SupervisionTestCase):
             with self.running(root, driver):
                 self.request(
                     root,
-                    SECOND_WORKSPACE,
+                    SECOND_SESSION,
                     "page.open",
                     {"url": "https://private.example/account?token=secret"},
                 )
                 self.restart_by_operator(root)
-                response = self.request(root, SECOND_WORKSPACE, "tab.list")
+                response = self.request(root, SECOND_SESSION, "tab.list")
 
         (warning,) = warnings_of(response)
         self.assertEqual(WARNING_KEYS, set(warning))
@@ -209,9 +219,6 @@ class RestartWarningCliTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", FIRST_WORKSPACE
-            )
             with RunningBroker(
                 self.broker(
                     root,
@@ -220,24 +227,25 @@ class RestartWarningCliTests(_SupervisionTestCase):
                     wall_clock=lambda: RESTARTED_AT,
                 )
             ):
-                before = run_cli(root, ["get", "url"], credential_path=credential_path)
+                before = run_cli(root, ["get", "url"], session=FIRST_SESSION)
+                self.request(root, SECOND_SESSION, "tab.list")
                 self.request(root, ADMINISTRATOR, "admin.browser.stop")
                 self.request(root, ADMINISTRATOR, "admin.browser.start")
-                plain = run_cli(root, ["get", "url"], credential_path=credential_path)
+                plain = run_cli(root, ["get", "url"], session=FIRST_SESSION)
                 plain_again = run_cli(
-                    root, ["get", "url"], credential_path=credential_path
+                    root, ["get", "url"], session=FIRST_SESSION
                 )
                 self.request(root, ADMINISTRATOR, "admin.browser.stop")
                 self.request(root, ADMINISTRATOR, "admin.browser.start")
                 structured = run_cli(
-                    root, ["get", "url", "--json"], credential_path=credential_path
+                    root, ["get", "url", "--json"], session=FIRST_SESSION
                 )
 
         self.assertEqual("", before.stderr)
         self.assertEqual(0, plain.returncode)
         self.assertEqual(
             "browser_restarted: the browser restarted at 2026-10-25T12:00:00Z; "
-            "every earlier ref is invalid; lost tabs: tab-1; the workspace now "
+            "every earlier ref is invalid; lost tabs: tab-1; the session now "
             "has tab tab-3; tab IDs may be reused\n"
             "Try:\n"
             "  live-web get url\n"

@@ -1,0 +1,15 @@
+{
+  "kind": "handshake",
+  "message": {
+    "type": "hello",
+    "protocol": {
+      "major": 1,
+      "minors": [
+        0
+      ]
+    },
+    "role": "command",
+    "credential": "synthetic-credential-not-secret"
+  },
+  "bytes_hex": "000000747b2274797065223a2268656c6c6f222c2270726f746f636f6c223a7b226d616a6f72223a312c226d696e6f7273223a5b305d7d2c22726f6c65223a22636f6d6d616e64222c2263726564656e7469616c223a2273796e7468657469632d63726564656e7469616c2d6e6f742d736563726574227d"
+}

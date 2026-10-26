@@ -212,7 +212,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
     heading = (
         "Administrator commands"
         if audience is Audience.ADMINISTRATOR
-        else "Workspace commands"
+        else "Commands"
     )
     lines = [
         "Usage:",
@@ -230,7 +230,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
             [
                 "",
                 "Durations use ms, s, m, or h units. Element actions accept broker refs only.",
-                "Each workspace owns at most eight tabs; overflow popups close with a warning.",
+                "Each session owns at most eight tabs; overflow popups close with a warning.",
                 f"After a browser restart, the next response warns once with {BROWSER_RESTARTED}: every earlier ref and tab is invalid.",
             ]
         )
@@ -579,27 +579,6 @@ def _render_success(
             raise RuntimeError("broker returned an invalid status result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}={value}\n")
-        return
-    if parsed.command.plain_result is PlainResult.WORKSPACE_CREDENTIAL:
-        fields = ("workspace_id", "principal", "credential")
-        values = [response.result.get(field) for field in fields]
-        if not all(isinstance(value, str) for value in values):
-            raise RuntimeError("broker returned an invalid workspace credential result")
-        for field, value in zip(fields, values, strict=True):
-            out.write(f"{field}: {value}\n")
-        return
-    if parsed.command.plain_result is PlainResult.WORKSPACE_LIST:
-        workspaces = response.result.get("workspaces")
-        if not isinstance(workspaces, list):
-            raise RuntimeError("broker returned an invalid workspace list result")
-        for workspace in workspaces:
-            if not isinstance(workspace, Mapping):
-                raise RuntimeError("broker returned an invalid workspace list result")
-            workspace_id = workspace.get("workspace_id")
-            principal = workspace.get("principal")
-            if not isinstance(workspace_id, str) or not isinstance(principal, str):
-                raise RuntimeError("broker returned an invalid workspace list result")
-            out.write(f"{workspace_id}\t{principal}\n")
         return
     field = parsed.command.plain_result_field
     if parsed.command.plain_result is PlainResult.FIELD and field is not None:

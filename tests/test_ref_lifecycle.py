@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -19,11 +19,11 @@ from live_web.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationEngine,
-    ObservationEngineError,
 )
 from live_web.protocol import ProtocolError
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -34,7 +34,8 @@ from tests.broker_test_support import (
 
 
 class RefLifecycleContractTests(unittest.TestCase):
-    credential = "24" * 32
+    first_session = "first"
+    second_session = "second"
     admin_credential = "ref-lifecycle-admin-credential"
 
     def broker(
@@ -42,20 +43,10 @@ class RefLifecycleContractTests(unittest.TestCase):
         root: Path,
         driver: FakeDriver,
         *,
-        credentials: tuple[WorkspaceCredential, ...] | None = None,
         observations: ObservationEngine | None = None,
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            )
-            if credentials is None
-            else credentials,
             driver=driver,
             observations=observations,
             administrator_credentials=(
@@ -109,17 +100,13 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 completed = run_cli(
                     root,
                     ("read", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, observed.returncode)
@@ -159,15 +146,11 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 completed = run_cli(
                     root,
                     ("snapshot", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, completed.returncode)
@@ -192,11 +175,8 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 driver.page_snapshot = DriverPageSnapshot(
                     "https://example.test/",
                     DriverSnapshotDocument(
@@ -207,11 +187,10 @@ class RefLifecycleContractTests(unittest.TestCase):
                         )
                     ),
                 )
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 completed = run_cli(
                     root,
                     ("read", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(1, completed.returncode)
@@ -232,9 +211,6 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             stale_codes: list[str] = []
             with RunningBroker(self.broker(root, driver)):
                 commands = (
@@ -244,13 +220,12 @@ class RefLifecycleContractTests(unittest.TestCase):
                     ("reload",),
                 )
                 for number, command in enumerate(commands, start=1):
-                    run_cli(root, ("snapshot",), credential_path=credential_path)
-                    navigated = run_cli(root, command, credential_path=credential_path)
+                    run_cli(root, ("snapshot",))
+                    navigated = run_cli(root, command)
                     self.assertEqual(0, navigated.returncode)
                     stale = run_cli(
                         root,
                         ("read", f"@e{number}", "--json"),
-                        credential_path=credential_path,
                     )
                     stale_codes.append(json.loads(stale.stdout)["error"]["code"])
 
@@ -271,16 +246,13 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 observed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 driver.emit_document_changed("tab-1")
                 stale = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
 
         self.assertEqual(0, observed.returncode)
@@ -305,7 +277,6 @@ class RefLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 request = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="document-change-during-snapshot",
                     operation="page.snapshot",
                     arguments={},
@@ -357,20 +328,17 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 detached = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
                 driver.detached = False
                 expired = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
                 connected = run_cli(
-                    root, ("read", "@e2", "--json"), credential_path=credential_path
+                    root, ("read", "@e2", "--json")
                 )
 
         self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
@@ -414,26 +382,20 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 detached = run_cli(
                     root,
                     ("snapshot", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
                 driver.detached = False
                 expired = run_cli(
                     root,
                     ("snapshot", "@e1", "--json"),
-                    credential_path=credential_path,
                 )
                 connected = run_cli(
                     root,
                     ("snapshot", "@e2", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual("stale_ref", json.loads(detached.stdout)["error"]["code"])
@@ -456,19 +418,15 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 driver.next_tab = 1
                 closed = run_cli(
                     root,
                     ("tab", "close", "tab-1"),
-                    credential_path=credential_path,
                 )
                 reused = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
 
         self.assertEqual(0, closed.returncode)
@@ -489,17 +447,14 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 released = self.run_admin_cli(root, "tab", "release", "tab-1")
                 claimed = self.run_admin_cli(
-                    root, "tab", "claim", "tab-1", "workspace-1"
+                    root, "tab", "claim", "tab-1", DEFAULT_WORKSPACE_ID
                 )
                 stale = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
 
         self.assertEqual(0, released.returncode)
@@ -523,74 +478,18 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 driver.next_tab = 1
                 closed = self.run_admin_cli(root, "tab", "close", "tab-1")
                 stale = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
 
         self.assertEqual(0, closed.returncode)
         self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
 
-    def test_administrator_workspace_close_invalidates_all_workspace_refs(
-        self,
-    ) -> None:
-        driver = FakeDriver()
-        driver.page_snapshot = DriverPageSnapshot(
-            "https://example.test/",
-            DriverSnapshotDocument(
-                (
-                    DriverAccessibilityNode(
-                        "button", "Action", target=object(), interactive=True
-                    ),
-                )
-            ),
-        )
-        observations = ObservationEngine(driver)
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
-            with RunningBroker(self.broker(root, driver, observations=observations)):
-                run_cli(root, ("snapshot",), credential_path=credential_path)
-                run_cli(root, ("tab", "new"), credential_path=credential_path)
-                run_cli(root, ("snapshot",), credential_path=credential_path)
-                closed = self.run_admin_cli(
-                    root,
-                    "workspace",
-                    "close",
-                    "workspace-1",
-                    "--tabs",
-                    "release",
-                )
-
-        self.assertEqual(0, closed.returncode)
-        for tab_id, public_ref in (("tab-1", "@e1"), ("tab-2", "@e2")):
-            with self.assertRaises(ObservationEngineError) as raised:
-                observations.resolve("workspace-1", tab_id, public_ref)
-            self.assertEqual("stale_ref", raised.exception.code)
-
-    def test_ref_numbers_are_workspace_monotonic_and_lookup_is_private(self) -> None:
-        other_credential = "25" * 32
-        credentials = (
-            WorkspaceCredential.create(
-                principal="first",
-                workspace_id="workspace-1",
-                credential=self.credential,
-            ),
-            WorkspaceCredential.create(
-                principal="second",
-                workspace_id="workspace-2",
-                credential=other_credential,
-            ),
-        )
+    def test_ref_numbers_are_session_monotonic_and_lookup_is_private(self) -> None:
         driver = FakeDriver()
         driver.page_snapshot = DriverPageSnapshot(
             "https://example.test/",
@@ -605,48 +504,42 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.credential
-            )
-            second_path = seed_credential_file(
-                root / "second.credential", other_credential
-            )
-            with RunningBroker(self.broker(root, driver, credentials=credentials)):
-                first = run_cli(root, ("snapshot",), credential_path=first_path)
-                run_cli(root, ("tab", "new"), credential_path=first_path)
-                second_tab = run_cli(root, ("snapshot",), credential_path=first_path)
-                other_workspace = run_cli(
-                    root, ("snapshot",), credential_path=second_path
+            with RunningBroker(self.broker(root, driver)):
+                first = run_cli(root, ("snapshot",), session=self.first_session)
+                run_cli(root, ("tab", "new"), session=self.first_session)
+                second_tab = run_cli(root, ("snapshot",), session=self.first_session)
+                other_session = run_cli(
+                    root, ("snapshot",), session=self.second_session
                 )
                 attempts = (
                     run_cli(
                         root,
                         ("read", "@e1", "--tab", "tab-2", "--json"),
-                        credential_path=first_path,
+                        session=self.first_session,
                     ),
                     run_cli(
-                        root, ("read", "@e2", "--json"), credential_path=second_path
+                        root, ("read", "@e2", "--json"), session=self.second_session
                     ),
                     run_cli(
                         root,
                         ("read", "@e2", "--tab", "tab-1", "--json"),
-                        credential_path=second_path,
+                        session=self.second_session,
                     ),
                     run_cli(
                         root,
                         ("read", "@e999", "--json"),
-                        credential_path=second_path,
+                        session=self.second_session,
                     ),
                 )
 
         self.assertIn("[ref=e1]", first.stdout)
         self.assertIn("[ref=e2]", second_tab.stdout)
-        self.assertIn("[ref=e1]", other_workspace.stdout)
+        self.assertIn("[ref=e1]", other_session.stdout)
         for attempt in attempts:
             response = json.loads(attempt.stdout)
             self.assertEqual("not_found", response["error"]["code"])
             detail = response["error"]["detail"]
-            self.assertNotIn("workspace-1", detail)
+            self.assertNotIn(DEFAULT_WORKSPACE_ID, detail)
             self.assertNotIn("tab-1", detail)
             self.assertNotIn("@e2", detail)
 
@@ -680,41 +573,33 @@ class RefLifecycleContractTests(unittest.TestCase):
         driver = FailingScopedCaptureDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 driver.page_snapshot = observed("First tab")
-                run_cli(root, ("snapshot",), credential_path=credential_path)
-                run_cli(root, ("tab", "new"), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
+                run_cli(root, ("tab", "new"))
                 driver.page_snapshot = observed("Second tab")
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 driver.page_snapshot = observed("Scoped replacement")
                 replacement = run_cli(
                     root,
                     ("snapshot", "@e1", "--tab", "tab-1", "--json"),
-                    credential_path=credential_path,
                 )
                 driver.fail_scoped = True
                 failed = run_cli(
                     root,
                     ("snapshot", "@e3", "--tab", "tab-1", "--json"),
-                    credential_path=credential_path,
                 )
                 replaced = run_cli(
                     root,
                     ("read", "@e1", "--tab", "tab-1", "--json"),
-                    credential_path=credential_path,
                 )
                 preserved = run_cli(
                     root,
                     ("read", "@e3", "--tab", "tab-1", "--json"),
-                    credential_path=credential_path,
                 )
                 other_tab = run_cli(
                     root,
                     ("read", "@e2", "--tab", "tab-2", "--json"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, replacement.returncode)
@@ -741,12 +626,9 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 driver.page_snapshot = observed("Active")
-                run_cli(root, ("snapshot",), credential_path=credential_path)
+                run_cli(root, ("snapshot",))
                 driver.page_snapshot = DriverPageSnapshot(
                     "https://example.test/",
                     DriverSnapshotDocument(
@@ -761,14 +643,14 @@ class RefLifecycleContractTests(unittest.TestCase):
                     ),
                 )
                 failed = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
                 invalidated = run_cli(
-                    root, ("read", "@e1", "--json"), credential_path=credential_path
+                    root, ("read", "@e1", "--json")
                 )
                 driver.page_snapshot = observed("After failure")
                 after_failure = run_cli(
-                    root, ("snapshot", "--json"), credential_path=credential_path
+                    root, ("snapshot", "--json")
                 )
 
         self.assertEqual(0, failed.returncode)

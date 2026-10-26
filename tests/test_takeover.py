@@ -5,7 +5,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -16,10 +16,12 @@ from live_web.driver import (
 )
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    NO_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     _DriverGate,
     open_command_request,
+    open_initial_tab,
     receive_message,
 )
 
@@ -53,30 +55,12 @@ class _BlockingFirstClickDriver(FakeDriver):
 
 
 class TakeoverContractTests(unittest.TestCase):
-    credential = "a1" * 32
-    second_credential = "b2" * 32
-    third_credential = "c3" * 32
+    second_session = "second"
+    third_session = "third"
 
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="worker",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=self.second_credential,
-                ),
-                WorkspaceCredential.create(
-                    principal="third",
-                    workspace_id="workspace-3",
-                    credential=self.third_credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -89,14 +73,17 @@ class TakeoverContractTests(unittest.TestCase):
     def request(
         self,
         root: Path,
-        credential: str,
+        credential: str | None,
         request_id: str,
         operation: str,
         arguments: dict[str, object] | None = None,
+        *,
+        session: str | None = None,
     ) -> dict[str, object]:
         with open_command_request(
             root / "broker.sock",
             credential,
+            session=session,
             request_id=request_id,
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -117,9 +104,10 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 created = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "create-second-tab",
                     "tab.new",
                 )
@@ -146,28 +134,28 @@ class TakeoverContractTests(unittest.TestCase):
 
                 blocked_first = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-first-tab",
                     "page.open",
                     {"url": "https://first.test/", "tab_id": "tab-1"},
                 )
                 observed_first = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "observe-first-tab",
                     "page.snapshot",
                     {"tab_id": "tab-1"},
                 )
                 allowed_first = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "allowed-first-tab",
                     "page.open",
                     {"url": "https://first.test/", "tab_id": "tab-1"},
                 )
                 blocked_second = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-second-tab",
                     "page.open",
                     {"url": "https://second.test/", "tab_id": second_tab_id},
@@ -191,6 +179,7 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 self.request(
                     root,
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -205,14 +194,14 @@ class TakeoverContractTests(unittest.TestCase):
                 )
                 blocked_select = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-select",
                     "tab.select",
                     {"tab_id": "tab-1"},
                 )
                 blocked_close = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-close",
                     "tab.close",
                     {"tab_id": "tab-1"},
@@ -228,6 +217,7 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)) as running:
+                open_initial_tab(root / "broker.sock")
                 self.request(
                     root,
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -236,7 +226,6 @@ class TakeoverContractTests(unittest.TestCase):
                 )
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="parked-snapshot",
                     operation="page.snapshot",
                     arguments={"tab_id": "tab-1"},
@@ -258,7 +247,7 @@ class TakeoverContractTests(unittest.TestCase):
 
                 action = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "action-after-parked-snapshot",
                     "page.open",
                     {"url": "https://after.test/", "tab_id": "tab-1"},
@@ -284,9 +273,9 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 snapshot = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="spanning-snapshot",
                     operation="page.snapshot",
                     arguments={"tab_id": "tab-1"},
@@ -311,21 +300,21 @@ class TakeoverContractTests(unittest.TestCase):
 
                 blocked = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-after-spanning-snapshot",
                     "page.click",
                     {"ref": "@e1", "tab_id": "tab-1"},
                 )
                 fresh = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "fresh-snapshot",
                     "page.snapshot",
                     {"tab_id": "tab-1"},
                 )
                 allowed = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "allowed-after-fresh-snapshot",
                     "page.click",
                     {"ref": "@e2", "tab_id": "tab-1"},
@@ -347,9 +336,9 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                open_initial_tab(root / "broker.sock")
                 started = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="started-navigation",
                     operation="page.open",
                     arguments={"url": "https://started.test/", "tab_id": "tab-1"},
@@ -374,21 +363,21 @@ class TakeoverContractTests(unittest.TestCase):
 
                 blocked = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "blocked-after-started-navigation",
                     "page.open",
                     {"url": "https://blocked.test/", "tab_id": "tab-1"},
                 )
                 fresh = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "snapshot-after-started-navigation",
                     "page.snapshot",
                     {"tab_id": "tab-1"},
                 )
                 allowed = self.request(
                     root,
-                    self.credential,
+                    NO_CREDENTIAL,
                     "allowed-after-started-navigation",
                     "page.open",
                     {"url": "https://allowed.test/", "tab_id": "tab-1"},
@@ -405,32 +394,28 @@ class TakeoverContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
-                for index, credential in enumerate(
-                    (
-                        self.credential,
-                        self.second_credential,
-                        self.third_credential,
-                    ),
+                open_initial_tab(root / "broker.sock")
+                for index, session in enumerate(
+                    (None, self.second_session, self.third_session),
                     start=1,
                 ):
                     observed = self.request(
                         root,
-                        credential,
+                        NO_CREDENTIAL,
                         f"observe-{index}",
                         "page.snapshot",
+                        session=session,
                     )
                     self.assertEqual("succeeded", observed["status"])
 
                 started = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="started-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
                 )
                 queued_before = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="queued-before-takeover",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -446,7 +431,7 @@ class TakeoverContractTests(unittest.TestCase):
                     )
                     queued_during = open_command_request(
                         root / "broker.sock",
-                        self.third_credential,
+                        session=self.third_session,
                         request_id="queued-during-takeover",
                         operation="page.click",
                         arguments={"ref": "@e1"},

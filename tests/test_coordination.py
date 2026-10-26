@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -24,9 +24,9 @@ from tests.broker_test_support import (
     RunningBroker,
     _DriverGate,
     open_command_request,
+    open_initial_tab,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -103,8 +103,8 @@ class _WorkspaceOrderDriver(FakeDriver):
 
 
 class CoordinationContractTests(unittest.TestCase):
-    first_credential = "a1" * 32
-    second_credential = "b2" * 32
+    first_session = "first"
+    second_session = "second"
 
     def broker(
         self,
@@ -117,18 +117,6 @@ class CoordinationContractTests(unittest.TestCase):
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="first",
-                    workspace_id="workspace-1",
-                    credential=self.first_credential,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=self.second_credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -142,14 +130,14 @@ class CoordinationContractTests(unittest.TestCase):
     def open_request(
         self,
         root: Path,
-        credential: str,
+        session: str,
         request_id: str,
         operation: str,
         arguments: dict[str, object],
     ) -> socket.socket:
         connection = open_command_request(
             root / "broker.sock",
-            credential,
+            session=session,
             request_id=request_id,
             operation=operation,
             arguments=arguments,
@@ -170,20 +158,17 @@ class CoordinationContractTests(unittest.TestCase):
         driver = _WorkspaceOrderDriver(request_gate)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.first_credential
-            )
             with RunningBroker(self.broker(root, driver)) as running:
                 initialized = run_cli(
                     root,
                     ("tab", "list", "--json"),
-                    credential_path=first_path,
+                    session=self.first_session,
                 )
                 self.assertEqual(0, initialized.returncode)
 
                 with self.open_request(
                     root,
-                    self.first_credential,
+                    self.first_session,
                     "first-request",
                     "page.get_title",
                     {},
@@ -191,7 +176,7 @@ class CoordinationContractTests(unittest.TestCase):
                     self.assertTrue(request_gate.entered.wait(2))
                     with open_command_request(
                         root / "broker.sock",
-                        self.first_credential,
+                        session=self.first_session,
                         request_id="second-request",
                         operation="page.get_url",
                         arguments={},
@@ -220,21 +205,15 @@ class CoordinationContractTests(unittest.TestCase):
         driver = _InputRecordingDriver(first_gate)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.first_credential
-            )
-            second_path = seed_credential_file(
-                root / "second.credential", self.second_credential
-            )
             with (
                 RunningBroker(self.broker(root, driver)) as running,
                 ThreadPoolExecutor(max_workers=1) as executor,
             ):
-                for credential_path in (first_path, second_path):
+                for session in (self.first_session, self.second_session):
                     observed = run_cli(
                         root,
                         ("snapshot", "--json"),
-                        credential_path=credential_path,
+                        session=session,
                     )
                     self.assertEqual(0, observed.returncode)
 
@@ -242,12 +221,12 @@ class CoordinationContractTests(unittest.TestCase):
                     run_cli,
                     root,
                     ("click", "@e1", "--json"),
-                    credential_path=first_path,
+                    session=self.first_session,
                 )
                 self.assertTrue(first_gate.entered.wait(2))
                 with open_command_request(
                     root / "broker.sock",
-                    self.first_credential,
+                    session=self.first_session,
                     request_id="first-follow-up",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -255,7 +234,7 @@ class CoordinationContractTests(unittest.TestCase):
                     second_result = run_cli(
                         root,
                         ("click", "@e1", "--json"),
-                        credential_path=second_path,
+                        session=self.second_session,
                     )
                     self.wait_for_broker_turn(running)
                     order_while_first_is_blocked = list(driver.input_order)
@@ -291,9 +270,6 @@ class CoordinationContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            first_path = seed_credential_file(
-                root / "first.credential", self.first_credential
-            )
             with (
                 RunningBroker(
                     self.broker(
@@ -304,17 +280,19 @@ class CoordinationContractTests(unittest.TestCase):
                 ) as running,
                 ThreadPoolExecutor(max_workers=1) as executor,
             ):
+                for session in (self.first_session, self.second_session):
+                    open_initial_tab(root / "broker.sock", session=session)
                 creation_gate = driver.block_next_creation()
                 first_creation = executor.submit(
                     run_cli,
                     root,
                     ("tab", "new", "--json"),
-                    credential_path=first_path,
+                    session=self.first_session,
                 )
                 self.assertTrue(creation_gate.entered.wait(2))
                 with self.open_request(
                     root,
-                    self.second_credential,
+                    self.second_session,
                     "second-tab",
                     "tab.new",
                     {},
@@ -330,7 +308,7 @@ class CoordinationContractTests(unittest.TestCase):
 
                 with self.open_request(
                     root,
-                    self.first_credential,
+                    self.first_session,
                     "first-tabs",
                     "tab.list",
                     {},
@@ -338,7 +316,7 @@ class CoordinationContractTests(unittest.TestCase):
                     first_list = receive_message(first_tabs)
                 with self.open_request(
                     root,
-                    self.second_credential,
+                    self.second_session,
                     "second-tabs",
                     "tab.list",
                     {},

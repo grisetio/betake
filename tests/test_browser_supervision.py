@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.deadlines import DeadlineExpired
 from live_web.driver import (
@@ -35,8 +35,8 @@ from tests.broker_test_support import (
 )
 
 ADMINISTRATOR = DEFAULT_ADMINISTRATOR_CREDENTIAL
-FIRST_WORKSPACE = "supervision-workspace-one"
-SECOND_WORKSPACE = "supervision-workspace-two"
+FIRST_SESSION = "supervision-workspace-one"
+SECOND_SESSION = "supervision-workspace-two"
 
 BACKOFF = SupervisionPolicy(
     initial_delay=0.0,
@@ -200,18 +200,6 @@ class _SupervisionTestCase(unittest.TestCase):
     ) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="one",
-                    workspace_id="workspace-1",
-                    credential=FIRST_WORKSPACE,
-                ),
-                WorkspaceCredential.create(
-                    principal="two",
-                    workspace_id="workspace-2",
-                    credential=SECOND_WORKSPACE,
-                ),
-            ),
             administrator_credentials=(
                 AdministratorCredential.create(
                     principal="administrator", credential=ADMINISTRATOR
@@ -231,7 +219,7 @@ class _SupervisionTestCase(unittest.TestCase):
     def request(
         self,
         root: Path,
-        credential: str,
+        who: str,
         operation: str,
         arguments: Mapping[str, object] | None = None,
         *,
@@ -240,7 +228,8 @@ class _SupervisionTestCase(unittest.TestCase):
         identifier = request_id or f"{operation}-{time.monotonic_ns()}"
         with open_command_request(
             root / "broker.sock",
-            credential,
+            who if who == ADMINISTRATOR else None,
+            session=None if who == ADMINISTRATOR else who,
             request_id=identifier,
             operation=operation,
             arguments={} if arguments is None else dict(arguments),
@@ -267,7 +256,7 @@ class _SupervisionTestCase(unittest.TestCase):
     def tab_ids(self, root: Path) -> list[str]:
         result = cast(
             "Mapping[str, object]",
-            self.request(root, FIRST_WORKSPACE, "tab.list")["result"],
+            self.request(root, FIRST_SESSION, "tab.list")["result"],
         )
         return [
             cast("str", cast("Mapping[str, object]", tab)["tab_id"])
@@ -312,12 +301,12 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 generation = running.broker._browser_generation
                 tabs = self.tab_ids(root)
                 failed = self.request(
-                    root, FIRST_WORKSPACE, "page.open", {"url": "http://127.0.0.1:1/"}
+                    root, FIRST_SESSION, "page.open", {"url": "http://127.0.0.1:1/"}
                 )
                 self.assert_browser_untouched(root, running, driver, generation, tabs)
                 driver.navigation_error = None
                 reopened = self.request(
-                    root, FIRST_WORKSPACE, "page.open", {"url": "https://ok.test/"}
+                    root, FIRST_SESSION, "page.open", {"url": "https://ok.test/"}
                 )
 
         self.assertEqual("navigation_failed", self.error_code(failed))
@@ -333,7 +322,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ) as running:
-                self.request(root, FIRST_WORKSPACE, "page.snapshot")
+                self.request(root, FIRST_SESSION, "page.snapshot")
                 generation = running.broker._browser_generation
                 tabs = self.tab_ids(root)
                 driver.select_error = invalid_target(
@@ -341,7 +330,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 )
                 invalid = self.request(
                     root,
-                    FIRST_WORKSPACE,
+                    FIRST_SESSION,
                     "page.select",
                     {"ref": "@e1", "value": "x"},
                 )
@@ -349,7 +338,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 driver.select_error = None
                 retried = self.request(
                     root,
-                    FIRST_WORKSPACE,
+                    FIRST_SESSION,
                     "page.select",
                     {"ref": "@e1", "value": "x"},
                 )
@@ -367,13 +356,13 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ) as running:
-                self.request(root, FIRST_WORKSPACE, "page.snapshot")
+                self.request(root, FIRST_SESSION, "page.snapshot")
                 generation = running.broker._browser_generation
                 tabs = self.tab_ids(root)
-                read = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                read = self.request(root, FIRST_SESSION, "page.get_title")
                 driver.click_error = DeadlineExpired()
                 click = self.request(
-                    root, FIRST_WORKSPACE, "page.click", {"ref": "@e1"}
+                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
                 )
                 driver.click_error = None
                 self.assert_browser_untouched(root, running, driver, generation, tabs)
@@ -393,13 +382,13 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ) as running:
-                self.request(root, FIRST_WORKSPACE, "page.snapshot")
+                self.request(root, FIRST_SESSION, "page.snapshot")
                 generation = running.broker._browser_generation
                 tabs = self.tab_ids(root)
-                failed = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                failed = self.request(root, FIRST_SESSION, "page.get_title")
                 self.assert_browser_untouched(root, running, driver, generation, tabs)
                 click = self.request(
-                    root, FIRST_WORKSPACE, "page.click", {"ref": "@e1"}
+                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
                 )
 
         self.assertEqual("browser_crashed", self.error_code(failed))
@@ -417,12 +406,12 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ) as running:
-                self.request(root, FIRST_WORKSPACE, "page.snapshot")
+                self.request(root, FIRST_SESSION, "page.snapshot")
                 generation = running.broker._browser_generation
-                failed = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                failed = self.request(root, FIRST_SESSION, "page.get_title")
                 status = self.status(root)
                 click = self.request(
-                    root, FIRST_WORKSPACE, "page.click", {"ref": "@e1"}
+                    root, FIRST_SESSION, "page.click", {"ref": "@e1"}
                 )
                 after = running.broker._browser_generation
 
@@ -445,12 +434,12 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 driver.title_barrier = asyncio.Event()
                 results: list[dict[str, object]] = []
 
-                def call(credential: str) -> None:
-                    results.append(self.request(root, credential, "page.get_title"))
+                def call(session: str) -> None:
+                    results.append(self.request(root, session, "page.get_title"))
 
                 threads = [
-                    threading.Thread(target=call, args=(credential,))
-                    for credential in (FIRST_WORKSPACE, SECOND_WORKSPACE)
+                    threading.Thread(target=call, args=(session,))
+                    for session in (FIRST_SESSION, SECOND_SESSION)
                 ]
                 driver.title_failure = RuntimeError("private engine failure")
                 for thread in threads:
@@ -476,10 +465,10 @@ class FailFastTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ):
-                crashed = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                crashed = self.request(root, FIRST_SESSION, "page.get_title")
                 state = self.status(root)
                 started = time.monotonic()
-                unavailable = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                unavailable = self.request(root, FIRST_SESSION, "page.get_title")
                 elapsed = time.monotonic() - started
 
         self.assertEqual("browser_crashed", self.error_code(crashed))
@@ -499,12 +488,12 @@ class FailFastTests(_SupervisionTestCase):
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ):
                 trigger = threading.Thread(
-                    target=lambda: self.request(root, FIRST_WORKSPACE, "page.get_title")
+                    target=lambda: self.request(root, FIRST_SESSION, "page.get_title")
                 )
                 trigger.start()
                 self.assertTrue(driver.recover_gate.entered.wait(5))
                 state = self.status(root)
-                unavailable = self.request(root, SECOND_WORKSPACE, "page.get_title")
+                unavailable = self.request(root, SECOND_SESSION, "page.get_title")
                 driver.recover_gate.release()
                 trigger.join(10)
                 self.wait_until(lambda: self.status(root) == "running")
@@ -520,7 +509,7 @@ class FailFastTests(_SupervisionTestCase):
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ):
                 self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                stopped = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                stopped = self.request(root, FIRST_SESSION, "page.get_title")
 
         self.assertEqual("not_running", self.error_code(stopped))
 
@@ -529,7 +518,7 @@ class BackoffTests(_SupervisionTestCase):
     def crash_via_request(self, root: Path, driver: _FailingDriver) -> str:
         driver.title_failure = RuntimeError("private engine failure")
         driver.title_kills_browser = True
-        return self.error_code(self.request(root, FIRST_WORKSPACE, "page.get_title"))
+        return self.error_code(self.request(root, FIRST_SESSION, "page.get_title"))
 
     def test_failed_restarts_back_off_exponentially_up_to_the_cap_and_keep_retrying(
         self,
@@ -547,7 +536,7 @@ class BackoffTests(_SupervisionTestCase):
                 )
                 self.assertEqual(1, len(driver.recover_calls))
                 self.assertEqual("failed", self.status(root))
-                unavailable = self.request(root, FIRST_WORKSPACE, "page.get_title")
+                unavailable = self.request(root, FIRST_SESSION, "page.get_title")
 
                 schedule = [2.0, 6.0, 14.0, 22.0, 30.0]
                 attempts = 1
@@ -650,7 +639,7 @@ class BackoffTests(_SupervisionTestCase):
                 results: list[dict[str, object]] = []
                 caller = threading.Thread(
                     target=lambda: results.append(
-                        self.request(root, FIRST_WORKSPACE, "page.get_title")
+                        self.request(root, FIRST_SESSION, "page.get_title")
                     )
                 )
                 caller.start()
@@ -693,7 +682,7 @@ class OperatorControlTests(_SupervisionTestCase):
             ) as running:
                 driver.title_failure = RuntimeError("private engine failure")
                 driver.title_kills_browser = True
-                self.request(root, FIRST_WORKSPACE, "page.get_title")
+                self.request(root, FIRST_SESSION, "page.get_title")
                 failed = self.status(root)
                 stop = self.request(root, ADMINISTRATOR, "admin.browser.stop")
                 self.advance(running, clock, 1000.0)
@@ -717,7 +706,7 @@ class OperatorControlTests(_SupervisionTestCase):
             ) as running:
                 driver.title_failure = RuntimeError("private engine failure")
                 driver.title_kills_browser = True
-                self.request(root, FIRST_WORKSPACE, "page.get_title")
+                self.request(root, FIRST_SESSION, "page.get_title")
                 self.advance(running, clock, 2.0)
                 self.wait_until(lambda: len(driver.recover_calls) == 2)
                 self.wait_until(lambda: self.status(root) == "failed")
@@ -773,7 +762,7 @@ class JournalAccuracyTests(_SupervisionTestCase):
                     journal_directory=root / "journal",
                 )
             ):
-                self.request(root, FIRST_WORKSPACE, "page.snapshot")
+                self.request(root, FIRST_SESSION, "page.snapshot")
                 configure(driver)
                 arguments: dict[str, object] = {}
                 if operation == "page.open":
@@ -782,7 +771,7 @@ class JournalAccuracyTests(_SupervisionTestCase):
                     arguments = {"ref": "@e1", "value": "x"}
                 elif operation == "page.click":
                     arguments = {"ref": "@e1"}
-                self.request(root, FIRST_WORKSPACE, operation, arguments)
+                self.request(root, FIRST_SESSION, operation, arguments)
                 return self.diagnostics(root), self.event_types(root)
 
     def test_navigation_failure_is_recorded_as_navigation_not_transport(self) -> None:

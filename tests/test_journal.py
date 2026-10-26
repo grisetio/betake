@@ -12,7 +12,7 @@ from unittest import mock
 from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
-from live_web.authority import WorkspaceAuthorityStore, WorkspaceCredential
+from live_web.session import session_identity
 from live_web.journal import (
     _EVENT_CODECS,
     _JOURNAL_COLUMNS,
@@ -608,25 +608,15 @@ class JournalContractTests(unittest.TestCase):
         )
         self.assertIsNotNone(original)
 
-    def test_persisted_authority_workspace_id_is_accepted_by_journal_scopes(
-        self,
-    ) -> None:
-        legacy_workspace_id = "persisted-workspace-id"
-        credential = WorkspaceCredential.create(
-            principal="persisted-principal",
-            workspace_id=legacy_workspace_id,
-            credential="persisted-credential",
-        )
+    def test_session_identity_is_accepted_by_journal_scopes(self) -> None:
+        identity = session_identity("agent-session")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            authority_path = root / "authority" / "workspace-authority.json"
-            WorkspaceAuthorityStore(authority_path, (credential,))
-            loaded = WorkspaceAuthorityStore(authority_path).list()[0]
             event = RequestEvent(
                 EventContext(
                     broker_instance_id=BROKER_ID,
                     trace_id=TRACE_ID,
-                    scope=EventScope.workspace(loaded.workspace_id),
+                    scope=EventScope.workspace(identity.workspace_id),
                 ),
                 RequestPhase.ACCEPTED,
                 "page.snapshot",
@@ -634,7 +624,7 @@ class JournalContractTests(unittest.TestCase):
             journal = SQLiteJournal.open(root / "journal", clock=lambda: NOW)
             committed = journal.append(event)
             page = journal.query(
-                QueryScope.workspace(loaded.workspace_id), JournalQuery()
+                QueryScope.workspace(identity.workspace_id), JournalQuery()
             )
             journal.close()
 

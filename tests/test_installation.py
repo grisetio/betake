@@ -35,7 +35,6 @@ class BrokerServeTests(unittest.IsolatedAsyncioTestCase):
             root = Path(directory)
             broker = Broker(
                 root / "broker.sock",
-                credentials=(),
                 administrator_credentials=(),
                 driver=FakeDriver("https://example.test/"),
             )
@@ -496,11 +495,9 @@ class InstallationCliTests(unittest.TestCase):
             contender_transport = FakeTransport()
             broker = Broker(
                 root / "broker.sock",
-                credentials=(),
                 administrator_authority_path=(
                     root / "data" / "administrator-authority.json"
                 ),
-                workspace_authority_path=root / "data" / "workspace-authority.json",
                 driver=CamoufoxDriver(
                     config,
                     transport=cast("CamoufoxTransport", contender_transport),

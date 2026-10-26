@@ -7,6 +7,7 @@ from typing import cast
 
 from ..registry import Authority
 from .errors import INVALID_HANDSHAKE, NOT_AN_OBJECT, ProtocolViolation
+from .session_value import validate_session
 
 
 class ConnectionRole(Enum):
@@ -50,7 +51,8 @@ class Handshake:
     major: int
     minors: frozenset[int]
     role: ConnectionRole
-    credential: str = field(repr=False)
+    credential: str | None = field(default=None, repr=False)
+    session: str | None = None
     client: str | None = None
     package_version: str | None = None
 
@@ -90,9 +92,20 @@ class Handshake:
                 INVALID_HANDSHAKE, f"unknown connection role {role_value!r}"
             ) from None
 
-        credential = _require_text(
-            fields, "credential", "credential must be a non-empty string"
-        )
+        credential: str | None = None
+        if "credential" in fields:
+            credential = _require_text(
+                fields, "credential", "credential must be a non-empty string"
+            )
+        session: str | None = None
+        if "session" in fields:
+            session = validate_session(
+                _require(fields, "session", str, "session must be a string")
+            )
+        if credential is not None and session is not None:
+            raise ProtocolViolation(
+                INVALID_HANDSHAKE, "credential and session are mutually exclusive"
+            )
 
         client = fields.get("client")
         package_version = fields.get("package_version")
@@ -108,6 +121,7 @@ class Handshake:
             minors=frozenset(minors_value),
             role=role,
             credential=credential,
+            session=session,
             client=client,
             package_version=package_version,
         )
@@ -120,7 +134,7 @@ class HandshakeResult:
     broker_instance_id: str
     principal: str
     authority: Authority
-    workspace_id: str | None
+    session_id: str | None
 
     @classmethod
     def parse(cls, message: object) -> HandshakeResult:
@@ -144,7 +158,7 @@ class HandshakeResult:
             )
 
         authority_value = _require_text(
-            fields, "authority", "authority must be 'workspace' or 'administrator'"
+            fields, "authority", "authority must be 'session' or 'administrator'"
         )
         try:
             authority = Authority(authority_value)
@@ -153,23 +167,23 @@ class HandshakeResult:
                 INVALID_HANDSHAKE, f"unknown authority {authority_value!r}"
             ) from None
 
-        workspace_value = fields.get("workspace")
-        workspace_id: str | None = None
-        if workspace_value is not None:
-            if not isinstance(workspace_value, Mapping):
+        session_value = fields.get("session")
+        session_id: str | None = None
+        if session_value is not None:
+            if not isinstance(session_value, Mapping):
                 raise ProtocolViolation(
-                    INVALID_HANDSHAKE, "workspace must be an object with an id"
+                    INVALID_HANDSHAKE, "session must be an object with an id"
                 )
-            workspace_id = _require_text(
-                workspace_value, "id", "workspace id must be a non-empty string"
+            session_id = _require_text(
+                session_value, "id", "session id must be a non-empty string"
             )
-        if authority is Authority.WORKSPACE and workspace_id is None:
+        if authority is Authority.SESSION and session_id is None:
             raise ProtocolViolation(
-                INVALID_HANDSHAKE, "workspace authority requires workspace scope"
+                INVALID_HANDSHAKE, "session authority requires session scope"
             )
-        if authority is Authority.ADMINISTRATOR and workspace_id is not None:
+        if authority is Authority.ADMINISTRATOR and session_id is not None:
             raise ProtocolViolation(
-                INVALID_HANDSHAKE, "administrator authority cannot have workspace scope"
+                INVALID_HANDSHAKE, "administrator authority cannot have session scope"
             )
 
         return cls(
@@ -184,5 +198,5 @@ class HandshakeResult:
                 fields, "principal", "principal must be a non-empty string"
             ),
             authority=authority,
-            workspace_id=workspace_id,
+            session_id=session_id,
         )

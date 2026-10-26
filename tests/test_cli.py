@@ -21,7 +21,7 @@ from live_web.diagnostics import (
 
 
 class ParserContractTests(unittest.TestCase):
-    def test_workspace_grammar_maps_to_semantic_operations(self) -> None:
+    def test_agent_grammar_maps_to_semantic_operations(self) -> None:
         cases = {
             ("open", "https://example.com"): "page.open",
             ("back",): "page.back",
@@ -92,20 +92,9 @@ class ParserContractTests(unittest.TestCase):
             ("admin", "browser", "stop"): "admin.browser.stop",
             ("admin", "takeover", "begin"): "admin.takeover.begin",
             ("admin", "takeover", "release"): "admin.takeover.release",
-            ("admin", "workspace", "create"): "admin.workspace.create",
-            ("admin", "workspace", "list"): "admin.workspace.list",
-            ("admin", "workspace", "rotate", "workspace-1"): "admin.workspace.rotate",
-            (
-                "admin",
-                "workspace",
-                "close",
-                "workspace-1",
-                "--tabs",
-                "release",
-            ): "admin.workspace.close",
             ("admin", "detection", "report"): "admin.detection.report",
             ("admin", "tab", "list"): "admin.tab.list",
-            ("admin", "tab", "claim", "tab-1", "workspace-1"): "admin.tab.claim",
+            ("admin", "tab", "claim", "tab-1", "session-default"): "admin.tab.claim",
             ("admin", "tab", "release", "tab-1"): "admin.tab.release",
             ("admin", "tab", "close", "tab-1"): "admin.tab.close",
             ("admin", "login", "https://example.com/login"): "admin.login",
@@ -272,9 +261,8 @@ class ParserContractTests(unittest.TestCase):
             ["click", "@e1", "--json", "--json"],
             ["admin"],
             ["admin", "browser"],
-            ["admin", "workspace", "rotate"],
-            ["admin", "workspace", "close", "workspace-1"],
-            ["admin", "workspace", "close", "workspace-1", "--tabs", "keep"],
+            ["admin", "workspace", "list"],
+            ["admin", "session", "create"],
             ["admin", "tab", "claim", "tab-1"],
             ["admin", "tab", "release"],
             ["admin", "tab", "close"],
@@ -519,27 +507,27 @@ class CliContractTests(unittest.TestCase):
     def test_list_truncation_keeps_content_on_stdout_and_notice_on_stderr(
         self,
     ) -> None:
-        workspaces = [
-            {"workspace_id": f"workspace-{index}", "principal": f"principal-{index}"}
-            for index in range(100)
+        matches = [
+            {"ref": f"@e{index}", "role": "button", "name": f"Item {index}"}
+            for index in range(1, 101)
         ]
         result = ClientResult(
             "request-1",
             {
-                "workspaces": workspaces,
+                "matches": matches,
                 "truncated": True,
                 "returned_items": 100,
                 "total_items": 101,
                 "returned_bytes": 6_181,
                 "total_bytes": 6_245,
-                "recovery": ["live-web admin workspace list --full"],
+                "recovery": ["live-web find role button --full"],
             },
         )
         stdout = io.StringIO()
         stderr = io.StringIO()
 
         status = main(
-            ["admin", "workspace", "list"],
+            ["find", "role", "button"],
             dispatch=lambda _command: result,
             stdout=stdout,
             stderr=stderr,
@@ -547,13 +535,13 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual(0, status)
         self.assertEqual(
-            "".join(f"workspace-{index}\tprincipal-{index}\n" for index in range(100)),
+            "".join(f'@e{index}\tbutton\t"Item {index}"\n' for index in range(1, 101)),
             stdout.getvalue(),
         )
         self.assertEqual(
             "output_truncated: returned 6181 of 6245 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web admin workspace list --full\n",
+            "  live-web find role button --full\n",
             stderr.getvalue(),
         )
 

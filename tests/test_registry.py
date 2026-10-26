@@ -19,7 +19,7 @@ from live_web.registry import (
     PlainResult,
 )
 
-WORKSPACE_SYNTAXES = {
+AGENT_SYNTAXES = {
     "live-web open URL",
     "live-web back",
     "live-web forward",
@@ -63,18 +63,14 @@ ADMIN_SYNTAXES = {
     "live-web admin diagnostics capture status",
     "live-web admin diagnostics capture stop",
     "live-web admin diagnostics capture purge",
-    "live-web admin logs [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
-    "live-web admin logs export [--workspace WORKSPACE_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "live-web admin logs [--session SESSION_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "live-web admin logs export [--session SESSION_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "live-web admin browser start",
     "live-web admin browser stop",
     "live-web admin takeover begin",
     "live-web admin takeover release",
-    "live-web admin workspace create",
-    "live-web admin workspace list [--full]",
-    "live-web admin workspace rotate WORKSPACE_ID",
-    "live-web admin workspace close WORKSPACE_ID --tabs close|release",
     "live-web admin tab list [--full]",
-    "live-web admin tab claim TAB_ID WORKSPACE_ID",
+    "live-web admin tab claim TAB_ID SESSION_ID",
     "live-web admin tab release TAB_ID",
     "live-web admin tab close TAB_ID",
     "live-web admin login URL",
@@ -96,10 +92,6 @@ ADMIN_PATHS = {
     ("admin", "browser", "stop"),
     ("admin", "takeover", "begin"),
     ("admin", "takeover", "release"),
-    ("admin", "workspace", "create"),
-    ("admin", "workspace", "list"),
-    ("admin", "workspace", "rotate"),
-    ("admin", "workspace", "close"),
     ("admin", "tab", "list"),
     ("admin", "tab", "claim"),
     ("admin", "tab", "release"),
@@ -111,9 +103,9 @@ ADMIN_PATHS = {
 
 
 class RegistryContractTests(unittest.TestCase):
-    def test_registry_contains_every_fixed_workspace_syntax(self) -> None:
+    def test_registry_contains_every_fixed_agent_syntax(self) -> None:
         self.assertEqual(
-            WORKSPACE_SYNTAXES,
+            AGENT_SYNTAXES,
             {
                 command.syntax
                 for command in REGISTRY
@@ -162,12 +154,8 @@ class RegistryContractTests(unittest.TestCase):
             "admin.browser.stop": CoordinationTurn.NONE,
             "admin.takeover.begin": CoordinationTurn.NONE,
             "admin.takeover.release": CoordinationTurn.NONE,
-            "admin.workspace.create": CoordinationTurn.NONE,
-            "admin.workspace.list": CoordinationTurn.NONE,
-            "admin.workspace.rotate": CoordinationTurn.NONE,
-            "admin.workspace.close": CoordinationTurn.WORKSPACE,
             "admin.tab.list": CoordinationTurn.NONE,
-            "admin.tab.claim": CoordinationTurn.WORKSPACE,
+            "admin.tab.claim": CoordinationTurn.SESSION,
             "admin.tab.release": CoordinationTurn.TAB,
             "admin.tab.close": CoordinationTurn.TAB,
             "admin.login": CoordinationTurn.NONE,
@@ -182,11 +170,11 @@ class RegistryContractTests(unittest.TestCase):
             },
         )
 
-    def test_workspace_observation_and_action_classification_is_complete(self) -> None:
+    def test_session_observation_and_action_classification_is_complete(self) -> None:
         observations = {
             command.operation
             for command in REGISTRY
-            if command.authority is Authority.WORKSPACE
+            if command.authority is Authority.SESSION
             and command.kind is CommandKind.OBSERVATION
         }
         self.assertEqual(
@@ -214,7 +202,7 @@ class RegistryContractTests(unittest.TestCase):
         actions = {
             command.operation
             for command in REGISTRY
-            if command.authority is Authority.WORKSPACE
+            if command.authority is Authority.SESSION
             and command.kind is CommandKind.ACTION
         }
         self.assertEqual(
@@ -239,7 +227,7 @@ class RegistryContractTests(unittest.TestCase):
             actions,
         )
 
-    def test_workspace_actions_target_existing_tabs_except_tab_new(self) -> None:
+    def test_session_actions_target_existing_tabs_except_tab_new(self) -> None:
         existing_tab_actions = {
             command.operation for command in REGISTRY if command.targets_existing_tab
         }
@@ -247,7 +235,7 @@ class RegistryContractTests(unittest.TestCase):
             {
                 command.operation
                 for command in REGISTRY
-                if command.authority is Authority.WORKSPACE
+                if command.authority is Authority.SESSION
                 and command.kind is CommandKind.ACTION
             }
             - {"tab.new"},
@@ -407,7 +395,7 @@ class RegistryContractTests(unittest.TestCase):
                 elif command.kind is CommandKind.ACTION:
                     self.assertEqual(10_000, command.timeout_default_ms)
 
-    def test_workspace_actions_using_visible_input_are_explicit(self) -> None:
+    def test_session_actions_using_visible_input_are_explicit(self) -> None:
         lane_operations = {
             command.operation
             for command in REGISTRY
@@ -458,15 +446,6 @@ class RegistryContractTests(unittest.TestCase):
                 "admin.diagnostics.capture.start": (PlainResult.FIELD, "warning"),
                 "admin.diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
                 "admin.status": (PlainResult.STATUS, None),
-                "admin.workspace.create": (
-                    PlainResult.WORKSPACE_CREDENTIAL,
-                    None,
-                ),
-                "admin.workspace.list": (PlainResult.WORKSPACE_LIST, None),
-                "admin.workspace.rotate": (
-                    PlainResult.WORKSPACE_CREDENTIAL,
-                    None,
-                ),
             },
             rendered,
         )
@@ -481,7 +460,6 @@ class RegistryContractTests(unittest.TestCase):
                 "page.find_text": "matches",
                 "page.get_text": "content",
                 "tab.list": "tabs",
-                "admin.workspace.list": "workspaces",
                 "admin.tab.list": "tabs",
                 "admin.detection.report": "rows",
             },
@@ -578,10 +556,6 @@ class RegistryContractTests(unittest.TestCase):
             "admin.diagnostics.capture.purge",
             "admin.browser.start",
             "admin.browser.stop",
-            "admin.workspace.create",
-            "admin.workspace.list",
-            "admin.workspace.rotate",
-            "admin.workspace.close",
             "admin.broker.shutdown",
         }
         self.assertEqual(

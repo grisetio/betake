@@ -393,7 +393,6 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
             clock = _ManualClock()
             broker = Broker(
                 root / "broker.sock",
-                credentials=(),
                 administrator_credentials=(
                     AdministratorCredential.create(
                         principal="administrator",
@@ -447,7 +446,6 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                 self.table.records[item.pid] = item
             broker = Broker(
                 root / "broker.sock",
-                credentials=(),
                 administrator_credentials=(
                     AdministratorCredential.create(
                         principal="administrator",

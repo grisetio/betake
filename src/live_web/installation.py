@@ -116,10 +116,6 @@ class InstallationPaths:
         return self.data_dir / "administrator-authority.json"
 
     @property
-    def workspace_authority_path(self) -> Path:
-        return self.data_dir / "workspace-authority.json"
-
-    @property
     def journal_dir(self) -> Path:
         return self.data_dir / "journal"
 
@@ -310,9 +306,7 @@ def create_production_broker(
     )
     return Broker(
         socket_path,
-        credentials=(),
         administrator_authority_path=paths.administrator_authority_path,
-        workspace_authority_path=paths.workspace_authority_path,
         driver=driver,
         journal_factory=lambda: SQLiteJournal.open(paths.journal_dir),
         capture_dir=paths.capture_dir,

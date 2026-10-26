@@ -39,6 +39,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "site_cooling_down",
         "pacing_timeout",
         "challenge_needs_human",
+        "invalid_session",
     }
 )
 
@@ -49,6 +50,7 @@ BROWSER_UNAVAILABLE: Final[str] = "browser_unavailable"
 CHALLENGE_NEEDS_HUMAN: Final[str] = "challenge_needs_human"
 INCOMPATIBLE_PROTOCOL: Final[str] = "incompatible_protocol"
 IDENTITY_INCOMPATIBLE: Final[str] = "identity_incompatible"
+INVALID_SESSION: Final[str] = "invalid_session"
 INVALID_TARGET: Final[str] = "invalid_target"
 JOURNAL_FAILED: Final[str] = "journal_failed"
 NAVIGATION_FAILED: Final[str] = "navigation_failed"

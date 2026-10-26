@@ -2191,30 +2191,6 @@ class CamoufoxDriver:
         page = self._page(tab_id)
         await self._forget_tab(tab_id, page)
 
-    async def dispose_workspace_tabs(
-        self, workspace_id: str, tab_ids: tuple[str, ...], disposition: str
-    ) -> None:
-
-        if disposition == "release":
-            return
-        if disposition != "close":
-            raise RuntimeError(f"unknown workspace tab disposition: {disposition!r}")
-        failure: Exception | None = None
-        for tab_id in tab_ids:
-            page = self._pages.get(tab_id)
-            if page is None or page.is_closed():
-                continue
-            try:
-                await self._close_page_without_event(page)
-            except Exception as error:  # noqa: BLE001
-                failure = error
-                continue
-            self._forget(tab_id, page)
-        if failure is not None:
-            raise ProtocolError(
-                BROWSER_CRASHED, "closing the workspace's browser tabs failed"
-            ) from failure
-
     async def wait_for_element(
         self,
         tab_id: str,

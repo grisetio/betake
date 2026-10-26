@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Self
 from unittest import mock
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -28,9 +28,9 @@ from tests.broker_test_support import (
     RunningBroker,
     _DriverGate,
     open_command_request,
+    open_initial_tab,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -56,8 +56,8 @@ class _AcceptedThenCloseBroker:
                             "protocol": {"major": 1, "minor": 0},
                             "broker_instance_id": "test-broker",
                             "principal": "researcher",
-                            "authority": "workspace",
-                            "workspace": {"id": "workspace-1"},
+                            "authority": "session",
+                            "session": {"id": "session-default"},
                         }
                     )
                 )
@@ -173,18 +173,9 @@ class _BoundaryFailingClickDriver(FakeDriver):
 
 
 class RequestLifecycleContractTests(unittest.TestCase):
-    credential = "d4" * 32
-
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="researcher",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -199,14 +190,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with _AcceptedThenCloseBroker(root / "broker.sock") as broker:
                 completed = run_cli(
                     root,
                     ("get", "title"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(1, completed.returncode)
@@ -218,14 +205,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with _MalformedAcceptedBroker(root / "broker.sock") as broker:
                 completed = run_cli(
                     root,
                     ("get", "title"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(1, completed.returncode)
@@ -239,7 +222,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="crashing-observation",
                     operation="page.get_title",
                     arguments={},
@@ -249,7 +231,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="status-check",
                     operation="request.status",
                     arguments={"request_id": "crashing-observation"},
@@ -259,7 +240,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="crashing-observation",
                     operation="page.get_title",
                     arguments={},
@@ -292,7 +272,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             with open_command_request(
                 root / "broker.sock",
-                self.credential,
                 request_id="debugged-log-query",
                 operation="logs.list",
                 arguments={},
@@ -309,14 +288,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
         driver.title = "Ready"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("get", "title", "--json", "--debug"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(0, completed.returncode)
@@ -355,7 +330,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="large-observation-replay",
                     operation="page.snapshot",
                     arguments={},
@@ -367,7 +341,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 1_000),
                     open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id="large-observation-replay",
                         operation="page.snapshot",
                         arguments={},
@@ -393,10 +366,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)) as running:
+                open_initial_tab(root / "broker.sock")
                 for index in range(7):
                     with open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id=f"warning-tab-{index}",
                         operation="tab.new",
                         arguments={},
@@ -410,7 +383,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                 ).result(2)
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="warning-debug-replay",
                     operation="page.get_title",
                     arguments={},
@@ -422,7 +394,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 700),
                     open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id="warning-debug-replay",
                         operation="page.get_title",
                         arguments={},
@@ -444,10 +415,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)) as running:
+                open_initial_tab(root / "broker.sock")
                 for index in range(7):
                     with open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id=f"warning-replay-tab-{index}",
                         operation="tab.new",
                         arguments={},
@@ -461,7 +432,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                 ).result(2)
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="warning-replay-too-large",
                     operation="page.get_title",
                     arguments={},
@@ -473,7 +443,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 400),
                     open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id="warning-replay-too-large",
                         operation="page.get_title",
                         arguments={},
@@ -485,7 +454,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="warning-after-replay",
                     operation="page.get_url",
                     arguments={},
@@ -529,7 +497,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     mock.patch.object(protocol_framing, "MAX_FRAME_BYTES", 400),
                     open_command_request(
                         root / "broker.sock",
-                        self.credential,
                         request_id="fresh-debug-ref-fallback",
                         operation="page.snapshot",
                         arguments={},
@@ -542,7 +509,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     snapshot = receive_message(snapshot_request)
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="fresh-debug-ref-validity",
                     operation="page.get_text",
                     arguments={"ref": "@e1"},
@@ -562,7 +528,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="debug-replay",
                     operation="page.get_title",
                     arguments={},
@@ -572,7 +537,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     debugged = receive_message(first)
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="debug-replay",
                     operation="page.get_title",
                     arguments={},
@@ -594,7 +558,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             with open_command_request(
                 root / "broker.sock",
-                self.credential,
                 request_id="debugged-crash",
                 operation="page.get_title",
                 arguments={},
@@ -631,14 +594,10 @@ class RequestLifecycleContractTests(unittest.TestCase):
         driver = _CrashingTitleDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "workspace.credential", self.credential
-            )
             with RunningBroker(self.broker(root, driver)):
                 completed = run_cli(
                     root,
                     ("get", "title", "--debug"),
-                    credential_path=credential_path,
                 )
 
         self.assertEqual(1, completed.returncode)
@@ -670,7 +629,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 interrupted = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="retry-observation",
                     operation="page.get_title",
                     arguments={},
@@ -683,7 +641,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="retry-observation",
                     operation="page.get_title",
                     arguments={},
@@ -704,7 +661,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="snapshot-before-action",
                     operation="page.snapshot",
                     arguments={},
@@ -714,7 +670,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 interrupted = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="pre-boundary-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -727,7 +682,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="pre-boundary-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -750,7 +704,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="snapshot",
                     operation="page.snapshot",
                     arguments={},
@@ -760,7 +713,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 interrupted = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="uncertain-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -773,7 +725,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="uncertain-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},

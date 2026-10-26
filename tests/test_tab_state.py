@@ -25,7 +25,7 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual("tab_limit_reached", raised.exception.code)
         self.assertEqual(
-            "workspace already owns the maximum of 2 tabs", raised.exception.detail
+            "session already owns the maximum of 2 tabs", raised.exception.detail
         )
 
     async def test_clear_reports_the_owned_tab_ids_it_discards(self) -> None:

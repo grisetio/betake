@@ -53,6 +53,7 @@ class TabState:
         *,
         workspace_limit: int,
         on_tab_invalidated: Callable[[str, str], None],
+        on_tab_opened: Callable[[str], None] | None = None,
         before_ownership_assignment: (
             Callable[[str, str], Awaitable[None]] | None
         ) = None,
@@ -60,12 +61,12 @@ class TabState:
         self._driver = driver
         self._workspace_limit = workspace_limit
         self._on_tab_invalidated = on_tab_invalidated
+        self._on_tab_opened = on_tab_opened
         self._before_ownership_assignment = before_ownership_assignment
         self._records: dict[str, _TabRecord] = {}
         self._workspace_tab_ids: dict[str, list[str]] = {}
         self._current_tabs: dict[str, str] = {}
         self._reserved_creations: dict[str, int] = {}
-        self._workspace_dispositions: dict[str, str] = {}
         self._accepting_pages = False
         self._lock = asyncio.Lock()
         self._creation_lock = asyncio.Lock()
@@ -96,13 +97,7 @@ class TabState:
                 if opener is not None:
                     owner = opener.owner
 
-            disposition = (
-                self._workspace_dispositions.get(owner) if owner is not None else None
-            )
-            if disposition == "close":
-                close_page = True
-                self._expected_page_closes.add(event.tab.tab_id)
-            elif disposition == "release" or owner is None:
+            if owner is None:
                 self._records[event.tab.tab_id] = _TabRecord(None, event.tab)
             elif self._owned_count(owner) >= self._workspace_limit:
                 close_page = True
@@ -213,7 +208,10 @@ class TabState:
                         if failure is not None:
                             raise failure
                 if pending is None:
-                    return await self._create_locked(workspace_id)
+                    created = await self._create_locked(workspace_id)
+                    if self._on_tab_opened is not None:
+                        self._on_tab_opened(workspace_id)
+                    return created
             assert current_id is not None
             await self._await_external_page_close(current_id, pending)
 
@@ -402,7 +400,6 @@ class TabState:
             self._workspace_tab_ids.clear()
             self._current_tabs.clear()
             self._reserved_creations.clear()
-            self._workspace_dispositions.clear()
             self._expected_page_closes.clear()
             self._closed_before_recording.clear()
             self._external_page_close_tasks.clear()
@@ -504,60 +501,6 @@ class TabState:
         on_closed: Callable[[TabCloseResult], None] | None = None,
     ) -> TabCloseResult:
         return await self._close(tab_id, on_closed=on_closed)
-
-    async def dispose_workspace(self, workspace_id: str, disposition: str) -> None:
-        async with self._creation_lock:
-            async with self._lock:
-                tab_ids = tuple(self._workspace_tab_ids.get(workspace_id, ()))
-                self._workspace_dispositions[workspace_id] = disposition
-                if disposition == "close":
-                    self._expected_page_closes.update(tab_ids)
-
-            disposition_task = asyncio.create_task(
-                self._driver.dispose_workspace_tabs(workspace_id, tab_ids, disposition)
-            )
-            cancelled = False
-            disposition_error: BaseException | None = None
-            try:
-                await asyncio.shield(disposition_task)
-            except asyncio.CancelledError:
-                cancelled = True
-                try:
-                    await asyncio.shield(disposition_task)
-                except BaseException as error:  # noqa: BLE001
-                    disposition_error = error
-            except BaseException as error:  # noqa: BLE001
-                disposition_error = error
-
-            if disposition_error is not None:
-                async with self._lock:
-                    self._workspace_dispositions.pop(workspace_id, None)
-                for tab_id in tab_ids:
-                    self._expected_page_closes.discard(tab_id)
-                if cancelled or isinstance(disposition_error, asyncio.CancelledError):
-                    raise asyncio.CancelledError from None
-                raise disposition_error
-
-            invalidated_tab_ids: list[str] = []
-            async with self._lock:
-                for tab_id in tuple(self._workspace_tab_ids.get(workspace_id, ())):
-                    record = self._records.get(tab_id)
-                    if record is None or record.owner != workspace_id:
-                        continue
-                    if disposition == "release":
-                        record.owner = None
-                    else:
-                        self._records.pop(tab_id)
-                    invalidated_tab_ids.append(tab_id)
-                self._workspace_tab_ids.pop(workspace_id, None)
-                self._current_tabs.pop(workspace_id, None)
-                self._workspace_dispositions.pop(workspace_id, None)
-            for tab_id in invalidated_tab_ids:
-                self._on_tab_invalidated(workspace_id, tab_id)
-            for tab_id in tab_ids:
-                self._expected_page_closes.discard(tab_id)
-            if cancelled:
-                raise asyncio.CancelledError
 
     async def _close(
         self,
@@ -681,7 +624,7 @@ class TabState:
         if self._owned_count(workspace_id) >= self._workspace_limit:
             raise ProtocolError(
                 TAB_LIMIT_REACHED,
-                f"workspace already owns the maximum of {self._workspace_limit} tabs",
+                f"session already owns the maximum of {self._workspace_limit} tabs",
             )
 
     def _release_reservation(self, workspace_id: str) -> None:

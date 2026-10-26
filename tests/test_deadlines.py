@@ -7,7 +7,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.deadlines import Deadline
 from live_web.driver import (
@@ -164,25 +164,12 @@ class PausableDeadlineTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DeadlineContractTests(unittest.TestCase):
-    credential = "a1" * 32
-    second_credential = "b2" * 32
+    second_session = "second"
     administrator_credential = "administrator-credential"
 
     def broker(self, root: Path, driver: FakeDriver, clock: _ManualClock) -> Broker:
         return Broker(
             root / "broker.sock",
-            credentials=(
-                WorkspaceCredential.create(
-                    principal="worker",
-                    workspace_id="workspace-1",
-                    credential=self.credential,
-                ),
-                WorkspaceCredential.create(
-                    principal="second",
-                    workspace_id="workspace-2",
-                    credential=self.second_credential,
-                ),
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -227,7 +214,6 @@ class DeadlineContractTests(unittest.TestCase):
 
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="parked-title",
                     operation="page.get_title",
                     arguments={"queue_timeout_ms": 5, "timeout_ms": 10},
@@ -263,14 +249,12 @@ class DeadlineContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, clock)) as running:
                 first = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="blocking-title",
                     operation="page.get_title",
                     arguments={},
                 )
                 queued = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="queued-url",
                     operation="page.get_url",
                     arguments={"queue_timeout_ms": 10},
@@ -327,7 +311,6 @@ class DeadlineContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, clock)):
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="snapshot-before-takeover",
                     operation="page.snapshot",
                     arguments={},
@@ -346,7 +329,6 @@ class DeadlineContractTests(unittest.TestCase):
 
                 parked = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="parked-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -368,7 +350,6 @@ class DeadlineContractTests(unittest.TestCase):
 
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="stale-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -397,7 +378,6 @@ class DeadlineContractTests(unittest.TestCase):
                 RunningBroker(self.broker(root, driver, clock)) as running,
                 open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="timed-title",
                     operation="page.get_title",
                     arguments={"timeout_ms": 10, "queue_timeout_ms": 120_000},
@@ -431,7 +411,6 @@ class DeadlineContractTests(unittest.TestCase):
                 RunningBroker(self.broker(root, driver, clock)) as running,
                 open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="boundary-title",
                     operation="page.get_title",
                     arguments={"timeout_ms": 10},
@@ -459,14 +438,12 @@ class DeadlineContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, clock)) as running:
                 first = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="blocking-title",
                     operation="page.get_title",
                     arguments={},
                 )
                 queued = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="queued-close",
                     operation="tab.close",
                     arguments={
@@ -505,7 +482,6 @@ class DeadlineContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, clock)) as running:
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="snapshot-before-timeout",
                     operation="page.snapshot",
                     arguments={},
@@ -514,7 +490,6 @@ class DeadlineContractTests(unittest.TestCase):
                     self.assertEqual("succeeded", receive_message(snapshot)["status"])
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="pre-input-click-timeout",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -543,7 +518,6 @@ class DeadlineContractTests(unittest.TestCase):
             with RunningBroker(self.broker(root, driver, clock)) as running:
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="snapshot",
                     operation="page.snapshot",
                     arguments={},
@@ -552,7 +526,6 @@ class DeadlineContractTests(unittest.TestCase):
                     self.assertEqual("succeeded", receive_message(snapshot)["status"])
                 with open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="default-click-timeout",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -576,12 +549,10 @@ class DeadlineContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver, clock)) as running:
-                for index, credential in enumerate(
-                    (self.credential, self.second_credential), start=1
-                ):
+                for index, session in enumerate((None, self.second_session), start=1):
                     with open_command_request(
                         root / "broker.sock",
-                        credential,
+                        session=session,
                         request_id=f"snapshot-{index}",
                         operation="page.snapshot",
                         arguments={},
@@ -593,7 +564,6 @@ class DeadlineContractTests(unittest.TestCase):
 
                 first = open_command_request(
                     root / "broker.sock",
-                    self.credential,
                     request_id="first-click",
                     operation="page.click",
                     arguments={"ref": "@e1"},
@@ -604,7 +574,7 @@ class DeadlineContractTests(unittest.TestCase):
                     visible_queue_timer_started = clock.watch(120.0)
                     second = open_command_request(
                         root / "broker.sock",
-                        self.second_credential,
+                        session=self.second_session,
                         request_id="second-click",
                         operation="page.click",
                         arguments={

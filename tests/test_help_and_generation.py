@@ -9,7 +9,7 @@ from live_web.registry import REGISTRY, Audience, CommonOption
 
 
 class HelpContractTests(unittest.TestCase):
-    def test_model_help_contains_every_workspace_form_and_no_admin_commands(
+    def test_model_help_contains_every_agent_form_and_no_admin_commands(
         self,
     ) -> None:
         help_text = render_help()
@@ -18,6 +18,16 @@ class HelpContractTests(unittest.TestCase):
                 self.assertIn(command.syntax, help_text)
         self.assertNotIn("live-web admin", help_text)
         self.assertNotIn("broker shutdown", help_text)
+
+    def test_agent_help_never_mentions_workspaces_or_credentials(self) -> None:
+        topics = [()] + [
+            command.path for command in REGISTRY if command.audience is Audience.MODEL
+        ]
+        for topic in topics:
+            with self.subTest(topic=topic):
+                help_text = render_help(topic).lower()
+                self.assertNotIn("workspace", help_text)
+                self.assertNotIn("credential", help_text)
 
     def test_model_help_announces_the_one_time_restart_warning(self) -> None:
         self.assertIn("browser_restarted", render_help())
@@ -28,8 +38,8 @@ class HelpContractTests(unittest.TestCase):
         self.assertIn("live-web admin setup", help_text)
         self.assertIn("live-web admin broker serve", help_text)
         self.assertIn("live-web admin browser stop", help_text)
-        self.assertIn("live-web admin workspace rotate WORKSPACE_ID", help_text)
-        self.assertIn("live-web admin workspace close WORKSPACE_ID", help_text)
+        self.assertIn("live-web admin tab claim TAB_ID SESSION_ID", help_text)
+        self.assertNotIn("admin workspace", help_text)
         self.assertIn("live-web admin tab close TAB_ID", help_text)
         self.assertIn("live-web admin broker shutdown", help_text)
         self.assertNotIn("live-web open URL", help_text)
@@ -46,7 +56,7 @@ class HelpContractTests(unittest.TestCase):
     def test_command_help_uses_only_options_valid_for_that_command(self) -> None:
         read_help = render_help(("read",))
         tab_list_help = render_help(("tab", "list"))
-        admin_list_help = render_help(("admin", "workspace", "list"))
+        admin_list_help = render_help(("admin", "tab", "list"))
         self.assertIn("--tab TAB_ID", read_help)
         self.assertNotIn("--tab TAB_ID", tab_list_help)
         self.assertIn("--queue-timeout DURATION", tab_list_help)

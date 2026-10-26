@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential, WorkspaceCredential
+from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
 from live_web.journal import SQLiteJournal
@@ -26,7 +26,7 @@ from tests.broker_test_support import (
 )
 
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
-CREDENTIALS = {"workspace-1": "a1" * 32, "workspace-2": "b2" * 32}
+SESSIONS = ("first", "second")
 CHALLENGED = "https://challenged.example/page"
 CLEAN = "https://clean.example/page"
 
@@ -87,14 +87,6 @@ class SitePacingBrokerTests(unittest.TestCase):
     def broker(self, driver: SiteDriver) -> Broker:
         return Broker(
             self.root / "broker.sock",
-            credentials=tuple(
-                WorkspaceCredential.create(
-                    principal=workspace,
-                    workspace_id=workspace,
-                    credential=credential,
-                )
-                for workspace, credential in CREDENTIALS.items()
-            ),
             driver=driver,
             administrator_credentials=(
                 AdministratorCredential.create(
@@ -111,11 +103,11 @@ class SitePacingBrokerTests(unittest.TestCase):
         self,
         operation: str,
         arguments: dict[str, object] | None = None,
-        workspace: str = "workspace-1",
+        session: str = SESSIONS[0],
     ) -> dict[str, object]:
         with open_command_request(
             self.root / "broker.sock",
-            CREDENTIALS[workspace],
+            session=session,
             request_id=f"request-{next(self.request_ids)}",
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -142,8 +134,8 @@ class SitePacingBrokerTests(unittest.TestCase):
                 self.request("page.open", {"url": CHALLENGED + "/next"})
             )
             elsewhere = self.request("page.open", {"url": CLEAN})
-            other_workspace = self.error_of(
-                self.request("page.open", {"url": CHALLENGED}, workspace="workspace-2")
+            other_session = self.error_of(
+                self.request("page.open", {"url": CHALLENGED}, session=SESSIONS[1])
             )
 
         self.assertEqual("site_cooling_down", blocked["code"])
@@ -153,7 +145,7 @@ class SitePacingBrokerTests(unittest.TestCase):
             blocked["detail"],
         )
         self.assertEqual("succeeded", elsewhere["status"])
-        self.assertEqual("site_cooling_down", other_workspace["code"])
+        self.assertEqual("site_cooling_down", other_session["code"])
         self.assertEqual(2, len(driver.navigation_calls))
 
     def test_every_navigation_command_is_refused_while_cooling_down(self) -> None:
@@ -216,7 +208,7 @@ class SitePacingBrokerTests(unittest.TestCase):
 
         self.assertIn("reopens at 2026-03-01T12:30:00Z", blocked["detail"])
 
-    def test_pacing_is_shared_across_workspaces(self) -> None:
+    def test_pacing_is_shared_across_sessions(self) -> None:
         driver = SiteDriver()
         driver.navigation_delay = 0.05
         with RunningBroker(self.broker(driver)):
@@ -226,9 +218,9 @@ class SitePacingBrokerTests(unittest.TestCase):
                         self.request,
                         "page.open",
                         {"url": CLEAN},
-                        workspace,
+                        session,
                     )
-                    for workspace in CREDENTIALS
+                    for session in SESSIONS
                 ]
                 statuses = [future.result()["status"] for future in futures]
 

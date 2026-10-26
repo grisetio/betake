@@ -20,6 +20,8 @@ from .protocol import (
     TerminalResult,
     encode_frame,
 )
+from .registry import Authority, command_for_operation
+from .session import SESSION_ENVIRONMENT_VARIABLE
 
 _READ_CHUNK_BYTES = 64 * 1024
 
@@ -109,14 +111,25 @@ def _credential(path: Path) -> str:
     return value
 
 
+def _identity(operation: str) -> dict[str, str]:
+    registered = command_for_operation(operation)
+    if registered is not None and registered.authority is Authority.ADMINISTRATOR:
+        credential_value = os.environ.get("LIVE_WEB_CREDENTIAL_PATH")
+        if not credential_value:
+            raise RuntimeError(
+                "LIVE_WEB_CREDENTIAL_PATH must name the administrator credential file"
+            )
+        return {"credential": _credential(Path(credential_value))}
+    session = os.environ.get(SESSION_ENVIRONMENT_VARIABLE)
+    return {"session": session} if session else {}
+
+
 def dispatch(command: SemanticCommand) -> ClientResult:
 
     socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
-    credential_value = os.environ.get("LIVE_WEB_CREDENTIAL_PATH")
-    if not socket_value or not credential_value:
-        raise RuntimeError(
-            "LIVE_WEB_SOCKET_PATH and LIVE_WEB_CREDENTIAL_PATH must name the local broker and credential file"
-        )
+    if not socket_value:
+        raise RuntimeError("LIVE_WEB_SOCKET_PATH must name the local broker")
+    identity = _identity(command.operation)
 
     request_id = str(uuid.uuid4())
     request_sent = False
@@ -130,7 +143,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
                     "type": "hello",
                     "protocol": {"major": 1, "minors": [0]},
                     "role": "command",
-                    "credential": _credential(Path(credential_value)),
+                    **identity,
                     "client": "live-web",
                 },
             )

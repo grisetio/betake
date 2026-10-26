@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Self
 
 from live_web.authority import AdministratorCredential
-from live_web.broker import Broker, WorkspaceCredential
+from live_web.broker import Broker
 from live_web.protocol import encode_frame
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -22,7 +22,6 @@ from tests.broker_test_support import (
     RunningBroker,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 
@@ -62,24 +61,12 @@ class SingleReplyBroker:
 
 
 class GetUrlContractTests(unittest.TestCase):
-    credential = "11" * 32
-
-    def seed_credential(self, root: Path) -> None:
-        seed_credential_file(root / "workspace.credential", self.credential)
-
     def broker(
         self,
         root: Path,
         driver: FakeDriver,
         peer_uid: Callable[[socket.socket], int] | None = None,
     ) -> Broker:
-        credentials = (
-            WorkspaceCredential.create(
-                principal="researcher",
-                workspace_id="workspace-1",
-                credential=self.credential,
-            ),
-        )
         administrator_credentials = (
             AdministratorCredential.create(
                 principal="test-administrator",
@@ -89,29 +76,22 @@ class GetUrlContractTests(unittest.TestCase):
         if peer_uid is None:
             return Broker(
                 root / "broker.sock",
-                credentials=credentials,
                 administrator_credentials=administrator_credentials,
                 driver=driver,
             )
         return Broker(
             root / "broker.sock",
-            credentials=credentials,
             administrator_credentials=administrator_credentials,
             driver=driver,
             peer_uid=peer_uid,
         )
 
     def run_cli(self, root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
-        return run_cli(
-            root,
-            arguments,
-            credential_path=root / "workspace.credential",
-        )
+        return run_cli(root, arguments)
 
     def test_plain_get_url_uses_the_real_cli_broker_and_fake_driver(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver("https://example.test/fake-tab")
             broker = self.broker(root, driver)
 
@@ -128,7 +108,6 @@ class GetUrlContractTests(unittest.TestCase):
     def test_json_get_url_has_a_fresh_random_request_id_and_typed_tab(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver("https://example.test/fake-tab")
 
             with RunningBroker(self.broker(root, driver)):
@@ -163,7 +142,6 @@ class GetUrlContractTests(unittest.TestCase):
     def test_invalid_broker_frame_has_a_clean_cli_diagnostic(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
 
             results: list[subprocess.CompletedProcess[str]] = []
             for arguments in (("get", "url"), ("get", "url", "--json")):
@@ -182,7 +160,6 @@ class GetUrlContractTests(unittest.TestCase):
     def test_typed_failure_uses_the_selected_output_channel_and_exit_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.seed_credential(root)
             driver = FakeDriver("https://example.test/fake-tab")
 
             with RunningBroker(self.broker(root, driver)):
@@ -220,7 +197,6 @@ class GetUrlContractTests(unittest.TestCase):
                             "type": "hello",
                             "protocol": {"major": 1, "minors": [0]},
                             "role": "command",
-                            "credential": self.credential,
                         }
                     )
                 )
@@ -266,7 +242,6 @@ class GetUrlContractTests(unittest.TestCase):
                             "type": "hello",
                             "protocol": {"major": 1, "minors": [0]},
                             "role": "command",
-                            "credential": self.credential,
                         }
                     )
                 )
@@ -338,7 +313,7 @@ class GetUrlContractTests(unittest.TestCase):
             "type": "error",
             "error": {
                 "code": "authentication_failed",
-                "detail": "peer or credential was not accepted",
+                "detail": "peer was not accepted",
             },
         }
         self.assertEqual(expected, wrong_credential)

@@ -4,6 +4,7 @@ import json
 import os
 import unittest
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -21,6 +22,11 @@ from tests.camoufox_live_support import (
 )
 class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
     journaled = True
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.now = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
+        self.wall_clock = lambda: self.now
 
     def report_row(self, admin_path: Path) -> Mapping[str, object]:
         completed = self.admin_cli(admin_path, "detection", "report")
@@ -61,6 +67,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.workspace_result(workspace_path, "open", self.pages.challenge_url)
             self.assertEqual({"ok": 1, "challenge": 1}, self.classes(admin_path))
             self.assertEqual({"cloudflare": 1}, self.report_row(admin_path)["vendors"])
+            self.now += timedelta(minutes=10)
             challenge = self.page_loads(admin_path)[-1]
             self.assertEqual(
                 ("challenge", "cloudflare", "cloudflare_challenge_title", 403),
@@ -94,6 +101,45 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             statuses = {load["http_status"] for load in self.page_loads(admin_path)}
             self.assertIn(403, statuses)
             self.assertLessEqual(statuses, {200, 304, 403})
+            self.stop_browser(admin_path)
+
+    def test_a_challenge_fixture_opens_the_breaker_and_the_next_navigation_fails_fast(
+        self,
+    ) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            workspace_path = self.create_workspace(admin_path)
+
+            self.workspace_result(workspace_path, "open", self.pages.challenge_url)
+            refused = self.workspace_error(workspace_path, "open", self.pages.index_url)
+            self.assertEqual("site_cooling_down", refused["code"])
+            self.assertEqual(
+                "<loopback> is cooling down after a challenge; automated "
+                "navigation reopens at 2026-03-01T12:10:00Z",
+                refused["detail"],
+            )
+            self.assertEqual(
+                "site_cooling_down",
+                self.workspace_error(workspace_path, "reload")["code"],
+            )
+            self.assertEqual(
+                [
+                    {
+                        "site": "<loopback>",
+                        "level": 1,
+                        "reopens_at": "2026-03-01T12:10:00Z",
+                    }
+                ],
+                json.loads(self.admin_cli(admin_path, "detection", "report").stdout)[
+                    "result"
+                ]["cooldowns"],
+            )
+
+            self.now += timedelta(minutes=10)
+            self.workspace_result(workspace_path, "open", self.pages.index_url)
             self.stop_browser(admin_path)
 
 

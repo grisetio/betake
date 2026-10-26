@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -692,6 +694,7 @@ class CamoufoxLiveHarness:
     disable_addons = False
     ignore_https_errors = False
     journaled = False
+    wall_clock: Callable[[], datetime] | None = None
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -786,6 +789,7 @@ class CamoufoxLiveHarness:
                 if self.journaled
                 else None
             ),
+            wall_clock=self.wall_clock,
         )
 
     def create_workspace(

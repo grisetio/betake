@@ -7,15 +7,23 @@ from .cli import render_help
 
 SKILL_NAME: Final[str] = "live-web"
 SKILL_DESCRIPTION: Final[str] = (
-    "Use to browse the live web as the user, including searching, reading pages, "
-    "using sites the user is logged in to, and filling forms."
+    "Use to do anything on the live web that a person can do in a browser, "
+    "as the user and with their logins, from searching and reading pages "
+    "to using accounts and filling forms."
 )
 GUIDANCE: Final[str] = (
-    "live-web drives a real browser that runs in the background with the user's "
-    "logins. Your commands get their own tabs, separate from other agents. "
-    "To look something up, run search then fetch the best results together; "
-    "open a page only to interact with it. "
-    "Element actions take refs such as @e1 from read, snapshot, or find output."
+    "live-web is a real browser running in the background, signed in to the "
+    "user's accounts. Your tabs are your own; other agents cannot see or use "
+    "them.\n\n"
+    "To look something up, search, then fetch the best results together in one "
+    "call. Open a page only to act on it.\n\n"
+    "read shows the page as text with refs such as @e1 on its links, buttons, "
+    "and form controls; pass a ref to any element command. Element actions report "
+    "what they changed, so read again only for content you have not seen.\n\n"
+    "live-web dismisses cookie banners and clears routine bot checks itself. "
+    "When a command fails or warns, it says why and what to run next. Never "
+    "retry a site that blocked or challenged you before it reopens, and tell "
+    "the user when a check needs a human."
 )
 
 

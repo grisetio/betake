@@ -260,7 +260,7 @@ class CheckboxChallengeTests(unittest.IsolatedAsyncioTestCase):
         resolution = await scenario.resolve()
 
         assert resolution is not None
-        self.assertIs(ChallengeKind.AUTOMATIC, resolution.classification.challenge_kind)
+        self.assertIs(ChallengeKind.CHECKBOX, resolution.classification.challenge_kind)
         self.assertIs(ChallengeOutcome.CLEARED_BY_CLICK, resolution.outcome)
         self.assertEqual(1, len(scenario.driver.checkbox_clicks))
 

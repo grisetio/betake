@@ -6,6 +6,7 @@ from typing import Final
 from .deadlines import DeadlineClock, engine_timeout_ms
 from .driver import SemanticDriver
 from .page_classifier import (
+    CHALLENGE_KIND_SEVERITY,
     ChallengeKind,
     ChallengeOutcome,
     Classification,
@@ -73,8 +74,10 @@ class ChallengeHandler:
             return None
         url = await self._driver.get_url(tab_id)
 
+        strongest = landing
+
         def resolution(outcome: ChallengeOutcome) -> ChallengeResolution:
-            return ChallengeResolution(url, landing, outcome)
+            return ChallengeResolution(url, strongest, outcome)
 
         if landing.challenge_kind not in WAITABLE_KINDS:
             return resolution(ChallengeOutcome.UNRESOLVED)
@@ -95,6 +98,8 @@ class ChallengeHandler:
             if current.page_class is PageClass.BLOCKED:
                 return resolution(ChallengeOutcome.UNRESOLVED)
             if current.page_class is PageClass.CHALLENGE:
+                if _severity(current) > _severity(strongest):
+                    strongest = current
                 if current.challenge_kind not in WAITABLE_KINDS:
                     return resolution(ChallengeOutcome.UNRESOLVED)
                 if current.challenge_kind is ChallengeKind.CHECKBOX and not clicked:
@@ -117,3 +122,8 @@ class ChallengeHandler:
             return await self._driver.click_challenge_checkbox(tab_id)
         except Exception:  # noqa: BLE001
             return False
+
+
+def _severity(classification: Classification) -> int:
+    kind = classification.challenge_kind
+    return -1 if kind is None else CHALLENGE_KIND_SEVERITY.index(kind)

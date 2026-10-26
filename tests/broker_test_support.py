@@ -152,6 +152,9 @@ class FakeDriver:
         self.page_signals: Callable[[DriverPageLoad], Awaitable[PageSignals]] | None = (
             None
         )
+        self.current_signals: Callable[[str], Awaitable[PageSignals]] | None = None
+        self.checkbox_clicks: list[str] = []
+        self.checkbox_click: Callable[[str], Awaitable[bool]] | None = None
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
@@ -171,6 +174,17 @@ class FakeDriver:
         if self.page_signals is None:
             raise RuntimeError("no page signals were scripted")
         return await self.page_signals(load)
+
+    async def read_current_page_signals(self, tab_id: str) -> PageSignals:
+        if self.current_signals is None:
+            raise RuntimeError("no current page signals were scripted")
+        return await self.current_signals(tab_id)
+
+    async def click_challenge_checkbox(self, tab_id: str) -> bool:
+        self.checkbox_clicks.append(tab_id)
+        if self.checkbox_click is None:
+            return False
+        return await self.checkbox_click(tab_id)
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self.page_opened_handler = handler

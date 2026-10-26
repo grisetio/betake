@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
+from .challenge_input import click_checkbox_with_pointer
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import (
     DEVICE_OS,
@@ -68,7 +69,7 @@ from .observation import (
 )
 from .output_bounds import normalize_rendered_text, render_page_text
 from .page_classifier import PageSignals
-from .page_loads import PageLoadTracker, read_page_signals
+from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -1975,6 +1976,13 @@ class CamoufoxDriver:
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
         context = self._require_context()
         return await read_page_signals(self._page(tab_id), context.cookies, load)
+
+    async def read_current_page_signals(self, tab_id: str) -> PageSignals:
+        context = self._require_context()
+        return await read_current_signals(self._page(tab_id), context.cookies, None)
+
+    async def click_challenge_checkbox(self, tab_id: str) -> bool:
+        return await click_checkbox_with_pointer(self._page(tab_id))
 
     async def _clear_leftover_browsers(
         self, browser_executable: str, profile_lock: ProfileLock

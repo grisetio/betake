@@ -34,6 +34,7 @@ from live_web.page_loads import (
     MAX_PENDING_LOADS_PER_TAB,
     PageLoadRecorder,
     PageLoadTracker,
+    read_current_signals,
     read_page_signals,
 )
 from tests.broker_test_support import (
@@ -186,6 +187,22 @@ class ReadPageSignalsTests(unittest.IsolatedAsyncioTestCase):
             ("http://127.0.0.1:1/earlier", "", 200, ""),
             (read.url, read.title, read.status, read.body_prefix),
         )
+
+
+class ReadCurrentSignalsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_the_current_document_is_read_without_a_recorded_load(self) -> None:
+        async def cookies(url: str) -> list[dict[str, str]]:
+            return [{"name": "cf_clearance", "value": "x"}]
+
+        read = await read_current_signals(
+            FakeSignalPage("http://127.0.0.1:1/now"), cookies, None
+        )
+
+        self.assertEqual("http://127.0.0.1:1/now", read.url)
+        self.assertIsNone(read.status)
+        self.assertEqual(SECRET_TITLE, read.title)
+        self.assertEqual(("cf_clearance",), read.cookie_names)
+        self.assertEqual((SECRET_BODY, 18), (read.body_prefix, read.body_length))
 
 
 class RecorderHarness(unittest.IsolatedAsyncioTestCase):

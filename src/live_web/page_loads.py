@@ -76,14 +76,12 @@ class PageLoadTracker:
         return tuple(self._pending.pop(tab_id, ()))
 
 
-async def read_page_signals(
+async def read_current_signals(
     page: Any,
     cookies_for: Callable[[str], Any],
-    load: DriverPageLoad,
+    status: int | None,
 ) -> PageSignals:
     current = page.url
-    if _document_key(current) != _document_key(load.url):
-        return PageSignals(load.url, "", load.status, (), (), AbckState.ABSENT, "", 0)
     title, body, cookies = await asyncio.gather(
         page.title(),
         page.evaluate(_BODY_PROBE, BODY_PREFIX_LIMIT),
@@ -99,13 +97,23 @@ async def read_page_signals(
     return PageSignals(
         url=current,
         title=title,
-        status=load.status,
+        status=status,
         frame_urls=tuple(str(frame.url) for frame in frames),
         cookie_names=protection_cookie_names(names),
         abck_state=abck_state(abck),
         body_prefix=str(prefix),
         body_length=int(length),
     )
+
+
+async def read_page_signals(
+    page: Any,
+    cookies_for: Callable[[str], Any],
+    load: DriverPageLoad,
+) -> PageSignals:
+    if _document_key(page.url) != _document_key(load.url):
+        return PageSignals(load.url, "", load.status, (), (), AbckState.ABSENT, "", 0)
+    return await read_current_signals(page, cookies_for, load.status)
 
 
 class PageLoadRecorder:

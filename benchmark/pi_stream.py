@@ -32,6 +32,8 @@ class PiRun:
     final_answer: str = ""
     aborted: bool = False
     saw_usage: bool = False
+    reported_model: str = ""
+    thinking_level: str = ""
 
     @property
     def tool_calls(self) -> int:
@@ -61,6 +63,8 @@ class PiRun:
             "tool_output_chars": self.tool_output_chars,
             "bypass_count": len(self.bypasses),
             "aborted": self.aborted,
+            "reported_model": self.reported_model,
+            "thinking_level": self.thinking_level,
             "final_answer": self.final_answer,
             "commands": [asdict(call) for call in self.calls],
         }
@@ -124,6 +128,12 @@ def _record_assistant_message(
     if not isinstance(message, dict) or message.get("role") != "assistant":
         return
     run.model_calls += 1
+    provider, model = message.get("provider"), message.get("model")
+    if isinstance(provider, str) and isinstance(model, str):
+        run.reported_model = f"{provider}/{model}"
+    level = message.get("thinkingLevel")
+    if isinstance(level, str):
+        run.thinking_level = level
     usage = message.get("usage")
     if isinstance(usage, dict):
         run.saw_usage = True

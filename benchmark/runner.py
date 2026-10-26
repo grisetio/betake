@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from benchmark.broker import IsolatedBroker
+from benchmark.checks import Evidence, judge_all
+from benchmark.pi_stream import PiRun, parse_events
+from benchmark.server import FixtureServer
+from benchmark.tasks import Task
+
+DEFAULT_TIMEOUT_SECONDS = 900
+
+
+class MissingUsageError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    model: str
+    skill_dir: Path
+    tasks: Sequence[Task]
+    results_dir: Path
+    browser_dir: Path
+    addon_path: str | None
+    executable_dir: Path
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    include_public: bool = False
+
+
+def pi_command(model: str, skill_dir: Path, prompt: str) -> list[str]:
+    return [
+        "pi",
+        "-p",
+        "--mode",
+        "json",
+        "--no-session",
+        "--no-skills",
+        "--skill",
+        str(skill_dir),
+        "--no-extensions",
+        "--no-context-files",
+        "--no-prompt-templates",
+        "--tools",
+        "bash",
+        "--model",
+        model,
+        prompt,
+    ]
+
+
+def skill_revision(skill_dir: Path) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(skill_dir), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.stdout.strip() if completed.returncode == 0 else "unknown"
+
+
+def run_pi(
+    command: list[str], environment: Mapping[str, str], cwd: Path, timeout: float
+) -> tuple[PiRun, float, int | None, bool]:
+    started = time.monotonic()
+    process = subprocess.Popen(
+        command,
+        env=dict(environment),
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        start_new_session=True,
+    )
+    timed_out = False
+    try:
+        stdout, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        stdout, _ = process.communicate()
+    elapsed = time.monotonic() - started
+    return parse_events(stdout.splitlines()), elapsed, process.returncode, timed_out
+
+
+def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, object]:
+    server.site.reset()
+    with IsolatedBroker(
+        browser_dir=config.browser_dir,
+        addon_path=config.addon_path,
+        executable_dir=config.executable_dir,
+    ) as broker:
+        command = pi_command(
+            config.model, config.skill_dir, task.render_prompt(server.base_url)
+        )
+        run, elapsed, exit_code, timed_out = run_pi(
+            command, broker.agent_environment(), broker.work_dir, config.timeout_seconds
+        )
+    if run.model_calls and not run.saw_usage:
+        raise MissingUsageError(f"Pi reported no token usage for {task.id}")
+    submissions, requests = server.site.snapshot()
+    passed, failures = judge_all(
+        task.checks, Evidence(run.final_answer, submissions, requests)
+    )
+    if timed_out:
+        passed, failures = False, [*failures, "timed out"]
+    return {
+        "task": task.id,
+        "public": task.public,
+        "success": passed,
+        "failures": failures,
+        "wall_seconds": round(elapsed, 1),
+        "pi_exit_code": exit_code,
+        "timed_out": timed_out,
+        "pi": run.to_json(),
+    }
+
+
+def run_suite(
+    config: RunConfig,
+    server: FixtureServer,
+    progress: Callable[[str], None] = lambda _message: None,
+) -> tuple[dict[str, object], Path]:
+    started = datetime.now(UTC)
+    document: dict[str, object] = {
+        "started_at": started.isoformat(timespec="seconds"),
+        "model": config.model,
+        "skill": {
+            "path": str(config.skill_dir),
+            "revision": skill_revision(config.skill_dir),
+        },
+        "public": config.include_public,
+        "results": [],
+    }
+    config.results_dir.mkdir(parents=True, exist_ok=True)
+    slug = config.model.replace("/", "_").replace(":", "_")
+    path = config.results_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{slug}.json"
+    results: list[dict[str, object]] = []
+    document["results"] = results
+    for task in config.tasks:
+        progress(f"running {task.id}")
+        results.append(run_task(task, config, server))
+        path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return document, path

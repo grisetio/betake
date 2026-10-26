@@ -11,6 +11,9 @@ def assistant_end(content: list[dict[str, object]], usage: dict[str, int], stop:
         "type": "message_end",
         "message": {
             "role": "assistant",
+            "provider": "test-provider",
+            "model": "test-model",
+            "thinkingLevel": "high",
             "content": content,
             "usage": usage,
             "stopReason": stop,
@@ -99,6 +102,12 @@ class ParseEventsTests(unittest.TestCase):
 
         self.assertEqual([None, "no_live_web"], [call.bypass for call in run.calls])
         self.assertEqual(1, len(run.bypasses))
+
+    def test_records_the_model_and_thinking_level_pi_reports(self) -> None:
+        run = self.parse()
+
+        self.assertEqual("test-provider/test-model", run.reported_model)
+        self.assertEqual("high", run.thinking_level)
 
     def test_final_answer_comes_from_the_stop_message(self) -> None:
         self.assertEqual("The answer is 42.", self.parse().final_answer)

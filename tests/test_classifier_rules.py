@@ -11,10 +11,13 @@ from live_web.page_classifier import (
     RULE_NAMES,
     UNCLASSIFIED,
     AbckState,
+    ChallengeKind,
     Classification,
     PageClass,
     PageSignals,
+    Rule,
     abck_state,
+    challenge_kind,
     classify,
     classify_within_budget,
     protection_cookie_names,
@@ -105,6 +108,11 @@ RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
         PageClass.BLOCKED,
         "cloudflare",
     ),
+    "datadome_interstitial_frame": (
+        signals(frames=("https://geo.captcha-delivery.com/interstitial/?x=1",)),
+        PageClass.CHALLENGE,
+        "datadome",
+    ),
     "datadome_captcha_delivery": (
         signals(frames=("https://geo.captcha-delivery.com/captcha/",)),
         PageClass.CHALLENGE,
@@ -194,6 +202,11 @@ RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
         signals(frames=("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html",)),
         PageClass.CHALLENGE,
         "hcaptcha",
+    ),
+    "recaptcha_image_grid": (
+        signals(body="Select all squares with traffic lights"),
+        PageClass.CHALLENGE,
+        "recaptcha",
     ),
     "recaptcha_challenge": (
         signals(body="I'm not a robot"),
@@ -374,6 +387,120 @@ class ClassifierRuleTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(rule.vendor for rule in CONTENT_RULES))
         self.assertNotIn("live_web", {rule.vendor for rule in CONTENT_RULES})
+
+
+EXPECTED_KINDS: dict[str, ChallengeKind] = {
+    "cloudflare_challenge_title": ChallengeKind.AUTOMATIC,
+    "cloudflare_challenge_url": ChallengeKind.AUTOMATIC,
+    "cloudflare_security_verification_text": ChallengeKind.AUTOMATIC,
+    "cloudflare_turnstile_widget": ChallengeKind.CHECKBOX,
+    "datadome_interstitial_frame": ChallengeKind.AUTOMATIC,
+    "datadome_device_check_frame": ChallengeKind.AUTOMATIC,
+    "datadome_captcha_delivery": ChallengeKind.PUZZLE,
+    "vercel_checkpoint": ChallengeKind.AUTOMATIC,
+    "anubis_pow": ChallengeKind.AUTOMATIC,
+    "brave_search_pow": ChallengeKind.AUTOMATIC,
+    "recaptcha_challenge": ChallengeKind.CHECKBOX,
+    "recaptcha_challenge_frame": ChallengeKind.CHECKBOX,
+    "recaptcha_image_grid": ChallengeKind.PUZZLE,
+    "bing_solve_challenge_text": ChallengeKind.CHECKBOX,
+    "hcaptcha_challenge": ChallengeKind.PUZZLE,
+    "google_sorry_url": ChallengeKind.PUZZLE,
+    "google_unusual_traffic_text": ChallengeKind.PUZZLE,
+    "perimeterx_press_hold": ChallengeKind.PUZZLE,
+    "perimeterx_url": ChallengeKind.PUZZLE,
+    "amazon_robot_check_text": ChallengeKind.PUZZLE,
+    "amazon_validatecaptcha_url": ChallengeKind.PUZZLE,
+    "geetest_captcha": ChallengeKind.PUZZLE,
+    "duckduckgo_anomaly_challenge": ChallengeKind.PUZZLE,
+}
+
+
+class ChallengeKindTests(unittest.TestCase):
+    def test_challenge_rules_declare_their_kind_as_data(self) -> None:
+        declared = {
+            rule.name: rule.challenge_kind
+            for rule in CONTENT_RULES
+            if rule.challenge_kind is not None
+        }
+        self.assertEqual(EXPECTED_KINDS, declared)
+
+    def test_only_challenge_rules_declare_a_kind(self) -> None:
+        self.assertTrue(
+            all(
+                rule.page_class is PageClass.CHALLENGE
+                for rule in CONTENT_RULES
+                if rule.challenge_kind is not None
+            )
+        )
+
+    def test_each_declared_sample_classifies_with_its_kind(self) -> None:
+        for name, kind in EXPECTED_KINDS.items():
+            if name not in RULE_SAMPLES:
+                continue
+            with self.subTest(rule=name):
+                result = classify(RULE_SAMPLES[name][0])
+                self.assertEqual(name, result.rule)
+                self.assertIs(kind, result.challenge_kind)
+
+    def test_a_challenge_without_a_declared_kind_counts_as_a_puzzle(self) -> None:
+        undeclared = [
+            rule
+            for rule in CONTENT_RULES
+            if rule.page_class is PageClass.CHALLENGE and rule.challenge_kind is None
+        ]
+        self.assertTrue(undeclared)
+        for rule in undeclared:
+            with self.subTest(rule=rule.name):
+                self.assertIs(ChallengeKind.PUZZLE, challenge_kind(rule, [rule]))
+        result = classify(signals(title="Verification Required"))
+        self.assertEqual("bot_check_title", result.rule)
+        self.assertIs(ChallengeKind.PUZZLE, result.challenge_kind)
+
+    def test_unchallenged_pages_carry_no_kind(self) -> None:
+        for sample in (
+            signals(),
+            signals(body=CLOUDFLARE_BLOCK),
+            signals(status=503),
+            signals(url="https://consent.google.com/m"),
+        ):
+            with self.subTest(url=sample.url, body=sample.body_prefix):
+                self.assertIsNone(classify(sample).challenge_kind)
+
+    def test_the_most_demanding_kind_of_the_same_vendor_wins(self) -> None:
+        waiting = classify(signals(title="Just a moment..."))
+        self.assertEqual("cloudflare_challenge_title", waiting.rule)
+        self.assertIs(ChallengeKind.AUTOMATIC, waiting.challenge_kind)
+        widget = classify(
+            signals(
+                title="Just a moment...",
+                frames=("https://challenges.cloudflare.com/cdn-cgi/x",),
+            )
+        )
+        self.assertEqual("cloudflare_challenge_title", widget.rule)
+        self.assertIs(ChallengeKind.CHECKBOX, widget.challenge_kind)
+
+    def test_other_vendors_rules_do_not_raise_the_kind(self) -> None:
+        result = classify(
+            signals(title="Just a moment...", body="Please verify you are human")
+        )
+        self.assertEqual("cloudflare_challenge_title", result.rule)
+        self.assertIs(ChallengeKind.AUTOMATIC, result.challenge_kind)
+
+    def test_a_datadome_device_check_is_not_a_puzzle(self) -> None:
+        interstitial = classify(
+            signals(frames=("https://geo.captcha-delivery.com/interstitial/?x=1",))
+        )
+        puzzle = classify(
+            signals(frames=("https://geo.captcha-delivery.com/captcha/?x=1",))
+        )
+        self.assertIs(ChallengeKind.AUTOMATIC, interstitial.challenge_kind)
+        self.assertIs(ChallengeKind.PUZZLE, puzzle.challenge_kind)
+
+    def test_the_rule_type_defaults_to_no_declared_kind(self) -> None:
+        rule = Rule("sample", "vendor", PageClass.CHALLENGE)
+        self.assertIsNone(rule.challenge_kind)
+        self.assertIs(ChallengeKind.PUZZLE, challenge_kind(rule, [rule]))
 
 
 class ClassifierPrecedenceTests(unittest.TestCase):

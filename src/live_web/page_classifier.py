@@ -38,6 +38,12 @@ class PageClass(StrEnum):
     UNCLASSIFIED = "unclassified"
 
 
+class ChallengeKind(StrEnum):
+    AUTOMATIC = "automatic"
+    CHECKBOX = "checkbox"
+    PUZZLE = "puzzle"
+
+
 class Zone(StrEnum):
     TITLE = "title"
     URL = "url"
@@ -61,6 +67,13 @@ CLASS_PRECEDENCE: Final[tuple[PageClass, ...]] = (
 )
 
 
+CHALLENGE_KIND_SEVERITY: Final[tuple[ChallengeKind, ...]] = (
+    ChallengeKind.AUTOMATIC,
+    ChallengeKind.CHECKBOX,
+    ChallengeKind.PUZZLE,
+)
+
+
 @dataclass(frozen=True, slots=True)
 class PageSignals:
     url: str
@@ -79,6 +92,7 @@ class Classification:
     vendor: str | None = None
     rule: str | None = None
     flags: tuple[str, ...] = ()
+    challenge_kind: ChallengeKind | None = None
 
 
 UNCLASSIFIED: Final[Classification] = Classification(PageClass.UNCLASSIFIED)
@@ -96,6 +110,7 @@ class Rule:
     statuses: frozenset[int] = frozenset()
     cookies: tuple[str, ...] = ()
     abck: AbckState | None = None
+    challenge_kind: ChallengeKind | None = None
 
 
 def _content(
@@ -108,6 +123,7 @@ def _content(
     flags: str = "i",
     max_block_chars: int | None = None,
     exclude: str | None = None,
+    kind: ChallengeKind | None = None,
 ) -> Rule:
     compiled_flags = sum(
         {"i": re.IGNORECASE, "m": re.MULTILINE}[flag] for flag in flags
@@ -120,6 +136,7 @@ def _content(
         re.compile(pattern, compiled_flags),
         None if exclude is None else re.compile(exclude, compiled_flags),
         max_block_chars,
+        challenge_kind=kind,
     )
 
 
@@ -149,6 +166,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         PageClass.CHALLENGE,
         Zone.URL,
         "^https?://[^/]*google\\.[a-z.]+/sorry/",
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "google_unusual_traffic_text",
@@ -157,6 +175,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "unusual traffic from your computer network|Our systems have detected unusual traffic",
         max_block_chars=6000,
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "google_consent_url",
@@ -194,6 +213,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         PageClass.CHALLENGE,
         Zone.TITLE,
         "^(Just a moment\\.\\.\\.|Un instant\\.\\.\\.|Einen Moment[^.]*\\.\\.\\.|Un momento[^.]*\\.\\.\\.|Attention Required! \\| Cloudflare|Checking your browser[^.]*|V.rification de s.curit.)$",
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "cloudflare_challenge_url",
@@ -201,6 +221,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         PageClass.CHALLENGE,
         Zone.URL,
         "__cf_chl_(rt_tk|tk|jschl_tk|f_tk)=|/cdn-cgi/challenge-platform|challenges\\.cloudflare\\.com",
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "cloudflare_security_verification_text",
@@ -209,6 +230,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Performing security verification|Verify you are human by completing the action below|needs to review the security of your connection|Checking if the site connection is secure|Verifying you are human\\. This may take a few seconds|This website uses a security service to protect against malicious bots",
         max_block_chars=6000,
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "cloudflare_turnstile_widget",
@@ -217,6 +239,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.ANY,
         "challenges\\.cloudflare\\.com|cf-turnstile",
         max_block_chars=3000,
+        kind=ChallengeKind.CHECKBOX,
     ),
     _content(
         "cloudflare_blocked_text",
@@ -227,12 +250,23 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         max_block_chars=6000,
     ),
     _content(
+        "datadome_interstitial_frame",
+        "datadome",
+        PageClass.CHALLENGE,
+        Zone.ANY,
+        "captcha-delivery\\.com/interstitial",
+        max_block_chars=8000,
+        kind=ChallengeKind.AUTOMATIC,
+    ),
+    _content(
         "datadome_captcha_delivery",
         "datadome",
         PageClass.CHALLENGE,
         Zone.ANY,
         "captcha-delivery\\.com|geo\\.captcha-delivery|dd-captcha|datadome",
         max_block_chars=8000,
+        exclude="captcha-delivery\\.com/interstitial",
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "datadome_device_check_frame",
@@ -241,6 +275,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Verifying the device\\.\\.\\.|The requested content will be available after verification",
         max_block_chars=3000,
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "datadome_access_restricted_frame",
@@ -319,6 +354,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.ANY,
         "Vercel Security Checkpoint|We.re verifying your browser",
         max_block_chars=4000,
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "anubis_pow",
@@ -327,6 +363,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Making sure you.re not a bot|Protected by Anubis",
         max_block_chars=2500,
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "perimeterx_press_hold",
@@ -335,6 +372,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Press (&|&amp;) Hold|px-captcha|It.s Time for a Human Check|Please verify you are a human",
         max_block_chars=2500,
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "perimeterx_url",
@@ -342,6 +380,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         PageClass.CHALLENGE,
         Zone.URL,
         "perimeterx\\.net|px-cdn\\.net|/px/captcha",
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "amazon_robot_check_text",
@@ -350,6 +389,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Sorry, we just need to make sure you.re not a robot|Enter the characters you see below|Type the characters you see in this image|To discuss automated access to Amazon data",
         max_block_chars=4000,
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "amazon_validatecaptcha_url",
@@ -357,6 +397,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         PageClass.CHALLENGE,
         Zone.URL,
         "amazon\\.[a-z.]+/(errors/validateCaptcha|ap/cvf|ap/captcha)",
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "hcaptcha_challenge",
@@ -366,15 +407,27 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "hcaptcha challenge|newassets\\.hcaptcha\\.com|Please complete the security check|Select all images",
         max_block_chars=2500,
         exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
+        kind=ChallengeKind.PUZZLE,
+    ),
+    _content(
+        "recaptcha_image_grid",
+        "recaptcha",
+        PageClass.CHALLENGE,
+        Zone.BODY,
+        "recaptcha challenge expires|Select all (images|squares) with",
+        max_block_chars=1500,
+        exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "recaptcha_challenge",
         "recaptcha",
         PageClass.CHALLENGE,
         Zone.BODY,
-        "I.m not a robot|I am not a robot|recaptcha challenge expires|Select all (images|squares) with|Je ne suis pas un robot",
+        "I.m not a robot|I am not a robot|Je ne suis pas un robot",
         max_block_chars=1500,
         exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
+        kind=ChallengeKind.CHECKBOX,
     ),
     _content(
         "recaptcha_challenge_frame",
@@ -384,6 +437,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "google\\.[a-z.]+/recaptcha/(api2|enterprise)/(bframe|anchor)",
         max_block_chars=2500,
         exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
+        kind=ChallengeKind.CHECKBOX,
     ),
     _content(
         "geetest_captcha",
@@ -392,6 +446,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.ANY,
         "geetest_",
         max_block_chars=3000,
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "brave_search_pow",
@@ -400,6 +455,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Verifying you.re not a bot|Switch to traditional CAPTCHA",
         max_block_chars=1200,
+        kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
         "bot_check_title",
@@ -415,6 +471,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "bots use DuckDuckGo too|Select all squares containing a duck",
         max_block_chars=3000,
+        kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "bing_solve_challenge_text",
@@ -423,6 +480,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         Zone.BODY,
         "Veuillez r.soudre le d.fi ci-dessous|Please solve the challenge below to continue",
         max_block_chars=3000,
+        kind=ChallengeKind.CHECKBOX,
     ),
     _content(
         "bot_check_text",
@@ -656,13 +714,30 @@ def _matches(rule: Rule, signals: PageSignals) -> bool:
     return rule.exclude is None or rule.exclude.search(text) is None
 
 
+def challenge_kind(first: Rule, matched: list[Rule]) -> ChallengeKind:
+    kinds = {
+        rule.challenge_kind or ChallengeKind.PUZZLE
+        for rule in matched
+        if rule.page_class is PageClass.CHALLENGE and rule.vendor == first.vendor
+    }
+    return max(kinds, key=CHALLENGE_KIND_SEVERITY.index)
+
+
 def classify(signals: PageSignals) -> Classification:
     matched = [rule for rule in CONTENT_RULES if _matches(rule, signals)]
     flags = tuple(rule.name for rule in matched if rule.page_class is None)
     for page_class in CLASS_PRECEDENCE:
         for rule in matched:
             if rule.page_class is page_class:
-                return Classification(page_class, rule.vendor, rule.name, flags)
+                return Classification(
+                    page_class,
+                    rule.vendor,
+                    rule.name,
+                    flags,
+                    challenge_kind(rule, matched)
+                    if page_class is PageClass.CHALLENGE
+                    else None,
+                )
     for rule in STATUS_RULES:
         if _matches(rule, signals):
             assert rule.page_class is not None

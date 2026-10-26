@@ -433,9 +433,8 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, preferences["extensions.formautofill.addresses.enabled"])
         self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])
         self.assertIs(False, preferences["dom.webgpu.enabled"])
-        self.assertEqual(
-            "-EfficientCanvasRandomization",
-            preferences["privacy.baselineFingerprintingProtection.overrides"],
+        self.assertNotIn(
+            "privacy.baselineFingerprintingProtection.overrides", preferences
         )
         self.assertNotIn("layout.css.devPixelsPerPx", preferences)
         self.assertIs(True, captured["closed"])

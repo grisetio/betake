@@ -23,9 +23,6 @@ SPEAKER_LABEL = "MacBook Pro Speakers"
 
 DEVICE_PREFERENCES: Mapping[str, object] = {
     "dom.webgpu.enabled": False,
-    "privacy.baselineFingerprintingProtection.overrides": (
-        "-EfficientCanvasRandomization"
-    ),
 }
 
 _WEBGL_ENABLED_FLAG = "webGl2Enabled"

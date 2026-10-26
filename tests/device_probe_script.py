@@ -171,7 +171,7 @@ async () => {
   context.beginPath();
   context.arc(220, 40, 30, 0, Math.PI * 2);
   context.stroke();
-  const canvasHash = fnv(canvas.toDataURL());
+  const canvasHash = fnv(Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data).join(","));
 
   const audioContext = new OfflineAudioContext(1, 44100, 44100);
   const oscillator = audioContext.createOscillator();

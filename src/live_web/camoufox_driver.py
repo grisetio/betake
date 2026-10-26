@@ -47,6 +47,7 @@ from .driver import (
     LaunchConfiguration,
     LoadState,
     NavigationFailureReason,
+    NavigationHandler,
     PageClosedHandler,
     PageOpenedHandler,
     SanitizedCause,
@@ -84,6 +85,7 @@ from .protected_fs import (
 from .protocol import ProtocolError
 from .protocol.errors import (
     BROWSER_CRASHED,
+    BROWSER_STATE_CHANGED,
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
     OBSERVATION_FAILED,
@@ -1962,6 +1964,7 @@ class CamoufoxDriver:
         )
         self._handler: PageOpenedHandler | None = None
         self._document_changed_handler: DocumentChangedHandler | None = None
+        self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._context: CamoufoxContext | None = None
         self._context_lost = False
@@ -1986,6 +1989,9 @@ class CamoufoxDriver:
     def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None:
 
         self._document_changed_handler = handler
+
+    def set_navigation_handler(self, handler: NavigationHandler) -> None:
+        self._navigation_handler = handler
 
     def set_page_closed_handler(self, handler: PageClosedHandler) -> None:
 
@@ -2218,15 +2224,18 @@ class CamoufoxDriver:
         if profile_lock is not None:
             profile_lock.release()
 
-    async def create_tab(self, url: str | None = None) -> DriverTab:
-
+    async def create_tab(
+        self, url: str | None = None, *, tab_id: str | None = None
+    ) -> DriverTab:
         context = self._require_context()
+        if tab_id is not None and tab_id in self._pages:
+            raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
         page = self._take_startup_page()
         if page is None:
             self._explicit_page_creation = True
             creation = asyncio.create_task(context.new_page())
             cancelled = False
-            tab_id: str | None = None
+            created_id: str | None = None
             try:
                 try:
                     page = await asyncio.shield(creation)
@@ -2247,17 +2256,17 @@ class CamoufoxDriver:
                     raise ProtocolError(
                         BROWSER_CRASHED, "the browser tab could not be created"
                     )
-                tab_id = self._register(page)
+                created_id = self._register(page, tab_id)
                 if url is not None:
                     await self._goto(page, url)
-                return await self._describe(tab_id, page)
+                return await self._describe(created_id, page)
             except asyncio.CancelledError:
                 cancelled = True
                 raise
             except BaseException:
-                if tab_id is not None:
+                if created_id is not None:
                     assert page is not None
-                    await self._forget_tab(tab_id, page)
+                    await self._forget_tab(created_id, page)
                 raise
             finally:
                 self._explicit_page_creation = False
@@ -2268,16 +2277,16 @@ class CamoufoxDriver:
         assert page is not None
         if page.is_closed():
             raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
-        tab_id = self._register(page)
+        registered_id = self._register(page, tab_id)
         try:
             if url is not None:
                 await self._goto(page, url)
-            return await self._describe(tab_id, page)
+            return await self._describe(registered_id, page)
         except asyncio.CancelledError:
             self._retain_cancelled_pages(page, context)
             raise
         except BaseException:
-            await self._forget_tab(tab_id, page)
+            await self._forget_tab(registered_id, page)
             raise
 
     async def navigate(
@@ -2941,12 +2950,15 @@ class CamoufoxDriver:
             raise ProtocolError(NOT_FOUND, "tab was not found")
         return page
 
-    def _register(self, page: CamoufoxPage) -> str:
+    def _register(self, page: CamoufoxPage, requested_id: str | None = None) -> str:
         if page.is_closed():
             raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
         context = self._context
-        tab_id = f"tab-{self._next_tab_number}"
-        self._next_tab_number += 1
+        if requested_id is None:
+            tab_id = f"tab-{self._next_tab_number}"
+            self._next_tab_number += 1
+        else:
+            tab_id = requested_id
         self._pages[tab_id] = page
         self._tab_ids[page] = tab_id
         page.on(
@@ -2991,9 +3003,12 @@ class CamoufoxDriver:
         tab_id = self._tab_ids.get(page)
         if tab_id is not None:
             self._page_loads.navigated(page, tab_id, frame.url)
-        if tab_id is None or self._document_changed_handler is None:
+        if tab_id is None:
             return
-        self._document_changed_handler(tab_id)
+        if self._navigation_handler is not None:
+            self._navigation_handler(tab_id, frame.url)
+        if self._document_changed_handler is not None:
+            self._document_changed_handler(tab_id)
 
     def _on_page_closed(
         self, page: CamoufoxPage, context: CamoufoxContext | None = None
@@ -3282,4 +3297,3 @@ class CamoufoxDriver:
         self._event_pages.clear()
         self._expected_page_closes.clear()
         self._explicit_page_creation = False
-        self._next_tab_number = 1

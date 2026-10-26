@@ -1574,6 +1574,61 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual([tab.tab_id], events)
 
+    async def test_main_frame_navigations_report_the_tab_and_url(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            events: list[tuple[str, str]] = []
+            driver = self.driver(root, transport)
+            driver.set_navigation_handler(
+                lambda tab_id, url: events.append((tab_id, url))
+            )
+            await driver.start()
+            tab = await driver.create_tab()
+            page = self._page_for(driver, tab.tab_id)
+
+            page.emit("framenavigated", FakeFrame())
+            page.emit("framenavigated", FakeFrame(FakeFrame()))
+
+            self.assertEqual([(tab.tab_id, FakeFrame().url)], events)
+
+    async def test_create_tab_registers_the_requested_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = self.driver(root, FakeTransport())
+            await driver.start()
+
+            tab = await driver.create_tab(tab_id="tab-7")
+            following = await driver.create_tab()
+
+            self.assertEqual("tab-7", tab.tab_id)
+            self.assertEqual("about:blank", await driver.get_url("tab-7"))
+            self.assertEqual("tab-1", following.tab_id)
+
+    async def test_create_tab_refuses_an_id_that_is_in_use(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = self.driver(root, FakeTransport())
+            await driver.start()
+            tab = await driver.create_tab()
+
+            with self.assertRaises(camoufox_driver.ProtocolError) as raised:
+                await driver.create_tab(tab_id=tab.tab_id)
+
+            self.assertEqual("browser_state_changed", raised.exception.code)
+
+    async def test_tab_numbers_are_not_reused_after_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            driver = self.driver(root, FakeTransport())
+            await driver.start()
+            first = await driver.create_tab()
+            await driver.recover()
+
+            second = await driver.create_tab()
+
+            self.assertEqual(["tab-1", "tab-2"], [first.tab_id, second.tab_id])
+
     async def test_page_close_notifies_external_closure_only_once(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1961,7 +2016,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
 
             await driver.start()
             replacement = await driver.create_tab()
-            self.assertEqual("tab-1", replacement.tab_id)
+            self.assertEqual("tab-2", replacement.tab_id)
 
             page.close_release.set()
             await asyncio.wait_for(page.first_close_finished.wait(), timeout=0.1)

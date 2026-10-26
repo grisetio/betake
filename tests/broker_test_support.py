@@ -42,7 +42,7 @@ from live_web.observation import ObservationAdapterError, ObservationAdapterFail
 from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.page_classifier import PageSignals
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
-from live_web.protocol.errors import WAIT_TIMEOUT
+from live_web.protocol.errors import BROWSER_STATE_CHANGED, WAIT_TIMEOUT
 from live_web.session import session_identity
 from live_web.supervision import SupervisionPolicy
 
@@ -146,6 +146,7 @@ class FakeDriver:
         self.activated_tabs: list[str] = []
         self.page_opened_handler: PageOpenedHandler | None = None
         self.document_changed_handler: Callable[[str], None] | None = None
+        self.navigation_handler: Callable[[str, str], None] | None = None
         self.page_closed_handler: Callable[[str], None] | None = None
         self.popup_on_next_create_from: str | None = None
         self.block_navigation = False
@@ -205,6 +206,9 @@ class FakeDriver:
     def set_document_changed_handler(self, handler: Callable[[str], None]) -> None:
         self.document_changed_handler = handler
 
+    def set_navigation_handler(self, handler: Callable[[str, str], None]) -> None:
+        self.navigation_handler = handler
+
     def set_page_closed_handler(self, handler: Callable[[str], None]) -> None:
         self.page_closed_handler = handler
 
@@ -212,6 +216,11 @@ class FakeDriver:
         if self.document_changed_handler is None:
             raise RuntimeError("document-changed handler was not registered")
         self.document_changed_handler(tab_id)
+
+    def emit_navigation(self, tab_id: str, url: str) -> None:
+        if self.navigation_handler is None:
+            raise RuntimeError("navigation handler was not registered")
+        self.navigation_handler(tab_id, url)
 
     async def emit_page_closed(self, tab_id: str) -> None:
         self.tabs.pop(tab_id, None)
@@ -290,7 +299,9 @@ class FakeDriver:
         await self.page_opened_handler(DriverPageOpened(tab, opener_tab_id))
         return tab
 
-    async def create_tab(self, url: str | None = None) -> DriverTab:
+    async def create_tab(
+        self, url: str | None = None, *, tab_id: str | None = None
+    ) -> DriverTab:
         self.create_tab_calls += 1
         if self.create_tab_calls == self.create_tab_failure_on_call:
             if self.create_tab_failure_kills_browser:
@@ -298,7 +309,7 @@ class FakeDriver:
             raise RuntimeError("fake tab creation failed")
         if self.create_tab_gate is not None:
             await self.create_tab_gate.wait()
-        tab = self._new_tab(url or "about:blank", "")
+        tab = self._new_tab(url or "about:blank", "", tab_id)
         opener_tab_id = self.popup_on_next_create_from
         self.popup_on_next_create_from = None
         if opener_tab_id is not None:
@@ -572,9 +583,13 @@ class FakeDriver:
         self.closed_tabs.append(tab_id)
         self.tabs.pop(tab_id, None)
 
-    def _new_tab(self, url: str, title: str) -> DriverTab:
-        tab = DriverTab(f"tab-{self.next_tab}", url, title)
-        self.next_tab += 1
+    def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
+        if tab_id is None:
+            tab_id = f"tab-{self.next_tab}"
+            self.next_tab += 1
+        elif tab_id in self.tabs:
+            raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
+        tab = DriverTab(tab_id, url, title)
         self.tabs[tab.tab_id] = tab
         return tab
 

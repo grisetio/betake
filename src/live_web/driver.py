@@ -206,6 +206,7 @@ def __getattr__(name: str) -> object:
 
 PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 DocumentChangedHandler = Callable[[str], None]
+NavigationHandler = Callable[[str, str], None]
 PageClosedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 
@@ -271,6 +272,8 @@ class SemanticDriver(Protocol):
 
     def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None: ...
 
+    def set_navigation_handler(self, handler: NavigationHandler) -> None: ...
+
     def set_page_closed_handler(self, handler: PageClosedHandler) -> None: ...
 
     def launch_configuration(self) -> LaunchConfiguration | None: ...
@@ -299,7 +302,9 @@ class SemanticDriver(Protocol):
 
     async def check_health(self) -> None: ...
 
-    async def create_tab(self, url: str | None = None) -> DriverTab: ...
+    async def create_tab(
+        self, url: str | None = None, *, tab_id: str | None = None
+    ) -> DriverTab: ...
 
     async def navigate(
         self, tab_id: str, url: str, *, wait_until: LoadState

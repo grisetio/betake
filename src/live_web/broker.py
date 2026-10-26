@@ -203,6 +203,9 @@ _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
 _BROWSER_STATE_CHANGED_DETAIL = (
     "browser state changed during takeover; re-observe before acting"
 )
+_PAGE_CHANGED_DURING_OBSERVATION_DETAIL = (
+    "the page changed while it was observed; re-observe before acting"
+)
 _BROWSER_TRANSITION_CONFLICT_DETAIL = (
     "browser lifecycle transition conflicts with its current state"
 )
@@ -2796,14 +2799,17 @@ class Broker:
                 result = self._apply_output_bound(
                     command, request.arguments, execution, event_context
                 )
-            if prepared_observation is not None and (
-                progress.browser_generation != self._browser_generation
-                or progress.takeover_epoch != self._takeover_epoch
-            ):
-                raise ProtocolError(
-                    BROWSER_STATE_CHANGED,
-                    "browser state changed during the request; re-observe before acting",
-                )
+            if prepared_observation is not None:
+                if progress.takeover_epoch != self._takeover_epoch:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
+                    )
+                if progress.browser_generation != self._browser_generation:
+                    raise ProtocolError(
+                        BROWSER_STATE_CHANGED,
+                        "the browser stopped or restarted during the request; "
+                        "re-observe before acting",
+                    )
         except DeadlineExpired:
             operation_error = self._deadline_error(
                 request.operation, command, visible_input
@@ -2815,7 +2821,9 @@ class Broker:
                 SanitizedCause.DEADLINE_EXPIRED,
             )
         except ObservationEngineError as error:
-            operation_error = self._protocol_error_for_observation(error)
+            operation_error = self._protocol_error_for_observation(
+                error, progress.takeover_epoch
+            )
             if error.code is ObservationErrorCode.BROWSER_CRASHED:
                 (
                     browser_unhealthy,
@@ -2993,7 +3001,9 @@ class Broker:
                                 )
                             )
                     except ObservationEngineError as error:
-                        operation_error = self._protocol_error_for_observation(error)
+                        operation_error = self._protocol_error_for_observation(
+                            error, progress.takeover_epoch
+                        )
                         debug_frame_ready = False
                         if error.code is ObservationErrorCode.BROWSER_CRASHED:
                             (
@@ -3225,9 +3235,10 @@ class Broker:
         )
         return current, unresolved
 
-    @staticmethod
     def _protocol_error_for_observation(
+        self,
         error: ObservationEngineError,
+        takeover_epoch: int | None = None,
     ) -> ProtocolError:
         if error.code is ObservationErrorCode.OBSERVATION_FAILED:
             return ProtocolError(
@@ -3239,7 +3250,15 @@ class Broker:
         if error.code is ObservationErrorCode.BROWSER_CRASHED:
             return ProtocolError(error.code.value, "browser observation failed")
         if error.code is ObservationErrorCode.BROWSER_STATE_CHANGED:
-            return ProtocolError(error.code.value, _BROWSER_STATE_CHANGED_DETAIL)
+            takeover_intervened = self._takeover_active or (
+                takeover_epoch is not None and takeover_epoch != self._takeover_epoch
+            )
+            return ProtocolError(
+                error.code.value,
+                _BROWSER_STATE_CHANGED_DETAIL
+                if takeover_intervened
+                else _PAGE_CHANGED_DURING_OBSERVATION_DETAIL,
+            )
         if error.code is ObservationErrorCode.OUTPUT_TOO_LARGE:
             detail = (
                 "full output exceeds the 16 MiB ceiling; narrow the request"

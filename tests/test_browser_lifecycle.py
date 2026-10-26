@@ -1627,8 +1627,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("succeeded", initial["status"])
         self.assertEqual("failed", racing["status"])
         self.assertEqual(
-            "browser_state_changed",
-            cast("Mapping[str, object]", racing["error"])["code"],
+            {
+                "code": "browser_state_changed",
+                "detail": "the page changed while it was observed; re-observe before acting",
+            },
+            racing["error"],
         )
         self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         self.assertEqual("succeeded", replacement["status"])

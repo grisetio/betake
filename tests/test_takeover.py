@@ -322,6 +322,7 @@ class TakeoverContractTests(unittest.TestCase):
 
         self.assertEqual("failed", spanning_terminal["status"])
         self.assertEqual("browser_state_changed", self.error_code(spanning_terminal))
+        self.assertIn("during takeover", str(spanning_terminal["error"]))
         self.assertEqual("failed", blocked["status"])
         self.assertEqual("not_found", self.error_code(blocked))
         self.assertEqual("succeeded", fresh["status"])

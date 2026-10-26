@@ -237,27 +237,63 @@ class FakeTransport:
         self.shutdowns.append(context)
 
 
-class StubFingerprintModule:
-    calls: ClassVar[list[dict[str, object]]] = []
+class StubIdentityModules:
+    calls: ClassVar[list[tuple[object, ...]]] = []
 
     @staticmethod
-    def generate_fingerprint(**conditions: object) -> dict[str, object]:
-        StubFingerprintModule.calls.append(conditions)
-        return {"navigator": {"userAgent": "stub-agent"}}
+    def font_subset(
+        target_os: str, seed: int | None = None, native: bool = False
+    ) -> list[str]:
+        StubIdentityModules.calls.append(("fonts", target_os, seed, native))
+        return [f"font-{seed}"]
+
+    @staticmethod
+    def voice_subset(
+        target_os: str, locale: str | None = None, seed: int | None = None
+    ) -> list[dict[str, object]]:
+        StubIdentityModules.calls.append(("voices", target_os, locale, seed))
+        return [{"name": f"voice-{seed}", "lang": locale}]
+
+    @staticmethod
+    def handle_locales(locales: list[str], config: dict[str, object]) -> None:
+        StubIdentityModules.calls.append(("locales", tuple(locales)))
+        config["locale:all"] = ", ".join(locales)
+
+    @staticmethod
+    def sample_webgl(
+        target_os: str,
+        width: int,
+        height: int,
+        seed: int | None = None,
+        cores: int | None = None,
+    ) -> dict[str, object]:
+        StubIdentityModules.calls.append(
+            ("webgl", target_os, width, height, seed, cores)
+        )
+        return {"webGl:renderer": f"renderer-{seed}", "webGl2Enabled": True}
 
 
-def install_fingerprint_stub() -> mock._patch_dict:
+def install_identity_stub() -> mock._patch_dict:
     package = types.ModuleType("camoufox")
     fingerprints = types.ModuleType("camoufox.fingerprints")
-    fingerprints.generate_fingerprint = (  # type: ignore[attr-defined]
-        StubFingerprintModule.generate_fingerprint
+    locales = types.ModuleType("camoufox.locales")
+    webgl = types.ModuleType("camoufox.webgl")
+    fingerprints._generate_random_font_subset = (  # type: ignore[attr-defined]
+        StubIdentityModules.font_subset
     )
-    StubFingerprintModule.calls.clear()
+    fingerprints._generate_random_voice_subset = (  # type: ignore[attr-defined]
+        StubIdentityModules.voice_subset
+    )
+    locales.handle_locales = StubIdentityModules.handle_locales  # type: ignore[attr-defined]
+    webgl.sample_webgl_for_screen = StubIdentityModules.sample_webgl  # type: ignore[attr-defined]
+    StubIdentityModules.calls.clear()
     return mock.patch.dict(
         sys.modules,
         {
             "camoufox": sys.modules.get("camoufox", package),
             "camoufox.fingerprints": fingerprints,
+            "camoufox.locales": locales,
+            "camoufox.webgl": webgl,
         },
     )
 
@@ -275,7 +311,7 @@ def make_browser_dir(root: Path) -> Path:
 
 
 VALID_IDENTITY: dict[str, object] = {
-    "version": 2,
+    "version": 3,
     "created_at": "2026-01-01T00:00:00+00:00",
     "os": "macos",
     "fingerprint": {"navigator": {"userAgent": "seeded-agent"}},
@@ -366,7 +402,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_fingerprint_stub(),
+            install_identity_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
         ):
             transport = camoufox_driver.AsyncCamoufoxTransport()
@@ -443,7 +479,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_fingerprint_stub(),
+            install_identity_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
         ):
             transport = camoufox_driver.AsyncCamoufoxTransport()
@@ -496,7 +532,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     "camoufox.utils": utils,
                 },
             ),
-            install_fingerprint_stub(),
+            install_identity_stub(),
             mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
             mock.patch.object(sys, "platform", "darwin"),
         ):
@@ -859,7 +895,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_identity_is_generated_once_and_reused_across_restarts(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
             root = Path(directory)
             transport = FakeTransport()
             driver = self.unseeded_driver(root, transport)
@@ -871,10 +907,11 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(identity_path.is_file())
             self.assertEqual(0o600 & 0o777, identity_path.stat().st_mode & 0o777)
             stored = json.loads(identity_path.read_text(encoding="utf-8"))
-            self.assertEqual(2, stored["version"])
+            self.assertEqual(3, stored["version"])
+            self.assertEqual("macos", stored["os"])
             self.assertEqual(
-                [{"os": camoufox_driver._host_os()}],
-                StubFingerprintModule.calls,
+                1,
+                sum(call[0] == "fonts" for call in StubIdentityModules.calls),
             )
             self.assertEqual(stored, dict(first_launch.identity))
             first_identity = identity_path.read_bytes()
@@ -893,7 +930,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_new_identity_is_atomically_installed_from_a_mode_0600_file(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
             real_link = os.link
@@ -907,7 +944,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(identity_path, Path(target))
                 self.assertEqual(0o600, staged.stat().st_mode & 0o777)
                 self.assertEqual(
-                    2, json.loads(staged.read_text(encoding="utf-8"))["version"]
+                    3, json.loads(staged.read_text(encoding="utf-8"))["version"]
                 )
                 real_link(source, target)
 
@@ -919,7 +956,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(0o600, identity_path.stat().st_mode & 0o777)
 
     def test_identity_install_failure_leaves_no_torn_record(self) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
 
@@ -941,7 +978,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
     def test_identity_creation_does_not_replace_a_concurrent_valid_identity(
         self,
     ) -> None:
-        with tempfile.TemporaryDirectory() as directory, install_fingerprint_stub():
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
             root = Path(directory)
             identity_path = root / "state" / "identity.json"
             concurrent_identity = dict(VALID_IDENTITY)
@@ -968,7 +1005,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stored_identity_converts_to_pinned_launch_kwargs(self) -> None:
         identity = {
-            "version": 2,
+            "version": 3,
             "created_at": "2026-01-01T00:00:00+00:00",
             "os": "macos",
             "fingerprint": {"navigator": {"userAgent": "stub-agent"}},
@@ -1014,22 +1051,122 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
             self.assertEqual([], transport.launches)
 
-    async def test_identity_from_the_browserforge_pin_fails_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+    def previous_identity(self, version: int) -> dict[str, object]:
+        return {
+            "version": version,
+            "created_at": "2025-01-01T00:00:00+00:00",
+            "os": "macos",
+            "fingerprint": {"navigator": {"userAgent": f"previous-v{version}"}},
+            "config": {"audio:seed": 5, "canvas:seed": 6},
+        }
+
+    def write_previous_identity(self, root: Path, version: int) -> Path:
+        identity_path = root / "state" / "identity.json"
+        identity_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        identity_path.parent.chmod(0o700)
+        identity_path.write_text(
+            json.dumps(self.previous_identity(version)), encoding="utf-8"
+        )
+        identity_path.chmod(0o600)
+        return identity_path
+
+    async def test_start_upgrades_a_previous_identity_version_in_place(self) -> None:
+        for version in (1, 2):
+            with (
+                self.subTest(version=version),
+                tempfile.TemporaryDirectory() as directory,
+                install_identity_stub(),
+            ):
+                root = Path(directory)
+                transport = FakeTransport()
+                identity_path = self.write_previous_identity(root, version)
+                previous_bytes = identity_path.read_bytes()
+                driver = self.unseeded_driver(root, transport)
+
+                await driver.start()
+
+                upgraded = json.loads(identity_path.read_text(encoding="utf-8"))
+                self.assertEqual(camoufox_driver.IDENTITY_VERSION, upgraded["version"])
+                self.assertEqual(upgraded, dict(transport.launches[0].identity))
+                self.assertEqual(0o600, identity_path.stat().st_mode & 0o777)
+                backup = identity_path.with_name(f"identity.json.v{version}.bak")
+                self.assertEqual(previous_bytes, backup.read_bytes())
+                self.assertEqual(0o600, backup.stat().st_mode & 0o777)
+                self.assertEqual(
+                    [], list(identity_path.parent.glob(".identity.json.*.tmp"))
+                )
+
+                upgraded_bytes = identity_path.read_bytes()
+                await driver.stop()
+                await driver.start()
+
+                self.assertEqual(upgraded_bytes, identity_path.read_bytes())
+                self.assertEqual(
+                    1,
+                    sum(call[0] == "fonts" for call in StubIdentityModules.calls),
+                )
+
+    def test_setup_upgrades_a_previous_identity_version_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
+            root = Path(directory)
+            identity_path = self.write_previous_identity(root, 1)
+
+            installed = camoufox_driver.create_or_load_identity(identity_path)
+
+            self.assertEqual(camoufox_driver.IDENTITY_VERSION, installed["version"])
+            self.assertEqual(
+                installed, json.loads(identity_path.read_text(encoding="utf-8"))
+            )
+            self.assertTrue(identity_path.with_name("identity.json.v1.bak").is_file())
+
+    async def test_failed_upgrade_keeps_the_previous_identity_and_fails_closed(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory, install_identity_stub():
             root = Path(directory)
             transport = FakeTransport()
-            identity_path = root / "state" / "identity.json"
-            identity_path.parent.mkdir(parents=True)
-            identity_path.write_text(
-                json.dumps({**VALID_IDENTITY, "version": 1}), encoding="utf-8"
-            )
+            identity_path = self.write_previous_identity(root, 2)
+            previous_bytes = identity_path.read_bytes()
             driver = self.unseeded_driver(root, transport)
 
-            with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+            with (
+                mock.patch.object(os, "replace", side_effect=OSError("disk full")),
+                self.assertRaises(camoufox_driver.ProtocolError) as caught,
+            ):
                 await driver.start()
 
             self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+            self.assertNotIn("disk full", caught.exception.detail)
+            self.assertEqual(previous_bytes, identity_path.read_bytes())
             self.assertEqual([], transport.launches)
+            self.assertEqual(
+                [], list(identity_path.parent.glob(".identity.json.*.tmp"))
+            )
+
+    async def test_identity_from_a_newer_version_fails_closed_untouched(self) -> None:
+        for version in (0, camoufox_driver.IDENTITY_VERSION + 1, True, "3"):
+            with (
+                self.subTest(version=version),
+                tempfile.TemporaryDirectory() as directory,
+                install_identity_stub(),
+            ):
+                root = Path(directory)
+                transport = FakeTransport()
+                identity_path = self.write_previous_identity(root, 1)
+                identity_path.write_text(
+                    json.dumps({**VALID_IDENTITY, "version": version}),
+                    encoding="utf-8",
+                )
+                before = identity_path.read_bytes()
+                driver = self.unseeded_driver(root, transport)
+
+                with self.assertRaises(camoufox_driver.ProtocolError) as caught:
+                    await driver.start()
+
+                self.assertEqual(IDENTITY_INCOMPATIBLE, caught.exception.code)
+                self.assertEqual(before, identity_path.read_bytes())
+                self.assertEqual([], list(identity_path.parent.glob("*.bak")))
+                self.assertEqual([], transport.launches)
 
     async def test_identity_rejects_a_non_mapping_fingerprint(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

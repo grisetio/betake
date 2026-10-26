@@ -6,18 +6,21 @@ import functools
 import hashlib
 import importlib.metadata
 import json
-import random
 import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import DeadlineExpired, engine_timeout_ms
+from .device_identity import (
+    DEVICE_OS,
+    IDENTITY_VERSION,
+    new_identity,
+)
 from .driver import (
     BrowserMode,
     DiagnosticStage,
@@ -68,6 +71,7 @@ from .page_loads import PageLoadTracker, read_page_signals
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
+    replace_keeping_backup,
     verify_private_directory,
     verify_private_file,
     write_once,
@@ -92,8 +96,6 @@ def pinned_browser_build() -> str:
 
     return PINNED_BROWSER_BUILD
 
-
-IDENTITY_VERSION = 2
 
 EXECUTABLE_RELATIVE_PATHS: Mapping[str, Path] = {
     "darwin": Path("Camoufox.app") / "Contents" / "MacOS" / "camoufox",
@@ -433,18 +435,7 @@ def _host_os() -> str:
 def _generate_identity() -> dict[str, object]:
     # Adapted from Bin-Huang/camoufox-cli identity.py (MIT); see UPSTREAM.md.
 
-    from camoufox.fingerprints import generate_fingerprint
-
-    os_name = _host_os()
-    return {
-        "version": IDENTITY_VERSION,
-        "created_at": datetime.now(UTC).isoformat(),
-        "os": os_name,
-        "fingerprint": generate_fingerprint(os=os_name),
-        "config": {
-            "audio:seed": random.randint(1, 2**32 - 1),
-        },
-    }
+    return new_identity(native_fonts=_host_os() == DEVICE_OS)
 
 
 def _identity_launch_kwargs(identity: Mapping[str, object]) -> dict[str, object]:
@@ -456,22 +447,29 @@ def _identity_launch_kwargs(identity: Mapping[str, object]) -> dict[str, object]
     }
 
 
-def _read_identity(path: Path) -> Mapping[str, object]:
-    incompatible = ProtocolError(
+def _incompatible_identity(path: Path) -> ProtocolError:
+    return ProtocolError(
         IDENTITY_INCOMPATIBLE,
         f"browser identity data at {path} is corrupt or incompatible; "
         "repair the installation before starting the browser",
     )
+
+
+def _read_identity_record(path: Path) -> Mapping[str, object]:
     try:
         verify_private_directory(path.parent)
         verify_private_file(path)
-        identity = json.loads(path.read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, ProtectedPathError) as error:
-        raise incompatible from error
-    if not isinstance(identity, Mapping):
-        raise incompatible
-    if identity.get("version") != IDENTITY_VERSION:
-        raise incompatible
+        raise _incompatible_identity(path) from error
+    if not isinstance(record, Mapping):
+        raise _incompatible_identity(path)
+    return cast("Mapping[str, object]", record)
+
+
+def _validated_identity(
+    path: Path, identity: Mapping[str, object]
+) -> Mapping[str, object]:
     created_at = identity.get("created_at")
     os_name = identity.get("os")
     fingerprint = identity.get("fingerprint")
@@ -485,8 +483,40 @@ def _read_identity(path: Path) -> Mapping[str, object]:
         or not isinstance(config, Mapping)
         or not config
     ):
-        raise incompatible
+        raise _incompatible_identity(path)
     return identity
+
+
+def _read_identity(path: Path) -> Mapping[str, object]:
+    identity = _read_identity_record(path)
+    if identity.get("version") != IDENTITY_VERSION:
+        raise _incompatible_identity(path)
+    return _validated_identity(path, identity)
+
+
+def _store_identity_safely(
+    path: Path, store: Callable[[], Mapping[str, object]]
+) -> Mapping[str, object]:
+    try:
+        return store()
+    except ProtocolError:
+        raise
+    except (OSError, ProtectedPathError) as error:
+        raise ProtocolError(
+            IDENTITY_INCOMPATIBLE,
+            f"browser identity data could not be stored safely at {path}",
+        ) from error
+
+
+def _generate_identity_or_fail() -> dict[str, object]:
+    try:
+        return _generate_identity()
+    except ImportError as error:
+        raise ProtocolError(
+            BROWSER_CRASHED,
+            "browser identity support is unavailable; install the pinned tested "
+            "set with the camoufox extra",
+        ) from error
 
 
 def _persist_new_identity(
@@ -496,27 +526,35 @@ def _persist_new_identity(
     return identity if write_once(path, payload) else _read_identity(path)
 
 
+def _upgrade_identity(
+    path: Path, previous: Mapping[str, object]
+) -> Mapping[str, object]:
+    version = previous.get("version")
+    if (
+        not isinstance(version, int)
+        or isinstance(version, bool)
+        or not 1 <= version < IDENTITY_VERSION
+    ):
+        raise _incompatible_identity(path)
+    identity = _generate_identity_or_fail()
+    payload = (json.dumps(identity, indent=2, sort_keys=True) + "\n").encode()
+    replace_keeping_backup(path, payload, f"v{version}.bak")
+    return identity
+
+
+def _load_identity(path: Path) -> Mapping[str, object]:
+    record = _read_identity_record(path)
+    if record.get("version") == IDENTITY_VERSION:
+        return _validated_identity(path, record)
+    return _store_identity_safely(path, lambda: _upgrade_identity(path, record))
+
+
 def create_or_load_identity(path: Path) -> Mapping[str, object]:
 
     if path.is_file():
-        return _read_identity(path)
-    try:
-        identity = _generate_identity()
-    except ImportError as error:
-        raise ProtocolError(
-            BROWSER_CRASHED,
-            "browser identity support is unavailable; install the pinned tested "
-            "set with the camoufox extra",
-        ) from error
-    try:
-        return _persist_new_identity(path, identity)
-    except ProtocolError:
-        raise
-    except (OSError, ProtectedPathError) as error:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE,
-            f"browser identity data could not be stored safely at {path}",
-        ) from error
+        return _load_identity(path)
+    identity = _generate_identity_or_fail()
+    return _store_identity_safely(path, lambda: _persist_new_identity(path, identity))
 
 
 _RENDERED_PARTS_SCRIPT = r"""
@@ -1841,7 +1879,7 @@ class CamoufoxDriver:
             await self._teardown_context(
                 shutdown_failure_detail=None, require_exit=True
             )
-        identity = _read_identity(self._config.identity_path)
+        identity = _load_identity(self._config.identity_path)
         firefox_version = self._verify_browser_build()
         browser_executable = executable_path(self._config.browser_dir)
         profile_lock = ProfileLock(

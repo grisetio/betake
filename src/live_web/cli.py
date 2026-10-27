@@ -556,12 +556,14 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
         content = page.get("content")
         total_bytes = page.get("total_bytes")
         start = page.get("from")
+        returned = page.get("returned_bytes")
         if (
             not isinstance(final_url, str)
             or not isinstance(title, str)
             or not isinstance(content, str)
             or not isinstance(total_bytes, int)
             or not isinstance(start, int)
+            or not isinstance(returned, int)
         ):
             raise RuntimeError("broker returned an invalid fetch result")
         matches = page.get("matches")
@@ -569,22 +571,22 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
             isinstance(matches, bool) or not isinstance(matches, int)
         ):
             raise RuntimeError("broker returned an invalid fetch result")
-        redirect = f" => {final_url}" if final_url != url else ""
-        found = (
-            ""
-            if matches is None
-            else f" ({matches} {'match' if matches == 1 else 'matches'})"
-        )
-        out.write(f"== {url}{redirect}{_quoted(title or None)}{found}\n")
-        out.write(content if content.endswith("\n") or not content else content + "\n")
+        notes = []
         if matches == 0:
-            out.write("no line on the page contains the text\n")
-        elif not content:
+            notes.append("no line matches, so this is the page itself")
+        elif matches is not None:
+            notes.append(f"{matches} {'match' if matches == 1 else 'matches'}")
+        if start > 0 or start + returned < total_bytes:
+            notes.append(f"bytes {start}-{start + returned} of {total_bytes}")
+        redirect = f" => {final_url}" if final_url != url else ""
+        summary = f" ({'; '.join(notes)})" if notes else ""
+        out.write(f"== {url}{redirect}{_quoted(title or None)}{summary}\n")
+        out.write(content if content.endswith("\n") or not content else content + "\n")
+        if not content:
             out.write(f"nothing at byte {start}; the page has {total_bytes} bytes\n")
         if page.get("truncated") is True:
-            returned = page.get("returned_bytes")
             continuation = page.get("continue")
-            if not isinstance(returned, int) or not isinstance(continuation, str):
+            if not isinstance(continuation, str):
                 raise RuntimeError("broker returned an invalid fetch result")
             out.write(
                 f"truncated at byte {start + returned} of {total_bytes}; "

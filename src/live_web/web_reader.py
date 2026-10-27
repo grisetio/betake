@@ -298,7 +298,11 @@ class WebReader:
         matches: int | None = None
         if find:
             passages = find_passages(text, find, FETCH_LIMITS.find_context_lines)
-            text, matches = passages.text, passages.matches
+            matches = passages.matches
+            if matches:
+                text = passages.text
+            else:
+                find = None
         window = content_window(
             text,
             start,

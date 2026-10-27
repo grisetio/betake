@@ -588,9 +588,11 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual("engine: bing\nno results\n", stdout.getvalue())
 
-    def test_fetch_with_find_reports_matches_and_says_when_none(self) -> None:
-        def page(url: str, content: str, matches: int) -> dict[str, object]:
-            return {
+    def test_fetch_with_find_reports_matches_or_that_it_shows_the_page(
+        self,
+    ) -> None:
+        def page(url: str, content: str, matches: int, total: int) -> dict[str, object]:
+            fields: dict[str, object] = {
                 "url": url,
                 "final_url": url,
                 "title": "T",
@@ -598,16 +600,20 @@ class CliContractTests(unittest.TestCase):
                 "content": content,
                 "from": 0,
                 "returned_bytes": len(content),
-                "total_bytes": len(content),
+                "total_bytes": total,
                 "matches": matches,
             }
+            if total > len(content):
+                fields["truncated"] = True
+                fields["continue"] = f"live-web fetch {url} --from {len(content)}"
+            return fields
 
         result = ClientResult(
             "request-1",
             {
                 "pages": [
-                    page("https://a.example/", "Population 9", 1),
-                    page("https://b.example/", "", 0),
+                    page("https://a.example/", "Population 9", 1, 12),
+                    page("https://b.example/", "Page text", 0, 30),
                 ]
             },
         )
@@ -628,8 +634,11 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual(
             '== https://a.example/ "T" (1 match)\nPopulation 9\n'
-            '== https://b.example/ "T" (0 matches)\n'
-            "no line on the page contains the text\n",
+            '== https://b.example/ "T" '
+            "(no line matches, so this is the page itself; bytes 0-9 of 30)\n"
+            "Page text\n"
+            "truncated at byte 9 of 30; continue: "
+            "live-web fetch https://b.example/ --from 9\n",
             stdout.getvalue(),
         )
 
@@ -669,7 +678,7 @@ class CliContractTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            '== https://a.example/ => https://a.example/home "A"\n'
+            '== https://a.example/ => https://a.example/home "A" (bytes 0-4 of 9)\n'
             "body\n"
             "truncated at byte 4 of 9; continue: "
             "live-web fetch https://a.example/ --from 4\n"

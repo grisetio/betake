@@ -534,12 +534,16 @@ class FetchTests(ReaderBrokerTestCase):
 
         self.assertEqual(before["tabs"], after["tabs"])
 
-    def test_find_searches_past_the_first_window_and_reports_matches(self) -> None:
+    def test_find_searches_the_whole_page_or_falls_back_to_the_page_itself(
+        self,
+    ) -> None:
         url = "https://long.test/facts"
         lines = [f"Line {index:05d} " + "x" * 60 for index in range(600)]
         lines[590] = "Population 3,477,497"
         self.driver.articles[url] = article("\n".join(lines))
-        self.driver.articles["https://long.test/none"] = article("\n".join(lines[:10]))
+        self.driver.articles["https://long.test/none"] = article(
+            "\n".join(lines[:590] + lines[591:])
+        )
         with RunningBroker(self.broker()):
             found, missing = self.pages_of(
                 self.fetch(url, "https://long.test/none", find="population")
@@ -556,7 +560,10 @@ class FetchTests(ReaderBrokerTestCase):
             found["content"],
         )
         self.assertNotIn("truncated", found)
-        self.assertEqual((0, ""), (missing["matches"], missing["content"]))
+        self.assertEqual(0, missing["matches"])
+        self.assertTrue(str(missing["content"]).startswith(lines[0]))
+        self.assertTrue(missing["truncated"])
+        self.assertNotIn("--find", str(missing["continue"]))
 
     def test_long_pages_truncate_and_the_continuation_resumes_exactly(self) -> None:
         url = "https://long.test/page"

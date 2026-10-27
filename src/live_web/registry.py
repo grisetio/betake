@@ -731,7 +731,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Read up to eight pages in parallel; each returns at most "
         f"{FETCH_LIMITS.content_bytes // 1000} KB of main content, "
         "and a longer page ends with the command that continues it. "
-        "For a specific fact, --find TEXT returns only the lines around TEXT.",
+        "For a specific fact, --find TEXT returns only the lines around TEXT, "
+        "or the page itself when no line matches.",
         OBS,
         arguments=(
             Argument(

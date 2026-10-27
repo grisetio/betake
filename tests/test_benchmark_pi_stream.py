@@ -103,6 +103,38 @@ class ParseEventsTests(unittest.TestCase):
         self.assertEqual([None, "no_live_web"], [call.bypass for call in run.calls])
         self.assertEqual(1, len(run.bypasses))
 
+    def test_reading_a_look_image_or_the_skill_is_not_a_bypass(self) -> None:
+        def read_call(call_id: str, path: str) -> dict[str, object]:
+            return {
+                "type": "toolCall",
+                "id": call_id,
+                "name": "read",
+                "arguments": {"path": path},
+            }
+
+        look = "/tmp/lwb-x/data/looks/" + "a" * 32 + ".png"
+        run = self.parse(
+            [
+                assistant_end(
+                    [
+                        read_call("call-1", look),
+                        read_call("call-2", "/tmp/skill/live-web/SKILL.md"),
+                        read_call("call-3", "/tmp/fixtures/configurator.json"),
+                    ],
+                    {"input": 1, "output": 1},
+                    "toolUse",
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [f"read {look}", "read /tmp/skill/live-web/SKILL.md"],
+            [call.command for call in run.calls[:2]],
+        )
+        self.assertEqual(
+            [None, None, "no_live_web"], [call.bypass for call in run.calls]
+        )
+
     def test_records_the_model_and_thinking_level_pi_reports(self) -> None:
         run = self.parse()
 

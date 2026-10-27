@@ -12,6 +12,9 @@ DIRECT_FETCH_PATTERN = re.compile(
 LIVE_WEB_PATTERN = re.compile(r"(?<![\w./-])live-web(?![\w-])")
 SKILL_READ_PATTERN = re.compile(r"^\s*(cat|head|sed|bat|less)\b[^;&|]*\bSKILL\.md\s*$")
 COMMAND_SEPARATOR_PATTERN = re.compile(r"[\n;|&]+")
+LOOK_IMAGE_PATTERN = re.compile(r"/looks/[0-9a-f]{32}\.png\Z")
+SKILL_FILE_PATTERN = re.compile(r"(?:\A|/)SKILL\.md\Z")
+READ_PREFIX = "read "
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,11 @@ class PiRun:
 
 
 def classify_bypass(command: str) -> str | None:
+    if command.startswith(READ_PREFIX):
+        path = command.removeprefix(READ_PREFIX)
+        if LOOK_IMAGE_PATTERN.search(path) or SKILL_FILE_PATTERN.search(path):
+            return None
+        return "no_live_web"
     if SKILL_READ_PATTERN.match(command) is not None:
         return None
     if LIVE_WEB_PATTERN.search(command) is None:
@@ -151,17 +159,24 @@ def _record_assistant_message(
     for block in content:
         if not isinstance(block, dict):
             continue
-        if block.get("type") == "toolCall" and block.get("name") == "bash":
+        if block.get("type") == "toolCall" and block.get("name") in ("bash", "read"):
             arguments = block.get("arguments")
             call_id = block.get("id")
             if isinstance(arguments, dict) and isinstance(call_id, str):
-                command = arguments.get("command")
-                commands[call_id] = command if isinstance(command, str) else ""
+                commands[call_id] = _command_text(block["name"], arguments)
                 order.append(call_id)
         elif block.get("type") == "text" and isinstance(block.get("text"), str):
             texts.append(block["text"])
     if message.get("stopReason") == "stop":
         run.final_answer = "".join(texts)
+
+
+def _command_text(tool: object, arguments: dict[str, object]) -> str:
+    if tool == "read":
+        path = arguments.get("path")
+        return READ_PREFIX + (path if isinstance(path, str) else "")
+    command = arguments.get("command")
+    return command if isinstance(command, str) else ""
 
 
 def _result_summary(event: dict[str, object]) -> tuple[int | None, int]:

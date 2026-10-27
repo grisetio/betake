@@ -726,8 +726,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("fetch",),
         "web.fetch",
-        "Read up to eight pages in parallel and return their main content; "
-        "a long page ends with the command that continues it.",
+        "Read up to eight pages in parallel; each returns at most "
+        f"{FETCH_LIMITS.content_bytes // 1000} KB of main content, "
+        "and a longer page ends with the command that continues it.",
         OBS,
         arguments=(
             Argument(

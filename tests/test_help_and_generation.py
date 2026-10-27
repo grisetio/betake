@@ -7,6 +7,7 @@ from live_web.cli import parse_command, render_help
 from live_web.reference import bounded_output_recovery, format_recovery
 from live_web.registry import (
     COMMON_ARGUMENTS,
+    FETCH_LIMITS,
     REGISTRY,
     SHARED_OPTION_SUMMARIES,
     Audience,
@@ -95,6 +96,11 @@ class HelpContractTests(unittest.TestCase):
                     if option not in command.accepted_common_options
                 }
                 self.assertEqual(lacking, named)
+
+    def test_fetch_help_states_its_output_bound(self) -> None:
+        self.assertIn(
+            f"{FETCH_LIMITS.content_bytes // 1000} KB", render_help(("fetch",))
+        )
 
     def test_administrator_help_keeps_full_syntax(self) -> None:
         help_text = render_help(("admin",))

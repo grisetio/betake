@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from .output_bounds import bound_text
@@ -48,21 +48,21 @@ class Passages:
 
 
 PASSAGE_GAP = "…"
-FIND_ALTERNATIVE = "|"
 
 
-def find_passages(text: str, phrase: str, context_lines: int) -> Passages:
+def _line_matcher(pattern: str) -> Callable[[str], bool]:
+    literal = pattern.casefold()
+    try:
+        expression = re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        return lambda line: literal in line.casefold()
+    return lambda line: literal in line.casefold() or bool(expression.search(line))
+
+
+def find_passages(text: str, pattern: str, context_lines: int) -> Passages:
     lines = [line for line in text.splitlines() if line.strip()]
-    wanted = [
-        part.strip().casefold()
-        for part in phrase.split(FIND_ALTERNATIVE)
-        if part.strip()
-    ]
-    hits = [
-        index
-        for index, line in enumerate(lines)
-        if any(alternative in line.casefold() for alternative in wanted)
-    ]
+    matches = _line_matcher(pattern)
+    hits = [index for index, line in enumerate(lines) if matches(line)]
     spans: list[tuple[int, int]] = []
     for hit in hits:
         start = max(0, hit - context_lines)

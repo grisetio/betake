@@ -731,8 +731,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Read up to eight pages in parallel; each returns at most "
         f"{FETCH_LIMITS.content_bytes // 1000} KB of main content, "
         "and a longer page ends with the command that continues it. "
-        "For specific facts, --find TEXT returns only the lines around TEXT, "
-        "where A|B finds either, or the page itself when no line matches.",
+        "For specific facts, --find PATTERN returns only the lines around those "
+        "matching PATTERN, a case-insensitive regular expression such as "
+        "'price|cost', or the page itself when no line matches.",
         OBS,
         arguments=(
             Argument(
@@ -748,7 +749,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
                 "N",
                 required=False,
             ),
-            OPTION("find", "--find", ArgumentType.TEXT, "TEXT", required=False),
+            OPTION("find", "--find", ArgumentType.TEXT, "PATTERN", required=False),
         ),
         declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
         plain_result=PlainResult.FETCH_PAGES,

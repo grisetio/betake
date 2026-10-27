@@ -88,13 +88,18 @@ class FindPassagesTests(unittest.TestCase):
         self.assertEqual("Releases\nPick a version\n158.0\n158.0.1", passages.text)
 
     def test_alternatives_find_lines_with_any_of_them(self) -> None:
-        passages = find_passages(PAGE, "Area 604 | gross PRODUCT|", 0)
+        passages = find_passages(PAGE, "area 6[0-9]+|gross PRODUCT", 0)
 
         self.assertEqual(2, passages.matches)
         self.assertEqual(
             f"## Demographics\nArea 604 km2\n{PASSAGE_GAP}\n## Economy\nGross product",
             passages.text,
         )
+
+    def test_a_pattern_also_matches_its_literal_text(self) -> None:
+        for pattern in ("Population (2025)", "• City 3,477,497", "Population (20"):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(1, find_passages(PAGE, pattern, 0).matches)
 
     def test_no_match_returns_nothing(self) -> None:
         self.assertEqual(

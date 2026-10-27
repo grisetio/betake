@@ -21,7 +21,7 @@ from live_web.registry import (
 
 AGENT_SYNTAXES = {
     "live-web search QUERY [--limit N]",
-    "live-web fetch URL [URL...] [--from N] [--find TEXT] [--full]",
+    "live-web fetch URL [URL...] [--from N] [--find PATTERN] [--full]",
     "live-web open URL",
     "live-web back",
     "live-web forward",

@@ -297,7 +297,9 @@ class WebReader:
                 await record_loads()
         matches: int | None = None
         if find:
-            passages = find_passages(text, find, FETCH_LIMITS.find_context_lines)
+            passages = await asyncio.to_thread(
+                find_passages, text, find, FETCH_LIMITS.find_context_lines
+            )
             matches = passages.matches
             if matches:
                 text = passages.text

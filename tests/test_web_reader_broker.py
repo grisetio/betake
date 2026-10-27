@@ -667,8 +667,16 @@ class BlockedPageTests(ReaderBrokerTestCase):
             second = self.pages_of(self.fetch("https://walled.test/again"))
 
         self.assertEqual("site_cooling_down", first[0]["error"]["code"])  # type: ignore[index]
+        self.assertIn(
+            "walled.test blocked or challenged this load",
+            first[0]["error"]["detail"],  # type: ignore[index]
+        )
         self.assertEqual("article", first[1]["extraction"])
         self.assertEqual("site_cooling_down", second[0]["error"]["code"])  # type: ignore[index]
+        self.assertIn(
+            "walled.test is cooling down after a block or challenge",
+            second[0]["error"]["detail"],  # type: ignore[index]
+        )
         self.assertEqual(opened, self.driver.create_tab_calls)
         self.assert_no_temporary_tabs()
 

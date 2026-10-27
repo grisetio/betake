@@ -31,7 +31,7 @@ from .protocol.errors import (
 from .reference import fetch_continuation
 from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
 from .search_results import SearchResult, parse_results, search_url
-from .site_pacing import SitePacer
+from .site_pacing import SiteCoolingDown, SitePacer
 from .tab_state import TabState
 
 PAGE_FAILURE_CODES: Final[frozenset[str]] = frozenset(
@@ -330,6 +330,7 @@ class WebReader:
     async def _load(
         self, tab: DriverTab, url: str, record_loads: LoadRecorder
     ) -> DriverTab:
+        cooling_before = {site for site, _ in self._pacing.open_cooldowns()}
         async with self._navigation(url):
             navigated = await self._driver.navigate(
                 tab.tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED
@@ -338,7 +339,14 @@ class WebReader:
         await record_loads()
         if unresolved is not None:
             raise unresolved
-        self._ensure_open(cleared.url)
+        try:
+            self._ensure_open(cleared.url)
+        except SiteCoolingDown as cooling:
+            if cooling.site in cooling_before:
+                raise
+            raise SiteCoolingDown(
+                cooling.site, cooling.reopens_at, caused_by_this_load=True
+            ) from None
         return cleared
 
     def _ensure_open(self, url: str) -> None:

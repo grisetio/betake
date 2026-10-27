@@ -140,7 +140,7 @@ class SitePacingBrokerTests(unittest.TestCase):
 
         self.assertEqual("site_cooling_down", blocked["code"])
         self.assertEqual(
-            "challenged.example is cooling down after a challenge; automated "
+            "challenged.example is cooling down after a block or challenge; automated "
             "navigation reopens at 2026-03-01T12:10:00Z",
             blocked["detail"],
         )

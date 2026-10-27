@@ -360,7 +360,7 @@ class BreakerTests(PacerCase):
             EPOCH + BREAKER_INITIAL_COOLDOWN_SECONDS, UTC
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.assertEqual(
-            f"example.com is cooling down after a challenge; "
+            f"example.com is cooling down after a block or challenge; "
             f"automated navigation reopens at {reopens}",
             caught.exception.detail,
         )

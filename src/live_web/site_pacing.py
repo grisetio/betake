@@ -66,11 +66,18 @@ def format_reopen_time(reopens_at: int) -> str:
 
 
 class SiteCoolingDown(ProtocolError):
-    def __init__(self, site: str, reopens_at: int) -> None:
+    def __init__(
+        self, site: str, reopens_at: int, *, caused_by_this_load: bool = False
+    ) -> None:
+        cause = (
+            "blocked or challenged this load"
+            if caused_by_this_load
+            else "is cooling down after a block or challenge"
+        )
         super().__init__(
             SITE_COOLING_DOWN,
-            f"{site} is cooling down after a challenge; automated navigation "
-            f"reopens at {format_reopen_time(reopens_at)}",
+            f"{site} {cause}; automated navigation reopens at "
+            f"{format_reopen_time(reopens_at)}",
         )
         self.site = site
         self.reopens_at = reopens_at

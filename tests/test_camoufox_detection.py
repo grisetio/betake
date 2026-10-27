@@ -120,7 +120,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             refused = self.session_error(session, "open", self.pages.index_url)
             self.assertEqual("site_cooling_down", refused["code"])
             self.assertEqual(
-                "<loopback> is cooling down after a challenge; automated "
+                "<loopback> is cooling down after a block or challenge; automated "
                 "navigation reopens at 2026-03-01T12:10:00Z",
                 refused["detail"],
             )

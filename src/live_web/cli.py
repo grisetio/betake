@@ -564,10 +564,22 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
             or not isinstance(start, int)
         ):
             raise RuntimeError("broker returned an invalid fetch result")
+        matches = page.get("matches")
+        if matches is not None and (
+            isinstance(matches, bool) or not isinstance(matches, int)
+        ):
+            raise RuntimeError("broker returned an invalid fetch result")
         redirect = f" => {final_url}" if final_url != url else ""
-        out.write(f"== {url}{redirect}{_quoted(title or None)}\n")
+        found = (
+            ""
+            if matches is None
+            else f" ({matches} {'match' if matches == 1 else 'matches'})"
+        )
+        out.write(f"== {url}{redirect}{_quoted(title or None)}{found}\n")
         out.write(content if content.endswith("\n") or not content else content + "\n")
-        if not content:
+        if matches == 0:
+            out.write("no line on the page contains the text\n")
+        elif not content:
             out.write(f"nothing at byte {start}; the page has {total_bytes} bytes\n")
         if page.get("truncated") is True:
             returned = page.get("returned_bytes")

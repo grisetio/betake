@@ -534,6 +534,30 @@ class FetchTests(ReaderBrokerTestCase):
 
         self.assertEqual(before["tabs"], after["tabs"])
 
+    def test_find_searches_past_the_first_window_and_reports_matches(self) -> None:
+        url = "https://long.test/facts"
+        lines = [f"Line {index:05d} " + "x" * 60 for index in range(600)]
+        lines[590] = "Population 3,477,497"
+        self.driver.articles[url] = article("\n".join(lines))
+        self.driver.articles["https://long.test/none"] = article("\n".join(lines[:10]))
+        with RunningBroker(self.broker()):
+            found, missing = self.pages_of(
+                self.fetch(url, "https://long.test/none", find="population")
+            )
+
+        self.assertEqual(1, found["matches"])
+        self.assertEqual(
+            "\n".join(
+                lines[
+                    590 - FETCH_LIMITS.find_context_lines : 591
+                    + FETCH_LIMITS.find_context_lines
+                ]
+            ),
+            found["content"],
+        )
+        self.assertNotIn("truncated", found)
+        self.assertEqual((0, ""), (missing["matches"], missing["content"]))
+
     def test_long_pages_truncate_and_the_continuation_resumes_exactly(self) -> None:
         url = "https://long.test/page"
         lines = [f"Line {index:05d} " + "x" * 60 for index in range(600)]

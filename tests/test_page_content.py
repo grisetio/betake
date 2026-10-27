@@ -4,7 +4,13 @@ import shlex
 import unittest
 
 from live_web.cli import parse_command
-from live_web.page_content import compact_text, content_window, parse_article
+from live_web.page_content import (
+    PASSAGE_GAP,
+    compact_text,
+    content_window,
+    find_passages,
+    parse_article,
+)
 from live_web.reference import fetch_continuation
 
 
@@ -26,6 +32,58 @@ class ArticleTests(unittest.TestCase):
         ):
             with self.subTest(raw=raw):
                 self.assertIsNone(parse_article(raw))
+
+
+PAGE = (
+    "# Madrid\n"
+    "Intro line\n"
+    "## Demographics\n"
+    "Area 604 km2\n"
+    "Population (2025)\n"
+    "• City 3,477,497\n"
+    "• Metro 6,125,583\n"
+    "Filler one\n"
+    "Filler two\n"
+    "Filler three\n"
+    "Filler four\n"
+    "## Economy\n"
+    "Gross product\n"
+    "Tourism grew, as did the population of visitors"
+)
+
+
+class FindPassagesTests(unittest.TestCase):
+    def test_a_match_keeps_its_neighbours_and_nearest_heading(self) -> None:
+        passages = find_passages(PAGE, "POPULATION (", 1)
+
+        self.assertEqual(1, passages.matches)
+        self.assertEqual(
+            "## Demographics\nArea 604 km2\nPopulation (2025)\n• City 3,477,497",
+            passages.text,
+        )
+
+    def test_separate_matches_are_split_by_a_gap_and_overlaps_merge(self) -> None:
+        passages = find_passages(PAGE, "population", 1)
+
+        self.assertEqual(2, passages.matches)
+        self.assertEqual(
+            [
+                "## Demographics\nArea 604 km2\nPopulation (2025)\n• City 3,477,497",
+                (
+                    "## Economy\nGross product\n"
+                    "Tourism grew, as did the population of visitors"
+                ),
+            ],
+            passages.text.split(f"\n{PASSAGE_GAP}\n"),
+        )
+        self.assertEqual(
+            1, find_passages(PAGE, "3,477", 2).text.count("## Demographics")
+        )
+
+    def test_no_match_returns_nothing(self) -> None:
+        self.assertEqual(
+            ("", 0), tuple(vars(find_passages(PAGE, "absent", 2)).values())
+        )
 
 
 class CompactTextTests(unittest.TestCase):
@@ -79,6 +137,13 @@ class ContinuationTests(unittest.TestCase):
                 self.assertEqual([url], command.arguments["urls"])
                 self.assertEqual(12_000, command.arguments["from_byte"])
                 self.assertEqual(full, bool(command.arguments.get("full")))
+
+    def test_the_continuation_keeps_the_find_text(self) -> None:
+        line = fetch_continuation("https://a.test/", 900, full=False, find="it's here")
+        command = parse_command(shlex.split(line)[1:])
+
+        self.assertEqual("it's here", command.arguments["find"])
+        self.assertEqual(900, command.arguments["from_byte"])
 
 
 if __name__ == "__main__":

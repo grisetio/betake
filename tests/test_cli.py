@@ -588,6 +588,51 @@ class CliContractTests(unittest.TestCase):
 
         self.assertEqual("engine: bing\nno results\n", stdout.getvalue())
 
+    def test_fetch_with_find_reports_matches_and_says_when_none(self) -> None:
+        def page(url: str, content: str, matches: int) -> dict[str, object]:
+            return {
+                "url": url,
+                "final_url": url,
+                "title": "T",
+                "extraction": "article",
+                "content": content,
+                "from": 0,
+                "returned_bytes": len(content),
+                "total_bytes": len(content),
+                "matches": matches,
+            }
+
+        result = ClientResult(
+            "request-1",
+            {
+                "pages": [
+                    page("https://a.example/", "Population 9", 1),
+                    page("https://b.example/", "", 0),
+                ]
+            },
+        )
+        stdout = io.StringIO()
+
+        main(
+            [
+                "fetch",
+                "https://a.example/",
+                "https://b.example/",
+                "--find",
+                "population",
+            ],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(
+            '== https://a.example/ "T" (1 match)\nPopulation 9\n'
+            '== https://b.example/ "T" (0 matches)\n'
+            "no line on the page contains the text\n",
+            stdout.getvalue(),
+        )
+
     def test_fetch_plain_output_has_one_header_per_url_and_one_continuation(
         self,
     ) -> None:

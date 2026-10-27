@@ -4186,6 +4186,7 @@ class Broker:
                 cast("list[str]", arguments["urls"]),
                 start=cast("int", arguments.get("from_byte", 0)),
                 full=arguments.get("full") is True,
+                find=cast("str | None", arguments.get("find")),
                 record_loads=record_loads,
             )
         if operation == "tab.new":

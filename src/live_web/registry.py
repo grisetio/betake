@@ -467,6 +467,7 @@ class FetchLimits:
     settle_ms: int
     min_article_chars: int
     min_article_coverage: float
+    find_context_lines: int
 
 
 SEARCH_ENGINES: Final[tuple[SearchEngine, ...]] = (
@@ -511,6 +512,7 @@ FETCH_LIMITS: Final = FetchLimits(
     settle_ms=2_000,
     min_article_chars=400,
     min_article_coverage=0.25,
+    find_context_lines=2,
 )
 
 
@@ -728,7 +730,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "web.fetch",
         "Read up to eight pages in parallel; each returns at most "
         f"{FETCH_LIMITS.content_bytes // 1000} KB of main content, "
-        "and a longer page ends with the command that continues it.",
+        "and a longer page ends with the command that continues it. "
+        "For a specific fact, --find TEXT returns only the lines around TEXT.",
         OBS,
         arguments=(
             Argument(
@@ -744,6 +747,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
                 "N",
                 required=False,
             ),
+            OPTION("find", "--find", ArgumentType.TEXT, "TEXT", required=False),
         ),
         declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
         plain_result=PlainResult.FETCH_PAGES,

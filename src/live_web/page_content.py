@@ -41,6 +41,41 @@ def parse_article(raw: object) -> Article | None:
     return Article(title.strip(), text, float(coverage))
 
 
+@dataclass(frozen=True)
+class Passages:
+    text: str
+    matches: int
+
+
+PASSAGE_GAP = "…"
+
+
+def find_passages(text: str, phrase: str, context_lines: int) -> Passages:
+    lines = text.splitlines()
+    wanted = phrase.casefold()
+    hits = [index for index, line in enumerate(lines) if wanted in line.casefold()]
+    spans: list[tuple[int, int]] = []
+    for hit in hits:
+        start = max(0, hit - context_lines)
+        heading = next(
+            (index for index in range(hit, -1, -1) if lines[index].startswith("#")),
+            None,
+        )
+        if heading is not None and heading < start:
+            spans.append((heading, heading + 1))
+        spans.append((start, min(len(lines), hit + context_lines + 1)))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return Passages(
+        f"\n{PASSAGE_GAP}\n".join("\n".join(lines[start:end]) for start, end in merged),
+        len(hits),
+    )
+
+
 def compact_text(text: str) -> str:
     stripped = "\n".join(line.rstrip() for line in text.splitlines())
     return _BLANK_RUNS.sub("\n\n", stripped).strip()

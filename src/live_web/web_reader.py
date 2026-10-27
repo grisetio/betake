@@ -16,7 +16,7 @@ from .deadlines import (
 from .driver import DriverTab, LoadState, SemanticDriver
 from .output_bounds import normalize_rendered_text, render_page_text
 from .page_classifier import registrable_site
-from .page_content import compact_text, content_window, parse_article
+from .page_content import compact_text, content_window, find_passages, parse_article
 from .page_scripts import SEARCH_RESULTS_SCRIPT, article_script
 from .protocol import ProtocolError
 from .protocol.errors import (
@@ -126,13 +126,14 @@ class WebReader:
         start: int,
         full: bool,
         record_loads: LoadRecorder,
+        find: str | None = None,
     ) -> Mapping[str, object]:
         permits = asyncio.Semaphore(FETCH_LIMITS.concurrency)
 
         async def fetch_one(url: str) -> Mapping[str, object]:
             async with permits:
                 return await self._fetch_within_budget(
-                    workspace_id, url, start, full, record_loads
+                    workspace_id, url, start, full, find, record_loads
                 )
 
         tasks = [asyncio.ensure_future(fetch_one(url)) for url in urls]
@@ -238,13 +239,14 @@ class WebReader:
         url: str,
         start: int,
         full: bool,
+        find: str | None,
         record_loads: LoadRecorder,
     ) -> Mapping[str, object]:
         deadline = Deadline(self._clock, engine_timeout_ms(FETCH_LIMITS.url_timeout_ms))
         try:
             with engine_deadline(deadline):
                 return await deadline.run(
-                    self._read(workspace_id, url, start, full, record_loads)
+                    self._read(workspace_id, url, start, full, find, record_loads)
                 )
         except DeadlineExpired:
             return _failed_page(
@@ -261,6 +263,7 @@ class WebReader:
         url: str,
         start: int,
         full: bool,
+        find: str | None,
         record_loads: LoadRecorder,
     ) -> Mapping[str, object]:
         self._ensure_open(url)
@@ -292,6 +295,10 @@ class WebReader:
                     extraction = "page"
             finally:
                 await record_loads()
+        matches: int | None = None
+        if find:
+            passages = find_passages(text, find, FETCH_LIMITS.find_context_lines)
+            text, matches = passages.text, passages.matches
         window = content_window(
             text,
             start,
@@ -307,9 +314,11 @@ class WebReader:
             "returned_bytes": window.end - window.start,
             "total_bytes": window.total_bytes,
         }
+        if matches is not None:
+            page["matches"] = matches
         if window.truncated:
             page["truncated"] = True
-            page["continue"] = fetch_continuation(url, window.end, full=full)
+            page["continue"] = fetch_continuation(url, window.end, full=full, find=find)
         return page
 
     async def _load(

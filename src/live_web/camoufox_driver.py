@@ -782,6 +782,7 @@ _UNCOVERED_SCRIPT = r"""
 """
 
 _CLICKABLE_SCAN_BUDGET: Final = 20000
+_MIN_MARK_SIDE: Final = 4.0
 _CLICKABLES_SCRIPT = r"""
 ({ marks, limit, budget }) => {
   const pointerCursors = new Set(['pointer', 'grab', 'move']);
@@ -792,6 +793,16 @@ _CLICKABLES_SCRIPT = r"""
     element !== null && pointerCursors.has(getComputedStyle(element).cursor);
   const blocking = marks.filter((mark) => !mark.disabled
     && mark.getAttribute('aria-disabled') !== 'true');
+  const unrendered = (control) => {
+    const box = control.getBoundingClientRect();
+    const look = getComputedStyle(control);
+    return box.width < 4 || box.height < 4 || look.visibility === 'hidden'
+      || Number(look.opacity) === 0;
+  };
+  const labelsHiddenChoice = (element) => element.localName === 'label'
+    && element.control !== null && element.control.matches(
+      'input[type=radio], input[type=checkbox]')
+    && !element.control.disabled && unrendered(element.control);
   const width = window.innerWidth;
   const height = window.innerHeight;
   const found = [];
@@ -805,7 +816,8 @@ _CLICKABLES_SCRIPT = r"""
     const style = getComputedStyle(element);
     const clickable = (pointer(element) && !pointer(element.parentElement))
       || element.hasAttribute('onclick')
-      || (element.hasAttribute('tabindex') && element.tabIndex >= 0);
+      || (element.hasAttribute('tabindex') && element.tabIndex >= 0)
+      || labelsHiddenChoice(element);
     if (!clickable) continue;
     if (element.matches(native) && !element.disabled) continue;
     if (style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
@@ -2027,7 +2039,7 @@ async def _uncovered_box(element: CamoufoxElement, area: DriverBox) -> DriverBox
     except Exception as error:  # noqa: BLE001
         _raise_if_timeout(error)
         return None
-    if box is None:
+    if box is None or min(box.width, box.height) < _MIN_MARK_SIDE:
         return None
     return DriverBox(box.x - area.x, box.y - area.y, box.width, box.height)
 

@@ -80,6 +80,15 @@ class FindPassagesTests(unittest.TestCase):
             1, find_passages(PAGE, "3,477", 2).text.count("## Demographics")
         )
 
+    def test_alternatives_find_lines_with_any_of_them(self) -> None:
+        passages = find_passages(PAGE, "Area 604 | gross PRODUCT|", 0)
+
+        self.assertEqual(2, passages.matches)
+        self.assertEqual(
+            f"## Demographics\nArea 604 km2\n{PASSAGE_GAP}\n## Economy\nGross product",
+            passages.text,
+        )
+
     def test_no_match_returns_nothing(self) -> None:
         self.assertEqual(
             ("", 0), tuple(vars(find_passages(PAGE, "absent", 2)).values())

@@ -48,12 +48,21 @@ class Passages:
 
 
 PASSAGE_GAP = "…"
+FIND_ALTERNATIVE = "|"
 
 
 def find_passages(text: str, phrase: str, context_lines: int) -> Passages:
     lines = text.splitlines()
-    wanted = phrase.casefold()
-    hits = [index for index, line in enumerate(lines) if wanted in line.casefold()]
+    wanted = [
+        part.strip().casefold()
+        for part in phrase.split(FIND_ALTERNATIVE)
+        if part.strip()
+    ]
+    hits = [
+        index
+        for index, line in enumerate(lines)
+        if any(alternative in line.casefold() for alternative in wanted)
+    ]
     spans: list[tuple[int, int]] = []
     for hit in hits:
         start = max(0, hit - context_lines)

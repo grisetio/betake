@@ -4,6 +4,8 @@
 
 live-web should give agents every capability of human web browsing while being fast and efficient for both the computer and the agent. On the computer, that means low CPU and memory use. For the agent, it means efficient context, tool calls, and tokens. It should match or beat standard search and fetch APIs while offering human-quality browsing in parallel through subagents.
 
+Human capability is the floor, not the ceiling. Agent web tools fail when they limit what agents can do, so any task a person can do on the web should be doable through live-web, and where a machine can do it better, live-web does it the machine's way: reading the data behind a rendered page, keeping media in its original form, and creating through exact inputs where a person would drag by eye.
+
 Human-quality browsing means capability, not imitation. live-web does not need to behave like a person. It must browse without triggering protection mechanisms that hinder browsing or lead to restrictions or bans on logged-in accounts. This constraint holds while everything else is optimized. An efficiency gain that increases challenges, blocks, or account risk does not advance the goal. Detection outcomes are measured and reported by target, never claimed universally.
 
 ## Choosing the means

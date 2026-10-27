@@ -61,6 +61,26 @@ BUILDER = (
     "</script></body></html>"
 )
 
+CHOICES = (
+    "<html><head><title>Choices</title><style>"
+    "body{margin:0;font-family:sans-serif}"
+    ".hidden-choice{position:absolute;width:1px;height:1px;overflow:hidden;"
+    "clip:rect(0 0 0 0)}"
+    ".card{display:block;border:2px solid #ccc;margin:8px;padding:16px;width:220px}"
+    "</style></head><body>"
+    '<input class="hidden-choice" type="radio" name="trim" id="standard" '
+    'value="standard">'
+    '<input class="hidden-choice" type="radio" name="trim" id="long" value="long">'
+    '<label class="card" for="standard">Standard</label>'
+    '<label class="card" for="long">Long range</label>'
+    '<p id="status">idle</p>'
+    "<script>"
+    "document.querySelectorAll('input').forEach((input)=>input.addEventListener("
+    "'change',()=>{document.getElementById('status').textContent="
+    "'chose '+input.value;}));"
+    "</script></body></html>"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -132,4 +152,22 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "tile")
             self.assertEqual(
                 "not_found", self.session_error(session, "click", "@e6")["code"]
+            )
+
+    def test_look_gives_refs_to_the_visible_labels_of_hidden_choices(self) -> None:
+        url = self.fixture_url("choices.html", CHOICES)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+
+            self.session_result(session, "look")
+
+            self.session_result(session, "click", "@e2")
+            self.session_result(session, "wait", "--text", "chose long")
+            self.assertEqual(
+                "not_found", self.session_error(session, "click", "@e3")["code"]
             )

@@ -565,6 +565,37 @@ class FetchTests(ReaderBrokerTestCase):
         self.assertTrue(missing["truncated"])
         self.assertNotIn("--find", str(missing["continue"]))
 
+    def test_fetching_a_page_again_reuses_its_load_within_the_session(self) -> None:
+        url = "https://a.test/page"
+        lines = [f"Line {index:03d} " + "x" * 40 for index in range(300)]
+        lines[200] = "Price 42"
+        self.driver.articles[url] = article("\n".join(lines))
+        with RunningBroker(self.broker()):
+            [first] = self.pages_of(self.fetch(url, find="line 010"))
+            [again] = self.pages_of(self.fetch(url, find="price"))
+            [other] = self.pages_of(
+                self.request("web.fetch", {"urls": [url]}, session="other-session")
+            )
+
+        self.assertEqual(
+            [url, url], [loaded for _, loaded, _ in self.driver.navigation_calls]
+        )
+        self.assertNotIn("loaded_seconds_ago", first)
+        self.assertEqual(0, again["loaded_seconds_ago"])
+        self.assertIn("Price 42", str(again["content"]))
+        self.assertNotIn("loaded_seconds_ago", other)
+
+    def test_an_action_in_the_session_makes_the_next_fetch_load_again(self) -> None:
+        url = "https://a.test/page"
+        self.driver.articles[url] = article("Body " * 200)
+        with RunningBroker(self.broker()):
+            self.pages_of(self.fetch(url))
+            self.request("page.click", {"ref": "@e1"})
+            [again] = self.pages_of(self.fetch(url))
+
+        self.assertEqual(2, len(self.driver.navigation_calls))
+        self.assertNotIn("loaded_seconds_ago", again)
+
     def test_long_pages_truncate_and_the_continuation_resumes_exactly(self) -> None:
         url = "https://long.test/page"
         lines = [f"Line {index:05d} " + "x" * 60 for index in range(600)]

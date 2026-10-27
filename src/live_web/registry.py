@@ -468,6 +468,8 @@ class FetchLimits:
     min_article_chars: int
     min_article_coverage: float
     find_context_lines: int
+    reuse_seconds: int
+    reused_pages: int
 
 
 SEARCH_ENGINES: Final[tuple[SearchEngine, ...]] = (
@@ -513,6 +515,8 @@ FETCH_LIMITS: Final = FetchLimits(
     min_article_chars=400,
     min_article_coverage=0.25,
     find_context_lines=2,
+    reuse_seconds=120,
+    reused_pages=32,
 )
 
 
@@ -733,7 +737,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "and a longer page ends with the command that continues it. "
         "For specific facts, --find PATTERN returns only the lines around those "
         "matching PATTERN, a case-insensitive regular expression such as "
-        "'price|cost', or the page itself when no line matches.",
+        "'price|cost', or the page itself when no line matches. "
+        f"Fetching it again within {FETCH_LIMITS.reuse_seconds // 60} minutes, "
+        "to continue or try another pattern, reuses that load unless the "
+        "session has since acted on a page.",
         OBS,
         arguments=(
             Argument(

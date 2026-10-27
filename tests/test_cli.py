@@ -591,8 +591,11 @@ class CliContractTests(unittest.TestCase):
     def test_fetch_with_find_reports_matches_or_that_it_shows_the_page(
         self,
     ) -> None:
-        def page(url: str, content: str, matches: int, total: int) -> dict[str, object]:
+        def page(
+            url: str, content: str, matches: int, total: int, **extra: object
+        ) -> dict[str, object]:
             fields: dict[str, object] = {
+                **extra,
                 "url": url,
                 "final_url": url,
                 "title": "T",
@@ -612,7 +615,13 @@ class CliContractTests(unittest.TestCase):
             "request-1",
             {
                 "pages": [
-                    page("https://a.example/", "Population 9", 1, 12),
+                    page(
+                        "https://a.example/",
+                        "Population 9",
+                        1,
+                        12,
+                        loaded_seconds_ago=14,
+                    ),
                     page("https://b.example/", "Page text", 0, 30),
                 ]
             },
@@ -633,7 +642,7 @@ class CliContractTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            '== https://a.example/ "T" (1 match)\nPopulation 9\n'
+            '== https://a.example/ "T" (loaded 14 s ago; 1 match)\nPopulation 9\n'
             '== https://b.example/ "T" '
             "(no line matches, so this is the page itself; bytes 0-9 of 30)\n"
             "Page text\n"

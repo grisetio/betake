@@ -28,6 +28,7 @@ from .protocol.errors import (
     SITE_COOLING_DOWN,
     WAIT_TIMEOUT,
 )
+from .recent_pages import LoadedPage, RecentPages
 from .reference import fetch_continuation
 from .registry import FETCH_LIMITS, SEARCH_LIMITS, SearchEngine
 from .search_results import SearchResult, parse_results, search_url
@@ -72,6 +73,14 @@ class WebReader:
         self._engines = tuple(engines)
         self._navigation = navigation
         self._clear_challenge = clear_challenge
+        self._recent = RecentPages(
+            clock.time,
+            keep_seconds=FETCH_LIMITS.reuse_seconds,
+            capacity=FETCH_LIMITS.reused_pages,
+        )
+
+    def forget(self, workspace_id: str) -> None:
+        self._recent.forget(workspace_id)
 
     async def search(
         self,
@@ -266,6 +275,49 @@ class WebReader:
         find: str | None,
         record_loads: LoadRecorder,
     ) -> Mapping[str, object]:
+        loaded = self._recent.get(workspace_id, url)
+        reused = loaded is not None
+        if loaded is None:
+            loaded = await self._load_page(workspace_id, url, record_loads)
+            self._recent.put(workspace_id, (url, loaded.final_url), loaded)
+        text = loaded.text
+        matches: int | None = None
+        if find:
+            passages = await asyncio.to_thread(
+                find_passages, text, find, FETCH_LIMITS.find_context_lines
+            )
+            matches = passages.matches
+            if matches:
+                text = passages.text
+            else:
+                find = None
+        window = content_window(
+            text,
+            start,
+            FETCH_LIMITS.full_content_bytes if full else FETCH_LIMITS.content_bytes,
+        )
+        page: dict[str, object] = {
+            "url": url,
+            "final_url": loaded.final_url,
+            "title": loaded.title,
+            "extraction": loaded.extraction,
+            "content": window.content,
+            "from": window.start,
+            "returned_bytes": window.end - window.start,
+            "total_bytes": window.total_bytes,
+        }
+        if matches is not None:
+            page["matches"] = matches
+        if reused:
+            page["loaded_seconds_ago"] = round(self._clock.time() - loaded.loaded_at)
+        if window.truncated:
+            page["truncated"] = True
+            page["continue"] = fetch_continuation(url, window.end, full=full, find=find)
+        return page
+
+    async def _load_page(
+        self, workspace_id: str, url: str, record_loads: LoadRecorder
+    ) -> LoadedPage:
         self._ensure_open(url)
         async with self._tabs.temporary(workspace_id) as tab:
             try:
@@ -295,37 +347,7 @@ class WebReader:
                     extraction = "page"
             finally:
                 await record_loads()
-        matches: int | None = None
-        if find:
-            passages = await asyncio.to_thread(
-                find_passages, text, find, FETCH_LIMITS.find_context_lines
-            )
-            matches = passages.matches
-            if matches:
-                text = passages.text
-            else:
-                find = None
-        window = content_window(
-            text,
-            start,
-            FETCH_LIMITS.full_content_bytes if full else FETCH_LIMITS.content_bytes,
-        )
-        page: dict[str, object] = {
-            "url": url,
-            "final_url": final_url,
-            "title": title,
-            "extraction": extraction,
-            "content": window.content,
-            "from": window.start,
-            "returned_bytes": window.end - window.start,
-            "total_bytes": window.total_bytes,
-        }
-        if matches is not None:
-            page["matches"] = matches
-        if window.truncated:
-            page["truncated"] = True
-            page["continue"] = fetch_continuation(url, window.end, full=full, find=find)
-        return page
+        return LoadedPage(final_url, title, text, extraction, self._clock.time())
 
     async def _load(
         self, tab: DriverTab, url: str, record_loads: LoadRecorder

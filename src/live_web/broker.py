@@ -3861,6 +3861,10 @@ class Broker:
             and self._browser_state is not BrowserState.RUNNING
         ):
             raise self._browser_gate_error()
+        if command.input_lane is InputLane.REQUIRED and isinstance(
+            caller, SessionIdentity
+        ):
+            self._reader.forget(caller.workspace_id)
         workspace_action_target: _WorkspaceActionTarget | None = None
         if command.targets_existing_tab:
             workspace_action_target = await self._resolve_workspace_action_target(

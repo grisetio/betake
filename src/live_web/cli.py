@@ -571,7 +571,15 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
             isinstance(matches, bool) or not isinstance(matches, int)
         ):
             raise RuntimeError("broker returned an invalid fetch result")
+        loaded_seconds_ago = page.get("loaded_seconds_ago")
+        if loaded_seconds_ago is not None and (
+            isinstance(loaded_seconds_ago, bool)
+            or not isinstance(loaded_seconds_ago, int)
+        ):
+            raise RuntimeError("broker returned an invalid fetch result")
         notes = []
+        if loaded_seconds_ago is not None:
+            notes.append(f"loaded {loaded_seconds_ago} s ago")
         if matches == 0:
             notes.append("no line matches, so this is the page itself")
         elif matches is not None:

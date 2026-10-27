@@ -51,6 +51,23 @@ def pointer_path(start: Point, end: Point, rng: random.Random) -> list[Point]:
     return [*points, end]
 
 
+def approach_start(target: Point, rng: random.Random) -> Point:
+    angle = rng.uniform(0, math.tau)
+    distance = rng.uniform(*APPROACH_DISTANCE)
+    return Point(
+        max(1.0, target.x + distance * math.cos(angle)),
+        max(1.0, target.y + distance * math.sin(angle)),
+    )
+
+
+async def glide(
+    mouse: Any, start: Point, end: Point, rng: random.Random, sleep: Sleep
+) -> None:
+    for point in pointer_path(start, end, rng):
+        await mouse.move(point.x, point.y)
+        await sleep(rng.uniform(*STEP_DELAY_SECONDS))
+
+
 def aim_inside(box: Mapping[str, float], rng: random.Random) -> Point:
     width, height = box["width"], box["height"]
     return Point(
@@ -94,16 +111,9 @@ async def click_checkbox_with_pointer(
     if box is None:
         return False
     target = aim_inside(box, chooser)
-    angle = chooser.uniform(0, math.tau)
-    distance = chooser.uniform(*APPROACH_DISTANCE)
-    start = Point(
-        max(1.0, target.x + distance * math.cos(angle)),
-        max(1.0, target.y + distance * math.sin(angle)),
-    )
+    start = approach_start(target, chooser)
     await page.mouse.move(start.x, start.y)
-    for point in pointer_path(start, target, chooser):
-        await page.mouse.move(point.x, point.y)
-        await sleep(chooser.uniform(*STEP_DELAY_SECONDS))
+    await glide(page.mouse, start, target, chooser, sleep)
     await sleep(chooser.uniform(*SETTLE_DELAY_SECONDS))
     await page.mouse.down()
     await sleep(chooser.uniform(*PRESS_DELAY_SECONDS))

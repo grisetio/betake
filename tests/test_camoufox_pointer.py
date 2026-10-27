@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+
+CANVAS = (
+    "<html><head><title>Canvas</title><style>body{margin:0}"
+    "#board{position:absolute;left:40px;top:40px;width:400px;height:200px;"
+    "cursor:pointer}</style></head><body>"
+    '<canvas id="board" width="400" height="200"></canvas>'
+    '<p id="status" style="position:absolute;top:260px">idle</p>'
+    "<script>"
+    "const board=document.getElementById('board');"
+    "const paint=board.getContext('2d');"
+    "paint.fillStyle='#2a6';paint.fillRect(0,0,200,200);"
+    "paint.fillStyle='#a26';paint.fillRect(200,0,200,200);"
+    "board.addEventListener('click',(event)=>{"
+    "document.getElementById('status').textContent="
+    "event.offsetX<200?'left side':'right side';});"
+    "</script></body></html>"
+)
+
+TILES = (
+    "<html><head><title>Tiles</title><style>body{margin:0;font-family:sans-serif}"
+    "#grid{display:flex;gap:12px;padding:20px}"
+    ".tile{width:120px;height:80px;background:#9ad;cursor:grab;user-select:none;"
+    "display:flex;align-items:center;justify-content:center}"
+    '</style></head><body><div id="grid">'
+    '<div class="tile" data-id="about">About</div>'
+    '<div class="tile" data-id="projects">Projects</div>'
+    '<div class="tile" data-id="contact">Contact</div>'
+    '</div><p id="order">about,projects,contact</p>'
+    "<script>"
+    "const grid=document.getElementById('grid');let held=null;"
+    "grid.addEventListener('pointerdown',(event)=>{"
+    "held=event.target.closest('.tile');});"
+    "document.addEventListener('pointerup',(event)=>{"
+    "if(!held)return;"
+    "const below=document.elementFromPoint(event.clientX,event.clientY);"
+    "const over=below&&below.closest('.tile');"
+    "if(over&&over!==held)grid.insertBefore(held,over);held=null;"
+    "document.getElementById('order').textContent="
+    "[...grid.children].map((tile)=>tile.dataset.id).join(',');});"
+    "</script></body></html>"
+)
+
+SLIDER = (
+    '<html><head><title>Slider</title></head><body style="margin:0">'
+    '<label style="display:block;margin:20px">Volume '
+    '<input id="volume" type="range" min="0" max="100" value="0" '
+    'style="width:200px;margin:0;padding:0"></label>'
+    "</body></html>"
+)
+
+MODAL = (
+    "<html><head><title>Modal</title><style>"
+    "#promo{position:fixed;inset:0;background:rgba(0,0,0,.5)}"
+    "#promo[hidden]{display:none}</style></head><body>"
+    '<p id="status">open</p><div id="promo"><p>Sale!</p></div>'
+    "<script>"
+    "document.addEventListener('keydown',(event)=>{"
+    "if(event.key==='Escape'){document.getElementById('promo').hidden=true;"
+    "document.getElementById('status').textContent='closed';}});"
+    "</script></body></html>"
+)
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox pointer tests",
+)
+class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
+    def fixture_url(self, name: str, source: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
+
+    def opened(self, name: str, source: str) -> str:
+        url = self.fixture_url(name, source)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        self.start_browser(admin_path)
+        session = self.session_name()
+        self.session_result(session, "tab", "new", url)
+        return session
+
+    def test_a_click_lands_on_the_point_seen_in_the_refs_look(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("canvas.html", CANVAS)
+            self.session_result(session, "look")
+            scoped = self.session_result(session, "look", "@e1")
+            assert isinstance(scoped, dict)
+            self.assertEqual((400, 200), (scoped["width"], scoped["height"]))
+
+            self.session_result(session, "click", "@e1", "--at", "300,100")
+            self.session_result(session, "wait", "--text", "right side")
+            self.session_result(session, "click", "@e1", "--at", "40,100")
+            self.session_result(session, "wait", "--text", "left side")
+            self.assertEqual(
+                "invalid_target",
+                self.session_error(session, "click", "@e1", "--at", "900,10")["code"],
+            )
+
+    def test_a_drag_onto_another_tile_reorders_the_grid(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("tiles.html", TILES)
+            self.session_result(session, "look")
+
+            self.session_result(session, "drag", "@e3", "@e1")
+
+            self.session_result(session, "wait", "--text", "contact,about,projects")
+
+    def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("slider.html", SLIDER)
+            self.session_result(session, "snapshot", "-i")
+
+            self.session_result(
+                session, "drag", "@e1", "--from", "4,8", "--by", "100,0"
+            )
+
+            value = self.session_result(session, "get", "value", "@e1")
+            assert isinstance(value, dict)
+            self.assertTrue(40 <= int(str(value["value"])) <= 60, value)
+
+    def test_escape_without_a_ref_reaches_the_page(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("modal.html", MODAL)
+
+            self.session_result(session, "press", "Escape")
+
+            self.session_result(session, "wait", "--text", "closed")

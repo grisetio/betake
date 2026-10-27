@@ -6,6 +6,7 @@ import functools
 import hashlib
 import importlib.metadata
 import json
+import random
 import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -15,7 +16,14 @@ from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
-from .challenge_input import click_checkbox_with_pointer
+from .challenge_input import (
+    PRESS_DELAY_SECONDS,
+    SETTLE_DELAY_SECONDS,
+    Point,
+    approach_start,
+    click_checkbox_with_pointer,
+    glide,
+)
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import (
     DEVICE_OS,
@@ -40,6 +48,7 @@ from .driver import (
     DriverFailureError,
     DriverPageLoad,
     DriverPageOpened,
+    DriverPoint,
     DriverRenderedText,
     DriverTab,
     DriverTextChunk,
@@ -155,7 +164,11 @@ class CamoufoxElement(Protocol):
     async def query_selector_all(self, selector: str) -> list[CamoufoxElement]: ...
 
     async def click(
-        self, *, timeout: float | None = None, trial: bool | None = None
+        self,
+        *,
+        timeout: float | None = None,
+        trial: bool | None = None,
+        position: Mapping[str, float] | None = None,
     ) -> None: ...
 
     async def hover(
@@ -230,7 +243,15 @@ class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
 class CamoufoxMouse(Protocol):
     async def move(self, x: float, y: float) -> None: ...
 
+    async def down(self) -> None: ...
+
+    async def up(self) -> None: ...
+
     async def wheel(self, delta_x: float, delta_y: float) -> None: ...
+
+
+class CamoufoxKeyboard(Protocol):
+    async def press(self, key: str) -> None: ...
 
 
 class CamoufoxPage(Protocol):
@@ -239,6 +260,9 @@ class CamoufoxPage(Protocol):
 
     @property
     def mouse(self) -> CamoufoxMouse: ...
+
+    @property
+    def keyboard(self) -> CamoufoxKeyboard: ...
 
     def is_closed(self) -> bool: ...
 
@@ -1920,6 +1944,27 @@ def _intersect(box: DriverBox | None, area: DriverBox) -> DriverBox | None:
     return DriverBox(left, top, right - left, bottom - top)
 
 
+async def _point_in(
+    page: CamoufoxPage, element: CamoufoxElement, point: DriverPoint | None
+) -> Point:
+    box = _driver_box(await element.bounding_box())
+    if box is None:
+        raise invalid_target("the element has no visible box")
+    if point is None:
+        return Point(box.x + box.width / 2, box.y + box.height / 2)
+    if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
+        raise invalid_target("the point is outside the ref")
+    return Point(box.x + point.x, box.y + point.y)
+
+
+async def _require_in_viewport(page: CamoufoxPage, point: Point) -> None:
+    viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+    if not (0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1):
+        raise invalid_target(
+            "the drop point is outside the viewport; scroll so both ends are visible"
+        )
+
+
 async def _unreferenced_clickables(
     page: CamoufoxPage, area: DriverBox, marks: Sequence[CamoufoxElement]
 ) -> tuple[tuple[DriverClickable, ...], frozenset[int]]:
@@ -2183,6 +2228,8 @@ class CamoufoxDriver:
         self._context_lost = False
         self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
+        self._pointers: dict[str, Point] = {}
+        self._pointer_rng = random.Random()
         self._tab_ids: dict[CamoufoxPage, str] = {}
         self._startup_pages: list[CamoufoxPage] = []
         self._explicit_page_creation = False
@@ -2668,14 +2715,14 @@ class CamoufoxDriver:
         try:
             viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
             area = viewport
+            target_box = viewport
             if scoped_target is not None:
                 await scoped_target.element.scroll_into_view_if_needed(
                     timeout=engine_timeout_ms()
                 )
-                area = _intersect(
-                    _driver_box(await scoped_target.element.bounding_box()), viewport
-                )
-                if area is None:
+                target_box = _driver_box(await scoped_target.element.bounding_box())
+                area = _intersect(target_box, viewport)
+                if area is None or target_box is None:
                     raise ProtocolError(NOT_FOUND, "the ref has no visible area")
             boxes = await asyncio.gather(
                 *(_uncovered_box(mark.element, area) for mark in mark_targets)
@@ -2723,6 +2770,7 @@ class CamoufoxDriver:
             height=max(1, round(area.height)),
             marks=tuple(boxes),
             clickables=clickables,
+            origin=DriverPoint(area.x - target_box.x, area.y - target_box.y),
         )
 
     async def inspect_element(
@@ -2995,14 +3043,93 @@ class CamoufoxDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
+        if point is None:
+            await self._run_element_input(
+                tab_id,
+                target,
+                mark_visible_input,
+                lambda element: element.click(trial=True, timeout=engine_timeout_ms()),
+                lambda element: element.click(timeout=engine_timeout_ms()),
+            )
+            return
+        page = self._page(tab_id)
+
+        async def check_point(element: CamoufoxElement) -> None:
+            await _point_in(page, element, point)
+            await element.click(
+                trial=True,
+                position={"x": point.x, "y": point.y},
+                timeout=engine_timeout_ms(),
+            )
+
+        async def press_at(element: CamoufoxElement) -> None:
+            spot = await _point_in(page, element, point)
+            await self._glide_to(tab_id, page, spot)
+            await page.mouse.down()
+            await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+            await page.mouse.up()
+
         await self._run_element_input(
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.click(trial=True, timeout=engine_timeout_ms()),
-            lambda element: element.click(timeout=engine_timeout_ms()),
+            check_point,
+            press_at,
         )
+
+    async def drag(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        source_point: DriverPoint | None = None,
+        destination: object | None = None,
+        destination_point: DriverPoint | None = None,
+        offset: DriverPoint | None = None,
+    ) -> None:
+        page = self._page(tab_id)
+        drop_target = None if destination is None else self._scoped_target(destination)
+        if (drop_target is None) == (offset is None):
+            raise invalid_target("a drag needs a destination ref or an offset")
+        planned: list[tuple[Point, Point]] = []
+
+        async def plan(element: CamoufoxElement) -> None:
+            await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
+            await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+            start = await _point_in(page, element, source_point)
+            if drop_target is None:
+                assert offset is not None
+                end = Point(start.x + offset.x, start.y + offset.y)
+            else:
+                end = await _point_in(page, drop_target.element, destination_point)
+            await _require_in_viewport(page, end)
+            planned.append((start, end))
+
+        async def drag_along(_element: CamoufoxElement) -> None:
+            start, end = planned[-1]
+            await self._glide_to(tab_id, page, start)
+            await page.mouse.down()
+            await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+            await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
+            self._pointers[tab_id] = end
+            await asyncio.sleep(self._pointer_rng.uniform(*SETTLE_DELAY_SECONDS))
+            await page.mouse.up()
+
+        await self._run_element_input(
+            tab_id, target, mark_visible_input, plan, drag_along
+        )
+
+    async def _glide_to(self, tab_id: str, page: CamoufoxPage, end: Point) -> None:
+        start = self._pointers.get(tab_id)
+        if start is None:
+            start = approach_start(end, self._pointer_rng)
+            await page.mouse.move(start.x, start.y)
+        await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
+        self._pointers[tab_id] = end
+        await asyncio.sleep(self._pointer_rng.uniform(*SETTLE_DELAY_SECONDS))
 
     async def hover(
         self,
@@ -3088,9 +3215,14 @@ class CamoufoxDriver:
         tab_id: str,
         key: str,
         *,
-        target: object,
+        target: object | None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
+        if target is None:
+            page = self._page(tab_id)
+            mark_visible_input()
+            await page.keyboard.press(key)
+            return
         await self._run_element_input(
             tab_id,
             target,
@@ -3319,6 +3451,7 @@ class CamoufoxDriver:
         if tab_id is None:
             return
         self._pages.pop(tab_id, None)
+        self._pointers.pop(tab_id, None)
         if (
             page not in self._expected_page_closes
             and self._page_closed_handler is not None
@@ -3505,6 +3638,7 @@ class CamoufoxDriver:
         if self._tab_ids.get(page) != tab_id or not page.is_closed():
             return
         self._pages.pop(tab_id, None)
+        self._pointers.pop(tab_id, None)
         self._tab_ids.pop(page, None)
 
     async def _forget_tab(self, tab_id: str, page: CamoufoxPage) -> None:

@@ -65,6 +65,22 @@ class FormSubmitted:
 
 
 @dataclass(frozen=True)
+class FieldMatches:
+    path: str
+    name: str
+    pattern: str
+
+    def judge(self, evidence: Evidence) -> Verdict:
+        matching = [item for item in evidence.submissions if item.path == self.path]
+        if not matching:
+            return Verdict(False, f"no submission to {self.path}")
+        value = matching[-1].fields.get(self.name, "")
+        if re.fullmatch(self.pattern, value) is None:
+            return Verdict(False, f"{self.name} does not match {self.pattern}")
+        return Verdict(True, f"{self.name} matches")
+
+
+@dataclass(frozen=True)
 class ReceiptReported:
     path: str
 

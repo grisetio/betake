@@ -35,6 +35,7 @@ class RunConfig:
     pi_executable: str = "pi"
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     include_public: bool = False
+    include_visual: bool = False
 
 
 def pi_command(
@@ -133,6 +134,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
     return {
         "task": task.id,
         "public": task.public,
+        "visual": task.visual,
         "success": passed,
         "failures": failures,
         "wall_seconds": round(elapsed, 1),
@@ -156,6 +158,7 @@ def run_suite(
             "revision": skill_revision(config.skill_dir),
         },
         "public": config.include_public,
+        "visual": config.include_visual,
         "results": [],
     }
     config.results_dir.mkdir(parents=True, exist_ok=True)

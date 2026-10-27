@@ -19,6 +19,17 @@ from benchmark.fixtures import (
     receipt_for,
 )
 from benchmark.server import FixtureServer
+from benchmark.visual_fixtures import (
+    CHART_MONTHS,
+    CHART_PEAK_MONTH,
+    CHART_PEAK_VISITORS,
+    DEFAULT_PAINT,
+    PAINTS,
+    TARGET_PAINT,
+    TARGET_TOTAL,
+    TARGET_TRIM,
+    configuration_total,
+)
 
 
 class ListingTests(unittest.TestCase):
@@ -110,6 +121,66 @@ class SiteTests(unittest.TestCase):
     def test_unknown_paths_are_not_found(self) -> None:
         self.assertEqual(404, FixtureSite().handle("GET", "/missing").status)
         self.assertEqual(404, FixtureSite().handle("POST", "/missing").status)
+
+
+class VisualFixtureTests(unittest.TestCase):
+    def test_configurator_names_colours_only_in_its_data(self) -> None:
+        site = FixtureSite()
+
+        page = site.handle("GET", "/configurator").body.lower()
+        data = json.loads(site.handle("GET", "/configurator/options.json").body)
+
+        for word in ("green", "red", "blue", "grey", "white", "moss", "ember"):
+            with self.subTest(word=word):
+                self.assertNotIn(word, page)
+        self.assertEqual(DEFAULT_PAINT, data["default"]["paint"])
+        self.assertEqual(
+            [paint.name for paint in PAINTS], [p["name"] for p in data["paints"]]
+        )
+
+    def test_configurator_data_prices_the_target_build(self) -> None:
+        data = json.loads(
+            FixtureSite().handle("GET", "/configurator/options.json").body
+        )
+        trim = next(item for item in data["trims"] if item["id"] == TARGET_TRIM)
+        paint = next(item for item in data["paints"] if item["id"] == TARGET_PAINT)
+
+        self.assertEqual(TARGET_TOTAL, trim["price"] + paint["price"])
+        self.assertEqual(50400, configuration_total(TARGET_TRIM, TARGET_PAINT))
+
+    def test_chart_values_exist_only_in_its_data(self) -> None:
+        site = FixtureSite()
+
+        page = site.handle("GET", "/chart").body
+        response = site.handle("GET", "/chart/data.json")
+
+        for _, visitors in CHART_MONTHS:
+            self.assertNotIn(str(visitors), page)
+        self.assertEqual("application/json", response.content_type)
+        rows = json.loads(response.body)
+        peak = max(rows, key=lambda row: row["visitors"])
+        self.assertEqual(
+            (CHART_PEAK_MONTH, CHART_PEAK_VISITORS), (peak["month"], peak["visitors"])
+        )
+
+    def test_editor_tiles_are_disabled_buttons_behind_a_delayed_modal(self) -> None:
+        page = FixtureSite().handle("GET", "/editor").body
+
+        self.assertIn("label.disabled = true", page)
+        self.assertIn('aria-modal="true"', page)
+        self.assertIn("shell.inert = true", page)
+
+    def test_configurator_and_editor_record_their_submissions(self) -> None:
+        site = FixtureSite()
+
+        site.handle("POST", "/configurator", b"trim=long-range&paint=ember")
+        site.handle("POST", "/editor", b"order=contact%2Cabout&projects_size=wide")
+
+        submissions, _ = site.snapshot()
+        self.assertEqual(
+            ["/configurator", "/editor"], [item.path for item in submissions]
+        )
+        self.assertEqual("contact,about", submissions[1].fields["order"])
 
 
 class SubmissionTests(unittest.TestCase):

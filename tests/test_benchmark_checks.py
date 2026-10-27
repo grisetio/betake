@@ -5,6 +5,7 @@ import unittest
 from benchmark.checks import (
     AnswerMentions,
     Evidence,
+    FieldMatches,
     FormSubmitted,
     PagesVisited,
     ReceiptReported,
@@ -70,6 +71,24 @@ class FormSubmittedTests(unittest.TestCase):
         )
 
         self.assertFalse(self.check.judge(evidence).passed)
+
+
+class FieldMatchesTests(unittest.TestCase):
+    check = FieldMatches("/form", "order", r"c(,[a-z])+")
+
+    def test_matches_the_whole_value_of_the_last_submission(self) -> None:
+        sent = (submission("/form", order="a,c"), submission("/form", order="c,a"))
+
+        self.assertTrue(self.check.judge(Evidence("", sent)).passed)
+        self.assertFalse(
+            self.check.judge(Evidence("", (submission("/form", order="c,a,"),))).passed
+        )
+
+    def test_fails_without_the_field_or_a_submission(self) -> None:
+        self.assertFalse(
+            self.check.judge(Evidence("", (submission("/form", name="c"),))).passed
+        )
+        self.assertFalse(self.check.judge(Evidence("")).passed)
 
 
 class ReceiptReportedTests(unittest.TestCase):

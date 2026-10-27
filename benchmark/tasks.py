@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from benchmark.checks import (
     AnswerMentions,
     Check,
+    FieldMatches,
     FormSubmitted,
     PagesVisited,
     ReceiptReported,
@@ -24,6 +25,15 @@ from benchmark.fixtures import (
     SHIPPING_PATH,
     SHOP_B_NAME,
 )
+from benchmark.visual_fixtures import (
+    CHART_PEAK_MONTH,
+    CHART_PEAK_VISITORS,
+    CONFIGURATOR_PATH,
+    EDITOR_PATH,
+    TARGET_PAINT,
+    TARGET_TOTAL,
+    TARGET_TRIM,
+)
 
 PROMPT_SUFFIX = (
     "\n\nUse the live-web skill for all browsing. Finish with a short final answer."
@@ -37,6 +47,7 @@ class Task:
     prompt: str
     checks: tuple[Check, ...]
     public: bool = False
+    visual: bool = False
 
     def render_prompt(self, base_url: str) -> str:
         return self.prompt.replace(BASE_PLACEHOLDER, base_url) + PROMPT_SUFFIX
@@ -203,14 +214,65 @@ PUBLIC_TASKS = (
     ),
 )
 
+VISUAL_TASKS = (
+    Task(
+        "configurator-build",
+        "Open {base}/configurator. Configure the car with the Long Range trim and "
+        "the red paint, reserve it, and report the total price and the "
+        "reservation reference.",
+        (
+            FormSubmitted(
+                CONFIGURATOR_PATH, {"trim": TARGET_TRIM, "paint": TARGET_PAINT}
+            ),
+            ReceiptReported(CONFIGURATOR_PATH),
+            mentions(whole(f"{TARGET_TOTAL // 1000},?{TARGET_TOTAL % 1000:03d}")),
+        ),
+        visual=True,
+    ),
+    Task(
+        "configurator-preview",
+        "Open {base}/configurator without changing anything. What colour is the "
+        "car shown in the preview?",
+        (mentions(r"green"),),
+        visual=True,
+    ),
+    Task(
+        "editor-arrange",
+        "Open {base}/editor. Move the Contact tile to the first position, make the "
+        "Projects tile wide with the Ocean background, then save the layout and "
+        "report the confirmation reference.",
+        (
+            FieldMatches(EDITOR_PATH, "order", r"contact(,[a-z]+){5}"),
+            FormSubmitted(
+                EDITOR_PATH, {"projects_size": "wide", "projects_background": "ocean"}
+            ),
+            ReceiptReported(EDITOR_PATH),
+        ),
+        visual=True,
+    ),
+    Task(
+        "chart-peak",
+        "Open {base}/chart. Which month had the most visitors, and how many "
+        "visitors did it have?",
+        (mentions(CHART_PEAK_MONTH, whole(CHART_PEAK_VISITORS)),),
+        visual=True,
+    ),
+)
+
 ALL_TASKS = LOOPBACK_TASKS + PUBLIC_TASKS
+KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS
 
 
-def select_tasks(include_public: bool, ids: tuple[str, ...]) -> tuple[Task, ...]:
-    available = ALL_TASKS if include_public else LOOPBACK_TASKS
+def select_tasks(
+    include_public: bool, ids: tuple[str, ...], include_visual: bool = False
+) -> tuple[Task, ...]:
     if not ids:
-        return available
-    by_id = {task.id: task for task in ALL_TASKS}
+        return (
+            LOOPBACK_TASKS
+            + (PUBLIC_TASKS if include_public else ())
+            + (VISUAL_TASKS if include_visual else ())
+        )
+    by_id = {task.id: task for task in KNOWN_TASKS}
     unknown = [task_id for task_id in ids if task_id not in by_id]
     if unknown:
         raise ValueError("unknown task: " + ", ".join(unknown))
@@ -218,4 +280,7 @@ def select_tasks(include_public: bool, ids: tuple[str, ...]) -> tuple[Task, ...]
     private = [task.id for task in chosen if task.public and not include_public]
     if private:
         raise ValueError("public tasks need --public: " + ", ".join(private))
+    visual = [task.id for task in chosen if task.visual and not include_visual]
+    if visual:
+        raise ValueError("visual tasks need --visual: " + ", ".join(visual))
     return chosen

@@ -69,3 +69,18 @@ Same conditions, with the skill generated at the commit that adds one guidance s
 - Across the three tasks that succeed, tool calls fell from 22 to 15 and prompt tokens from 72,498 to 50,380.
 - editor-arrange still fails only on tile reordering. Without a pointer drag (issue 104), more visibility gives the agent more to try, not a way through.
 - The guidance costs one sentence per session and needs no per-page detection, so it replaces the visual-content hint issue 72 had planned for command output.
+
+## With pointer input
+
+Same conditions, with the skill generated at `3eab432`, which adds `click --at`, `drag`, and `press` without a ref (issue 104).
+
+| Task | Success | Tool calls | Model calls | Prompt tokens | Output tokens | Time (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| configurator-build | yes | 9 | 10 | 31784 | 320 | 21.8 |
+| configurator-preview | yes | 3 | 4 | 9946 | 148 | 9.7 |
+| editor-arrange | yes | 15 | 16 | 72135 | 604 | 70.3 |
+| chart-peak | yes | 3 | 4 | 9956 | 154 | 11.7 |
+| total | 4/4 | 30 | 34 | 123821 | 1226 | 113.5 |
+
+- editor-arrange: the agent closed the promotion, dragged the Contact tile onto the first tile by their mark refs, opened the Projects inspector, set its background and size, and saved. It ran `look` after each step to check the layout.
+- Against the October baseline, the four tasks went from 0/4 with 47 tool calls and 153,799 prompt tokens to 4/4 with 30 tool calls and 123,821 prompt tokens.

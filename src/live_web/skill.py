@@ -6,7 +6,7 @@ from typing import Final
 from .cli import render_help
 
 SKILL_NAME: Final[str] = "live-web"
-SKILL_DESCRIPTION: Final[str] = "Use for anything that needs the web."
+SKILL_DESCRIPTION: Final[str] = "Use to search the internet, read pages, and act on sites that need the user's accounts."
 GUIDANCE: Final[str] = (
     "live-web is a real browser running in the background, signed in to the "
     "user's accounts. Your tabs are your own; other agents cannot see or use "

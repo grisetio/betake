@@ -29,6 +29,28 @@ class CaptureStoreTests(unittest.TestCase):
             self.assertTrue(stat.S_ISREG(artifact.lstat().st_mode))
             self.assertEqual(0o600, stat.S_IMODE(artifact.lstat().st_mode))
 
+    def test_suffixed_store_names_and_expires_only_its_own_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "looks"
+            now = [_NOW]
+            store = CaptureStore.open(path, wall_clock=lambda: now[0], suffix=".png")
+            artifact_id = store.write(b"image")
+            foreign = path / ("0" * 32)
+            foreign.write_bytes(b"other")
+            os.chmod(foreign, 0o644)
+
+            artifact = store.path_of(artifact_id)
+            self.assertEqual(path / f"{artifact_id}.png", artifact)
+            self.assertEqual(b"image", artifact.read_bytes())
+            self.assertEqual(0o600, stat.S_IMODE(artifact.lstat().st_mode))
+            with self.assertRaises(ValueError):
+                store.path_of("../" + artifact_id)
+
+            now[0] += timedelta(days=2)
+            self.assertEqual(1, store.expire())
+            self.assertFalse(artifact.exists())
+            self.assertTrue(foreign.exists())
+
     def test_open_expires_only_artifacts_at_least_24_hours_old(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "captures"

@@ -12,7 +12,6 @@ _MAX_CAPTURE_BYTES = 25 * 1024 * 1024
 _RETENTION_NS = 24 * 60 * 60 * 1_000_000_000
 _DIRECTORY_MODE = 0o700
 _FILE_MODE = 0o600
-_ARTIFACT_NAME = re.compile(r"[0-9a-f]{32}\Z")
 _TEMP_NAME = re.compile(r"\.[0-9a-f]{32}\.tmp\Z")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -22,14 +21,20 @@ class CaptureStoreError(Exception):
 
 
 class CaptureStore:
-    def __init__(self, path: Path, wall_clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self, path: Path, wall_clock: Callable[[], datetime], *, suffix: str = ""
+    ) -> None:
         self._path = path
         self._wall_clock = wall_clock
+        self._suffix = suffix
+        self._artifact_name = re.compile(rf"[0-9a-f]{{32}}{re.escape(suffix)}\Z")
 
     @classmethod
-    def open(cls, path: Path, wall_clock: Callable[[], datetime]) -> CaptureStore:
+    def open(
+        cls, path: Path, wall_clock: Callable[[], datetime], *, suffix: str = ""
+    ) -> CaptureStore:
 
-        store = cls(Path(path), wall_clock)
+        store = cls(Path(path), wall_clock, suffix=suffix)
         now_ns = _datetime_to_ns(wall_clock())
         try:
             directory_fd = store._open_directory(create=True)
@@ -55,6 +60,7 @@ class CaptureStore:
             try:
                 for _attempt in range(8):
                     artifact_id = secrets.token_hex(16)
+                    artifact_name = artifact_id + self._suffix
                     temporary_name = f".{artifact_id}.tmp"
                     descriptor = -1
                     linked = False
@@ -81,7 +87,7 @@ class CaptureStore:
                         try:
                             os.link(
                                 temporary_name,
-                                artifact_id,
+                                artifact_name,
                                 src_dir_fd=directory_fd,
                                 dst_dir_fd=directory_fd,
                                 follow_symlinks=False,
@@ -98,7 +104,7 @@ class CaptureStore:
                     except OSError:
                         if linked:
                             try:
-                                os.unlink(artifact_id, dir_fd=directory_fd)
+                                os.unlink(artifact_name, dir_fd=directory_fd)
                             except OSError:
                                 pass
                         raise
@@ -120,6 +126,12 @@ class CaptureStore:
             raise
         except OSError as error:
             raise CaptureStoreError("capture storage is unavailable") from error
+
+    def path_of(self, artifact_id: str) -> Path:
+        name = artifact_id + self._suffix
+        if self._artifact_name.fullmatch(name) is None:
+            raise ValueError("not an artifact identifier")
+        return self._path / name
 
     def seconds_until_next_expiry(self) -> float | None:
 
@@ -157,7 +169,9 @@ class CaptureStore:
             directory_fd = self._open_directory(create=False)
             try:
                 names = [
-                    name for name in os.listdir(directory_fd) if _is_capture_name(name)
+                    name
+                    for name in os.listdir(directory_fd)
+                    if self._is_capture_name(name)
                 ]
                 for name in names:
                     metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
@@ -171,7 +185,7 @@ class CaptureStore:
                         os.unlink(name, dir_fd=directory_fd)
                     except FileNotFoundError:
                         continue
-                    removed += int(_ARTIFACT_NAME.fullmatch(name) is not None)
+                    removed += int(self._artifact_name.fullmatch(name) is not None)
                 if removed:
                     os.fsync(directory_fd)
                 return removed
@@ -181,6 +195,12 @@ class CaptureStore:
             raise
         except OSError as error:
             raise CaptureStoreError("capture storage is unavailable") from error
+
+    def _is_capture_name(self, name: str) -> bool:
+        return (
+            self._artifact_name.fullmatch(name) is not None
+            or _TEMP_NAME.fullmatch(name) is not None
+        )
 
     def _open_directory(self, *, create: bool) -> int:
         if create:
@@ -202,12 +222,11 @@ class CaptureStore:
                 pass
             raise
 
-    @staticmethod
-    def _next_expiry_ns(directory_fd: int, now_ns: int) -> int | None:
+    def _next_expiry_ns(self, directory_fd: int, now_ns: int) -> int | None:
         cutoff_ns = now_ns - _RETENTION_NS
         next_expiry_ns: int | None = None
         for name in os.listdir(directory_fd):
-            if not _is_capture_name(name):
+            if not self._is_capture_name(name):
                 continue
             metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             if not stat.S_ISREG(metadata.st_mode):
@@ -223,12 +242,11 @@ class CaptureStore:
                 next_expiry_ns = expiry_ns
         return next_expiry_ns
 
-    @staticmethod
-    def _expire(directory_fd: int, now_ns: int) -> int:
+    def _expire(self, directory_fd: int, now_ns: int) -> int:
         cutoff_ns = now_ns - _RETENTION_NS
         expired: list[str] = []
         for name in os.listdir(directory_fd):
-            if not _is_capture_name(name):
+            if not self._is_capture_name(name):
                 continue
             metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             if not stat.S_ISREG(metadata.st_mode):
@@ -246,13 +264,6 @@ class CaptureStore:
         if expired:
             os.fsync(directory_fd)
         return len(expired)
-
-
-def _is_capture_name(name: str) -> bool:
-    return (
-        _ARTIFACT_NAME.fullmatch(name) is not None
-        or _TEMP_NAME.fullmatch(name) is not None
-    )
 
 
 def _datetime_to_ns(value: datetime) -> int:

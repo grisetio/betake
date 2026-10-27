@@ -55,7 +55,7 @@ class ReportTests(unittest.TestCase):
 
 
 class PiCommandTests(unittest.TestCase):
-    def test_restricts_pi_to_bash_and_the_named_skill(self) -> None:
+    def test_restricts_pi_to_bash_read_and_the_named_skill(self) -> None:
         command = pi_command("provider/model", Path("/skills/live-web"), "do it")
 
         self.assertEqual(["pi", "-p", "--mode", "json"], command[:4])
@@ -68,7 +68,7 @@ class PiCommandTests(unittest.TestCase):
         ):
             self.assertIn(flag, command)
         self.assertEqual("/skills/live-web", command[command.index("--skill") + 1])
-        self.assertEqual("bash", command[command.index("--tools") + 1])
+        self.assertEqual("bash,read", command[command.index("--tools") + 1])
         self.assertEqual("provider/model", command[command.index("--model") + 1])
         self.assertEqual("do it", command[-1])
 

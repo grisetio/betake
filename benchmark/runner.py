@@ -54,7 +54,7 @@ def pi_command(
         "--no-context-files",
         "--no-prompt-templates",
         "--tools",
-        "bash",
+        "bash,read",
         "--model",
         model,
         prompt,

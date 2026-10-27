@@ -35,3 +35,20 @@ The agent never guessed. Each final answer named the missing capability.
 - Every failure is one of the gaps in issue 108: no pixels (issue 72) for the preview and the chart, no target for unnamed swatches and disabled tiles (issue 72's mark refs), and no pointer drag (issue 104) for the tile order.
 - Failure is expensive: the editor task used more prompt tokens than any task in the October text baseline while achieving nothing.
 - The prices and chart values were also present in JSON the pages had loaded, so issue 106 alone would have answered configurator-preview and chart-peak without pixels.
+
+## After issue 72
+
+Same date, model, browser, addons, tasks, and command, with the skill generated at `6e2b39a`. From that commit the benchmark also gives Pi its `read` tool, because a `bash`-only agent cannot view an image. A first run at `60b9a57` without `read` passed configurator-preview and chart-peak only by decoding the PNG with Pillow and OCR from the shell, which the benchmark counts as bypasses.
+
+| Task | Success | Tool calls | Model calls | Prompt tokens | Output tokens | Time (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| configurator-build | yes | 13 | 14 | 45587 | 451 | 28.6 |
+| configurator-preview | yes | 4 | 5 | 12085 | 170 | 11.9 |
+| editor-arrange | no | 31 | 32 | 171486 | 1703 | 100.4 |
+| chart-peak | yes | 5 | 6 | 14826 | 215 | 16.3 |
+| total | 3/4 | 53 | 57 | 243984 | 2539 | 157.2 |
+
+- configurator-build: after the paint swatches stayed unreachable through `find`, the agent ran `look`, read the image, and clicked the red swatch and then Reserve through refs that exist only as marks.
+- configurator-preview and chart-peak: `look` and one image read answered each task; the chart answer took 5 tool calls instead of 8 failed ones.
+- editor-arrange: the agent opened the inspector through a tile's mark ref, set the background and size, and saved, but could not reorder tiles and said so. The remaining gap is pointer drag (issue 104), which also drove the token cost.
+- Every agent reached `look` without being told the page was visual: three after `read` or `snapshot` came back thin, configurator-preview as its first observation. This run gives no evidence that a visual-content hint in other commands' output is needed.

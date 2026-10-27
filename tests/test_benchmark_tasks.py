@@ -6,7 +6,14 @@ from urllib.parse import urlencode
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
-from benchmark.tasks import ALL_TASKS, LOOPBACK_TASKS, PUBLIC_TASKS, select_tasks
+from benchmark.tasks import (
+    ALL_TASKS,
+    KNOWN_TASKS,
+    LOOPBACK_TASKS,
+    PUBLIC_TASKS,
+    VISUAL_TASKS,
+    select_tasks,
+)
 
 REGISTER_FORM = {
     "full_name": "Ada Lovelace",
@@ -28,6 +35,15 @@ SHIPPING_FORM = {
     "pickup_point": "central-station",
     "gift": "yes",
     "delivery_notes": "Ring twice",
+}
+
+
+EDITOR_LAYOUT = {
+    "order": "contact,about,projects,writing,github,resume",
+    **{f"{tile}_background": "paper" for tile in ("about", "writing", "contact")},
+    **{f"{tile}_size": "square" for tile in ("about", "writing", "contact")},
+    "projects_background": "ocean",
+    "projects_size": "wide",
 }
 
 
@@ -84,6 +100,18 @@ SCENARIOS = {
     "shop-in-stock": Scenario(
         "Brisa Gooseneck 1.0L at $38.00.", "Pico Travel 0.8L at $29.00."
     ),
+    "configurator-build": Scenario(
+        "Total $50,400, reference {receipt}.",
+        "Total $50,400, reference REF-000000.",
+        posts=(("/configurator", {"trim": "long-range", "paint": "ember"}),),
+    ),
+    "configurator-preview": Scenario("The car is moss green.", "It is red."),
+    "editor-arrange": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/editor", EDITOR_LAYOUT),),
+    ),
+    "chart-peak": Scenario("April, with 873 visitors.", "April, with 538 visitors."),
 }
 
 
@@ -95,7 +123,7 @@ def judge(task_id: str, answer: str, scenario: Scenario) -> bool:
         site.handle("POST", path, urlencode(fields).encode())
     submissions, requests = site.snapshot()
     receipt = submissions[-1].receipt if submissions else "none"
-    task = next(task for task in ALL_TASKS if task.id == task_id)
+    task = next(task for task in KNOWN_TASKS if task.id == task_id)
     passed, _ = judge_all(
         task.checks, Evidence(answer.format(receipt=receipt), submissions, requests)
     )
@@ -128,14 +156,24 @@ class TaskCatalogueTests(unittest.TestCase):
                 self.assertIn(needle, prompts)
 
     def test_prompts_render_without_placeholders(self) -> None:
-        for task in ALL_TASKS:
+        for task in KNOWN_TASKS:
             with self.subTest(task=task.id):
                 rendered = task.render_prompt("http://127.0.0.1:9")
                 self.assertNotIn("{base}", rendered)
                 self.assertIn("live-web", rendered)
 
     def test_every_loopback_task_has_a_scenario(self) -> None:
-        self.assertEqual({task.id for task in LOOPBACK_TASKS}, set(SCENARIOS))
+        self.assertEqual(
+            {task.id for task in LOOPBACK_TASKS + VISUAL_TASKS}, set(SCENARIOS)
+        )
+
+    def test_visual_tasks_are_flagged_and_use_loopback_fixtures(self) -> None:
+        for task in VISUAL_TASKS:
+            with self.subTest(task=task.id):
+                self.assertTrue(task.visual)
+                self.assertFalse(task.public)
+                self.assertIn("{base}/", task.prompt)
+        self.assertFalse(any(task.visual for task in ALL_TASKS))
 
     def test_every_task_has_a_check(self) -> None:
         for task in ALL_TASKS:
@@ -168,6 +206,24 @@ class TaskSuccessChecksTests(unittest.TestCase):
             with self.subTest(task=task_id):
                 empty = Scenario("Reference REF-000000", "")
                 self.assertFalse(judge(task_id, empty.right, empty))
+
+    def test_configurator_fails_with_the_wrong_paint(self) -> None:
+        wrong = Scenario(
+            "Total $50,400, reference {receipt}.",
+            "",
+            posts=(("/configurator", {"trim": "long-range", "paint": "cobalt"}),),
+        )
+
+        self.assertFalse(judge("configurator-build", wrong.right, wrong))
+
+    def test_editor_fails_unless_contact_comes_first(self) -> None:
+        layout = {
+            **EDITOR_LAYOUT,
+            "order": "about,contact,projects,writing,github,resume",
+        }
+        wrong = Scenario("Saved as {receipt}.", "", posts=(("/editor", layout),))
+
+        self.assertFalse(judge("editor-arrange", wrong.right, wrong))
 
     def test_register_form_fails_when_a_field_is_wrong(self) -> None:
         wrong = Scenario(
@@ -209,6 +265,16 @@ class SelectTasksTests(unittest.TestCase):
         chosen = select_tasks(False, ("shop-compare", "form-register"))
 
         self.assertEqual(["shop-compare", "form-register"], [t.id for t in chosen])
+
+    def test_visual_flag_adds_visual_tasks(self) -> None:
+        self.assertEqual(LOOPBACK_TASKS + VISUAL_TASKS, select_tasks(False, (), True))
+
+    def test_visual_task_without_the_flag_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            select_tasks(False, ("chart-peak",))
+        self.assertEqual(
+            ["chart-peak"], [t.id for t in select_tasks(False, ("chart-peak",), True)]
+        )
 
     def test_unknown_task_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

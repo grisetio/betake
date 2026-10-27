@@ -7,6 +7,20 @@ from dataclasses import dataclass, field
 from html import escape
 from urllib.parse import parse_qs, urlsplit
 
+from benchmark.visual_fixtures import (
+    CHART_DATA_PATH,
+    CHART_PATH,
+    CONFIGURATOR_DATA_PATH,
+    CONFIGURATOR_PATH,
+    EDITOR_PATH,
+    JSON_CONTENT_TYPE,
+    chart_data,
+    chart_page,
+    configurator_data,
+    configurator_page,
+    editor_page,
+)
+
 LISTING_PAGE_SIZE = 7
 LISTING_ITEM_COUNT = 42
 LISTING_CATEGORIES = ("Tools", "Lighting", "Garden", "Kitchen", "Textiles")
@@ -130,6 +144,7 @@ KETTLES = (
 
 REGISTER_PATH = "/form/register"
 SHIPPING_PATH = "/form/shipping"
+FORM_PATHS = (REGISTER_PATH, SHIPPING_PATH, CONFIGURATOR_PATH, EDITOR_PATH)
 SHIPPING_REQUIRED = ("first_name", "last_name", "street", "city", "postal_code")
 
 
@@ -652,6 +667,13 @@ class FixtureSite:
             "/shop-a/kettles": kettles_page(),
             REGISTER_PATH: register_form(),
             SHIPPING_PATH: shipping_form(),
+            CONFIGURATOR_PATH: Response(200, configurator_page()),
+            CONFIGURATOR_DATA_PATH: Response(
+                200, configurator_data(), JSON_CONTENT_TYPE
+            ),
+            EDITOR_PATH: Response(200, editor_page()),
+            CHART_PATH: Response(200, chart_page()),
+            CHART_DATA_PATH: Response(200, chart_data(), JSON_CONTENT_TYPE),
         }
 
     def reset(self) -> None:
@@ -686,7 +708,7 @@ class FixtureSite:
         return self._static.get(path) or not_found()
 
     def _post(self, path: str, body: bytes) -> Response:
-        if path not in (REGISTER_PATH, SHIPPING_PATH):
+        if path not in FORM_PATHS:
             return not_found()
         parsed = parse_qs(body.decode("utf-8"), keep_blank_values=True)
         fields = {name: values[0] for name, values in parsed.items()}

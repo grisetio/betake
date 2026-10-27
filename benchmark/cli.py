@@ -40,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--public", action="store_true", help="include tasks that use public sites"
     )
+    run.add_argument(
+        "--visual",
+        action="store_true",
+        help="include tasks that need visual observation or pointer input",
+    )
     run.add_argument("--task", action="append", default=[], help="task id")
     run.add_argument("--pi", default="pi", help="Pi executable, not a wrapper")
     run.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
@@ -76,7 +81,7 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         )
         return 2
     try:
-        tasks = select_tasks(arguments.public, tuple(arguments.task))
+        tasks = select_tasks(arguments.public, tuple(arguments.task), arguments.visual)
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -96,6 +101,7 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         pi_executable=pi_executable,
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
+        include_visual=arguments.visual,
     )
     try:
         with FixtureServer() as server:

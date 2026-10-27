@@ -52,3 +52,20 @@ Same date, model, browser, addons, tasks, and command, with the skill generated 
 - configurator-preview and chart-peak: `look` and one image read answered each task; the chart answer took 5 tool calls instead of 8 failed ones.
 - editor-arrange: the agent opened the inspector through a tile's mark ref, set the background and size, and saved, but could not reorder tiles and said so. The remaining gap is pointer drag (issue 104), which also drove the token cost.
 - Every agent reached `look` without being told the page was visual: three after `read` or `snapshot` came back thin, configurator-preview as its first observation. This run gives no evidence that a visual-content hint in other commands' output is needed.
+
+## With look guidance in the skill
+
+Same conditions, with the skill generated at the commit that adds one guidance sentence: when meaning is visual, run `look` first and view the image.
+
+| Task | Success | Tool calls | Model calls | Prompt tokens | Output tokens | Time (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| configurator-build | yes | 9 | 10 | 31003 | 325 | 26.9 |
+| configurator-preview | yes | 3 | 4 | 9686 | 149 | 11.0 |
+| editor-arrange | no | 34 | 35 | 202842 | 1677 | 105.4 |
+| chart-peak | yes | 3 | 4 | 9691 | 156 | 9.9 |
+| total | 3/4 | 49 | 53 | 253222 | 2307 | 153.2 |
+
+- Agents ran `look` as their second to fourth tool call in every task, instead of after failed `read`, `snapshot`, and `find` attempts.
+- Across the three tasks that succeed, tool calls fell from 22 to 15 and prompt tokens from 72,498 to 50,380.
+- editor-arrange still fails only on tile reordering. Without a pointer drag (issue 104), more visibility gives the agent more to try, not a way through.
+- The guidance costs one sentence per session and needs no per-page detection, so it replaces the visual-content hint issue 72 had planned for command output.

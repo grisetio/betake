@@ -129,6 +129,30 @@ class DriverRenderedText:
 
 
 @dataclass(frozen=True)
+class DriverBox:
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True)
+class DriverClickable:
+    target: object
+    box: DriverBox
+    name: str | None
+
+
+@dataclass(frozen=True)
+class DriverView:
+    png: bytes
+    width: int
+    height: int
+    marks: tuple[DriverBox | None, ...]
+    clickables: tuple[DriverClickable, ...] = ()
+
+
+@dataclass(frozen=True)
 class DriverElementTextInspection:
     input_type: str | None
     rendered_text: DriverRenderedText
@@ -352,6 +376,14 @@ class SemanticDriver(Protocol):
     async def run_page_script(
         self, tab_id: str, script: str, argument: object | None = None
     ) -> object: ...
+
+    async def capture_view(
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        marks: Sequence[object] = (),
+    ) -> DriverView: ...
 
     async def inspect_element(
         self,

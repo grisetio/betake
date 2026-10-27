@@ -14,6 +14,8 @@ from typing import Self
 
 from live_web.broker import Broker
 from live_web.driver import (
+    DriverBox,
+    DriverClickable,
     DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -27,6 +29,7 @@ from live_web.driver import (
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTab,
+    DriverView,
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
@@ -125,6 +128,11 @@ class FakeDriver:
         self.inspection_calls: list[
             tuple[str, object, ElementInspectionKind, str | None]
         ] = []
+        self.view_png: bytes | None = None
+        self.view_size = (0, 0)
+        self.mark_boxes: dict[object, DriverBox] = {}
+        self.view_clickables: tuple[DriverClickable, ...] = ()
+        self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
         self.read_controls: list[tuple[object, ...]] = []
@@ -402,6 +410,24 @@ class FakeDriver:
         self.read_targets.append(target)
         self.read_controls.append(tuple(controls))
         return self.rendered_text
+
+    async def capture_view(
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        marks: Sequence[object] = (),
+    ) -> DriverView:
+        self.view_calls.append((tab_id, target, tuple(marks)))
+        if self.view_png is None:
+            raise RuntimeError("no page view was scripted")
+        return DriverView(
+            self.view_png,
+            self.view_size[0],
+            self.view_size[1],
+            tuple(self.mark_boxes.get(mark) for mark in marks),
+            self.view_clickables,
+        )
 
     async def run_page_script(
         self, tab_id: str, script: str, argument: object | None = None

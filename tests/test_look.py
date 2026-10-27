@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import stat
+import tempfile
+import unittest
+from io import BytesIO
+from pathlib import Path
+
+from live_web.authority import AdministratorCredential
+from live_web.broker import Broker
+from live_web.driver import (
+    DriverAccessibilityNode,
+    DriverBox,
+    DriverClickable,
+    DriverControlMark,
+    DriverPageSnapshot,
+    DriverRenderedText,
+    DriverSnapshotDocument,
+    DriverTextChunk,
+    DriverView,
+)
+from live_web.look_image import MARK_TAG, mark_view
+from tests.broker_test_support import (
+    DEFAULT_ADMINISTRATOR_CREDENTIAL,
+    FakeDriver,
+    RunningBroker,
+    run_cli,
+)
+
+URL = "https://example.test/"
+HAS_PILLOW = importlib.util.find_spec("PIL") is not None
+
+
+def blank_png(width: int, height: int) -> bytes:
+    from PIL import Image
+
+    output = BytesIO()
+    Image.new("RGB", (width, height), (255, 255, 255)).save(output, format="PNG")
+    return output.getvalue()
+
+
+def opened(png: bytes) -> object:
+    from PIL import Image
+
+    return Image.open(BytesIO(png)).convert("RGB")
+
+
+def tag_area(png: bytes) -> int:
+    pixels = opened(png)
+    return sum(1 for pixel in pixels.get_flattened_data() if pixel == MARK_TAG)
+
+
+def broker(root: Path, driver: FakeDriver) -> Broker:
+    return Broker(
+        root / "broker.sock",
+        administrator_credentials=(
+            AdministratorCredential.create(
+                principal="test-administrator",
+                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
+            ),
+        ),
+        driver=driver,
+    )
+
+
+def control(role: str, name: str, target: object) -> DriverAccessibilityNode:
+    return DriverAccessibilityNode(role, name, target=target, interactive=True)
+
+
+def cli_json(root: Path, *arguments: str) -> dict[str, object]:
+    completed = run_cli(root, (*arguments, "--json"))
+    return json.loads(completed.stdout)
+
+
+@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
+class MarkViewTests(unittest.TestCase):
+    def test_labels_only_visible_marks_that_have_refs(self) -> None:
+        view = DriverView(
+            blank_png(200, 100),
+            200,
+            100,
+            (DriverBox(40, 40, 60, 30), None, DriverBox(150, 60, 30, 30)),
+        )
+
+        image = mark_view(view, ["@e1", "@e2", None], max_edge=1280)
+
+        pixels = opened(image.png)
+        self.assertEqual((200, 100), (image.width, image.height))
+        self.assertEqual(MARK_TAG, pixels.getpixel((42, 30)))
+        self.assertEqual((255, 255, 255), pixels.getpixel((165, 75)))
+
+    def test_large_views_shrink_to_the_edge_limit_and_marks_follow(self) -> None:
+        view = DriverView(
+            blank_png(2000, 1000), 2000, 1000, (DriverBox(1000, 500, 400, 200),)
+        )
+
+        image = mark_view(view, ["@e1"], max_edge=1000)
+
+        self.assertEqual((1000, 500), (image.width, image.height))
+        self.assertEqual(MARK_TAG, opened(image.png).getpixel((502, 240)))
+
+    def test_neighbouring_tags_do_not_cover_each_other(self) -> None:
+        boxes = tuple(DriverBox(10 + index * 4, 40, 30, 30) for index in range(3))
+
+        crowded = mark_view(
+            DriverView(blank_png(200, 120), 200, 120, boxes),
+            ["@e1", "@e2", "@e3"],
+            max_edge=1280,
+        )
+        single = mark_view(
+            DriverView(blank_png(200, 120), 200, 120, boxes[:1]),
+            ["@e1"],
+            max_edge=1280,
+        )
+
+        self.assertGreater(tag_area(crowded.png), 2 * tag_area(single.png))
+
+    def test_every_mark_needs_a_label_slot(self) -> None:
+        view = DriverView(blank_png(10, 10), 10, 10, (None, None))
+
+        with self.assertRaises(ValueError):
+            mark_view(view, ["@e1"], max_edge=1280)
+
+
+@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
+class LookContractTests(unittest.TestCase):
+    def scripted_driver(self) -> tuple[FakeDriver, object, object]:
+        link, hidden = object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            URL,
+            DriverSnapshotDocument(
+                (control("link", "Next page", link), control("button", "Menu", hidden))
+            ),
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverTextChunk("Next page"),
+                DriverControlMark(link),
+                DriverTextChunk("\nMenu"),
+                DriverControlMark(hidden),
+            )
+        )
+        driver.view_png = blank_png(320, 200)
+        driver.view_size = (320, 200)
+        driver.mark_boxes = {link: DriverBox(40, 60, 80, 20)}
+        return driver, link, hidden
+
+    def test_look_saves_a_private_image_whose_marks_act_on_the_right_element(
+        self,
+    ) -> None:
+        driver, link, hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                result = cli_json(root, "look")["result"]
+                assert isinstance(result, dict)
+                image = Path(str(result["path"]))
+                self.assertEqual(root / "looks", image.parent)
+                self.assertEqual(".png", image.suffix)
+                self.assertEqual(0o600, stat.S_IMODE(image.stat().st_mode))
+                pixels = opened(image.read_bytes())
+                clicked = run_cli(root, ("click", "@e1", "--json"))
+                beyond = cli_json(root, "click", "@e2")
+
+        self.assertEqual({"path", "width", "height"}, set(result))
+        self.assertEqual((320, 200), (result["width"], result["height"]))
+        self.assertEqual(MARK_TAG, pixels.getpixel((42, 50)))
+        self.assertEqual([("tab-1", None, (link, hidden))], driver.view_calls)
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual([("click", link)], [(c[0], c[2]) for c in driver.action_calls])
+        self.assertEqual("not_found", beyond["error"]["code"])
+
+    def test_clickables_without_refs_get_marked_refs_that_act_on_them(
+        self,
+    ) -> None:
+        driver, link, _hidden = self.scripted_driver()
+        swatch = object()
+        driver.view_clickables = (
+            DriverClickable(swatch, DriverBox(200, 120, 40, 40), None),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                result = cli_json(root, "look")["result"]
+                assert isinstance(result, dict)
+                pixels = opened(Path(str(result["path"])).read_bytes())
+                clicked = run_cli(root, ("click", "@e2", "--json"))
+
+        self.assertEqual(MARK_TAG, pixels.getpixel((202, 110)))
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual(
+            [("click", swatch)], [(c[0], c[2]) for c in driver.action_calls]
+        )
+
+    def test_look_at_a_ref_captures_that_element(self) -> None:
+        driver, link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "read"))
+                self.assertIn("result", cli_json(root, "look", "@e1"))
+
+        self.assertIs(link, driver.view_calls[-1][1])
+
+    def test_plain_output_is_the_image_path(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                completed = run_cli(root, ("look",))
+                printed = Path(completed.stdout.strip())
+                exists = printed.is_file()
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual(root / "looks", printed.parent)
+        self.assertTrue(exists)
+
+
+if __name__ == "__main__":
+    unittest.main()

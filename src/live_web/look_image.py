@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from io import BytesIO
 
-from .driver import DriverBox, DriverView
+from .driver import PAGE_ORIGIN, DriverBox, DriverPoint, DriverView
 
 PINNED_PILLOW_VERSION = "13.0.0"
 MARK_OUTLINE = (230, 0, 126)
@@ -19,6 +19,8 @@ class MarkedImage:
     png: bytes
     width: int
     height: int
+    origin: DriverPoint = PAGE_ORIGIN
+    page_pixels_per_pixel: float = 1.0
 
 
 def mark_view(
@@ -71,7 +73,13 @@ def mark_view(
         )
     output = BytesIO()
     image.save(output, format="PNG", optimize=True)
-    return MarkedImage(output.getvalue(), image.width, image.height)
+    return MarkedImage(
+        output.getvalue(),
+        image.width,
+        image.height,
+        view.origin,
+        view.width / image.width,
+    )
 
 
 def _tag_position(

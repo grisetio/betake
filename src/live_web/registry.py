@@ -10,6 +10,9 @@ from urllib.parse import urlsplit
 _DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
 _REF = re.compile(r"@e[1-9]\d*")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+_POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
+_OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
+POINTER_COORDINATE_LIMIT: Final = 100_000
 
 
 class Audience(Enum):
@@ -53,6 +56,8 @@ class ArgumentType(Enum):
     DURATION = "duration"
     CHOICE = "choice"
     BOOLEAN = "boolean"
+    POINT = "point"
+    OFFSET = "offset"
 
 
 class OutputBound(Enum):
@@ -170,6 +175,17 @@ class Argument:
             if value not in self.choices:
                 raise ValueError(f"{label} must be one of: {', '.join(self.choices)}")
             return value
+        if self.kind in {ArgumentType.POINT, ArgumentType.OFFSET}:
+            pattern = _POINT if self.kind is ArgumentType.POINT else _OFFSET
+            match = pattern.fullmatch(value)
+            pair = None if match is None else [int(match["x"]), int(match["y"])]
+            if pair is None or not self._is_valid_wire_item(pair):
+                raise ValueError(
+                    f"{label} must be two whole pixel numbers such as 40,12"
+                    if self.kind is ArgumentType.POINT
+                    else f"{label} must be a nonzero pixel offset such as -40,0"
+                )
+            return pair
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
     def validate_wire_value(self, value: object) -> None:
@@ -215,6 +231,19 @@ class Argument:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:
             valid = isinstance(value, bool)
+        elif self.kind in {ArgumentType.POINT, ArgumentType.OFFSET}:
+            minimum = (
+                0 if self.kind is ArgumentType.POINT else -POINTER_COORDINATE_LIMIT
+            )
+            valid = (
+                isinstance(value, list)
+                and len(value) == 2
+                and all(
+                    type(item) is int and minimum <= item <= POINTER_COORDINATE_LIMIT
+                    for item in value
+                )
+                and (self.kind is ArgumentType.POINT or any(value))
+            )
         else:
             valid = False
         return valid
@@ -418,6 +447,15 @@ class Command:
             and values.get("role") != "link"
         ):
             raise ValueError("--with-url requires ROLE to be link")
+        if self.operation == "page.press" and _REF.fullmatch(
+            str(values.get("key", ""))
+        ):
+            raise ValueError("KEY is missing after @REF")
+        if self.operation == "page.drag":
+            if ("to_ref" in values) == ("by" in values):
+                raise ValueError("drag needs a destination @REF or --by, not both")
+            if "to_point" in values and "to_ref" not in values:
+                raise ValueError("--to needs a destination @REF")
 
 
 class RedirectEncoding(Enum):
@@ -532,6 +570,7 @@ FLAG = lambda name, flag: Argument(
 OPTION = lambda name, flag, kind, metavar, **kwargs: Argument(
     name, kind, metavar, flags=(flag,), **kwargs
 )
+POINT = lambda name, flag: OPTION(name, flag, ArgumentType.POINT, "X,Y", required=False)
 
 _FIND_LIMIT: Final = OPTION(
     "limit",
@@ -866,9 +905,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("click",),
         "page.click",
-        "Click a ref.",
+        "Click a ref, or the point --at X,Y in pixels of its look @REF image.",
         ACT,
-        arguments=(REF(),),
+        arguments=(REF(), POINT("at", "--at")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
@@ -926,9 +965,26 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("press",),
         "page.press",
-        "Press a key, such as Enter, on a ref.",
+        "Press a key, such as Enter, on a ref or else the focused element.",
         ACT,
-        arguments=(REF(), TEXT("key", "KEY")),
+        arguments=(REF(False), TEXT("key", "KEY")),
+        input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
+        timeout_default_ms=10_000,
+    ),
+    _session(
+        ("drag",),
+        "page.drag",
+        "Drag a ref onto another ref or --by DX,DY; points and offsets are "
+        "pixels of look @REF images.",
+        ACT,
+        arguments=(
+            REF(),
+            Argument("to_ref", ArgumentType.REF, "@REF", required=False),
+            POINT("from_point", "--from"),
+            POINT("to_point", "--to"),
+            OPTION("by", "--by", ArgumentType.OFFSET, "DX,DY", required=False),
+        ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,

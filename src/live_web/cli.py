@@ -124,7 +124,11 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
                 options_enabled = False
                 index += 3
                 continue
-            if tokens[index + 1].startswith("-") and tokens[index + 1] != "-":
+            if (
+                tokens[index + 1].startswith("-")
+                and tokens[index + 1] != "-"
+                and argument.kind is not ArgumentType.OFFSET
+            ):
                 raise ValueError(f"option requires a value: {token}")
             raw_options[argument.name] = tokens[index + 1]
             index += 2

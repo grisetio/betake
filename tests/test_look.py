@@ -16,6 +16,7 @@ from live_web.driver import (
     DriverClickable,
     DriverControlMark,
     DriverPageSnapshot,
+    DriverPoint,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
@@ -176,7 +177,7 @@ class LookContractTests(unittest.TestCase):
     def test_clickables_without_refs_get_marked_refs_that_act_on_them(
         self,
     ) -> None:
-        driver, link, _hidden = self.scripted_driver()
+        driver, _link, _hidden = self.scripted_driver()
         swatch = object()
         driver.view_clickables = (
             DriverClickable(swatch, DriverBox(200, 120, 40, 40), None),
@@ -193,6 +194,41 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual(
             [("click", swatch)], [(c[0], c[2]) for c in driver.action_calls]
+        )
+
+    def test_points_are_read_in_the_pixels_of_the_refs_latest_look(self) -> None:
+        driver, link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_origin = DriverPoint(0, 300)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "read"))
+                before = run_cli(root, ("click", "@e1", "--at", "10,20", "--json"))
+                looked = cli_json(root, "look", "@e1")["result"]
+                after = run_cli(
+                    root, ("drag", "@e1", "--from", "10,20", "--by", "-5,0")
+                )
+
+        assert isinstance(looked, dict)
+        self.assertEqual((1280, 200), (looked["width"], looked["height"]))
+        self.assertEqual(0, before.returncode, before.stdout)
+        self.assertEqual(0, after.returncode, after.stdout)
+        self.assertEqual(
+            [
+                ("click", "tab-1", link, DriverPoint(10, 20)),
+                (
+                    "drag",
+                    "tab-1",
+                    link,
+                    DriverPoint(20, 340),
+                    None,
+                    None,
+                    DriverPoint(-10, 0),
+                ),
+            ],
+            driver.action_calls,
         )
 
     def test_look_at_a_ref_captures_that_element(self) -> None:

@@ -56,6 +56,7 @@ from .driver import (
     DriverElementValueInspection,
     DriverFailureError,
     DriverPageOpened,
+    DriverPoint,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
@@ -198,6 +199,7 @@ _TAB_LOAD_BY_OPERATION = {
     "tab.close": TabLoad.DEFERRED,
 }
 LOOK_SUFFIX = ".png"
+LOOK_FRAME_LIMIT = 64
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
@@ -463,6 +465,9 @@ class Broker:
             else self.socket_path.parent / "looks"
         )
         self._look_store: CaptureStore | None = None
+        self._look_frames: dict[
+            tuple[str, str], dict[str, tuple[object, DriverPoint, float]]
+        ] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -555,6 +560,11 @@ class Broker:
 
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
+        self._forget_look_frames(tab_id)
+
+    def _forget_look_frames(self, tab_id: str) -> None:
+        for key in [key for key in self._look_frames if key[1] == tab_id]:
+            del self._look_frames[key]
 
     def _page_closed(self, tab_id: str) -> None:
         if (
@@ -572,6 +582,7 @@ class Broker:
         if task is None:
             return
         self._observations.invalidate_tab_id(tab_id)
+        self._forget_look_frames(tab_id)
         self._page_close_tasks.add(task)
         task.add_done_callback(self._page_close_task_done)
 
@@ -1617,6 +1628,39 @@ class Broker:
                 if delay is not None:
                     delays.append(delay)
         return min(delays) if delays else None
+
+    def _remember_look_frame(
+        self,
+        key: tuple[str, str],
+        public_ref: str,
+        target: object,
+        image: MarkedImage,
+    ) -> None:
+        frames = self._look_frames.setdefault(key, {})
+        frames.pop(public_ref, None)
+        frames[public_ref] = (target, image.origin, image.page_pixels_per_pixel)
+        while len(frames) > LOOK_FRAME_LIMIT:
+            frames.pop(next(iter(frames)))
+
+    def _page_point(
+        self,
+        key: tuple[str, str],
+        public_ref: str | None,
+        target: object | None,
+        value: object,
+        *,
+        relative: bool = False,
+    ) -> DriverPoint | None:
+        if value is None:
+            return None
+        x, y = cast("list[int]", value)
+        frame = self._look_frames.get(key, {}).get(public_ref or "")
+        origin, scale = DriverPoint(0.0, 0.0), 1.0
+        if frame is not None and frame[0] is target:
+            origin, scale = frame[1], frame[2]
+        if relative:
+            return DriverPoint(x * scale, y * scale)
+        return DriverPoint(origin.x + x * scale, origin.y + y * scale)
 
     def _store_look(self, image: MarkedImage) -> dict[str, object]:
         store = self._look_store
@@ -3452,17 +3496,52 @@ class Broker:
     async def _drive_input(
         self,
         operation: str,
-        tab_id: str,
+        key: tuple[str, str],
         arguments: Mapping[str, object],
         target: object | None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
+        workspace_id, tab_id = key
+        public_ref = cast("str | None", arguments.get("ref"))
         input_call = _VisibleInputCall(
             target=target,
             mark_visible_input=mark_visible_input,
         )
         if operation == "page.click":
-            await self._driver.click(tab_id, **input_call)
+            point = self._page_point(key, public_ref, target, arguments.get("at"))
+            if point is None:
+                await self._driver.click(tab_id, **input_call)
+            else:
+                await self._driver.click(tab_id, point=point, **input_call)
+        elif operation == "page.drag":
+            source_point = self._page_point(
+                key, public_ref, target, arguments.get("from_point")
+            )
+            offset = self._page_point(
+                key, public_ref, target, arguments.get("by"), relative=True
+            )
+            destination_ref = cast("str | None", arguments.get("to_ref"))
+            if destination_ref is None:
+                await self._driver.drag(
+                    tab_id, source_point=source_point, offset=offset, **input_call
+                )
+                return
+
+            async def drop_on(destination: object) -> None:
+                await self._driver.drag(
+                    tab_id,
+                    source_point=source_point,
+                    destination=destination,
+                    destination_point=self._page_point(
+                        key,
+                        destination_ref,
+                        destination,
+                        arguments.get("to_point"),
+                    ),
+                    **input_call,
+                )
+
+            await self._run_scoped_ref(workspace_id, tab_id, destination_ref, drop_on)
         elif operation == "page.hover":
             await self._driver.hover(tab_id, **input_call)
         elif operation == "page.check":
@@ -4052,17 +4131,25 @@ class Broker:
                     self._driver, self._observations, workspace_id, tab.tab_id
                 )
             else:
-                image = await self._run_scoped_ref(
-                    workspace_id,
-                    tab.tab_id,
-                    cast("str", public_ref),
-                    lambda target: look_at(
+
+                async def look_at_ref(target: object) -> MarkedImage:
+                    image = await look_at(
                         self._driver,
                         self._observations,
                         workspace_id,
                         tab.tab_id,
                         target=target,
-                    ),
+                    )
+                    self._remember_look_frame(
+                        (workspace_id, tab.tab_id),
+                        cast("str", public_ref),
+                        target,
+                        image,
+                    )
+                    return image
+
+                image = await self._run_scoped_ref(
+                    workspace_id, tab.tab_id, cast("str", public_ref), look_at_ref
                 )
             return self._store_look(image)
         if operation == "page.snapshot":
@@ -4099,7 +4186,10 @@ class Broker:
             async def drive(target: object | None) -> None:
                 await self._drive_input(
                     operation,
-                    workspace_action_target.tab.tab_id,
+                    (
+                        workspace_action_target.key.workspace_id,
+                        workspace_action_target.tab.tab_id,
+                    ),
                     arguments,
                     target,
                     visible_input.mark_started,

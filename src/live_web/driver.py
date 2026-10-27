@@ -4,7 +4,7 @@ import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from .diagnostics import DiagnosticStage, SanitizedCause
 from .protocol.errors import (
@@ -137,6 +137,15 @@ class DriverBox:
 
 
 @dataclass(frozen=True)
+class DriverPoint:
+    x: float
+    y: float
+
+
+PAGE_ORIGIN: Final = DriverPoint(0.0, 0.0)
+
+
+@dataclass(frozen=True)
 class DriverClickable:
     target: object
     box: DriverBox
@@ -150,6 +159,7 @@ class DriverView:
     height: int
     marks: tuple[DriverBox | None, ...]
     clickables: tuple[DriverClickable, ...] = ()
+    origin: DriverPoint = PAGE_ORIGIN
 
 
 @dataclass(frozen=True)
@@ -400,6 +410,19 @@ class SemanticDriver(Protocol):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
+    ) -> None: ...
+
+    async def drag(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        source_point: DriverPoint | None = None,
+        destination: object | None = None,
+        destination_point: DriverPoint | None = None,
+        offset: DriverPoint | None = None,
     ) -> None: ...
 
     async def hover(
@@ -449,7 +472,7 @@ class SemanticDriver(Protocol):
         tab_id: str,
         key: str,
         *,
-        target: object,
+        target: object | None,
         mark_visible_input: VisibleInputMarker,
     ) -> None: ...
 

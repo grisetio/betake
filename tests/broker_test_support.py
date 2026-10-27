@@ -16,6 +16,7 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverBox,
     DriverClickable,
+    DriverPoint,
     DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -132,6 +133,7 @@ class FakeDriver:
         self.view_size = (0, 0)
         self.mark_boxes: dict[object, DriverBox] = {}
         self.view_clickables: tuple[DriverClickable, ...] = ()
+        self.view_origin = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -427,6 +429,7 @@ class FakeDriver:
             self.view_size[1],
             tuple(self.mark_boxes.get(mark) for mark in marks),
             self.view_clickables,
+            self.view_origin,
         )
 
     async def run_page_script(
@@ -527,9 +530,37 @@ class FakeDriver:
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
-        self.action_calls.append(("click", tab_id, target))
+        if point is None:
+            self.action_calls.append(("click", tab_id, target))
+        else:
+            self.action_calls.append(("click", tab_id, target, point))
+
+    async def drag(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        source_point: DriverPoint | None = None,
+        destination: object | None = None,
+        destination_point: DriverPoint | None = None,
+        offset: DriverPoint | None = None,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(
+            (
+                "drag",
+                tab_id,
+                target,
+                source_point,
+                destination,
+                destination_point,
+                offset,
+            )
+        )
 
     async def hover(
         self,
@@ -588,7 +619,7 @@ class FakeDriver:
         tab_id: str,
         key: str,
         *,
-        target: object,
+        target: object | None,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
         mark_visible_input()

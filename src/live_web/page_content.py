@@ -52,7 +52,7 @@ FIND_ALTERNATIVE = "|"
 
 
 def find_passages(text: str, phrase: str, context_lines: int) -> Passages:
-    lines = text.splitlines()
+    lines = [line for line in text.splitlines() if line.strip()]
     wanted = [
         part.strip().casefold()
         for part in phrase.split(FIND_ALTERNATIVE)

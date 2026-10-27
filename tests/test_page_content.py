@@ -80,6 +80,13 @@ class FindPassagesTests(unittest.TestCase):
             1, find_passages(PAGE, "3,477", 2).text.count("## Demographics")
         )
 
+    def test_blank_lines_take_no_share_of_the_context(self) -> None:
+        passages = find_passages(
+            "Releases\n\nPick a version\n\n158.0\n\n158.0.1\n157.0", "pick", 2
+        )
+
+        self.assertEqual("Releases\nPick a version\n158.0\n158.0.1", passages.text)
+
     def test_alternatives_find_lines_with_any_of_them(self) -> None:
         passages = find_passages(PAGE, "Area 604 | gross PRODUCT|", 0)
 

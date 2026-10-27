@@ -816,6 +816,14 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"fresh_snapshot", "interactive_snapshot"}),
     ),
     _session(
+        ("look",),
+        "page.look",
+        "Save an image of the page or a ref with its visible refs marked, and print its path.",
+        OBS,
+        arguments=(REF(False),),
+        plain_result_field="path",
+    ),
+    _session(
         ("find", "role"),
         "page.find_role",
         "Find elements by accessibility role; --with-url adds link targets.",
@@ -1398,6 +1406,8 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
 
 
 READ_REF_LIMIT: Final = 100
+LOOK_MAX_EDGE: Final = 1280
+LOOK_CLICKABLE_LIMIT: Final = 60
 
 
 def commands_for(audience: Audience) -> tuple[Command, ...]:

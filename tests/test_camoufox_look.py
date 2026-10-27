@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import os
+import unittest
+from pathlib import Path
+
+from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+
+STUDIO = (
+    "<html><head><title>Studio</title><style>"
+    "body{margin:0;font-family:sans-serif}"
+    "#save{position:absolute;left:20px;top:20px;width:120px;height:40px}"
+    "#hidden{position:absolute;left:200px;top:20px;width:120px;height:40px}"
+    "#cover{position:absolute;left:190px;top:10px;width:150px;height:60px;"
+    "background:#333}"
+    "#swatch{position:absolute;left:0;top:40vh;width:100vw;height:20vh}"
+    "#far{position:absolute;left:20px;top:4000px}"
+    "</style></head><body>"
+    '<button id="save" type="button">Save</button>'
+    '<button id="hidden" type="button">Hidden</button><div id="cover"></div>'
+    '<canvas id="swatch" width="200" height="100"></canvas>'
+    '<a id="far" href="#end">Far away</a>'
+    '<p id="status" style="position:absolute;left:20px;top:80px">idle</p>'
+    "<script>"
+    "const swatch=document.getElementById('swatch').getContext('2d');"
+    "swatch.fillStyle='#d01010';swatch.fillRect(0,0,200,100);"
+    "document.getElementById('save').addEventListener('click',()=>{"
+    "document.getElementById('status').textContent='saved';});"
+    "</script></body></html>"
+)
+
+BUILDER = (
+    "<html><head><title>Builder</title><style>"
+    "body{margin:0;font-family:sans-serif}"
+    ".trim{border:2px solid #ccc;margin:8px;padding:12px;width:200px;cursor:pointer}"
+    ".trim input{display:none}"
+    ".swatch{display:inline-block;width:36px;height:36px;margin:8px;"
+    "border-radius:50%;cursor:pointer}"
+    ".tile{width:160px;height:60px;margin:8px;background:#9ad;cursor:grab;"
+    "display:flex;align-items:center;justify-content:center}"
+    ".tile button{all:unset;pointer-events:none}"
+    "</style></head><body>"
+    '<label class="trim"><input type="radio" name="trim" value="standard">'
+    "Standard</label>"
+    '<label class="trim"><input type="radio" name="trim" value="long">'
+    "Long range</label>"
+    '<div><div class="swatch" style="background:#c22"></div>'
+    '<div class="swatch" style="background:#22c"></div></div>'
+    '<div class="tile"><button type="button" disabled>About me</button></div>'
+    '<p id="status">idle</p>'
+    "<script>"
+    "const status=document.getElementById('status');"
+    "const swatches=document.querySelectorAll('.swatch');"
+    "swatches[0].addEventListener('click',()=>{status.textContent='red';});"
+    "swatches[1].addEventListener('click',()=>{status.textContent='blue';});"
+    "document.querySelector('.tile').addEventListener('click',()=>{"
+    "status.textContent='tile';});"
+    "document.querySelectorAll('input').forEach((input)=>input.addEventListener("
+    "'change',()=>{status.textContent=input.value;}));"
+    "</script></body></html>"
+)
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox look tests",
+)
+class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
+    def fixture_url(self, name: str, source: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
+
+    def test_look_marks_only_uncovered_controls_in_view_and_shows_canvas_pixels(
+        self,
+    ) -> None:
+        from PIL import Image
+
+        url = self.fixture_url("studio.html", STUDIO)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+
+            result = self.session_result(session, "look")
+            assert isinstance(result, dict)
+            image_path = Path(str(result["path"]))
+            with Image.open(image_path) as opened:
+                image = opened.convert("RGB")
+            width, height = int(result["width"]), int(result["height"])
+
+            self.assertEqual((width, height), image.size)
+            self.assertLessEqual(max(width, height), 1280)
+            red, green, blue = image.getpixel((width // 2, height // 2))
+            self.assertGreater(red, 180)
+            self.assertLess(max(green, blue), 60)
+
+            self.session_result(session, "click", "@e1")
+            self.session_result(session, "wait", "--text", "saved")
+            self.assertEqual(
+                "not_found", self.session_error(session, "click", "@e2")["code"]
+            )
+
+            scoped = self.session_result(session, "look", "@e1")
+            assert isinstance(scoped, dict)
+            self.assertLess(int(scoped["width"]), 200)
+            self.assertLess(int(scoped["height"]), 80)
+            self.assertTrue(Path(str(scoped["path"])).is_file())
+
+    def test_look_gives_refs_to_clickable_elements_the_page_leaves_unnamed(
+        self,
+    ) -> None:
+        url = self.fixture_url("builder.html", BUILDER)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+
+            self.session_result(session, "look")
+
+            self.session_result(session, "click", "@e2")
+            self.session_result(session, "wait", "--text", "long")
+            self.session_result(session, "click", "@e4")
+            self.session_result(session, "wait", "--text", "blue")
+            self.session_result(session, "click", "@e5")
+            self.session_result(session, "wait", "--text", "tile")
+            self.assertEqual(
+                "not_found", self.session_error(session, "click", "@e6")["code"]
+            )

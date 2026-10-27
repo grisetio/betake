@@ -27,7 +27,9 @@ from .driver import (
     BrowserMode,
     DiagnosticStage,
     DocumentChangedHandler,
+    DriverBox,
     DriverChildFrame,
+    DriverClickable,
     DriverControlMark,
     DriverDialog,
     DriverElementAttributeInspection,
@@ -41,6 +43,7 @@ from .driver import (
     DriverRenderedText,
     DriverTab,
     DriverTextChunk,
+    DriverView,
     ElementInspectionKind,
     ElementWaitState,
     HistoryDirection,
@@ -93,6 +96,7 @@ from .protocol.errors import (
     STALE_REF,
     WAIT_TIMEOUT,
 )
+from .registry import LOOK_CLICKABLE_LIMIT
 
 PINNED_CAMOUFOX_VERSION = "0.5.8"
 PINNED_PLAYWRIGHT_VERSION = "1.62.0"
@@ -180,6 +184,22 @@ class CamoufoxElement(Protocol):
         self, value: str, *, timeout: float | None = None
     ) -> Sequence[str]: ...
 
+    async def bounding_box(self) -> Mapping[str, float] | None: ...
+
+    async def scroll_into_view_if_needed(
+        self, *, timeout: float | None = None
+    ) -> None: ...
+
+
+class CamoufoxHandle(Protocol):
+    async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
+
+    async def get_properties(self) -> Mapping[str, CamoufoxHandle]: ...
+
+    def as_element(self) -> CamoufoxElement | None: ...
+
+    async def dispose(self) -> None: ...
+
 
 class CamoufoxLocator(Protocol):
     async def all(self) -> Sequence[CamoufoxLocator]: ...
@@ -251,6 +271,20 @@ class CamoufoxPage(Protocol):
     ) -> str: ...
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
+
+    async def evaluate_handle(
+        self, expression: str, arg: object | None = None
+    ) -> CamoufoxHandle: ...
+
+    async def screenshot(
+        self,
+        *,
+        type: str,
+        clip: Mapping[str, float],
+        scale: str,
+        caret: str,
+        timeout: float | None = None,
+    ) -> bytes: ...
 
     def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
 
@@ -704,6 +738,83 @@ _VISIBILITY_SCRIPT = r"""
   if (style.display === 'none' || style.visibility === 'hidden') return false;
   return element.getClientRects().length > 0;
 }
+"""
+
+_VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
+
+_UNCOVERED_SCRIPT = r"""
+(element) => {
+  const rect = element.getBoundingClientRect();
+  const left = Math.max(rect.left, 0);
+  const top = Math.max(rect.top, 0);
+  const right = Math.min(rect.right, window.innerWidth);
+  const bottom = Math.min(rect.bottom, window.innerHeight);
+  if (right <= left || bottom <= top) return false;
+  const root = element.getRootNode();
+  const probe = typeof root.elementFromPoint === 'function' ? root : document;
+  const hit = probe.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+  return hit !== null && (element.contains(hit) || hit.contains(element));
+}
+"""
+
+_CLICKABLE_SCAN_BUDGET: Final = 20000
+_CLICKABLES_SCRIPT = r"""
+({ marks, limit, budget }) => {
+  const pointerCursors = new Set(['pointer', 'grab', 'move']);
+  const native = 'a[href], button, input, select, textarea, summary, '
+    + '[role=button], [role=link], [role=checkbox], [role=radio], [role=tab], '
+    + '[role=menuitem], [role=option], [role=switch]';
+  const pointer = (element) =>
+    element !== null && pointerCursors.has(getComputedStyle(element).cursor);
+  const blocking = marks.filter((mark) => !mark.disabled
+    && mark.getAttribute('aria-disabled') !== 'true');
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  const found = [];
+  const root = document.body || document.documentElement;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  let visited = 0;
+  for (let element = walker.currentNode; element !== null && found.length < limit
+    && visited < budget; element = walker.nextNode()) {
+    visited += 1;
+    if (element === document.body || element === document.documentElement) continue;
+    const style = getComputedStyle(element);
+    const clickable = (pointer(element) && !pointer(element.parentElement))
+      || element.hasAttribute('onclick')
+      || (element.hasAttribute('tabindex') && element.tabIndex >= 0);
+    if (!clickable) continue;
+    if (element.matches(native) && !element.disabled) continue;
+    if (style.visibility === 'hidden' || Number(style.opacity) === 0) continue;
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(rect.left, 0);
+    const top = Math.max(rect.top, 0);
+    const right = Math.min(rect.right, width);
+    const bottom = Math.min(rect.bottom, height);
+    if (right - left < 8 || bottom - top < 8) continue;
+    if (blocking.some((mark) => mark === element || mark.contains(element)
+      || element.contains(mark))) continue;
+    if (found.some((outer) => outer.contains(element))) continue;
+    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    if (hit === null || !(element.contains(hit) || hit.contains(element))) continue;
+    found.push(element);
+  }
+  return found;
+}
+"""
+
+_CLICKABLE_DETAILS_SCRIPT = r"""
+(elements, marks) => ({
+  details: elements.map((element) => {
+    const rect = element.getBoundingClientRect();
+    const image = element.querySelector('img[alt]');
+    const label = element.getAttribute('aria-label') || element.getAttribute('title')
+      || (image && image.getAttribute('alt')) || element.innerText || '';
+    const name = label.replace(/\s+/g, ' ').trim().slice(0, 80);
+    return [rect.left, rect.top, rect.width, rect.height, name];
+  }),
+  absorbed: marks.flatMap((mark, index) =>
+    elements.some((element) => element.contains(mark)) ? [index] : []),
+})
 """
 
 _LABEL_CONTROL_ROLES = frozenset(
@@ -1774,6 +1885,108 @@ def _raise_if_timeout(error: BaseException) -> None:
         raise DeadlineExpired from error
 
 
+def _viewport_box(value: object) -> DriverBox:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(type(item) in (int, float) and item > 0 for item in value)
+    ):
+        raise ProtocolError(
+            OBSERVATION_FAILED, "the browser returned an invalid viewport"
+        )
+    return DriverBox(0.0, 0.0, float(value[0]), float(value[1]))
+
+
+def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
+    if value is None:
+        return None
+    return DriverBox(
+        float(value["x"]),
+        float(value["y"]),
+        float(value["width"]),
+        float(value["height"]),
+    )
+
+
+def _intersect(box: DriverBox | None, area: DriverBox) -> DriverBox | None:
+    if box is None:
+        return None
+    left = max(box.x, area.x)
+    top = max(box.y, area.y)
+    right = min(box.x + box.width, area.x + area.width)
+    bottom = min(box.y + box.height, area.y + area.height)
+    if right - left < 1 or bottom - top < 1:
+        return None
+    return DriverBox(left, top, right - left, bottom - top)
+
+
+async def _unreferenced_clickables(
+    page: CamoufoxPage, area: DriverBox, marks: Sequence[CamoufoxElement]
+) -> tuple[tuple[DriverClickable, ...], frozenset[int]]:
+    found = await page.evaluate_handle(
+        _CLICKABLES_SCRIPT,
+        {
+            "marks": list(marks),
+            "limit": LOOK_CLICKABLE_LIMIT,
+            "budget": _CLICKABLE_SCAN_BUDGET,
+        },
+    )
+    try:
+        described = await found.evaluate(_CLICKABLE_DETAILS_SCRIPT, list(marks))
+        properties = await found.get_properties()
+        elements = [
+            properties[str(index)].as_element()
+            for index in range(len(properties))
+            if str(index) in properties
+        ]
+    finally:
+        await found.dispose()
+    details = described.get("details") if isinstance(described, dict) else None
+    absorbed = described.get("absorbed") if isinstance(described, dict) else None
+    if (
+        not isinstance(details, list)
+        or len(details) != len(elements)
+        or not isinstance(absorbed, list)
+        or not all(type(index) is int for index in absorbed)
+    ):
+        raise ProtocolError(
+            OBSERVATION_FAILED, "the browser returned invalid clickable elements"
+        )
+    clickables: list[DriverClickable] = []
+    for element, detail in zip(elements, details, strict=True):
+        if element is None or not isinstance(detail, list) or len(detail) != 5:
+            continue
+        x, y, width, height, name = detail
+        if not all(type(value) in (int, float) for value in (x, y, width, height)):
+            continue
+        box = _intersect(
+            DriverBox(float(x), float(y), float(width), float(height)), area
+        )
+        if box is None:
+            continue
+        clickables.append(
+            DriverClickable(
+                target=_CamoufoxTarget(element, "", page),
+                box=DriverBox(box.x - area.x, box.y - area.y, box.width, box.height),
+                name=name if isinstance(name, str) and name else None,
+            )
+        )
+    return tuple(clickables), frozenset(absorbed)
+
+
+async def _uncovered_box(element: CamoufoxElement, area: DriverBox) -> DriverBox | None:
+    try:
+        if await element.evaluate(_UNCOVERED_SCRIPT) is not True:
+            return None
+        box = _intersect(_driver_box(await element.bounding_box()), area)
+    except Exception as error:  # noqa: BLE001
+        _raise_if_timeout(error)
+        return None
+    if box is None:
+        return None
+    return DriverBox(box.x - area.x, box.y - area.y, box.width, box.height)
+
+
 async def _resolve_observation_ref(
     scope: _AriaRefScope, ref: str
 ) -> CamoufoxElement | None:
@@ -2441,6 +2654,76 @@ class CamoufoxDriver:
                 page=page,
                 failure_detail="the page script could not run",
             )
+
+    async def capture_view(
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        marks: Sequence[object] = (),
+    ) -> DriverView:
+        page = self._page(tab_id)
+        scoped_target = None if target is None else self._scoped_target(target)
+        mark_targets = tuple(self._scoped_target(mark) for mark in marks)
+        try:
+            viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+            area = viewport
+            if scoped_target is not None:
+                await scoped_target.element.scroll_into_view_if_needed(
+                    timeout=engine_timeout_ms()
+                )
+                area = _intersect(
+                    _driver_box(await scoped_target.element.bounding_box()), viewport
+                )
+                if area is None:
+                    raise ProtocolError(NOT_FOUND, "the ref has no visible area")
+            boxes = await asyncio.gather(
+                *(_uncovered_box(mark.element, area) for mark in mark_targets)
+            )
+            candidates = [
+                index
+                for index, (mark, box) in enumerate(
+                    zip(mark_targets, boxes, strict=True)
+                )
+                if box is not None and mark.scope in (None, page)
+            ]
+            clickables, absorbed = await _unreferenced_clickables(
+                page, area, [mark_targets[index].element for index in candidates]
+            )
+            hidden = {
+                candidates[index] for index in absorbed if index < len(candidates)
+            }
+            boxes = [
+                None if index in hidden else box for index, box in enumerate(boxes)
+            ]
+            png = await page.screenshot(
+                type="png",
+                clip={
+                    "x": area.x,
+                    "y": area.y,
+                    "width": area.width,
+                    "height": area.height,
+                },
+                scale="css",
+                caret="initial",
+                timeout=engine_timeout_ms(),
+            )
+        except ProtocolError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error,
+                page=page,
+                target=scoped_target,
+                failure_detail="the page image could not be captured",
+            )
+        return DriverView(
+            png=png,
+            width=max(1, round(area.width)),
+            height=max(1, round(area.height)),
+            marks=tuple(boxes),
+            clickables=clickables,
+        )
 
     async def inspect_element(
         self,

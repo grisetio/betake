@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+
+from .driver import SemanticDriver
+from .look_image import MarkedImage, mark_view
+from .observation import (
+    DescribedElement,
+    ElementDescriptor,
+    ObservationEngine,
+    ObservationEngineError,
+    is_interactive_role,
+)
+from .registry import LOOK_MAX_EDGE
+
+VISUAL_REF_ROLE = "clickable"
+
+
+async def look_at(
+    driver: SemanticDriver,
+    observations: ObservationEngine,
+    workspace_id: str,
+    tab_id: str,
+    *,
+    target: object | None = None,
+) -> MarkedImage:
+    try:
+        survey = await observations.survey(workspace_id, tab_id, target=target)
+    except ObservationEngineError:
+        survey = None
+    elements = (
+        ()
+        if survey is None
+        else tuple(
+            element
+            for element in survey.elements
+            if element.target is not None
+            and is_interactive_role(element.descriptor.role)
+        )
+    )
+    view = await driver.capture_view(
+        tab_id, target=target, marks=[element.target for element in elements]
+    )
+    visible = [
+        element
+        for element, box in zip(elements, view.marks, strict=True)
+        if box is not None
+    ]
+    clickables = [
+        DescribedElement(
+            ElementDescriptor(VISUAL_REF_ROLE, clickable.name, None, False),
+            clickable.target,
+            reportable=False,
+        )
+        for clickable in view.clickables
+    ]
+    refs: tuple[str | None, ...] = ()
+    if survey is not None and (visible or clickables):
+        refs = observations.attach(
+            workspace_id, tab_id, survey.token, [*visible, *clickables]
+        )
+    by_target = {
+        id(element.target): ref for element, ref in zip(visible, refs, strict=False)
+    }
+    labels = [by_target.get(id(element.target)) for element in elements]
+    clickable_labels = list(refs[len(visible) :]) or [None] * len(clickables)
+    marked = dataclasses.replace(
+        view,
+        marks=(*view.marks, *(clickable.box for clickable in view.clickables)),
+        clickables=(),
+    )
+    return await asyncio.to_thread(
+        mark_view, marked, [*labels, *clickable_labels], max_edge=LOOK_MAX_EDGE
+    )

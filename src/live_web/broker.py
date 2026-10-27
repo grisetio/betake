@@ -27,6 +27,8 @@ from typing import TypedDict, TypeVar, cast
 from .action_changes import ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
+from .look import look_at
+from .look_image import MarkedImage
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
 from .deadlines import (
     Deadline,
@@ -195,6 +197,7 @@ _TAB_LOAD_BY_OPERATION = {
     "tab.select": TabLoad.DEFERRED,
     "tab.close": TabLoad.DEFERRED,
 }
+LOOK_SUFFIX = ".png"
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
@@ -418,6 +421,7 @@ class Broker:
         ) = None,
         journal_factory: Callable[[], OperationalJournal] | None = None,
         capture_dir: Path | None = None,
+        look_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
@@ -453,6 +457,12 @@ class Broker:
             else self.socket_path.parent / "capture"
         )
         self._capture_store: CaptureStore | None = None
+        self._look_dir = (
+            Path(look_dir)
+            if look_dir is not None
+            else self.socket_path.parent / "looks"
+        )
+        self._look_store: CaptureStore | None = None
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -1420,13 +1430,19 @@ class Broker:
                 )
             except CaptureStoreError:
                 self._capture_store = None
+            try:
+                self._look_store = CaptureStore.open(
+                    self._look_dir, self._wall_clock, suffix=LOOK_SUFFIX
+                )
+            except CaptureStoreError:
+                self._look_store = None
             self._server = await asyncio.start_unix_server(
                 self._handle_connection, path=self.socket_path
             )
             self.socket_path.chmod(0o600)
             metadata = self.socket_path.stat()
             self._socket_identity = (metadata.st_dev, metadata.st_ino)
-            if self._capture_store is not None:
+            if self._capture_store is not None or self._look_store is not None:
                 self._capture_retention_task = asyncio.create_task(
                     self._capture_retention_loop(), name="capture-retention"
                 )
@@ -1521,6 +1537,7 @@ class Broker:
                 self.socket_path.unlink()
         self._socket_identity = None
         self._capture_store = None
+        self._look_store = None
         if cancelled:
             raise asyncio.CancelledError
         if stop_error is not None:
@@ -1572,17 +1589,58 @@ class Broker:
                 store.expire()
             except CaptureStoreError:
                 self._capture_storage_failed()
+        look_store = self._look_store
+        if look_store is not None:
+            try:
+                look_store.expire()
+            except CaptureStoreError:
+                self._look_store = None
 
-    async def _capture_retention_loop(self) -> None:
-        while True:
-            self._capture_retention_changed.clear()
-            store = self._capture_store
-            if store is None:
-                return
+    def _next_store_expiry(self) -> float | None:
+        delays: list[float] = []
+        store = self._capture_store
+        if store is not None:
             try:
                 delay = store.seconds_until_next_expiry()
             except CaptureStoreError:
                 self._capture_storage_failed()
+            else:
+                if delay is not None:
+                    delays.append(delay)
+        look_store = self._look_store
+        if look_store is not None:
+            try:
+                delay = look_store.seconds_until_next_expiry()
+            except CaptureStoreError:
+                self._look_store = None
+            else:
+                if delay is not None:
+                    delays.append(delay)
+        return min(delays) if delays else None
+
+    def _store_look(self, image: MarkedImage) -> dict[str, object]:
+        store = self._look_store
+        if store is None:
+            raise ProtocolError(UNSUPPORTED_OPERATION, "image storage is unavailable")
+        try:
+            artifact_id = store.write(image.png)
+        except CaptureStoreError:
+            self._look_store = None
+            raise ProtocolError(
+                UNSUPPORTED_OPERATION, "image storage is unavailable"
+            ) from None
+        self._capture_retention_changed.set()
+        return {
+            "path": str(store.path_of(artifact_id)),
+            "width": image.width,
+            "height": image.height,
+        }
+
+    async def _capture_retention_loop(self) -> None:
+        while True:
+            self._capture_retention_changed.clear()
+            delay = self._next_store_expiry()
+            if self._capture_store is None and self._look_store is None:
                 return
             if delay is None:
                 await self._capture_retention_changed.wait()
@@ -3984,6 +4042,29 @@ class Broker:
                     ),
                 )
             return {"content": content}
+        if operation == "page.look":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            public_ref = arguments.get("ref")
+            if public_ref is None:
+                image = await look_at(
+                    self._driver, self._observations, workspace_id, tab.tab_id
+                )
+            else:
+                image = await self._run_scoped_ref(
+                    workspace_id,
+                    tab.tab_id,
+                    cast("str", public_ref),
+                    lambda target: look_at(
+                        self._driver,
+                        self._observations,
+                        workspace_id,
+                        tab.tab_id,
+                        target=target,
+                    ),
+                )
+            return self._store_look(image)
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

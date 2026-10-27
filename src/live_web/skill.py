@@ -17,6 +17,8 @@ GUIDANCE: Final[str] = (
     "and form controls; pass a ref to any element command. Element actions report "
     "what they changed, so read again only for content you have not seen.\n\n"
     "live-web dismisses cookie banners and clears routine bot checks itself. "
+    "Each page load can still trip them, so get what you need from a page you "
+    "already fetched, with another --find, before loading more from that site. "
     "When a command fails or warns, it says why and what to run next. Never "
     "retry a site that blocked or challenged you before it reopens, and tell "
     "the user when a check needs a human."

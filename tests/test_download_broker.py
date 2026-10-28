@@ -10,11 +10,15 @@ from pathlib import Path
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
-from live_web.downloads import DownloadedFile, DownloadFailure
+from live_web.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverRenderedText,
     DriverSnapshotDocument,
+    DriverTab,
+    DriverTextChunk,
+    LoadState,
 )
 from live_web.journal import SQLiteJournal
 from tests.broker_test_support import (
@@ -26,6 +30,37 @@ from tests.broker_test_support import (
 
 SENTINEL = b"download-sentinel-4b9e21"
 NAME = "statement-sentinel.csv"
+FILE_URL = "https://example.test/statement.csv"
+PAGE_URL = "https://example.test/statements"
+
+
+class FetchDownloadDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.downloads_on_load: dict[str, list[DownloadedFile]] = {}
+        self.downloads_on_read: dict[str, list[DownloadedFile]] = {}
+        self.script_results = self.no_article
+        self.rendered_text = DriverRenderedText((DriverTextChunk("Statements\n"),))
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: LoadState
+    ) -> DriverTab:
+        self.navigation_calls.append((tab_id, url, wait_until))
+        if url in self.downloads_on_load:
+            self.pending_downloads[tab_id] = list(self.downloads_on_load[url])
+            tab = DriverTab(tab_id, "about:blank", "")
+        else:
+            tab = DriverTab(tab_id, url, "Statements")
+        self.tabs[tab_id] = tab
+        return tab
+
+    async def no_article(
+        self, tab_id: str, script: str, argument: object | None
+    ) -> object:
+        url = self.tabs[tab_id].url
+        if url in self.downloads_on_read:
+            self.pending_downloads[tab_id] = list(self.downloads_on_read[url])
+        return None
 
 
 class BrokerDownloadTests(unittest.TestCase):
@@ -33,7 +68,7 @@ class BrokerDownloadTests(unittest.TestCase):
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.target = object()
-        self.driver = FakeDriver()
+        self.driver = FetchDownloadDriver()
         self.driver.page_snapshot = DriverPageSnapshot(
             url="https://example.test/statements",
             document=DriverSnapshotDocument(
@@ -93,7 +128,11 @@ class BrokerDownloadTests(unittest.TestCase):
             self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
             self.result("click", "@e1")
             self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
-            self.result("open", "https://example.test/statement.csv")
+            self.result("open", FILE_URL)
+            self.driver.downloads_on_load[FILE_URL] = [
+                DownloadedFile(NAME, "text/csv", SENTINEL)
+            ]
+            self.result("fetch", FILE_URL)
 
         journal = b"".join(
             path.read_bytes()
@@ -116,6 +155,68 @@ class BrokerDownloadTests(unittest.TestCase):
             rf'\Adownloaded: {self.root}/downloads/[0-9a-f]{{32}}-{NAME} "{NAME}" '
             r"text/csv 24 bytes\Z",
         )
+
+    def test_fetch_reports_a_download_in_place_of_the_page_and_keeps_it(
+        self,
+    ) -> None:
+        self.driver.downloads_on_load[FILE_URL] = [
+            DownloadedFile(NAME, "text/csv", SENTINEL)
+        ]
+        with self.running():
+            reads_before = len(self.driver.read_text_calls)
+            (page,) = self.result("fetch", FILE_URL)["pages"]
+            shown = run_cli(self.root, ("fetch", FILE_URL))
+
+        (download,) = page.pop("downloads")
+        path = Path(download.pop("path"))
+        self.assertEqual({"url": FILE_URL}, page)
+        self.assertEqual({"name": NAME, "type": "text/csv", "size": 24}, download)
+        self.assertEqual(self.root / "downloads", path.parent)
+        self.assertEqual(SENTINEL, path.read_bytes())
+        self.assertEqual(0o600, stat.S_IMODE(path.lstat().st_mode))
+        self.assertEqual(reads_before, len(self.driver.read_text_calls))
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        self.assertRegex(
+            shown.stdout,
+            rf"\A== {FILE_URL}\n"
+            rf'downloaded: {self.root}/downloads/[0-9a-f]{{32}}-{NAME} "{NAME}" '
+            r"text/csv 24 bytes\n\Z",
+        )
+        self.assertEqual(2, len(list((self.root / "downloads").iterdir())))
+
+    def test_fetch_reports_a_failed_download_without_a_file(self) -> None:
+        self.driver.downloads_on_load[FILE_URL] = [
+            DownloadedFile(
+                "big.bin", "application/octet-stream", failure=DownloadFailure.TOO_LARGE
+            )
+        ]
+        with self.running():
+            shown = run_cli(self.root, ("fetch", FILE_URL))
+
+        self.assertEqual(0, shown.returncode, shown.stderr)
+        self.assertEqual(
+            f"== {FILE_URL}\n"
+            'download failed: "big.bin" application/octet-stream: '
+            f"larger than {DOWNLOAD_MAX_BYTES // (1024 * 1024)} MiB; cancelled\n",
+            shown.stdout,
+        )
+        self.assertEqual([], list((self.root / "downloads").iterdir()))
+
+    def test_fetch_reports_a_download_the_page_starts_after_its_content(
+        self,
+    ) -> None:
+        self.driver.downloads_on_read[PAGE_URL] = [
+            DownloadedFile(NAME, "text/csv", SENTINEL)
+        ]
+        with self.running():
+            (page,) = self.result("fetch", PAGE_URL)["pages"]
+            (reused,) = self.result("fetch", PAGE_URL)["pages"]
+
+        self.assertEqual("Statements", page["content"])
+        (download,) = page["downloads"]
+        self.assertEqual(SENTINEL, Path(download["path"]).read_bytes())
+        self.assertNotIn("downloads", reused)
+        self.assertIn("loaded_seconds_ago", reused)
 
     def test_a_failed_download_is_reported_without_a_file(self) -> None:
         with self.running():

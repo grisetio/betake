@@ -618,6 +618,7 @@ class Broker:
             search_engines,
             self._paced_navigation,
             self._clear_challenge,
+            self._store_download,
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)

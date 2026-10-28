@@ -11,6 +11,7 @@ from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
+    DriverElementMatch,
     DriverPageSnapshot,
     DriverRenderedText,
     DriverSnapshotDocument,
@@ -198,6 +199,50 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual(1, completed.returncode)
         self.assertEqual("stale_ref", json.loads(completed.stdout)["error"]["code"])
+
+    def test_a_superseded_ref_names_its_observation_and_the_new_ref(self) -> None:
+        driver = FakeDriver()
+        heading = object()
+        driver.role_matches = (DriverElementMatch("heading", "Profile", heading),)
+        driver.page_snapshot = DriverPageSnapshot(
+            "https://example.test/",
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode("heading", "Profile", target=heading),
+                    DriverAccessibilityNode(
+                        "button", "Save", target=object(), interactive=True
+                    ),
+                )
+            ),
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                run_cli(root, ("snapshot",))
+                run_cli(root, ("snapshot",))
+                after_snapshot = run_cli(root, ("hover", "@e2", "--json"))
+                run_cli(root, ("find", "role", "heading"))
+                after_find = run_cli(root, ("click", "@e4", "--json"))
+                followed = run_cli(root, ("click", "@e6", "--json"))
+
+        self.assertEqual(
+            {
+                "code": "stale_ref",
+                "detail": "ref is stale: a later snapshot replaced it; "
+                "the same element is now @e4",
+            },
+            json.loads(after_snapshot.stdout)["error"],
+        )
+        self.assertEqual(
+            {
+                "code": "stale_ref",
+                "detail": "ref is stale: a later find replaced it; "
+                "the same element is now @e6",
+            },
+            json.loads(after_find.stdout)["error"],
+        )
+        self.assertEqual(0, followed.returncode, followed.stdout)
 
     def test_navigation_history_and_reload_invalidate_tab_refs(self) -> None:
         driver = FakeDriver()

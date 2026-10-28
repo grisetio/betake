@@ -36,6 +36,8 @@ The agent's own CLI reads any file it gives to a page, with the agent's permissi
 
 A file a page downloads is kept, as it would be for a person, and the report says where. live-web stores it owner-only with its other captures, under the same size limit and expiry, and cancels a download that outgrows the limit while it runs. A download is page data: its contents and name stay out of the journal and every other record, and as part of live-web's state it cannot be uploaded back out until the agent copies it somewhere of its own.
 
+The data behind a page is read from what its tab already holds: the JSON responses it received and the data its markup embeds. live-web sends no request and runs no code in the page to get it, so reading data adds no load and nothing the page can observe. Received bodies stay in broker memory, bounded per tab, and leave with the document that received them. Tokens, cookies, passwords, and similar secrets are blanked before anything is kept, and page data stays out of the journal and every other record.
+
 ## Sessions
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.

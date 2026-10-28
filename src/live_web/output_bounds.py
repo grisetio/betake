@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
@@ -15,6 +16,8 @@ from .frames import FrameMarkers
 
 DEFAULT_CONTENT_BYTES: Final[int] = 16_384
 DEFAULT_LIST_ITEMS: Final[int] = 100
+FIND_TEXT_CONTEXT_CHARS: Final[int] = 40
+TEXT_CUT: Final[str] = "…"
 HARD_OUTPUT_BYTES: Final[int] = 16 * 1024 * 1024
 
 
@@ -109,6 +112,24 @@ def render_page_text(
 def normalize_rendered_text(text: str) -> str:
 
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "")
+
+
+def text_excerpt(text: str, query: str, context: int = FIND_TEXT_CONTEXT_CHARS) -> str:
+    flat = " ".join(text.split())
+    needle = re.escape(" ".join(query.split()))
+    found = re.search(needle, flat) or re.search(needle, flat, re.IGNORECASE)
+    at, end = (0, 0) if found is None else found.span()
+    start = max(0, at - context)
+    stop = min(len(flat), end + context)
+    if start > 0:
+        space = flat.find(" ", start, at)
+        start = start if space < 0 else space + 1
+    if stop < len(flat):
+        space = flat.rfind(" ", end, stop)
+        stop = stop if space < 0 else space
+    prefix = TEXT_CUT if start > 0 else ""
+    suffix = TEXT_CUT if stop < len(flat) else ""
+    return f"{prefix}{flat[start:stop]}{suffix}"
 
 
 def _items_bytes(items: tuple[object, ...]) -> int:

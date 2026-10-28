@@ -17,6 +17,7 @@ from .output_bounds import (
     HARD_OUTPUT_BYTES,
     bound_items,
     bound_text,
+    text_excerpt,
 )
 from .protocol.errors import (
     BROWSER_CRASHED,
@@ -123,6 +124,7 @@ class ObservationMatch:
     role: str
     name: str | None
     target: object | None = None
+    text: str | None = None
 
     @property
     def addressable(self) -> bool:
@@ -417,7 +419,9 @@ class InMemoryObservationAdapter:
                     matched = node.name is not None and query in node.name
                 if not matched or (name is not None and node.name != name):
                     continue
-                results.append(ObservationMatch(node.role, node.name, node.target))
+                results.append(
+                    ObservationMatch(node.role, node.name, node.target, node.name)
+                )
             return collect_find_matches(results, limit)
         except ObservationAdapterError:
             raise
@@ -582,20 +586,20 @@ class ObservationEngine:
                 public_ref = self._reserve_ref(
                     workspace_id, match.target, candidate_refs
                 )
-                candidates.append(
-                    (
-                        {
-                            "ref": public_ref,
-                            "role": _replace_surrogates(match.role),
-                            "name": (
-                                None
-                                if match.name is None
-                                else _replace_surrogates(match.name)
-                            ),
-                        },
-                        match.target,
+                row: dict[str, object] = {
+                    "ref": public_ref,
+                    "role": _replace_surrogates(match.role),
+                    "name": (
+                        None if match.name is None else _replace_surrogates(match.name)
+                    ),
+                }
+                if kind is ObservationLookupKind.TEXT:
+                    row["text"] = (
+                        None
+                        if match.text is None
+                        else _replace_surrogates(text_excerpt(match.text, query))
                     )
-                )
+                candidates.append((row, match.target))
 
             returned_candidates = candidates if full else candidates[:selected_limit]
             if with_url:
@@ -1042,6 +1046,8 @@ class ObservationEngine:
             if any(character in match.role for character in "\r\n\0"):
                 self._malformed_matches()
             if match.name is not None and not isinstance(match.name, str):
+                self._malformed_matches()
+            if match.text is not None and not isinstance(match.text, str):
                 self._malformed_matches()
 
     def _mark_seen(self, value: object, seen: set[int]) -> None:

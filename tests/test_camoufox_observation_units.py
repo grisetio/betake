@@ -839,6 +839,34 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(matches))
         self.assertEqual("generic", matches[0].role)
         self.assertIs(carrier, matches[0].target.element)
+        self.assertEqual("frames ready", matches[0].text)
+
+    async def test_find_text_reads_text_from_children_in_order(self) -> None:
+        page = FakePage(
+            "- document:\n"
+            "  - paragraph [ref=para]:\n"
+            '    - text: "Ships in"\n'
+            '    - link "two days" [ref=link]:\n'
+            "      - /url: /shipping\n"
+            "    - generic:\n"
+            '      - text: "from Lyon"\n'
+            '    - textbox "Note" [ref=note]: typed secret\n'
+            '  - button "Save" [ref=save]'
+        )
+        paragraph = FakeElement()
+        save = FakeElement()
+        page.refs.update({"para": paragraph, "save": save})
+        page.text_candidates = [paragraph, save]
+        driver, tab_id = self.driver_with_page(page)
+
+        matches = await driver.find(tab_id, "text", "in")
+        roles = await driver.find(tab_id, "role", "button")
+
+        self.assertEqual(
+            [("paragraph", "Ships in two days from Lyon Note"), ("button", "Save")],
+            [(match.role, match.text) for match in matches],
+        )
+        self.assertIsNone(roles[0].text)
 
     async def test_scoped_read_distinguishes_detachment_from_driver_failure(
         self,

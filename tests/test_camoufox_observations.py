@@ -74,6 +74,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(1, len(text_matches))
             self.assertEqual("generic", text_matches[0]["role"])
             self.assertIsNone(text_matches[0]["name"])
+            self.assertEqual("frames ready", text_matches[0]["text"])
             self.assertEqual(
                 {"content": "frames ready"},
                 self.session_result(

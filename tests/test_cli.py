@@ -706,6 +706,55 @@ class CliContractTests(unittest.TestCase):
             stdout.getvalue(),
         )
 
+    def test_find_text_rows_render_name_and_text_columns(self) -> None:
+        result = ClientResult(
+            "request-1",
+            {
+                "matches": [
+                    {
+                        "ref": "@e1",
+                        "role": "listitem",
+                        "name": None,
+                        "text": "first\titem",
+                    },
+                    {"ref": "@e2", "role": "button", "name": "Save", "text": "Save"},
+                    {"ref": "@e3", "role": "generic", "name": None, "text": None},
+                ],
+            },
+        )
+        stdout = io.StringIO()
+
+        status = main(
+            ["find", "text", "item"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            '@e1\tlistitem\tnull\t"first\\titem"\n'
+            '@e2\tbutton\t"Save"\t"Save"\n'
+            "@e3\tgeneric\tnull\tnull\n",
+            stdout.getvalue(),
+        )
+
+    def test_find_text_rows_without_text_are_invalid(self) -> None:
+        result = ClientResult(
+            "request-1", {"matches": [{"ref": "@e1", "role": "listitem", "name": None}]}
+        )
+        stderr = io.StringIO()
+
+        status = main(
+            ["find", "text", "item"],
+            dispatch=lambda _command: result,
+            stdout=io.StringIO(),
+            stderr=stderr,
+        )
+
+        self.assertEqual(1, status)
+        self.assertIn("invalid match list result", stderr.getvalue())
+
     def test_find_plain_rows_keep_compact_shape_without_url_projection(self) -> None:
         result = ClientResult(
             "request-1",

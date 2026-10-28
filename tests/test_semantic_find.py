@@ -115,7 +115,7 @@ class SemanticFindContractTests(unittest.TestCase):
     def test_plain_lookup_renders_copyable_refs_in_document_order(self) -> None:
         driver = FakeDriver()
         driver.text_matches = (
-            DriverElementMatch("button", "Save\tchanges", object()),
+            DriverElementMatch("button", "Save\tchanges", object(), "Save\tchanges"),
             DriverElementMatch("separator", None, object()),
         )
 
@@ -129,7 +129,8 @@ class SemanticFindContractTests(unittest.TestCase):
 
         self.assertEqual(0, completed.returncode)
         self.assertEqual(
-            '@e1\tbutton\t"Save\\tchanges"\n@e2\tseparator\n',
+            '@e1\tbutton\t"Save\\tchanges"\t"Save changes"\n'
+            "@e2\tseparator\tnull\tnull\n",
             completed.stdout,
         )
 
@@ -342,7 +343,7 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertEqual(0, failed.returncode)
         failed_result = json.loads(failed.stdout)["result"]
         self.assertEqual(
-            [{"ref": "@e2", "role": "button", "name": "Minted"}],
+            [{"ref": "@e2", "role": "button", "name": "Minted", "text": None}],
             failed_result["matches"],
         )
         self.assertEqual("stale_ref", json.loads(invalidated.stdout)["error"]["code"])
@@ -458,7 +459,9 @@ class SemanticFindContractTests(unittest.TestCase):
             DriverElementMatch("textbox", "Primary email", targets[1]),
             DriverElementMatch("textbox", "Backup email", targets[2]),
         )
-        driver.text_matches = (DriverElementMatch("link", "Sign in", targets[3]),)
+        driver.text_matches = (
+            DriverElementMatch("link", "Sign in", targets[3], "Sign in"),
+        )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
@@ -487,7 +490,7 @@ class SemanticFindContractTests(unittest.TestCase):
             json.loads(label.stdout)["result"]["matches"],
         )
         self.assertEqual(
-            [{"ref": "@e4", "role": "link", "name": "Sign in"}],
+            [{"ref": "@e4", "role": "link", "name": "Sign in", "text": "Sign in"}],
             json.loads(text.stdout)["result"]["matches"],
         )
         self.assertEqual(

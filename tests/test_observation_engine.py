@@ -27,7 +27,7 @@ from live_web.observation import (
     ObservationNode,
     ObservationPage,
 )
-from live_web.output_bounds import HARD_OUTPUT_BYTES
+from live_web.output_bounds import FIND_TEXT_CONTEXT_CHARS, HARD_OUTPUT_BYTES
 from live_web.protocol import ProtocolError
 
 
@@ -279,8 +279,8 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             (
-                {"ref": "@e1", "role": "link", "name": "first"},
-                {"ref": "@e2", "role": "link", "name": "second"},
+                {"ref": "@e1", "role": "link", "name": "first", "text": None},
+                {"ref": "@e2", "role": "link", "name": "second", "text": None},
             ),
             result.matches,
         )
@@ -290,6 +290,65 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             adapter.find_calls,
         )
         self.assertEqual({"@e1": first, "@e2": second}, result.refs)
+
+    async def test_text_find_rows_carry_an_excerpt_around_the_first_match(
+        self,
+    ) -> None:
+        before = " ".join(f"lead{index}" for index in range(30))
+        after = " ".join(f"tail{index}" for index in range(30))
+        adapter = InMemoryObservationAdapter()
+        adapter.set_matches(
+            ObservationLookupKind.TEXT,
+            "Price",
+            (
+                ObservationMatch("listitem", None, object(), "Price 9"),
+                ObservationMatch(
+                    "paragraph", None, object(), f"{before}\n  Price: 12 EUR  {after}"
+                ),
+                ObservationMatch("button", "Buy", object(), "Buy at this price"),
+                ObservationMatch("generic", None, object()),
+            ),
+        )
+        engine = ObservationEngine(adapter)
+
+        result = await engine.find("workspace-1", "tab-1", "text", "Price")
+
+        texts = [row["text"] for row in result.matches]
+        self.assertEqual("Price 9", texts[0])
+        excerpt = cast("str", texts[1])
+        self.assertTrue(excerpt.startswith("…lead"))
+        self.assertTrue(excerpt.endswith("…"))
+        self.assertIn(" Price: 12 EUR tail0 ", excerpt)
+        self.assertNotIn("lead0 ", excerpt)
+        self.assertLessEqual(
+            len(excerpt), len("Price") + 2 * FIND_TEXT_CONTEXT_CHARS + 2
+        )
+        for word in excerpt.strip("…").split(" "):
+            self.assertIn(word, f"{before} Price: 12 EUR {after}".split(" "))
+        self.assertEqual("Buy at this price", texts[2])
+        self.assertIsNone(texts[3])
+
+    async def test_role_and_label_rows_have_no_text_column(self) -> None:
+        adapter = InMemoryObservationAdapter()
+        for kind in (ObservationLookupKind.ROLE, ObservationLookupKind.LABEL):
+            adapter.set_matches(
+                kind, "query", (ObservationMatch("button", "Save", object(), "Save"),)
+            )
+        engine = ObservationEngine(adapter)
+
+        for kind in ("role", "label"):
+            with self.subTest(kind=kind):
+                result = await engine.find("workspace-1", "tab-1", kind, "query")
+                self.assertEqual(
+                    (
+                        {
+                            "ref": result.matches[0]["ref"],
+                            "role": "button",
+                            "name": "Save",
+                        },
+                    ),
+                    result.matches,
+                )
 
     async def test_find_projects_urls_from_exact_targets_and_keeps_nulls(self) -> None:
         first = object()
@@ -399,8 +458,8 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             (
-                {"ref": "@e1", "role": "link", "name": "third"},
-                {"ref": "@e2", "role": "link", "name": "first"},
+                {"ref": "@e1", "role": "link", "name": "third", "text": None},
+                {"ref": "@e2", "role": "link", "name": "first", "text": None},
             ),
             result.matches,
         )

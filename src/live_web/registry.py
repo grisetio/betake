@@ -915,7 +915,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("find", "text"),
         "page.find_text",
-        "Find elements by literal text.",
+        "Find elements by literal text; lists the text around each match.",
         OBS,
         arguments=_semantic_find_arguments(TEXT("text", "TEXT")),
         output_bound=OutputBound.LIST,

@@ -722,6 +722,10 @@ def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
             out.write(f"   {snippet}\n")
 
 
+def _json_or_null(value: str | None) -> str:
+    return "null" if value is None else json.dumps(value, ensure_ascii=False)
+
+
 def _line_terminated(content: str) -> str:
     return content if content.endswith("\n") or not content else content + "\n"
 
@@ -844,6 +848,7 @@ def _render_success(
             raise RuntimeError("broker returned an invalid match list result")
         _render_modals(response.result, err, empty=not matches)
         with_url = parsed.arguments.get("with_url") is True
+        with_text = parsed.operation == "page.find_text"
         for match in matches:
             if not isinstance(match, Mapping):
                 raise RuntimeError(  # noqa: TRY004
@@ -858,19 +863,17 @@ def _render_success(
                 or (name is not None and not isinstance(name, str))
             ):
                 raise RuntimeError("broker returned an invalid match list result")
-            if with_url:
-                if "url" not in match:
+            projected = "url" if with_url else "text" if with_text else None
+            if projected is not None:
+                if projected not in match:
                     raise RuntimeError("broker returned an invalid match list result")
-                url = match.get("url")
-                if url is not None and not isinstance(url, str):
+                value = match.get(projected)
+                if value is not None and not isinstance(value, str):
                     raise RuntimeError("broker returned an invalid match list result")
-                name_value = (
-                    "null" if name is None else json.dumps(name, ensure_ascii=False)
+                out.write(
+                    f"{public_ref}\t{role}\t{_json_or_null(name)}"
+                    f"\t{_json_or_null(value)}\n"
                 )
-                url_value = (
-                    "null" if url is None else json.dumps(url, ensure_ascii=False)
-                )
-                out.write(f"{public_ref}\t{role}\t{name_value}\t{url_value}\n")
             else:
                 suffix = (
                     "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"

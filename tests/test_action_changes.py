@@ -4,7 +4,7 @@ import unittest
 from collections.abc import Sequence
 from dataclasses import replace
 
-from live_web.action_changes import ActionChangeReporter, diff_elements
+from live_web.action_changes import ActionChangeReporter, Change, diff_elements
 from live_web.driver import (
     DriverBox,
     DriverDialog,
@@ -196,30 +196,53 @@ class Fixture:
 
 
 class DiffTests(unittest.TestCase):
+    def shown(self, changes: Sequence[Change]) -> list[tuple[str, str | None, int]]:
+        return [
+            (c.element.descriptor.role, c.element.descriptor.name, c.among)
+            for c in changes
+        ]
+
     def test_appeared_and_disappeared_are_matched_by_role_and_name(self) -> None:
         before = [described("button", "Save"), described("link", "Next")]
         after = [described("button", "Save"), described("button", "Undo")]
 
         diff = diff_elements(before, after)
 
-        self.assertEqual(
-            [("button", "Undo")],
-            [(e.descriptor.role, e.descriptor.name) for e in diff.appeared],
-        )
-        self.assertEqual(
-            [("link", "Next")],
-            [(e.descriptor.role, e.descriptor.name) for e in diff.disappeared],
-        )
+        self.assertEqual([("button", "Undo", 1)], self.shown(diff.appeared))
+        self.assertEqual([("link", "Next", 1)], self.shown(diff.disappeared))
 
-    def test_repeated_elements_report_only_the_extra_occurrences(self) -> None:
+    def test_an_inserted_same_named_element_is_told_apart_by_identity(self) -> None:
+        before = [described("button", "Edit"), described("button", "Edit")]
+        inserted = described("button", "Edit")
+        after = [inserted, *before]
+
+        diff = diff_elements(before, after, {1: 0, 2: 1})
+
+        self.assertEqual([inserted], [change.element for change in diff.appeared])
+        self.assertEqual((), diff.disappeared)
+
+    def test_a_removed_same_named_element_is_told_apart_by_identity(self) -> None:
+        before = [described("button", "Add"), described("button", "Add")]
+
+        diff = diff_elements(before, [before[1]], {0: 1})
+
+        self.assertEqual([before[0]], [change.element for change in diff.disappeared])
+        self.assertEqual(1, diff.disappeared[0].among)
+
+    def test_same_named_elements_without_identity_say_how_many_it_could_be(
+        self,
+    ) -> None:
         before = [described("button", "Add")]
         after = [described("button", "Add"), described("button", "Add")]
 
         diff = diff_elements(before, after)
 
-        self.assertEqual(1, len(diff.appeared))
-        self.assertIs(after[1], diff.appeared[0])
+        self.assertEqual([("button", "Add", 2)], self.shown(diff.appeared))
         self.assertEqual((), diff.disappeared)
+        self.assertEqual(
+            [("button", "Add", 2)],
+            self.shown(diff_elements(after, before).disappeared),
+        )
 
     def test_unreportable_elements_never_appear_in_a_diff(self) -> None:
         quiet = replace(described("heading", "Title"), reportable=False)
@@ -543,20 +566,58 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("stale_ref", caught.exception.code.value)
         self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e2"))
 
-    async def test_a_duplicate_name_that_remains_does_not_claim_a_removed_ref(
-        self,
-    ) -> None:
+    async def test_a_removed_duplicate_claims_only_its_own_ref(self) -> None:
         fixture = Fixture(page(button("Add"), button("Add")))
         await fixture.engine.snapshot(WORKSPACE, TAB)
-        first = fixture.adapter.page.document.parts[0].children[0]
+        second = fixture.adapter.page.document.parts[0].children[1]
 
-        report = await fixture.act(page(first))
+        report = await fixture.act(page(second))
 
         self.assertEqual(
-            {"changed": True, "disappeared": [{"role": "button", "name": "Add"}]},
+            {
+                "changed": True,
+                "disappeared": [{"ref": "@e1", "role": "button", "name": "Add"}],
+            },
             report,
         )
-        self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+        self.assertIsNotNone(fixture.engine.resolve(WORKSPACE, TAB, "@e2"))
+        with self.assertRaises(ObservationEngineError):
+            fixture.engine.resolve(WORKSPACE, TAB, "@e1")
+
+    async def test_a_control_inserted_before_same_named_ones_gets_the_ref(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Edit"), button("Edit")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        existing = fixture.adapter.page.document.parts[0].children
+        inserted = object()
+
+        report = await fixture.act(page(button("Edit", inserted), *existing))
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e3", "role": "button", "name": "Edit"}],
+            },
+            report,
+        )
+        self.assertIs(inserted, fixture.engine.resolve(WORKSPACE, TAB, "@e3"))
+
+    async def test_an_unidentified_same_named_control_is_listed_without_a_ref(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Edit"), button("Edit")))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+
+        report = await fixture.act(page(*(button("Edit") for _ in range(3))))
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"role": "button", "name": "Edit", "among": 3}],
+            },
+            report,
+        )
 
     async def test_listings_are_bounded_and_say_how_many_more(self) -> None:
         limit = CHANGE_REPORT_LIMITS.max_elements

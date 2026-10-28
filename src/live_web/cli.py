@@ -478,6 +478,9 @@ def _mappings(result: Mapping[str, object], key: str) -> list[Mapping[str, objec
     return rows
 
 
+_UNTOLD_CHANGES: Final = MappingProxyType({"appeared": "new", "disappeared": "gone"})
+
+
 def _render_element_changes(
     result: Mapping[str, object], key: str, marker: str, out: TextIO
 ) -> None:
@@ -485,14 +488,21 @@ def _render_element_changes(
         public_ref = row.get("ref")
         role = row.get("role")
         name = row.get("name")
+        among = row.get("among", 1)
         if (
             not isinstance(role, str)
             or (public_ref is not None and not isinstance(public_ref, str))
             or (name is not None and not isinstance(name, str))
+            or type(among) is not int
         ):
             raise RuntimeError("broker returned an invalid action result")
         prefix = f"{public_ref} " if public_ref else ""
-        out.write(f"{marker} {prefix}{role}{_quoted(name)}\n")
+        untold = (
+            f" (cannot tell which of {among} is {_UNTOLD_CHANGES[key]})"
+            if among > 1
+            else ""
+        )
+        out.write(f"{marker} {prefix}{role}{_quoted(name)}{untold}\n")
     more = result.get(f"more_{key}")
     if more is not None:
         if not isinstance(more, int) or isinstance(more, bool):

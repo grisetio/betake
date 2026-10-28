@@ -219,6 +219,7 @@ from .session_activity import SessionActivity
 from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
+from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
 from .web_reader import WebReader
 
@@ -5021,6 +5022,19 @@ class Broker:
                 limit=None if full else cast("int", arguments["limit"]),
                 full=full,
                 with_url=arguments.get("with_url") is True,
+            )
+            page_look = self._look_frames.get((workspace_id, tab.tab_id), {}).get(
+                _PAGE_LOOK
+            )
+            found = dataclasses.replace(
+                found,
+                matches=await tell_apart(
+                    self._driver,
+                    tab.tab_id,
+                    found.matches,
+                    found.refs,
+                    None if page_look is None else page_look.scale,
+                ),
             )
             if not found.matches:
                 modal = (

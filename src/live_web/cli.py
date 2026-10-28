@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TextIO
+from typing import Final, TextIO
 
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
@@ -30,6 +30,11 @@ from .registry import (
     command_for_operation,
 )
 from .uploads import read_upload
+
+
+HELP_COMMAND: Final = "help"
+HELP_FLAGS: Final = frozenset({"-h", "--help"})
+HELP_SYNTAX: Final = f"live-web {HELP_COMMAND} [COMMAND...]"
 
 
 class OperationError(Exception):
@@ -241,6 +246,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
         f"  live-web {' '.join(path)} COMMAND [ARGS] [OPTIONS]"
         if path
         else "  live-web COMMAND [ARGS] [OPTIONS]",
+        f"  {HELP_SYNTAX}",
         "",
         f"{heading}:",
     ]
@@ -279,21 +285,22 @@ def _shared_option_lines(commands: Sequence[Command]) -> list[str]:
     return lines
 
 
-def _help_index(argv: Sequence[str]) -> int | None:
+def _help_topic(argv: Sequence[str]) -> tuple[str, ...] | None:
+    if argv[:1] == [HELP_COMMAND]:
+        return _help_prefix([token for token in argv[1:] if token not in HELP_FLAGS])
     for index, token in enumerate(argv):
         if token == "--":
             return None
-        if token in {"-h", "--help"}:
-            return index
+        if token in HELP_FLAGS:
+            return _help_prefix(argv[:index])
     return None
 
 
-def _help_prefix(argv: Sequence[str], help_index: int) -> tuple[str, ...]:
-    before_help = list(argv[:help_index])
+def _help_prefix(tokens: Sequence[str]) -> tuple[str, ...]:
     for command in sorted(REGISTRY, key=lambda item: len(item.path), reverse=True):
-        if tuple(before_help[: len(command.path)]) == command.path:
+        if tuple(tokens[: len(command.path)]) == command.path:
             return command.path
-    return tuple(before_help)
+    return tuple(tokens)
 
 
 def _default_dispatch(command: ParsedCommand) -> ClientResult:
@@ -1000,10 +1007,10 @@ def main(
     err = sys.stderr if stderr is None else stderr
     send = _default_dispatch if dispatch is None else dispatch
 
-    help_index = _help_index(args)
-    if help_index is not None:
+    help_topic = _help_topic(args)
+    if help_topic is not None:
         try:
-            out.write(render_help(_help_prefix(args, help_index)))
+            out.write(render_help(help_topic))
         except ValueError as error:
             err.write(f"live-web: error: {error}\n")
             return 2

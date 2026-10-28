@@ -202,6 +202,24 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
                 clicked.stdout,
             )
 
+    def test_read_says_it_dismissed_the_prompt_a_click_left_open(self) -> None:
+        with self.studio() as (server, session):
+            content = self.open_studio(server, session, RENAME_PATH)
+            self.session_result(session, "click", self.ref(content, "Rename project"))
+
+            read = self.cli(session, "read")
+
+            self.assertEqual(0, read.returncode, read.stdout + read.stderr)
+            self.assertEqual(
+                'dismissed prompt "New project name", which was left unanswered, '
+                "before running the command\n",
+                read.stderr,
+            )
+            self.assertIn(PROJECT_TITLE, read.stdout)
+            self.assertIn("Rename project", read.stdout)
+            error = self.session_error(session, "dialog", "accept")
+            self.assertEqual("not_found", error["code"])
+
     def test_a_file_input_takes_a_file(self) -> None:
         with self.studio() as (server, session):
             content = self.open_studio(server, session, PHOTO_PATH)

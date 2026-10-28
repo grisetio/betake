@@ -48,6 +48,8 @@ def tool_result(call_id: str, content: object, *, error: bool = False) -> str:
 TRANSCRIPT = [
     line({"type": "system", "subtype": "init", "model": "claude-opus-5-5"}),
     assistant("m1", {"type": "thinking", "thinking": ""}),
+    assistant("m1", tool_use("c0", "Skill", skill="live-web")),
+    tool_result("c0", "Launching skill: live-web"),
     assistant(
         "m1", tool_use("c1", "Read", file_path="/w/.claude/skills/live-web/SKILL.md")
     ),
@@ -91,6 +93,7 @@ class ClaudeStreamTests(unittest.TestCase):
         self.assertEqual("Saved as REF-1.", run.final_answer)
         self.assertEqual(
             [
+                ("skill live-web", None, 25, None),
                 ("read /w/.claude/skills/live-web/SKILL.md", None, 10, None),
                 ("live-web look", None, 45, None),
                 ("read /d/looks/" + "a" * 32 + ".png", None, 0, None),
@@ -110,7 +113,7 @@ class ClaudeCommandTests(unittest.TestCase):
         command = claude_command("claude-opus-5-5", "do it", "/bin/claude")
 
         self.assertEqual(["/bin/claude", "-p"], command[:2])
-        self.assertEqual("Bash,Read", command[command.index("--tools") + 1])
+        self.assertEqual("Bash,Read,Skill", command[command.index("--tools") + 1])
         self.assertEqual("project", command[command.index("--setting-sources") + 1])
         self.assertEqual("stream-json", command[command.index("--output-format") + 1])
         self.assertIn("--strict-mcp-config", command)

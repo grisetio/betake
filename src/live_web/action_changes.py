@@ -11,7 +11,7 @@ from typing import Final, TypeVar
 from .deadlines import engine_timeout_ms
 from .driver import DriverPlacement, DriverPoint, SemanticDriver
 from .modals import Modal, ModalGuard, describe_modal
-from .observation import DescribedElement, ObservationEngine, PageSurvey
+from .observation import DIALOG_ROLES, DescribedElement, ObservationEngine, PageSurvey
 from .registry import CHANGE_REPORT_LIMITS, ChangeReportLimits
 from .tab_state import TabState
 
@@ -29,6 +29,7 @@ type Identity = tuple[str, str | None]
 class Change:
     element: DescribedElement
     among: int = 1
+    restored: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,14 @@ def changed_identities(
 
 
 def _continues(before: DescribedElement, after: DescribedElement) -> bool:
-    return _identity(before) == _identity(after)
+    names = (before.descriptor.name, after.descriptor.name)
+    return before.descriptor.role == after.descriptor.role and (
+        names[0] == names[1] or None in names
+    )
+
+
+def _restored(before: DescribedElement, after: DescribedElement) -> bool:
+    return before.descriptor.name is None and after.descriptor.name is not None
 
 
 def diff_elements(
@@ -111,7 +119,12 @@ def diff_elements(
 
     arrived = unmatched(after, continued)
     left = unmatched(before, kept)
-    appeared: dict[int, int] = {}
+    restored = {
+        index
+        for index, match in continued.items()
+        if after[index].reportable and _restored(before[match], after[index])
+    }
+    appeared: dict[int, int] = dict.fromkeys(restored, 1)
     disappeared: dict[int, int] = {}
     for identity in changed:
         new, gone = arrived.get(identity, []), left.get(identity, [])
@@ -125,7 +138,8 @@ def diff_elements(
             disappeared.update(dict.fromkeys(gone[len(new) :], len(gone)))
     return ElementDiff(
         appeared=tuple(
-            Change(after[index], among) for index, among in sorted(appeared.items())
+            Change(after[index], among, restored=index in restored)
+            for index, among in sorted(appeared.items())
         ),
         disappeared=tuple(
             Change(before[index], among) for index, among in sorted(disappeared.items())
@@ -311,13 +325,17 @@ class ActionChangeReporter:
             changes["new_tabs"] = opened
 
         modal = await self._modal_after(baseline)
-        after: PageSurvey | None = None
-        try:
-            after = await self._bounded(
-                self._observations.survey(workspace_id, tab_id), share=2
+        after = await self._survey_after(workspace_id, tab_id)
+        set_aside = False
+        if baseline.modal is not None and modal is None:
+            set_aside = after is not None and await self._listed(
+                tab_id, after, baseline.modal.dialog
             )
-        except Exception:  # noqa: BLE001, S110
-            pass
+            if set_aside:
+                assert self._modals is not None
+                self._modals.set_aside(workspace_id, tab_id)
+            elif await self._released(workspace_id, tab_id):
+                after = await self._survey_after(workspace_id, tab_id)
         navigated = self._observations.generation(workspace_id, tab_id) != (
             baseline.generation
         ) or (
@@ -333,14 +351,20 @@ class ActionChangeReporter:
             geometry = await self._geometry_changes(baseline)
             if geometry is not None:
                 changes.update(geometry.changes)
-            opened = modal is not None and (
+            shown = modal is not None and (
                 baseline.modal is None or baseline.modal.identity != modal.identity
             )
-            closed = baseline.modal is not None and modal is None
-            if opened:
+            opened = shown and not (
+                modal is not None
+                and baseline.survey is not None
+                and await self._listed(tab_id, baseline.survey, modal.dialog)
+            )
+            closed = baseline.modal is not None and modal is None and not set_aside
+            if shown:
                 assert modal is not None
                 no_effect = (
-                    baseline.gesture
+                    opened
+                    and baseline.gesture
                     and geometry is not None
                     and bool(baseline.tracked)
                     and geometry.still
@@ -379,16 +403,46 @@ class ActionChangeReporter:
     async def _modal_after(self, baseline: ActionBaseline) -> Modal | None:
         if self._modals is None:
             return None
-        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
         try:
-            modal = await self._bounded(
-                self._modals.inspect(workspace_id, tab_id), share=4
+            return await self._bounded(
+                self._modals.inspect(baseline.workspace_id, baseline.tab_id), share=4
             )
-            if modal is None and baseline.modal is not None:
-                await self._modals.release(workspace_id, tab_id)
         except Exception:  # noqa: BLE001
             return None
-        return modal
+
+    async def _released(self, workspace_id: str, tab_id: str) -> bool:
+        if self._modals is None:
+            return False
+        try:
+            return await self._modals.release(workspace_id, tab_id)
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _survey_after(self, workspace_id: str, tab_id: str) -> PageSurvey | None:
+        try:
+            return await self._bounded(
+                self._observations.survey(workspace_id, tab_id), share=2
+            )
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _listed(
+        self, tab_id: str, survey: PageSurvey, dialog: DescribedElement
+    ) -> bool:
+        listed = [
+            element.target
+            for element in survey.elements
+            if element.descriptor.role in DIALOG_ROLES and element.target is not None
+        ]
+        if dialog.target is None or not listed:
+            return False
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(tab_id, listed, [dialog.target]), share=8
+            )
+        except Exception:  # noqa: BLE001
+            return False
+        return bool(matches) and matches[0] is not None
 
     async def _geometry_changes(
         self, baseline: ActionBaseline
@@ -480,8 +534,18 @@ class ActionChangeReporter:
                 ),
             )
         changes: dict[str, object] = {}
-        if diff.appeared:
-            shown = diff.appeared[: limits.max_elements]
+        held = await self._held_refs(
+            workspace_id,
+            tab_id,
+            [change for change in diff.appeared if change.among == 1],
+        )
+        appeared = [
+            change
+            for change in diff.appeared
+            if not (change.restored and id(change) in held)
+        ]
+        if appeared:
+            shown = appeared[: limits.max_elements]
             refs = self._observations.attach(
                 workspace_id,
                 tab_id,
@@ -492,18 +556,30 @@ class ActionChangeReporter:
                     else dataclasses.replace(change.element, target=None)
                     for change in shown
                 ],
+                {
+                    index: held[id(change)]
+                    for index, change in enumerate(shown)
+                    if id(change) in held
+                },
             )
             changes["appeared"] = [
                 self._row(change, ref) for change, ref in zip(shown, refs, strict=True)
             ]
-            if len(diff.appeared) > len(shown):
-                changes["more_appeared"] = len(diff.appeared) - len(shown)
+            if len(appeared) > len(shown):
+                changes["more_appeared"] = len(appeared) - len(shown)
         if diff.disappeared:
-            claimed = await self._claim_refs(
-                workspace_id,
-                tab_id,
-                [change for change in diff.disappeared if change.among == 1],
-            )
+            kept = set(held.values())
+            claimed = {
+                change: ref
+                for change, ref in (
+                    await self._claim_refs(
+                        workspace_id,
+                        tab_id,
+                        [change for change in diff.disappeared if change.among == 1],
+                    )
+                ).items()
+                if ref not in kept
+            }
             rows = [
                 self._row(change, claimed.get(id(change)))
                 for change in diff.disappeared
@@ -552,20 +628,33 @@ class ActionChangeReporter:
             if match is not None
         }
 
+    async def _held_refs(
+        self, workspace_id: str, tab_id: str, changes: Sequence[Change]
+    ) -> dict[int, str]:
+        return await self._refs_of(
+            tab_id, self._observations.active_refs(workspace_id, tab_id), changes
+        )
+
     async def _claim_refs(
         self, workspace_id: str, tab_id: str, changes: Sequence[Change]
     ) -> dict[int, str]:
-        current = self._observations.current_refs(workspace_id, tab_id)
-        listed = list(current)
-        gone = [change for change in changes if change.element.target is not None]
-        if not listed or not gone:
+        return await self._refs_of(
+            tab_id, self._observations.current_refs(workspace_id, tab_id), changes
+        )
+
+    async def _refs_of(
+        self, tab_id: str, refs: Mapping[str, object], changes: Sequence[Change]
+    ) -> dict[int, str]:
+        listed = list(refs)
+        targeted = [change for change in changes if change.element.target is not None]
+        if not listed or not targeted:
             return {}
         try:
             matches = await self._bounded(
                 self._driver.same_elements(
                     tab_id,
-                    [current[ref] for ref in listed],
-                    [change.element.target for change in gone],
+                    [refs[ref] for ref in listed],
+                    [change.element.target for change in targeted],
                 ),
                 share=8,
             )
@@ -573,7 +662,7 @@ class ActionChangeReporter:
             return {}
         return {
             id(change): listed[match]
-            for change, match in zip(gone, matches, strict=True)
+            for change, match in zip(targeted, matches, strict=True)
             if match is not None
         }
 

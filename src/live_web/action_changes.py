@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, TypeVar
+from typing import Final, TypeVar, cast
 
 from .deadlines import engine_timeout_ms
 from .driver import DriverPlacement, DriverPoint, SemanticDriver
@@ -47,6 +47,26 @@ class TrackedRef:
 
 
 @dataclass(frozen=True)
+class Sighting:
+    element: DescribedElement
+    placement: DriverPlacement
+    near: bool
+
+
+@dataclass(frozen=True)
+class Arrival:
+    element: DescribedElement
+    by: list[int]
+
+
+@dataclass(frozen=True)
+class Surroundings:
+    revealed: tuple[DescribedElement, ...]
+    created: frozenset[int]
+    arrived: tuple[Arrival, ...]
+
+
+@dataclass(frozen=True)
 class ActionBaseline:
     workspace_id: str
     tab_id: str
@@ -62,6 +82,8 @@ class ActionBaseline:
     subject: str | None = None
     start: DriverPoint | None = None
     viewport: DriverPoint | None = None
+    hover: bool = False
+    surroundings: tuple[Sighting, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -195,8 +217,62 @@ def _in_view(placement: DriverPlacement, viewport: DriverPoint) -> bool:
     )
 
 
+def _near(placement: DriverPlacement, around: DriverPlacement, margin: float) -> bool:
+    view, box = placement.view, placement.box
+    area, size = around.view, around.box
+    return (
+        view.x + box.width >= area.x - margin
+        and view.x <= area.x + size.width + margin
+        and view.y + box.height >= area.y - margin
+        and view.y <= area.y + size.height + margin
+    )
+
+
+def _in_place(before: DriverPlacement, after: DriverPlacement) -> bool:
+    return not _moved(_origin(before), _origin(after)) and not _moved(
+        _size(before), _size(after)
+    )
+
+
 def _named_or_addressable(element: DescribedElement) -> bool:
     return element.descriptor.name is not None or element.target is not None
+
+
+def _with_revealed(
+    diff: ElementDiff,
+    surroundings: Surroundings,
+    elements: Sequence[DescribedElement],
+) -> ElementDiff:
+    listed = {id(change.element) for change in diff.appeared if change.among == 1}
+    explained = Counter(
+        _identity(element)
+        for element in surroundings.revealed
+        if id(element) in surroundings.created
+    )
+    kept: list[Change] = []
+    for change in diff.appeared:
+        identity = _identity(change.element)
+        if change.among > 1 and explained[identity] > 0:
+            explained[identity] -= 1
+            continue
+        kept.append(change)
+    order = {id(element): index for index, element in enumerate(elements)}
+    return ElementDiff(
+        appeared=tuple(
+            sorted(
+                [
+                    *kept,
+                    *(
+                        Change(element)
+                        for element in surroundings.revealed
+                        if id(element) not in listed
+                    ),
+                ],
+                key=lambda change: order.get(id(change.element), len(order)),
+            )
+        ),
+        disappeared=diff.disappeared,
+    )
 
 
 def clip_text(text: str, limit: int) -> str:
@@ -226,6 +302,7 @@ class ActionChangeReporter:
         modal: Modal | None = None,
         gesture: bool = False,
         drag: bool = False,
+        hover: bool = False,
     ) -> ActionBaseline:
         survey: PageSurvey | None = None
         tab_ids: frozenset[str] = frozenset()
@@ -271,6 +348,7 @@ class ActionChangeReporter:
             gesture=gesture,
             drag=drag,
             viewport=viewport,
+            hover=hover,
         )
 
     async def measure(
@@ -296,7 +374,44 @@ class ActionChangeReporter:
             if placement is None:
                 return dataclasses.replace(baseline, tracked=others)
             subject = TrackedRef(ref, target, placement)
-        return dataclasses.replace(baseline, tracked=(subject, *others), subject=ref)
+        return dataclasses.replace(
+            baseline,
+            tracked=(subject, *others),
+            subject=ref,
+            surroundings=await self._sightings(baseline, target)
+            if baseline.hover
+            else None,
+        )
+
+    async def _sightings(
+        self, baseline: ActionBaseline, around: object
+    ) -> tuple[Sighting, ...] | None:
+        if baseline.survey is None:
+            return None
+        candidates = [
+            element
+            for element in baseline.survey.elements
+            if element.reportable and element.target is not None
+        ]
+        try:
+            geometry = await self._bounded(
+                self._driver.geometry(
+                    baseline.tab_id,
+                    [around, *(element.target for element in candidates)],
+                    shown=True,
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        area, *placements = geometry.placements
+        if area is None:
+            return None
+        return tuple(
+            Sighting(element, placement, _near(placement, area, self._limits.near_px))
+            for element, placement in zip(candidates, placements, strict=True)
+            if placement is not None
+        )
 
     async def resume(self, workspace_id: str, tab_id: str) -> ActionBaseline:
         tab_ids: frozenset[str] = frozenset()
@@ -317,15 +432,36 @@ class ActionChangeReporter:
             await self._settle(baseline.tab_id)
         except Exception:  # noqa: BLE001, S110
             pass
+        animated = await self._finish_animations(baseline)
         held = self._open_dialog(baseline.tab_id)
         if held is not None:
             return held
         report: dict[str, object]
         try:
-            report = await self._report(baseline)
+            report = await self._report(baseline, animated=animated)
         except Exception:  # noqa: BLE001
             report = {"changed": False, "observed": False}
         return self._open_dialog(baseline.tab_id) or report
+
+    async def _finish_animations(self, baseline: ActionBaseline) -> bool:
+        around = self._started_on(baseline)
+        if baseline.surroundings is None or around is None:
+            return True
+        budget = min(self._limits.animation_ms, engine_timeout_ms() // 4)
+        if budget < MIN_BUDGET_MS:
+            return False
+        try:
+            return await asyncio.wait_for(
+                self._driver.finish_animations(
+                    baseline.tab_id,
+                    around.target,
+                    margin_px=self._limits.near_px,
+                    timeout_ms=budget,
+                ),
+                budget / 1000 + 0.5,
+            )
+        except Exception:  # noqa: BLE001
+            return False
 
     def _open_dialog(self, tab_id: str) -> dict[str, object] | None:
         dialog = self._driver.open_dialog(tab_id)
@@ -340,7 +476,9 @@ class ActionChangeReporter:
             shown["default"] = clip_text(dialog.default_value, limit)
         return {"changed": True, "dialog": shown}
 
-    async def _report(self, baseline: ActionBaseline) -> dict[str, object]:
+    async def _report(
+        self, baseline: ActionBaseline, *, animated: bool = True
+    ) -> dict[str, object]:
         limits = self._limits
         changes: dict[str, object] = {}
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
@@ -381,6 +519,7 @@ class ActionChangeReporter:
         observed = navigated
         no_effect = False
         partly_in_view: str | None = None
+        unobserved_near: str | None = None
         if navigated:
             changes["navigated"] = await self._navigation(tab_id, after)
         else:
@@ -428,6 +567,13 @@ class ActionChangeReporter:
                 }
             if after is not None and baseline.survey is not None:
                 observed = True
+                surroundings = await self._surroundings(baseline, after)
+                if (
+                    baseline.hover
+                    and baseline.subject is not None
+                    and (surroundings is None or not animated)
+                ):
+                    unobserved_near = baseline.subject
                 changes.update(
                     await self._element_changes(
                         baseline,
@@ -435,14 +581,19 @@ class ActionChangeReporter:
                         after,
                         covered=opened,
                         churned=opened or closed,
+                        revealed=surroundings,
                     )
                 )
+                if surroundings is not None and surroundings.arrived:
+                    await self._arrivals(baseline, after, surroundings, changes)
         report: dict[str, object] = {"changed": bool(changes)}
         report.update(changes)
         if no_effect:
             report["no_effect"] = True
         if partly_in_view is not None:
             report["partly_in_view"] = partly_in_view
+        if unobserved_near is not None:
+            report["unobserved_near"] = unobserved_near
         if modal is not None and not navigated and self._modals is not None:
             report["modal"] = describe_modal(
                 modal, await self._modals.close_ref(workspace_id, tab_id, modal)
@@ -603,6 +754,7 @@ class ActionChangeReporter:
         *,
         covered: bool = False,
         churned: bool = False,
+        revealed: Surroundings | None = None,
     ) -> dict[str, object]:
         limits = self._limits
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
@@ -626,6 +778,8 @@ class ActionChangeReporter:
                     if _named_or_addressable(change.element)
                 ),
             )
+        if revealed is not None and revealed.revealed:
+            diff = _with_revealed(diff, revealed, after.elements)
         changes: dict[str, object] = {}
         held = await self._held_refs(
             workspace_id,
@@ -683,6 +837,142 @@ class ActionChangeReporter:
             if len(rows) > limits.max_elements:
                 changes["more_disappeared"] = len(rows) - limits.max_elements
         return changes
+
+    async def _surroundings(
+        self, baseline: ActionBaseline, after: PageSurvey
+    ) -> Surroundings | None:
+        sightings = baseline.surroundings
+        around = self._started_on(baseline)
+        if sightings is None or around is None:
+            return None
+        candidates = [
+            element
+            for element in after.elements
+            if element.reportable and element.target is not None
+        ]
+        try:
+            geometry = await self._bounded(
+                self._driver.geometry(
+                    baseline.tab_id,
+                    [around.target, *(element.target for element in candidates)],
+                    shown=True,
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        area, *placements = geometry.placements
+        if area is None:
+            if baseline.scroll is None:
+                return None
+            area = dataclasses.replace(
+                around.placement,
+                view=DriverPoint(
+                    around.placement.view.x - geometry.scroll.x + baseline.scroll.x,
+                    around.placement.view.y - geometry.scroll.y + baseline.scroll.y,
+                ),
+            )
+        near = [
+            (element, placement)
+            for element, placement in zip(candidates, placements, strict=True)
+            if placement is not None
+            and placement.shown
+            and _near(placement, area, self._limits.near_px)
+        ]
+        if not near:
+            return Surroundings((), frozenset(), ())
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    baseline.tab_id,
+                    [sighting.element.target for sighting in sightings],
+                    [element.target for element, _ in near],
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        matched = {match for match in matches if match is not None}
+        left = [
+            sighting
+            for index, sighting in enumerate(sightings)
+            if index not in matched and sighting.near and sighting.placement.shown
+        ]
+        revealed: list[DescribedElement] = []
+        created: set[int] = set()
+        arrived: list[Arrival] = []
+        for (element, placement), match in zip(near, matches, strict=True):
+            if match is None:
+                if not any(
+                    _identity(sighting.element) == _identity(element)
+                    and _in_place(sighting.placement, placement)
+                    for sighting in left
+                ):
+                    revealed.append(element)
+                    created.add(id(element))
+                continue
+            sighting = sightings[match]
+            if not sighting.placement.shown:
+                revealed.append(element)
+            elif not sighting.near:
+                arrived.append(
+                    Arrival(
+                        element,
+                        _shift(
+                            _origin(sighting.placement),
+                            _origin(placement),
+                            baseline.scale,
+                        ),
+                    )
+                )
+        return Surroundings(tuple(revealed), frozenset(created), tuple(arrived))
+
+    async def _arrivals(
+        self,
+        baseline: ActionBaseline,
+        after: PageSurvey,
+        surroundings: Surroundings,
+        changes: dict[str, object],
+    ) -> None:
+        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+        arrivals = [Change(arrival.element) for arrival in surroundings.arrived]
+        held = await self._held_refs(workspace_id, tab_id, arrivals)
+        refs = self._observations.attach(
+            workspace_id,
+            tab_id,
+            after.token,
+            [change.element for change in arrivals],
+            {
+                index: held[id(change)]
+                for index, change in enumerate(arrivals)
+                if id(change) in held
+            },
+        )
+        rows: list[dict[str, object]] = [
+            {
+                "ref": ref,
+                "by": arrival.by,
+                "role": arrival.element.descriptor.role,
+                "name": self._name(arrival.element),
+                "onto": baseline.subject,
+            }
+            for arrival, ref in zip(surroundings.arrived, refs, strict=True)
+            if ref is not None
+        ]
+        arriving = {row["ref"] for row in rows}
+        tracked = [
+            row
+            for row in cast("list[dict[str, object]]", changes.get("moved", []))
+            if row["ref"] not in arriving
+        ]
+        listed = [*rows, *tracked]
+        limit = self._limits.max_geometry_rows
+        more = cast("int", changes.pop("more_moved", 0)) + max(0, len(listed) - limit)
+        changes["moved"] = listed[:limit]
+        if more:
+            changes["more_moved"] = more
+        if baseline.scale != 1.0:
+            changes["zoom"] = round(1 / baseline.scale, 2)
 
     async def _same_elements(
         self,

@@ -24,6 +24,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict, TypeVar, cast
+from urllib.parse import urlsplit
 
 from .action_changes import ActionBaseline, ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
@@ -47,7 +48,7 @@ from .diagnostics import (
     DiagnosticStage,
     SanitizedCause,
 )
-from .downloads import DownloadedFile, DownloadFailure
+from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -55,6 +56,8 @@ from .driver import (
     DriverElementTextInspection,
     DriverElementValueInspection,
     DriverFailureError,
+    DriverMedia,
+    DriverMediaBody,
     DriverPageOpened,
     DriverPoint,
     DriverTab,
@@ -135,8 +138,10 @@ from .page_data import (
     embedded_sources,
     render_data,
     response_sources,
+    safe_url,
 )
 from .page_loads import PageLoadRecorder
+from .page_media import MEDIA_FETCHED_SCHEMES, is_storable, media_file
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
     MAX_FRAME_BYTES,
@@ -4040,6 +4045,56 @@ class Broker:
             extra["changed"] = True
         return {**result, **extra}
 
+    async def _media_body(
+        self, tab_id: str, media: DriverMedia
+    ) -> tuple[DriverMediaBody, bool]:
+        if media.body is not None:
+            return media.body, False
+        url = media.url
+        if url is None or urlsplit(url).scheme.lower() not in MEDIA_FETCHED_SCHEMES:
+            raise ProtocolError(
+                NOT_FOUND, "the media has no web address it can be saved from"
+            )
+        received = await self._driver.received_media(tab_id, url)
+        if received is not None:
+            return received, False
+        async with self._paced_navigation(url):
+            return await self._driver.request_media(tab_id, url), True
+
+    def _store_media(
+        self, media: DriverMedia, body: DriverMediaBody, *, loaded: bool
+    ) -> dict[str, object]:
+        fetched = media.url is not None and media.body is None
+        name, kind = media_file(media.kind, media.url, body)
+        if not is_storable(body, kind):
+            raise ProtocolError(
+                NOT_FOUND,
+                f"the {media.kind.value} is not an image file of at most "
+                f"{DOWNLOAD_MAX_BYTES // (1024 * 1024)} MiB",
+            )
+        store = self._download_store
+        if store is None:
+            raise ProtocolError(UNSUPPORTED_OPERATION, "media storage is unavailable")
+        try:
+            artifact_id = store.write(body.content, name=name)
+        except CaptureStoreError:
+            self._download_store = None
+            raise ProtocolError(
+                UNSUPPORTED_OPERATION, "media storage is unavailable"
+            ) from None
+        self._capture_retention_changed.set()
+        result: dict[str, object] = {
+            "path": str(store.path_of(artifact_id, name)),
+            "name": name,
+            "type": kind,
+            "size": len(body.content),
+            "kind": media.kind.value,
+            "loaded": loaded,
+        }
+        if fetched:
+            result["source"] = safe_url(cast("str", media.url))
+        return result
+
     def _store_download(self, download: DownloadedFile) -> dict[str, object]:
         entry: dict[str, object] = {"name": download.name, "type": download.mime_type}
         failure = download.failure
@@ -4625,6 +4680,18 @@ class Broker:
                 "content": content,
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
+        if operation == "page.save":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            media = await self._run_scoped_ref(
+                workspace_id,
+                tab.tab_id,
+                cast("str", arguments["ref"]),
+                lambda target: self._driver.find_media(tab.tab_id, target=target),
+            )
+            body, loaded = await self._media_body(tab.tab_id, media)
+            return self._store_media(media, body, loaded=loaded)
         if operation == "page.data":
             _, tab = await self._workspace_tab(caller, arguments.get("tab_id"))
             await self._driver.settle(

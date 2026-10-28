@@ -19,6 +19,8 @@ from live_web.downloads import DownloadedFile
 from live_web.driver import (
     DriverBox,
     DriverClickable,
+    DriverMedia,
+    DriverMediaBody,
     DriverPageData,
     DriverDialog,
     DriverElementAttributeInspection,
@@ -179,6 +181,10 @@ class FakeDriver:
         self.dialog_answers: list[tuple[str, bool, str | None]] = []
         self.pending_downloads: dict[str, list[DownloadedFile]] = {}
         self.page_data_by_tab: dict[str, DriverPageData] = {}
+        self.media: DriverMedia | None = None
+        self.received_media_by_url: dict[str, DriverMediaBody] = {}
+        self.requested_media_by_url: dict[str, DriverMediaBody] = {}
+        self.media_calls: list[tuple[str, str, object]] = []
         self.download_waits: list[tuple[str, int]] = []
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
@@ -240,6 +246,22 @@ class FakeDriver:
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         return self.page_data_by_tab.get(tab_id, DriverPageData((), ()))
+
+    async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
+        self.media_calls.append(("find", tab_id, target))
+        if self.media is None:
+            raise ProtocolError(NOT_FOUND, "the ref shows no media")
+        return self.media
+
+    async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
+        self.media_calls.append(("received", tab_id, url))
+        return self.received_media_by_url.get(url)
+
+    async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
+        self.media_calls.append(("requested", tab_id, url))
+        if url not in self.requested_media_by_url:
+            raise ProtocolError(NOT_FOUND, "the browser could not load the media")
+        return self.requested_media_by_url[url]
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))

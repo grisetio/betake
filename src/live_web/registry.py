@@ -86,6 +86,7 @@ class PlainResult(Enum):
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
+    SAVED = "saved"
 
 
 class CommonOption(Enum):
@@ -892,6 +893,18 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(REF(False),),
         plain_result=PlainResult.IMAGE,
+    ),
+    _session(
+        ("save",),
+        "page.save",
+        "Save the media a ref shows in its original form, and print its path, "
+        "type, and size: an image at its largest source, an SVG, a CSS "
+        "background image, a video poster, or a canvas as drawn. It reuses what "
+        "the page already received, and loads anything else as the page would.",
+        OBS,
+        arguments=(REF(),),
+        plain_result=PlainResult.SAVED,
+        timeout_default_ms=30_000,
     ),
     _session(
         ("data",),

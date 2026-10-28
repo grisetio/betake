@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import get_args
+from typing import cast, get_args
 from unittest import mock
 from uuid import UUID
 
@@ -326,7 +326,7 @@ class JournalContractTests(unittest.TestCase):
                     self.subTest(value=type(value).__name__),
                     self.assertRaises(JournalValidationError),
                 ):
-                    journal.append(value)  # type: ignore[arg-type]
+                    journal.append(cast("JournalEvent", value))
             journal.close()
 
         self.assertEqual(driver_failure, committed.event)
@@ -342,14 +342,16 @@ class JournalContractTests(unittest.TestCase):
                 context=context,
                 operation="page.snapshot",
                 stage=DiagnosticStage.SNAPSHOT_CAPTURE,
-                cause="engine exploded at https://secret.example",  # type: ignore[arg-type]
+                cause=cast(
+                    "SanitizedCause", "engine exploded at https://secret.example"
+                ),
             )
         with self.assertRaises(TypeError):
             RequestEvent(
                 context=context,
                 phase=RequestPhase.ACCEPTED,
                 operation="page.snapshot",
-                arguments={"url": "https://secret.example"},  # type: ignore[call-arg]
+                arguments={"url": "https://secret.example"},  # pyright: ignore[reportCallIssue]
             )
 
     def test_every_declared_event_type_has_one_storage_owner(self) -> None:
@@ -358,11 +360,11 @@ class JournalContractTests(unittest.TestCase):
     def test_unsupported_event_types_fail_through_the_documented_errors(self) -> None:
         foreign = object()
         with self.assertRaises(JournalValidationError):
-            _event_size(foreign)  # type: ignore[arg-type]
+            _event_size(cast("JournalEvent", foreign))
         with self.assertRaises(JournalValidationError):
-            _encoded_fields(foreign)  # type: ignore[arg-type]
+            _encoded_fields(cast("JournalEvent", foreign))
         with self.assertRaises(JournalError):
-            _decode({"event_type": "mystery"})  # type: ignore[arg-type]
+            _decode(cast("sqlite3.Row", {"event_type": "mystery"}))
 
     def test_integer_fields_reject_values_outside_sqlite_bounds(self) -> None:
         context = EventContext(
@@ -551,7 +553,7 @@ class JournalContractTests(unittest.TestCase):
                 context,
                 CapturePhase.COMPLETED,
                 "page.snapshot",
-                artifact_id="capture-content-secret",  # type: ignore[arg-type]
+                artifact_id=cast("UUID", "capture-content-secret"),
             )
         with self.assertRaises(TypeError):
             CaptureEvent(
@@ -559,7 +561,7 @@ class JournalContractTests(unittest.TestCase):
                 CapturePhase.COMPLETED,
                 "page.snapshot",
                 artifact_id=ARTIFACT_ID,
-                content="captured page content",  # type: ignore[call-arg]
+                content="captured page content",  # pyright: ignore[reportCallIssue]
             )
 
     def test_v3_journal_fails_closed_without_migration(self) -> None:

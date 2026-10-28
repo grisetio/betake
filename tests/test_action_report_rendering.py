@@ -149,5 +149,85 @@ class ActionReportRenderingTests(unittest.TestCase):
         self.assertIn("invalid action result", err)
 
 
+DOWNLOADS = [
+    {
+        "path": "/data/downloads/0123-statement.csv",
+        "name": "statement.csv",
+        "type": "text/csv",
+        "size": 198,
+    },
+    {"name": "big.bin", "type": "application/octet-stream", "error": "too_large"},
+    {"name": "a.pdf", "type": "application/pdf", "error": "failed"},
+    {"name": "b.zip", "type": "application/zip", "error": "unfinished"},
+    {"name": "c.txt", "type": "text/plain", "error": "unstored"},
+]
+DOWNLOAD_LINES = (
+    'downloaded: /data/downloads/0123-statement.csv "statement.csv" text/csv '
+    "198 bytes\n"
+    'download failed: "big.bin" application/octet-stream: larger than 25 MiB; '
+    "cancelled\n"
+    'download failed: "a.pdf" application/pdf: the browser could not finish it\n'
+    'download failed: "b.zip" application/zip: still running when the command '
+    "ended; cancelled\n"
+    'download failed: "c.txt" text/plain: download storage is unavailable\n'
+)
+
+
+class DownloadRenderingTests(unittest.TestCase):
+    def test_an_action_lists_every_download_instead_of_no_changes(self) -> None:
+        self.assertEqual(
+            (0, DOWNLOAD_LINES, ""),
+            render("click", "@e1", result={"changed": True, "downloads": DOWNLOADS}),
+        )
+
+    def test_open_lists_downloads_after_the_tab(self) -> None:
+        result = {
+            "tab_id": "tab-1",
+            "final_url": "about:blank",
+            "title": "",
+            "downloads": DOWNLOADS[:1],
+        }
+
+        code, out, _ = render("open", "https://a.test/statement.csv", result=result)
+
+        self.assertEqual(0, code)
+        self.assertEqual(
+            "tab_id: tab-1\nfinal_url: about:blank\ntitle: \n"
+            + DOWNLOAD_LINES.splitlines(keepends=True)[0],
+            out,
+        )
+
+    def test_tab_new_and_history_commands_list_downloads(self) -> None:
+        line = DOWNLOAD_LINES.splitlines(keepends=True)[0]
+        created = {"tab_id": "tab-2", "url": "about:blank", "title": ""}
+
+        self.assertEqual(
+            (0, "tab-2\n" + line, ""),
+            render(
+                "tab",
+                "new",
+                "https://a.test/statement.csv",
+                result={**created, "downloads": DOWNLOADS[:1]},
+            ),
+        )
+        self.assertEqual(
+            (0, line, ""),
+            render("back", result={**created, "downloads": DOWNLOADS[:1]}),
+        )
+
+    def test_an_unknown_download_error_is_refused(self) -> None:
+        code, _, err = render(
+            "click",
+            "@e1",
+            result={
+                "changed": True,
+                "downloads": [{"name": "a", "type": "b/c", "error": "lost"}],
+            },
+        )
+
+        self.assertNotEqual(0, code)
+        self.assertIn("invalid download result", err)
+
+
 if __name__ == "__main__":
     unittest.main()

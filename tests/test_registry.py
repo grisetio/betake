@@ -29,6 +29,7 @@ AGENT_SYNTAXES = {
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
     "live-web look [@REF]",
+    "live-web data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
     "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
     "live-web find label LABEL [--limit N] [--full]",
     "live-web find text TEXT [--limit N] [--full]",
@@ -191,6 +192,7 @@ class RegistryContractTests(unittest.TestCase):
                 "page.read",
                 "page.snapshot",
                 "page.look",
+                "page.data",
                 "page.find_role",
                 "page.find_label",
                 "page.find_text",
@@ -495,6 +497,7 @@ class RegistryContractTests(unittest.TestCase):
                 "page.read": (PlainResult.CONTENT, "content"),
                 "page.snapshot": (PlainResult.CONTENT, "content"),
                 "page.look": (PlainResult.IMAGE, None),
+                "page.data": (PlainResult.CONTENT, "content"),
                 "page.find_role": (PlainResult.MATCH_LIST, None),
                 "page.find_label": (PlainResult.MATCH_LIST, None),
                 "page.find_text": (PlainResult.MATCH_LIST, None),
@@ -522,6 +525,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "page.read": "content",
+                "page.data": "content",
                 "page.snapshot": "content",
                 "page.find_role": "matches",
                 "page.find_label": "matches",

@@ -58,6 +58,12 @@ class ManualClock:
         await settle()
 
 
+class JitteryClock(ManualClock):
+    def time(self) -> float:
+        self.now += 0.005
+        return self.now
+
+
 async def settle() -> None:
     for _ in range(20):
         await asyncio.sleep(0)
@@ -184,6 +190,14 @@ class PerSiteLimitTests(PacerCase):
         await asyncio.gather(*tasks)
 
         self.assertEqual([("example.com", 2000)], self.waits)
+
+    async def test_a_navigation_that_starts_at_once_reports_no_wait(self) -> None:
+        self.clock = JitteryClock()
+        pacer = self.pacer()
+        for _ in range(DEFAULT_SITE_PACING.burst):
+            await self.navigate(pacer, "example.com")
+
+        self.assertEqual([], self.waits)
 
     async def test_local_sites_are_not_paced(self) -> None:
         pacer = self.pacer()

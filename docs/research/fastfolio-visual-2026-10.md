@@ -106,3 +106,35 @@ Ranked by benefit against cost. None adds a new page-visible signal.
 7. **Keep a ref stable for the same element across observations.** Then `look` refs survive a `snapshot`, and reports can name what changed. High benefit, but moderate to high cost, and it touches the observation engine's staleness model.
 8. **Add a `get attributes @REF` that lists names with truncated values.** Low benefit, low cost.
 9. **Do nothing yet about the saturation area.** It is one handler-only miss, and the hex field it sits next to does the same job with exact input. This agrees with recommendation 5 of `clickable-detection-2026-10.md`.
+
+## Retest after dd5abe3
+
+Date: 2026-10-28. The same editor and owner approval, with live-web at `dd5abe3`. The browser and add-ons were the same as in the first test.
+
+Session transfer. The method was the same, except for the cookies. The installed broker was running, and its `cookies.sqlite-wal` was not empty. So the database and its WAL were copied together into owner-only scratch under `.work/fastfolio-retest/`. The copy passed `integrity_check`. It was then filtered to the two `fastfol.io` cookies, checkpointed, and converted to a rollback journal. The real profile was only read. The broker socket was placed in a separate owner-only `mktemp -d` directory under `/tmp`, because a socket path in the worktree exceeds macOS's 104-byte limit. That directory held only the socket. `open` landed on `/me` signed in. There was one `open`, no reloads, one tab and about 10 minutes of use.
+
+| Step | Commands | Result |
+| --- | --- | --- |
+| First view | `open`, `look` | The settled `look` captured the Discord promo on the first try. In the first test, the promo appeared after a clean image |
+| Dismiss promo | `click @close`, `look` | Worked, with a one-line report. That `look` marked only the 6 tiles and "Add Widget", not the sidebar or "View Portfolio". The next `look` marked all of them |
+| Show toolbar | `hover @experience`, `look @experience` | Worked. The report named the seven toolbar buttons |
+| Toolbar click by point | `click @crop --at 196,17` on the Bar icon | **Worked** in 1.6 s. Experience went from Wide 4×2 to Bar 4×1, confirmed with `look`. The report said "No interactive changes" |
+| Undo | `look @tile`, `click @crop --at 226,17` on the Wide icon | Worked in 1.4 s. The tile was back at 4×2 |
+| Drag onto a tile | `drag @findmeonline @experience` | **No movement**, in 2.7 s. The hover toolbar ended on Experience, the target, so the pointer arrived. In the first test, it stayed on the source. That `look` also left the visible toolbar unmarked |
+| Drag into an empty cell | `drag @findmeonline --by 0,205` | **Worked.** The tile moved into the empty 4×2 cell to the right of Education |
+| Drag back | `drag @findmeonline --by 0,-205` | **Worked.** The tile returned beside Experience. The page had scrolled 330 px during the drag |
+| Final check | `scroll up 1000`, `look` | The layout matched the first image: avatar, name, ask bar, Experience and Find me online, then Education. The status read "Saved" |
+
+Findings:
+
+- **`click --at` fix confirmed.** Points on the hover toolbar, which sits above the tile in a sibling layer, now press the topmost control promptly.
+- **The press-and-hold `drag` moves tiles on this grid.** The first test's three failures came from the gesture, not from page script. Dropping onto an occupied tile still did nothing, even though the same gesture succeeded into a free cell and the pointer reached the target. The likeliest cause is an editor rule that accepts only free cells. The editor does not swap tiles.
+- **`look` settling fixed the delayed promo.** It did not fix the dialog-close case. The first `look` after dismissing the promo missed the sidebar and header controls. The likely cause is that the page was still inert or mid-transition without any running animation. This matches the earlier closing-sheet failure.
+
+Still awkward:
+
+- Every resize and drag reported "No interactive changes", so a `look` was the only check. This is recommendation 6.
+- A `drag` can scroll the page, and nothing says so. The next image is offset with no warning.
+- The `scroll` report listed removed refs from superseded observations (`- @e10 …`).
+
+Restored state: the tile sizes and order match the starting layout, with the status "Saved". The only edits were one resize and one move, each made and then reverted. The scratch broker was stopped with SIGTERM, and its browser process tree exited. `.work/fastfolio-retest/` and the socket directory were deleted. The process list showed only the installed broker and its browser.

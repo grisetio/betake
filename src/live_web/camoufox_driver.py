@@ -10,6 +10,7 @@ import json
 import math
 import random
 import re
+import secrets
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
-from urllib.parse import urljoin
+from urllib.parse import urldefrag, urljoin
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .challenge_input import (
@@ -2443,6 +2444,7 @@ _WAIT_POLL_SECONDS = 0.1
 _DOWNLOAD_START_GRACE_MS = 2_000
 _PAGE_DATA_WAIT_SECONDS = 1.0
 _MEDIA_RESPONSE_WAIT_SECONDS = 2.0
+_NOT_MODIFIED = 304
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
@@ -4026,10 +4028,12 @@ class CamoufoxDriver:
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         page = self._page(tab_id)
-        arrived = self._media.expect(page, url)
+        uncached_url = f"{urldefrag(url).url}#{secrets.token_hex(8)}"
+        arrived = self._media.expect(page, uncached_url)
         try:
             await asyncio.wait_for(
-                page.evaluate(_LOAD_MEDIA_SCRIPT, url), engine_timeout_ms() / 1000
+                page.evaluate(_LOAD_MEDIA_SCRIPT, uncached_url),
+                engine_timeout_ms() / 1000,
             )
             response = await asyncio.wait_for(arrived, _MEDIA_RESPONSE_WAIT_SECONDS)
         except TimeoutError:
@@ -4039,7 +4043,14 @@ class CamoufoxDriver:
                 error, page=page, failure_detail="the media could not be loaded"
             )
         finally:
-            self._media.unexpect(page, url)
+            self._media.unexpect(page, uncached_url)
+        if response is not None and response.status == _NOT_MODIFIED:
+            raise ProtocolError(
+                NOT_FOUND,
+                "the browser drew the image from its cache after the site confirmed "
+                "it unchanged, and those cached bytes cannot be read without a "
+                "request the page would not make",
+            )
         body = None if response is None else await media_body(response)
         if body is None:
             raise ProtocolError(NOT_FOUND, "the browser could not load the media")

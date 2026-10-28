@@ -13,6 +13,7 @@ from .journal import (
     JournalHealth,
     JournalQuery,
     JournalValidationError,
+    PageLoadReport,
     QueryPage,
     QueryScope,
     RetainedRange,
@@ -96,6 +97,12 @@ class _FailureInjectionJournal:
             raise JournalError("injected journal commit failure")
         self._records.append(candidate)
         return candidate
+
+    def page_load_report(
+        self, days: int, *, split_by_launch: bool = False
+    ) -> PageLoadReport:
+        self._require_open()
+        return PageLoadReport(days, (), ())
 
     def breaker_states(self) -> dict[str, SiteBreaker]:
         self._require_open()

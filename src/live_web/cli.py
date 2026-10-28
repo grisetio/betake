@@ -458,13 +458,16 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
             f"\t{launch.get('browser_build')}\t{','.join(map(str, addons)) or '-'}"
             f"\t{launch.get('identity_digest')}\n"
         )
-    for cooldown in result.get("cooldowns", ()):
-        out.write(
-            f"cooldown\t{cooldown['site']}\t{cooldown['level']}"
-            f"\t{cooldown['reopens_at']}\n"
-        )
-    for waited in result.get("pacing", ()):
-        out.write(f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n")
+    cooldowns = cast("Sequence[Mapping[str, object]]", result.get("cooldowns", ()))
+    out.writelines(
+        f"cooldown\t{cooldown['site']}\t{cooldown['level']}\t{cooldown['reopens_at']}\n"
+        for cooldown in cooldowns
+    )
+    pacing = cast("Sequence[Mapping[str, object]]", result.get("pacing", ()))
+    out.writelines(
+        f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n"
+        for waited in pacing
+    )
 
 
 def _quoted(value: object) -> str:
@@ -605,8 +608,10 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         if not isinstance(moved_ref, str):
             raise RuntimeError("broker returned an invalid action result")
         shifts.setdefault(_integer_pair(row.get("by")), []).append(moved_ref)
-    for (dx, dy), refs in shifts.items():
-        out.write(f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n")
+    out.writelines(
+        f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n"
+        for (dx, dy), refs in shifts.items()
+    )
     more = _more(result, "moved")
     if more is not None:
         out.write(f"{more} more moved\n")
@@ -929,8 +934,7 @@ def _render_success(
             document["debug"] = response.debug.to_message()
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
-    for warning in response.warnings:
-        err.write(_warning_message(warning))
+    err.writelines(_warning_message(warning) for warning in response.warnings)
     _render_truncation(response.result, err)
     if parsed.debug and response.debug is not None:
         _render_debug(response.debug, err)
@@ -1144,8 +1148,7 @@ def _render_failure(
             document["debug"] = error.debug.to_message()
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
-    for warning in error.warnings:
-        err.write(_warning_message(warning))
+    err.writelines(_warning_message(warning) for warning in error.warnings)
     err.write(format_recovery(error.code, error.failure, parsed.operation))
     if parsed.debug and error.debug is not None:
         _render_debug(error.debug, err)

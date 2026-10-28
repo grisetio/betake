@@ -2334,7 +2334,7 @@ _SETTLE_SCRIPT = r"""
 
 _WAIT_POLL_SECONDS = 0.1
 _DOWNLOAD_START_GRACE_MS = 2_000
-_RESPONSE_BODY_WAIT_SECONDS = 1.0
+_PAGE_DATA_WAIT_SECONDS = 1.0
 _MEDIA_RESPONSE_WAIT_SECONDS = 2.0
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
@@ -3788,7 +3788,8 @@ class CamoufoxDriver:
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         page = self._page(tab_id)
-        responses = await self._bodies.captured(page, _RESPONSE_BODY_WAIT_SECONDS)
+        responses = await self._bodies.captured(page, _PAGE_DATA_WAIT_SECONDS)
+        loading = self._bodies.loading(page)
         try:
             found = await asyncio.wait_for(
                 page.evaluate(
@@ -3807,7 +3808,7 @@ class CamoufoxDriver:
                 page=page,
                 failure_detail="the page's embedded data could not be read",
             )
-        return DriverPageData(responses, _embedded_scripts(found))
+        return DriverPageData(responses, _embedded_scripts(found), loading)
 
     async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
         page = self._page(tab_id)
@@ -5111,8 +5112,10 @@ class CamoufoxDriver:
             return
         if started:
             self._activity.request_started(page, request)
+            self._bodies.requested(page, request)
         else:
             self._activity.request_ended(page, request)
+            self._bodies.request_ended(page, request)
 
     def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
         self._bodies.response(page, response)

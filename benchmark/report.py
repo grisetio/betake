@@ -80,7 +80,6 @@ def render_summary(document: Mapping[str, object]) -> str:
     assert isinstance(results, list)
     header = (
         f"Model: {document['model']}\n"
-        f"Looks: {document.get('looks', 'marked')}\n"
         f"Skill: {skill['path']} ({skill['revision']})\n"
         f"Started: {document['started_at']}\n"
     )

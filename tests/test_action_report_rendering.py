@@ -140,6 +140,28 @@ class ActionReportRenderingTests(unittest.TestCase):
 
         self.assertEqual("@e1 resized from 1x1 to 9x9 px\n", out)
 
+    def test_moves_and_sizes_from_a_zoomed_look_are_labelled_image_pixels(
+        self,
+    ) -> None:
+        out = render(
+            "drag",
+            "@e1",
+            "--by",
+            "0,400",
+            result={
+                "changed": True,
+                "moved": [{"ref": "@e1", "by": [0, 400]}],
+                "resized": [{"ref": "@e2", "from": [320, 160], "to": [640, 160]}],
+                "zoom": 0.89,
+            },
+        )[1]
+
+        self.assertEqual(
+            "@e1 moved by +0,+400 image px\n"
+            "@e2 resized from 320x160 to 640x160 image px\n",
+            out,
+        )
+
     def test_a_gesture_a_modal_interrupted_says_it_had_no_effect(self) -> None:
         out = render(
             "drag",

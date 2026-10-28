@@ -56,6 +56,7 @@ class ActionBaseline:
     tracked: tuple[TrackedRef, ...] = ()
     modal: Modal | None = None
     gesture: bool = False
+    scale: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -154,8 +155,12 @@ def _moved(before: DriverPoint, after: DriverPoint) -> bool:
     )
 
 
-def _shift(before: DriverPoint, after: DriverPoint) -> list[int]:
-    return [round(after.x - before.x), round(after.y - before.y)]
+def _shift(before: DriverPoint, after: DriverPoint, scale: float = 1.0) -> list[int]:
+    return [round((after.x - before.x) / scale), round((after.y - before.y) / scale)]
+
+
+def _image_size(placement: DriverPlacement, scale: float) -> list[int]:
+    return [round(placement.box.width / scale), round(placement.box.height / scale)]
 
 
 def _origin(placement: DriverPlacement) -> DriverPoint:
@@ -459,6 +464,7 @@ class ActionChangeReporter:
         except Exception:  # noqa: BLE001
             return None
         rows = self._limits.max_geometry_rows
+        scale = baseline.scale
         changes: dict[str, object] = {}
         page_scrolled = _moved(baseline.scroll, geometry.scroll)
         if page_scrolled:
@@ -481,14 +487,17 @@ class ActionChangeReporter:
             )
             if not pinned and _moved(_origin(before), _origin(after)):
                 moved.append(
-                    {"ref": tracked.ref, "by": _shift(_origin(before), _origin(after))}
+                    {
+                        "ref": tracked.ref,
+                        "by": _shift(_origin(before), _origin(after), scale),
+                    }
                 )
             if _moved(_size(before), _size(after)):
                 resized.append(
                     {
                         "ref": tracked.ref,
-                        "from": [round(before.box.width), round(before.box.height)],
-                        "to": [round(after.box.width), round(after.box.height)],
+                        "from": _image_size(before, scale),
+                        "to": _image_size(after, scale),
                     }
                 )
         if areas:
@@ -500,6 +509,8 @@ class ActionChangeReporter:
                 changes[key] = listed[:rows]
             if len(listed) > rows:
                 changes[f"more_{key}"] = len(listed) - rows
+        if (moved or resized) and scale != 1.0:
+            changes["zoom"] = round(1 / scale, 2)
         return GeometryChanges(changes, still=not changes and not vanished)
 
     async def _element_changes(

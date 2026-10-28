@@ -298,12 +298,14 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             read = self.session_result(session, "read")
             self.assertEqual(
                 "frames ready\nDocs [@e28]\nHome [@e29]\nFixture Controls\n"
-                "Email [@e30 textbox]\nPassword [@e31 textbox]\nSave [@e32]\n"
+                'Email [@e30 textbox value "seeded@example.test"]\n'
+                "Password [@e31 textbox]\nSave [@e32]\n"
                 "first item\nsecond item\nProfile body text\nR1C1\n"
                 "[frame 1]\nChild action [@e33]\nChild link [@e34]\n[/frame 1]\n"
                 "[frame 2 unavailable]\n",
                 read["content"],
             )
+            self.assertNotIn("seeded-secret", read["content"])
 
             self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(

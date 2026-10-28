@@ -28,6 +28,7 @@ FIELD_ROLES: Final[frozenset[str]] = frozenset(
         "textbox",
     }
 )
+CHECK_STATES: Final[dict[str, str]] = {"checked": "checked", "checked=mixed": "mixed"}
 
 
 async def read_text(
@@ -70,7 +71,7 @@ async def read_text(
 
     def marker(control: DriverControlMark, before: str, after: str) -> str | None:
         found = attached.get(id(control.target))
-        return None if found is None else _marker(*found, before, after)
+        return None if found is None else _marker(*found, control, before, after)
 
     text = normalize_rendered_text(render_page_text(rendered, marker))
     hidden = len(marked) - len(shown)
@@ -83,12 +84,27 @@ async def read_text(
     return f"{text}\n{notice}" if text else notice
 
 
-def _marker(ref: str, element: DescribedElement, before: str, after: str) -> str:
+def _marker(
+    ref: str,
+    element: DescribedElement,
+    control: DriverControlMark,
+    before: str,
+    after: str,
+) -> str:
     role = element.descriptor.role
     words = [ref, role] if role in FIELD_ROLES else [ref]
     name = _flat(element.descriptor.name or "")
-    if name and not _shows(before, after, name):
+    placeholder = _flat(control.placeholder or "")
+    if placeholder and (not name or name.casefold() == placeholder.casefold()):
+        if not _shows(before, after, placeholder):
+            words.append(f"placeholder {_quoted(placeholder)}")
+    elif name and not _shows(before, after, name):
         words.append(_quoted(name))
+    if control.value is not None:
+        words.append(f"value {_quoted(control.value)}" if control.value else "empty")
+    words.extend(
+        CHECK_STATES[state] for state in element.states if state in CHECK_STATES
+    )
     return f"[{' '.join(words)}]"
 
 

@@ -125,6 +125,8 @@ class DriverTextChunk:
 @dataclass(frozen=True)
 class DriverControlMark:
     target: object
+    value: str | None = None
+    placeholder: str | None = None
 
 
 @dataclass(frozen=True)

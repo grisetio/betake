@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Self
 
 from live_web.broker import Broker
+from live_web.downloads import DownloadedFile
 from live_web.driver import (
     DriverBox,
     DriverClickable,
@@ -175,6 +176,8 @@ class FakeDriver:
         self.open_dialogs: dict[str, DriverDialog] = {}
         self.dialog_holds: Counter[str] = Counter()
         self.dialog_answers: list[tuple[str, bool, str | None]] = []
+        self.pending_downloads: dict[str, list[DownloadedFile]] = {}
+        self.download_waits: list[tuple[str, int]] = []
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.script_results: (
@@ -225,6 +228,12 @@ class FakeDriver:
         if self.open_dialogs.pop(tab_id, None) is None:
             raise ProtocolError(NOT_FOUND, "no dialog is open")
         self.dialog_answers.append((tab_id, accept, text))
+
+    async def take_downloads(
+        self, tab_id: str, *, timeout_ms: int
+    ) -> tuple[DownloadedFile, ...]:
+        self.download_waits.append((tab_id, timeout_ms))
+        return tuple(self.pending_downloads.pop(tab_id, ()))
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))

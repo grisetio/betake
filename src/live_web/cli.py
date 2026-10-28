@@ -11,6 +11,7 @@ from typing import Final, TextIO
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
+from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
 from .protocol import ProtocolError
 from .reference import (
     dismissed_notice,
@@ -656,6 +657,36 @@ def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
     out.write(f"answer with {accept_usage} or {dismiss.syntax}\n")
 
 
+_DOWNLOAD_FAILURES = MappingProxyType(
+    {
+        DownloadFailure.TOO_LARGE: (
+            f"larger than {DOWNLOAD_MAX_BYTES // (1024 * 1024)} MiB; cancelled"
+        ),
+        DownloadFailure.FAILED: "the browser could not finish it",
+        DownloadFailure.UNFINISHED: "still running when the command ended; cancelled",
+        DownloadFailure.UNSTORED: "download storage is unavailable",
+    }
+)
+
+
+def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
+    for download in _mappings(result, "downloads"):
+        name, kind = download.get("name"), download.get("type")
+        if not isinstance(name, str) or not isinstance(kind, str):
+            raise RuntimeError("broker returned an invalid download result")
+        error = download.get("error")
+        if error is not None:
+            if error not in _DOWNLOAD_FAILURES:
+                raise RuntimeError("broker returned an invalid download result")
+            reason = _DOWNLOAD_FAILURES[DownloadFailure(error)]
+            out.write(f"download failed:{_quoted(name)} {kind}: {reason}\n")
+            continue
+        path, size = download.get("path"), download.get("size")
+        if not isinstance(path, str) or type(size) is not int:
+            raise RuntimeError("broker returned an invalid download result")
+        out.write(f"downloaded: {path}{_quoted(name)} {kind} {size} bytes\n")
+
+
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
@@ -675,6 +706,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
     _render_open_dialog(result, out)
+    _render_downloads(result, out)
     for tab in _mappings(result, "new_tabs"):
         tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")
         if (
@@ -827,6 +859,7 @@ def _render_success(
             raise RuntimeError("broker returned an invalid navigation result")
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}: {value}\n")
+        _render_downloads(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
@@ -977,6 +1010,7 @@ def _render_success(
         if not isinstance(value, str):
             raise RuntimeError(f"broker returned an invalid {field.upper()} result")
         out.write(value + "\n")
+    _render_downloads(response.result, out)
 
 
 def _render_failure(

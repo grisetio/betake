@@ -47,6 +47,7 @@ from .diagnostics import (
     DiagnosticStage,
     SanitizedCause,
 )
+from .downloads import DownloadedFile, DownloadFailure
 from .driver import (
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -446,6 +447,7 @@ class Broker:
         journal_factory: Callable[[], OperationalJournal] | None = None,
         capture_dir: Path | None = None,
         look_dir: Path | None = None,
+        download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
@@ -488,9 +490,16 @@ class Broker:
             else self.socket_path.parent / "looks"
         )
         self._look_store: CaptureStore | None = None
+        self._download_dir = (
+            Path(download_dir)
+            if download_dir is not None
+            else self.socket_path.parent / "downloads"
+        )
+        self._download_store: CaptureStore | None = None
         self._protected_paths = (
             self._capture_dir,
             self._look_dir,
+            self._download_dir,
             *(
                 ()
                 if administrator_authority_path is None
@@ -1492,13 +1501,19 @@ class Broker:
                 )
             except CaptureStoreError:
                 self._look_store = None
+            try:
+                self._download_store = CaptureStore.open(
+                    self._download_dir, self._wall_clock, named=True
+                )
+            except CaptureStoreError:
+                self._download_store = None
             self._server = await asyncio.start_unix_server(
                 self._handle_connection, path=self.socket_path
             )
             self.socket_path.chmod(0o600)
             metadata = self.socket_path.stat()
             self._socket_identity = (metadata.st_dev, metadata.st_ino)
-            if self._capture_store is not None or self._look_store is not None:
+            if self._artifact_stores_open():
                 self._capture_retention_task = asyncio.create_task(
                     self._capture_retention_loop(), name="capture-retention"
                 )
@@ -1594,6 +1609,7 @@ class Broker:
         self._socket_identity = None
         self._capture_store = None
         self._look_store = None
+        self._download_store = None
         if cancelled:
             raise asyncio.CancelledError
         if stop_error is not None:
@@ -1651,6 +1667,12 @@ class Broker:
                 look_store.expire()
             except CaptureStoreError:
                 self._look_store = None
+        download_store = self._download_store
+        if download_store is not None:
+            try:
+                download_store.expire()
+            except CaptureStoreError:
+                self._download_store = None
 
     def _next_store_expiry(self) -> float | None:
         delays: list[float] = []
@@ -1672,7 +1694,26 @@ class Broker:
             else:
                 if delay is not None:
                     delays.append(delay)
+        download_store = self._download_store
+        if download_store is not None:
+            try:
+                delay = download_store.seconds_until_next_expiry()
+            except CaptureStoreError:
+                self._download_store = None
+            else:
+                if delay is not None:
+                    delays.append(delay)
         return min(delays) if delays else None
+
+    def _artifact_stores_open(self) -> bool:
+        return any(
+            store is not None
+            for store in (
+                self._capture_store,
+                self._look_store,
+                self._download_store,
+            )
+        )
 
     def _remember_look_frame(
         self,
@@ -1777,7 +1818,7 @@ class Broker:
         while True:
             self._capture_retention_changed.clear()
             delay = self._next_store_expiry()
-            if self._capture_store is None and self._look_store is None:
+            if not self._artifact_stores_open():
                 return
             if delay is None:
                 await self._capture_retention_changed.wait()
@@ -3867,11 +3908,47 @@ class Broker:
             await act()
             baseline = measured()
             report = await self._action_changes.finish(baseline)
+        report = await self._with_downloads(
+            action_target.tab.tab_id, report, action=True
+        )
         if "dialog" in report:
             self._dialog_baselines[key] = baseline
         if "scrolled" in report or "scrolled_within" in report:
             self._page_look_scrolled(key)
         return report
+
+    async def _with_downloads(
+        self, tab_id: str, result: Mapping[str, object], *, action: bool = False
+    ) -> Mapping[str, object]:
+        downloads = await self._driver.take_downloads(
+            tab_id, timeout_ms=engine_timeout_ms() // 2
+        )
+        if not downloads:
+            return result
+        extra: dict[str, object] = {
+            "downloads": [self._store_download(download) for download in downloads]
+        }
+        if action:
+            extra["changed"] = True
+        return {**result, **extra}
+
+    def _store_download(self, download: DownloadedFile) -> dict[str, object]:
+        entry: dict[str, object] = {"name": download.name, "type": download.mime_type}
+        failure = download.failure
+        store = self._download_store
+        if failure is None and store is not None:
+            try:
+                artifact_id = store.write(download.content, name=download.name)
+            except CaptureStoreError:
+                self._download_store = None
+            else:
+                self._capture_retention_changed.set()
+                return {
+                    "path": str(store.path_of(artifact_id, download.name)),
+                    **entry,
+                    "size": len(download.content),
+                }
+        return {**entry, "error": (failure or DownloadFailure.UNSTORED).value}
 
     async def _answer_dialog(
         self,
@@ -4382,8 +4459,11 @@ class Broker:
                     url,
                     wait_until=LoadState.DOM_CONTENT_LOADED,
                 )
-            return await self._record_cleared_navigation(
-                workspace_action_target.key.workspace_id, navigated
+            return await self._with_downloads(
+                navigated.tab_id,
+                await self._record_cleared_navigation(
+                    workspace_action_target.key.workspace_id, navigated
+                ),
             )
         if operation in {"page.back", "page.forward", "page.reload"}:
             assert workspace_action_target is not None
@@ -4404,8 +4484,11 @@ class Broker:
                         direction,
                         wait_until=LoadState.DOM_CONTENT_LOADED,
                     )
-            return await self._record_cleared_navigation(
-                workspace_action_target.key.workspace_id, navigated
+            return await self._with_downloads(
+                navigated.tab_id,
+                await self._record_cleared_navigation(
+                    workspace_action_target.key.workspace_id, navigated
+                ),
             )
         if operation == "page.read":
             workspace_id, tab = await self._workspace_tab(
@@ -4747,12 +4830,15 @@ class Broker:
                         url,
                         wait_until=LoadState.DOM_CONTENT_LOADED,
                     )
-            if url is not None:
-                tab, unresolved = await self._clear_challenge(tab)
-                await self._tabs.record_navigation(workspace.workspace_id, tab)
-                if unresolved is not None:
-                    raise unresolved
-            return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
+            if url is None:
+                return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
+            tab, unresolved = await self._clear_challenge(tab)
+            await self._tabs.record_navigation(workspace.workspace_id, tab)
+            if unresolved is not None:
+                raise unresolved
+            return await self._with_downloads(
+                tab.tab_id, {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
+            )
         if operation == "tab.select":
             assert workspace_action_target is not None
             await self._tabs.select(

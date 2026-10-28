@@ -209,6 +209,27 @@ class DriverPageData:
     embedded: tuple[DriverEmbeddedScript, ...]
 
 
+class MediaKind(StrEnum):
+    IMAGE = "image"
+    SVG = "svg"
+    BACKGROUND = "background"
+    POSTER = "poster"
+    CANVAS = "canvas"
+
+
+@dataclass(frozen=True)
+class DriverMediaBody:
+    content: bytes = field(repr=False)
+    declared_type: str | None = None
+
+
+@dataclass(frozen=True)
+class DriverMedia:
+    kind: MediaKind
+    url: str | None
+    body: DriverMediaBody | None = None
+
+
 @dataclass(frozen=True)
 class DriverModalCover:
     inert_controls: int
@@ -459,6 +480,12 @@ class SemanticDriver(Protocol):
     ) -> object: ...
 
     async def page_data(self, tab_id: str) -> DriverPageData: ...
+
+    async def find_media(self, tab_id: str, *, target: object) -> DriverMedia: ...
+
+    async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None: ...
+
+    async def request_media(self, tab_id: str, url: str) -> DriverMediaBody: ...
 
     async def capture_view(
         self,

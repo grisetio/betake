@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
+from urllib.parse import urljoin
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .challenge_input import (
@@ -53,6 +54,8 @@ from .driver import (
     DriverFailureError,
     DriverGeometry,
     DriverInertness,
+    DriverMedia,
+    DriverMediaBody,
     DriverModalCover,
     DriverPageData,
     DriverPageLoad,
@@ -69,6 +72,7 @@ from .driver import (
     HistoryDirection,
     LaunchConfiguration,
     LoadState,
+    MediaKind,
     NavigationFailureReason,
     NavigationHandler,
     PageClosedHandler,
@@ -104,6 +108,12 @@ from .page_data import (
 )
 from .page_downloads import PageDownloads
 from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
+from .page_media import (
+    MediaResponses,
+    data_url_body,
+    largest_source,
+    media_body,
+)
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -182,6 +192,12 @@ class CamoufoxElement(Protocol):
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
 
     async def query_selector_all(self, selector: str) -> list[CamoufoxElement]: ...
+
+    async def query_selector(self, selector: str) -> CamoufoxElement | None: ...
+
+    async def screenshot(
+        self, *, type: str, scale: str, timeout: float | None = None
+    ) -> bytes: ...
 
     async def click(
         self,
@@ -858,6 +874,62 @@ _EMBEDDED_DATA_SCRIPT = r"""
   }
   return found;
 }
+"""
+_MEDIA_SCRIPT = r"""
+(element) => {
+  const base = document.baseURI;
+  const backgroundOf = (node) => {
+    const match = /url\(\s*(["']?)(.*?)\1\s*\)/.exec(getComputedStyle(node).backgroundImage);
+    return match ? match[2] : null;
+  };
+  const describe = (node, self) => {
+    const tag = node.localName;
+    if (tag === 'img') {
+      const picture = node.parentElement?.localName === 'picture' ? node.parentElement : null;
+      const sources = picture
+        ? [...picture.children].filter((child) => child.localName === 'source')
+        : [];
+      return {
+        kind: 'image',
+        base,
+        src: node.getAttribute('src') || '',
+        currentSrc: node.currentSrc || '',
+        srcsets: [...sources.map((source) => source.getAttribute('srcset') || ''),
+          node.getAttribute('srcset') || ''],
+        layoutWidth: node.getBoundingClientRect().width,
+      };
+    }
+    if (tag === 'svg') {
+      return { kind: 'svg', markup: new XMLSerializer().serializeToString(node) };
+    }
+    if (tag === 'video') {
+      const poster = node.getAttribute('poster');
+      return poster ? { kind: 'poster', base, src: poster } : null;
+    }
+    if (tag === 'canvas') return { kind: 'canvas', self };
+    const background = backgroundOf(node);
+    return background ? { kind: 'background', base, src: background } : null;
+  };
+  const own = describe(element, true);
+  if (own) return own;
+  for (const node of element.querySelectorAll('img, svg, video, canvas')) {
+    const found = describe(node, false);
+    if (found) return found;
+  }
+  for (const node of element.querySelectorAll('*')) {
+    const background = backgroundOf(node);
+    if (background) return { kind: 'background', base, src: background };
+  }
+  return null;
+}
+"""
+_LOAD_MEDIA_SCRIPT = r"""
+(url) => new Promise((resolve) => {
+  const image = new Image();
+  image.onload = () => resolve(true);
+  image.onerror = () => resolve(false);
+  image.src = url;
+})
 """
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
 _SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
@@ -2005,6 +2077,7 @@ _SETTLE_SCRIPT = r"""
 _WAIT_POLL_SECONDS = 0.1
 _DOWNLOAD_START_GRACE_MS = 2_000
 _RESPONSE_BODY_WAIT_SECONDS = 1.0
+_MEDIA_RESPONSE_WAIT_SECONDS = 2.0
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
@@ -2714,6 +2787,7 @@ class CamoufoxDriver:
         self._dialogs = HeldDialogs()
         self._downloads = PageDownloads()
         self._bodies = ResponseBodies()
+        self._media = MediaResponses()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -3235,6 +3309,83 @@ class CamoufoxDriver:
                 failure_detail="the page's embedded data could not be read",
             )
         return DriverPageData(responses, _embedded_scripts(found))
+
+    async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
+        page = self._page(tab_id)
+        scoped_target = self._scoped_target(target)
+        element = scoped_target.element
+        try:
+            found = await element.evaluate(_MEDIA_SCRIPT)
+            if not isinstance(found, dict):
+                raise ProtocolError(
+                    NOT_FOUND,
+                    "the ref shows no image, SVG, background image, video poster, "
+                    "or canvas",
+                )
+            kind = MediaKind(found["kind"])
+            if kind is MediaKind.CANVAS:
+                canvas = (
+                    element
+                    if found["self"] is True
+                    else await element.query_selector("canvas")
+                )
+                if canvas is None:
+                    raise ProtocolError(NOT_FOUND, "the ref's canvas has gone")
+                png = await canvas.screenshot(
+                    type="png", scale="device", timeout=engine_timeout_ms()
+                )
+                return DriverMedia(kind, None, DriverMediaBody(png, "image/png"))
+            if kind is MediaKind.SVG:
+                markup = str(found["markup"]).encode("utf-8")
+                return DriverMedia(kind, None, DriverMediaBody(markup, "image/svg+xml"))
+            base = str(found["base"])
+            url = (
+                largest_source(
+                    base=base,
+                    src=str(found["src"]),
+                    current_src=str(found["currentSrc"]),
+                    srcsets=[str(srcset) for srcset in found["srcsets"]],
+                    layout_width=float(found["layoutWidth"]),
+                )
+                if kind is MediaKind.IMAGE
+                else urljoin(base, str(found["src"]))
+            )
+        except ProtocolError:
+            raise
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error,
+                page=page,
+                target=scoped_target,
+                failure_detail="the ref's media could not be read",
+            )
+        if url is None:
+            raise ProtocolError(NOT_FOUND, "the ref's image has no source")
+        return DriverMedia(kind, url, data_url_body(url))
+
+    async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
+        return await self._media.received(self._page(tab_id), url)
+
+    async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
+        page = self._page(tab_id)
+        arrived = self._media.expect(page, url)
+        try:
+            await asyncio.wait_for(
+                page.evaluate(_LOAD_MEDIA_SCRIPT, url), engine_timeout_ms() / 1000
+            )
+            response = await asyncio.wait_for(arrived, _MEDIA_RESPONSE_WAIT_SECONDS)
+        except TimeoutError:
+            response = None
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error, page=page, failure_detail="the media could not be loaded"
+            )
+        finally:
+            self._media.unexpect(page, url)
+        body = None if response is None else await media_body(response)
+        if body is None:
+            raise ProtocolError(NOT_FOUND, "the browser could not load the media")
+        return body
 
     async def capture_view(
         self,
@@ -4234,6 +4385,7 @@ class CamoufoxDriver:
 
     def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
         self._bodies.response(page, response)
+        self._media.response(page, response)
         self._downloads.response(page, response)
         self._page_loads.response(page, response)
 
@@ -4284,6 +4436,7 @@ class CamoufoxDriver:
         self._activity.forget(page, tab_id)
         self._downloads.forget(page, tab_id)
         self._bodies.forget(page)
+        self._media.forget(page)
         if tab_id is None:
             return
         self._dialogs.forget(tab_id)
@@ -4478,6 +4631,7 @@ class CamoufoxDriver:
         self._pointers.pop(tab_id, None)
         self._tab_ids.pop(page, None)
         self._bodies.forget(page)
+        self._media.forget(page)
 
     async def _forget_tab(self, tab_id: str, page: CamoufoxPage) -> None:
         try:
@@ -4573,6 +4727,7 @@ class CamoufoxDriver:
         self._activity.reset()
         self._downloads.reset()
         self._bodies.reset()
+        self._media.reset()
         self._dialogs.reset()
         self._pages.clear()
         self._tab_ids.clear()

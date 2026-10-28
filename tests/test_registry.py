@@ -39,7 +39,7 @@ AGENT_SYNTAXES = {
     "live-web fill @REF TEXT",
     "live-web type @REF TEXT",
     "live-web press [@REF] KEY",
-    "live-web drag @REF [@REF] [--from X,Y] [--to X,Y] [--by DX,DY]",
+    "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY]",
     "live-web select @REF VALUE",
     "live-web scroll [@REF] DIRECTION PIXELS",
     "live-web wait @REF [--state visible|hidden]",
@@ -279,6 +279,26 @@ class RegistryContractTests(unittest.TestCase):
         click.validate_wire_arguments({"at": [10, 20]})
         with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
             click.validate_wire_arguments({})
+
+    def test_drag_without_a_ref_needs_a_start_and_one_end(self) -> None:
+        drag = registry.command_for_operation("page.drag")
+        assert drag is not None
+
+        drag.validate_wire_arguments({"from_point": [1, 2], "to_point": [3, 4]})
+        drag.validate_wire_arguments({"from_point": [1, 2], "by": [3, 0]})
+        for invalid in (
+            {"to_point": [3, 4]},
+            {"from_point": [1, 2]},
+            {"from_point": [1, 2], "to_point": [3, 4], "by": [3, 0]},
+            {"from_point": [1, 2], "to_ref": "@e2"},
+        ):
+            with (
+                self.subTest(arguments=invalid),
+                self.assertRaisesRegex(
+                    ValueError, "drag without a @REF needs --from X,Y"
+                ),
+            ):
+                drag.validate_wire_arguments(invalid)
 
     def test_semantic_find_commands_share_find_option_policy(self) -> None:
         commands = [

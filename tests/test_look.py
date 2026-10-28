@@ -263,15 +263,37 @@ class LookContractTests(unittest.TestCase):
                 clicked = run_cli(root, ("click", "--at", "10,20", "--json"))
                 self.assertIn("result", cli_json(root, "look", "@e1"))
                 again = run_cli(root, ("click", "--at", "30,40", "--json"))
+                dragged = run_cli(
+                    root, ("drag", "--from", "10,20", "--to", "30,40", "--json")
+                )
+                nudged = run_cli(
+                    root, ("drag", "--from", "10,20", "--by", "-5,0", "--json")
+                )
 
         self.assertEqual("invalid_target", unseen["error"]["code"])
         self.assertIn("run look first", unseen["error"]["detail"])
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual(0, again.returncode, again.stdout)
+        self.assertEqual(0, dragged.returncode, dragged.stdout)
+        self.assertEqual(0, nudged.returncode, nudged.stdout)
         self.assertEqual(
             [
                 ("click_at", "tab-1", DriverPoint(20, 40), DriverPoint(0, 900)),
                 ("click_at", "tab-1", DriverPoint(60, 80), DriverPoint(0, 900)),
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(20, 40),
+                    DriverPoint(60, 80),
+                    DriverPoint(0, 900),
+                ),
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(20, 40),
+                    DriverPoint(10, 40),
+                    DriverPoint(0, 900),
+                ),
             ],
             driver.action_calls,
         )

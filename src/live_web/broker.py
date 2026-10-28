@@ -3572,6 +3572,28 @@ class Broker:
                 await self._driver.click(tab_id, **input_call)
             else:
                 await self._driver.click(tab_id, point=point, **input_call)
+        elif operation == "page.drag" and target is None:
+            page_look = self._look_frame(key, None, None)
+            start = cast(
+                "DriverPoint",
+                self._page_point(key, None, None, arguments.get("from_point")),
+            )
+            end = self._page_point(key, None, None, arguments.get("to_point"))
+            if end is None:
+                offset = cast(
+                    "DriverPoint",
+                    self._page_point(
+                        key, None, None, arguments.get("by"), relative=True
+                    ),
+                )
+                end = DriverPoint(start.x + offset.x, start.y + offset.y)
+            await self._driver.drag_at(
+                tab_id,
+                start,
+                end,
+                scroll=page_look.scroll,
+                mark_visible_input=mark_visible_input,
+            )
         elif operation == "page.drag":
             source_point = self._page_point(
                 key, public_ref, target, arguments.get("from_point")

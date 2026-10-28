@@ -130,6 +130,17 @@ class ParserContractTests(unittest.TestCase):
         self.assertTrue(parsed.json)
         self.assertNotIn("click", parsed.arguments.values())
 
+    def test_a_lone_ref_fills_the_first_optional_ref(self) -> None:
+        moved = parse_command(["drag", "@e1", "--by", "-5,0"]).arguments
+        dropped = parse_command(["drag", "@e1", "@e2"]).arguments
+        free = parse_command(["drag", "--from", "1,2", "--to", "3,4"]).arguments
+
+        self.assertEqual(
+            ("@e1", None, [-5, 0]), (moved["ref"], moved.get("to_ref"), moved["by"])
+        )
+        self.assertEqual(("@e1", "@e2"), (dropped["ref"], dropped["to_ref"]))
+        self.assertNotIn("ref", free)
+
     def test_debug_is_presentation_only_and_registry_scoped(self) -> None:
         parsed = parse_command(["get", "url", "--debug"])
 

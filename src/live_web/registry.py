@@ -454,7 +454,16 @@ class Command:
             str(values.get("key", ""))
         ):
             raise ValueError("KEY is missing after @REF")
-        if self.operation == "page.drag":
+        if self.operation == "page.drag" and "ref" not in values:
+            if (
+                "to_ref" in values
+                or "from_point" not in values
+                or ("to_point" in values) == ("by" in values)
+            ):
+                raise ValueError(
+                    "drag without a @REF needs --from X,Y and --to X,Y or --by DX,DY"
+                )
+        elif self.operation == "page.drag":
             if ("to_ref" in values) == ("by" in values):
                 raise ValueError("drag needs a destination @REF or --by, not both")
             if "to_point" in values and "to_ref" not in values:
@@ -980,11 +989,12 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("drag",),
         "page.drag",
-        "Drag a ref onto another ref or --by DX,DY; points and offsets are "
-        "pixels of look @REF images.",
+        "Drag a ref onto another ref or --by DX,DY, or without a ref from "
+        "--from X,Y to --to X,Y or --by DX,DY; points are pixels of the latest "
+        "look of that ref or else of the page.",
         ACT,
         arguments=(
-            REF(),
+            REF(False),
             Argument("to_ref", ArgumentType.REF, "@REF", required=False),
             POINT("from_point", "--from"),
             POINT("to_point", "--to"),

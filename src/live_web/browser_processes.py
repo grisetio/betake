@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import math
 import os
 import signal
@@ -279,7 +280,7 @@ class BrowserProcesses:
         tokens = record.command.split()
         return any(
             token == "-profile" and following in self._profile_paths
-            for token, following in zip(tokens, tokens[1:], strict=False)
+            for token, following in itertools.pairwise(tokens)
         )
 
     @staticmethod

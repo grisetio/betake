@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import random
 from dataclasses import dataclass
 from html import escape
@@ -9,7 +10,9 @@ TOOLBAR_PATH = "/toolbar"
 FORMAT_BAR_PATH = "/format-bar"
 PICK_FIELD = "pick"
 PICKS_FIELD = "picks"
-LAYOUT_SEED = 103
+LAYOUT_SEED_ENV = "LIVE_WEB_BENCHMARK_LAYOUT_SEED"
+DEFAULT_LAYOUT_SEED = 103
+LAYOUT_SEED = int(os.environ.get(LAYOUT_SEED_ENV, DEFAULT_LAYOUT_SEED))
 
 
 @dataclass(frozen=True)

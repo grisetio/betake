@@ -16,7 +16,7 @@ from benchmark.checks import Evidence, judge_all
 from benchmark.claude_stream import parse_claude_events
 from benchmark.fixtures import Submission
 from benchmark.pi_stream import PiRun, parse_events
-from benchmark.pick_fixtures import PICKS_FIELD, wrong_picks
+from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
 from benchmark.tasks import Task
 
@@ -226,6 +226,7 @@ def run_suite(
         },
         "public": config.include_public,
         "visual": config.include_visual,
+        "layout_seed": LAYOUT_SEED,
         "results": [],
     }
     config.results_dir.mkdir(parents=True, exist_ok=True)

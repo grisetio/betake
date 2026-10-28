@@ -577,6 +577,32 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(f"{more} more resized\n")
 
 
+def _render_saved(result: Mapping[str, object], out: TextIO) -> None:
+    path, name, kind = result.get("path"), result.get("name"), result.get("type")
+    size, media, source = result.get("size"), result.get("kind"), result.get("source")
+    loaded = result.get("loaded")
+    if (
+        not isinstance(path, str)
+        or not isinstance(name, str)
+        or not isinstance(kind, str)
+        or type(size) is not int
+        or not isinstance(media, str)
+        or (source is not None and not isinstance(source, str))
+        or not isinstance(loaded, bool)
+    ):
+        raise RuntimeError("broker returned an invalid saved media result")
+    out.write(f"saved: {path}{_quoted(name)} {kind} {size} bytes\n")
+    origin = (
+        f"from {source}"
+        if source is not None
+        else "as drawn"
+        if media == "canvas"
+        else "from the page's markup"
+    )
+    note = "; loaded for this save" if loaded else ""
+    out.write(f"{media} {origin}{note}\n")
+
+
 def _render_image(result: Mapping[str, object], out: TextIO) -> None:
     path, width, height = result.get("path"), result.get("width"), result.get("height")
     zoom, public_ref = result.get("zoom"), result.get("ref")
@@ -873,6 +899,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.SAVED:
+        _render_saved(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.IMAGE:
         _render_image(response.result, out)

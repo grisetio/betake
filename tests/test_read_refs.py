@@ -315,6 +315,32 @@ class ReadRefContractTests(unittest.TestCase):
 
         self.assertEqual('Google → [@e1 "Go"]', content)
 
+    def test_reading_again_keeps_each_control_ref(self) -> None:
+        name, save = object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            control("textbox", "Name", name), control("button", "Save", save)
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverTextChunk("Name "),
+                DriverControlMark(name),
+                DriverTextChunk("\n"),
+                DriverControlMark(save),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                first = read_json(root)["content"]
+                snapshot = run_cli(root, ("snapshot", "-i"))
+                second = read_json(root)["content"]
+
+        self.assertEqual('Name [@e1 textbox]\n[@e2 "Save"]', first)
+        self.assertIn("[ref=e1]", snapshot.stdout)
+        self.assertIn("[ref=e2]", snapshot.stdout)
+        self.assertEqual(first, second)
+
     def test_read_refs_are_stale_after_the_document_changes(self) -> None:
         link = object()
         driver = FakeDriver()

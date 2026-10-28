@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 import unittest
 from pathlib import Path
 from typing import cast
@@ -54,6 +55,11 @@ WAITLIST = (
     '<button type="button">Join</button> '
     '<button type="button" aria-label="Close">×</button>\');'
 )
+INVITE = (
+    "const invite=document.createElement('button');invite.type='button';"
+    "invite.textContent='Invite';document.querySelector('header').append(invite);"
+    "invite.addEventListener('click',()=>" + PROMO.removesuffix(";") + ");"
+)
 SAVING = "cover('alertdialog','<h2 id=\"title\">Saving your portfolio</h2>',1200);"
 
 NATIVE = (
@@ -65,6 +71,67 @@ NATIVE = (
     "<script>setTimeout(()=>document.getElementById('signup').showModal(),300);"
     "</script></body></html>"
 )
+
+TIMED = (
+    "<html><head><title>Tiles</title><style>body{margin:0;font-family:sans-serif}"
+    "#grid{display:flex;gap:12px;padding:20px}"
+    ".tile{width:120px;height:80px;background:#9ad;cursor:grab;user-select:none;"
+    "display:flex;align-items:center;justify-content:center}"
+    "#promo{position:fixed;inset:0;background:rgba(0,0,0,.4)}"
+    "#promo>div{position:fixed;left:30%;top:20%;background:#fff;padding:20px}"
+    "#promo[hidden]{display:none}"
+    '</style></head><body><div id="shell"><div id="grid">'
+    '<div class="tile" data-id="about">About</div>'
+    '<div class="tile" data-id="projects">Projects</div>'
+    '<div class="tile" data-id="contact">Contact</div>'
+    '</div><p id="order">about,projects,contact</p></div>'
+    '<div id="promo" hidden><div role="dialog" aria-modal="true" '
+    'aria-labelledby="promo-title"><h2 id="promo-title">Join our community</h2>'
+    '<button id="promo-close" type="button">Close</button></div></div>'
+    "<script>"
+    "const grid=document.getElementById('grid');"
+    "const shell=document.getElementById('shell');"
+    "const promo=document.getElementById('promo');"
+    "let held=null;let shown=false;"
+    "grid.addEventListener('pointerdown',(event)=>{"
+    "held=event.target.closest('.tile');"
+    "if(!shown){shown=true;setTimeout(()=>{promo.hidden=false;"
+    "shell.inert=true;},0);}});"
+    "document.addEventListener('pointerup',(event)=>{"
+    "if(!held||!promo.hidden){held=null;return;}"
+    "const below=document.elementFromPoint(event.clientX,event.clientY);"
+    "const over=below&&below.closest('.tile');"
+    "if(over&&over!==held)grid.insertBefore(held,over);held=null;"
+    "document.getElementById('order').textContent="
+    "[...grid.children].map((tile)=>tile.dataset.id).join(',');});"
+    "document.getElementById('promo-close').addEventListener('click',()=>{"
+    "promo.hidden=true;shell.inert=false;});"
+    "</script></body></html>"
+)
+
+
+def invite(block: str, *, backdrop: bool = True) -> str:
+    placed = "inset:0;background:rgba(0,0,0,.4)" if backdrop else "right:0;bottom:0"
+    return (
+        "<html><head><title>Invite</title><style>"
+        f"#promo{{position:fixed;{placed}}}"
+        "#promo>div{position:fixed;left:30%;top:20%;background:#fff;padding:20px}"
+        "#promo[hidden]{display:none}</style></head><body>"
+        '<div id="shell"><button type="button" id="invite">Invite</button> '
+        '<button type="button" id="add">Add Widget</button>'
+        '<p id="status">editor ready</p></div>'
+        '<div id="promo" hidden><div role="dialog" aria-modal="true" '
+        'aria-labelledby="promo-title"><h2 id="promo-title">Join our community</h2>'
+        '<button id="promo-close" type="button">Close</button></div></div>'
+        "<script>"
+        "const shell=document.getElementById('shell');"
+        "const promo=document.getElementById('promo');"
+        "document.getElementById('add').addEventListener('click',()=>{"
+        "document.getElementById('status').textContent='widget added';});"
+        "document.getElementById('invite').addEventListener('click',()=>{"
+        "promo.hidden=false;" + block + "});"
+        "</script></body></html>"
+    )
 
 
 def editor(cover: str, delay_ms: int) -> str:
@@ -203,6 +270,101 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual("wait_timeout", error["code"])
             self.assertIn('dialog "Sign up" is open', str(error["detail"]))
+            self.stop_browser(admin_path)
+
+    def test_a_click_behind_a_kept_modal_fails_at_once_and_leaves_it_open(
+        self,
+    ) -> None:
+        pages = (
+            ("pointerless.html", editor(INVITE, 0), "Fastfolio has a Discord"),
+            ("inert.html", invite("shell.inert=true;"), "Join our community"),
+            ("overlay.html", invite(""), "Join our community"),
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab("blank.html", "<p>ready</p>", "ready")
+            for name, source, title in pages:
+                with self.subTest(page=name):
+                    self.session_result(
+                        session, "tab", "new", self.fixture_url(name, source)
+                    )
+                    self.session_result(session, "wait", "--text", "editor ready")
+                    listed = self.listed(self.session_result(session, "look"))
+                    opened = self.session_result(session, "click", listed["Invite"])
+                    modal = cast("dict[str, object]", opened["modal"])
+                    self.assertEqual(title, modal["name"])
+
+                    started = time.monotonic()
+                    error = self.session_error(
+                        session, "click", listed["Add Widget"], "--timeout", "20s"
+                    )
+                    elapsed = time.monotonic() - started
+
+                    self.assertEqual("covered_by_modal", error["code"])
+                    self.assertLess(elapsed, 5.0)
+                    detail = str(error["detail"])
+                    self.assertIn(f'dialog "{title}" is open', detail)
+                    self.assertIn(
+                        f"close it with: live-web click {modal['close']}", detail
+                    )
+                    look = self.session_result(session, "look")
+                    self.assertNotIn("modal_dismissed", look)
+                    self.assertEqual(
+                        title, cast("dict[str, object]", look["modal"])["name"]
+                    )
+                    self.assertNotIn(
+                        "widget added", str(self.session_result(session, "read"))
+                    )
+            self.stop_browser(admin_path)
+
+    def test_a_declared_modal_without_a_backdrop_lets_a_visible_click_through(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab(
+                "corner.html", invite("", backdrop=False), "editor ready"
+            )
+            listed = self.listed(self.session_result(session, "look"))
+            opened = self.session_result(session, "click", listed["Invite"])
+            self.assertEqual(
+                "Join our community",
+                cast("dict[str, object]", opened["modal"])["name"],
+            )
+
+            self.session_result(session, "click", listed["Add Widget"])
+
+            self.session_result(session, "wait", "--text", "widget added")
+            self.stop_browser(admin_path)
+
+    def test_a_drag_a_timed_modal_interrupts_reports_that_it_moved_nothing(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab(
+                "timed.html", TIMED, "about,projects,contact"
+            )
+            listed = self.listed(self.session_result(session, "look"))
+
+            interrupted = self.session_result(
+                session, "drag", listed["Contact"], listed["About"]
+            )
+
+            self.assertIs(True, interrupted["no_effect"])
+            self.assertNotIn("moved", interrupted)
+            self.assertEqual(
+                "Join our community",
+                cast("dict[str, object]", interrupted["modal"])["name"],
+            )
+            plain = self.cli(session, "look")
+            self.assertEqual(0, plain.returncode, plain.stderr)
+            self.assertIn('dismissed dialog "Join our community"', plain.stdout)
+            self.session_result(session, "wait", "--text", "about,projects,contact")
+            listed = self.listed(self.session_result(session, "look"))
+            moved = self.session_result(
+                session, "drag", listed["Contact"], listed["About"]
+            )
+            self.assertIn("moved", moved)
+            self.assertNotIn("no_effect", moved)
+            self.session_result(session, "wait", "--text", "contact,about,projects")
             self.stop_browser(admin_path)
 
 

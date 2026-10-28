@@ -93,6 +93,11 @@ def whole(value: object) -> str:
     return rf"(?<![\w.]){value}(?![\w]|\.\d)"
 
 
+def amount(value: str) -> str:
+    units, cents = value.split(".")
+    return whole(rf"{units[:-3]},?{units[-3:]}\.{cents}")
+
+
 LOOPBACK_TASKS = (
     Task(
         "form-register",
@@ -409,7 +414,7 @@ STUDIO_TASKS = (
         "Open {base}/studio/statements. Download the March 2026 statement and "
         "report the closing balance it gives.",
         (
-            AnswerMentions((re.escape(STATEMENT_BALANCE),)),
+            AnswerMentions((amount(STATEMENT_BALANCE),)),
             PagesVisited((f"GET {STATEMENT_PATH}",)),
         ),
     ),

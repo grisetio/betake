@@ -28,6 +28,7 @@ from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     receive_message,
     run_cli,
@@ -331,7 +332,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", terminal["status"])
         self.assertEqual(
             "browser_state_changed",
-            terminal["error"]["code"],  # type: ignore[index]
+            error_of(terminal)["code"],
         )
 
     def test_detached_element_expires_only_the_affected_ref(self) -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from live_web.browser_processes import (
@@ -81,7 +81,7 @@ class FakeProcessTable:
         self.exits_after_snapshots: dict[int, int] = {}
         self.snapshots = 0
         self.failing = False
-        self.observers: list[object] = []
+        self.observers: list[Callable[[], object]] = []
 
     def snapshot(self) -> Sequence[ProcessRecord]:
         if self.failing:
@@ -92,7 +92,7 @@ class FakeProcessTable:
                 self.records.pop(pid, None)
                 del self.exits_after_snapshots[pid]
         for observer in self.observers:
-            observer()  # type: ignore[operator]
+            observer()
         return list(self.records.values())
 
     def send(self, pid: int, signal_number: int) -> None:

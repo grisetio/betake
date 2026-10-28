@@ -10,6 +10,7 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverSnapshotDocument,
     ScrollDirection,
     VisibleInputMarker,
@@ -212,6 +213,7 @@ class ElementActionContractTests(unittest.TestCase):
                 *,
                 target: object,
                 mark_visible_input: VisibleInputMarker,
+                point: DriverPoint | None = None,
             ) -> None:
                 self.action_calls.append(("click", tab_id, target))
                 raise ProtocolError("stale_ref", "target detached before input")
@@ -310,6 +312,7 @@ class ElementActionContractTests(unittest.TestCase):
                 *,
                 target: object,
                 mark_visible_input: VisibleInputMarker,
+                point: DriverPoint | None = None,
             ) -> None:
                 await super().click(
                     tab_id,

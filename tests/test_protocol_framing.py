@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import struct
 import unittest
+from typing import cast
 
 from live_web.protocol import (
     MAX_FRAME_BYTES,
@@ -143,7 +144,9 @@ class FrameCodecTests(unittest.TestCase):
         frame = encode_frame(error.to_message())
         message = decode_frame(frame)
         self.assertEqual(message["type"], "error")
-        self.assertEqual(message["error"]["code"], PROTOCOL_VIOLATION)  # type: ignore[index]
+        self.assertEqual(
+            cast("dict[str, object]", message["error"])["code"], PROTOCOL_VIOLATION
+        )
 
 
 if __name__ == "__main__":

@@ -28,7 +28,9 @@ PRICES = {
 }
 
 
-def captured(sequence: int, value: object, url: str = "https://a.test/p") -> object:
+def captured(
+    sequence: int, value: object, url: str = "https://a.test/p"
+) -> DriverJsonResponse:
     content = redacted_json(json.dumps(value).encode())
     return DriverJsonResponse(sequence, url, len(content), content)
 

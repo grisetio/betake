@@ -14,6 +14,7 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverSnapshotDocument,
     DriverTab,
     VisibleInputMarker,
@@ -53,6 +54,7 @@ class _InputRecordingDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
         self.input_order.append(f"{tab_id}:start")
@@ -71,7 +73,9 @@ class _PageCreationRecordingDriver(FakeDriver):
         self.creation_gate = _DriverGate()
         return self.creation_gate
 
-    async def create_tab(self, url: str | None = None) -> DriverTab:
+    async def create_tab(
+        self, url: str | None = None, *, tab_id: str | None = None
+    ) -> DriverTab:
         number = self.next_tab
         self.creation_order.append(f"create-{number}:start")
         if self.creation_gate is not None:

@@ -8,10 +8,12 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 
 from live_web.browser_processes import (
     BrowserProcesses,
+    ProcessRecord,
     PsProcessTable,
     ShutdownPolicy,
 )
@@ -245,12 +247,12 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({301, 302}, {pid for pid, _ in table.sent})
 
 
-def leftover_table(*extra: object) -> FakeProcessTable:
+def leftover_table(*extra: ProcessRecord) -> FakeProcessTable:
     table = browser_tree()
     for item in leftover_records():
         table.records[item.pid] = item
     for item in extra:
-        table.records[item.pid] = item  # type: ignore[attr-defined]
+        table.records[item.pid] = item
     return table
 
 
@@ -455,7 +457,7 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
         original = table.snapshot
         swapped = False
 
-        def snapshot():
+        def snapshot() -> Sequence[ProcessRecord]:
             nonlocal swapped
             records = original()
             if table.snapshots == 1 and not swapped:
@@ -463,7 +465,7 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
                 table.records[401] = record(401, 1, "unrelated", started="t9")
             return records
 
-        table.snapshot = snapshot  # type: ignore[method-assign]
+        table.snapshot = snapshot
 
         await processes.reap_leftovers(PINNED_EXECUTABLE, profile_lock_held=True)
 

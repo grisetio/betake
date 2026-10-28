@@ -313,11 +313,12 @@ class ActionReportRenderingTests(unittest.TestCase):
         )
 
     def test_malformed_results_fail_loudly(self) -> None:
-        for result in (
+        malformed: tuple[dict[str, object], ...] = (
             {"appeared": "none"},
             {"changed": True, "moved": [{"ref": "@e8", "by": [0, 1], "onto": "@e4"}]},
             {"changed": False, "unobserved_near": 4},
-        ):
+        )
+        for result in malformed:
             code, out, err = render("click", "@e1", result=result)
 
             self.assertEqual((1, ""), (code, out))

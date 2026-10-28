@@ -11,7 +11,7 @@ from typing import cast
 
 from live_web.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 from live_web.session import session_identity
-from tests.broker_test_support import FakeDriver, RunningBroker
+from tests.broker_test_support import FakeDriver, RunningBroker, result_of
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (
     ADMINISTRATOR,
@@ -216,7 +216,7 @@ class SessionReclaimTests(_SupervisionTestCase):
                 reopened = self.request(root, FIRST_SESSION, "page.get_url")
                 repeat = self.request(root, FIRST_SESSION, "tab.list")
                 open_now = self.open_tabs(driver)
-                tabs = cast("list[dict[str, object]]", repeat["result"]["tabs"])  # type: ignore[index]
+                tabs = cast("list[dict[str, object]]", result_of(repeat)["tabs"])
                 relisted = [
                     (tab["tab_id"], tab["url"], tab.get("loaded", True)) for tab in tabs
                 ]
@@ -295,7 +295,7 @@ class SessionReclaimTests(_SupervisionTestCase):
                 second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual([], warnings_of(second))
-        (tab,) = cast("list[dict[str, object]]", second["result"]["tabs"])  # type: ignore[index]
+        (tab,) = cast("list[dict[str, object]]", result_of(second)["tabs"])
         self.assertEqual("tab-2", tab["tab_id"])
         self.assertNotIn("loaded", tab)
 
@@ -321,7 +321,7 @@ class SessionReclaimTests(_SupervisionTestCase):
             [("tab-3", "about:blank")],
             [
                 (tab["tab_id"], tab["url"])
-                for tab in cast("list[dict[str, object]]", fresh["result"]["tabs"])  # type: ignore[index]
+                for tab in cast("list[dict[str, object]]", result_of(fresh)["tabs"])
             ],
         )
 
@@ -347,7 +347,7 @@ class SessionReclaimTests(_SupervisionTestCase):
             [("tab-2", "about:blank")],
             [
                 (tab["tab_id"], tab["url"])
-                for tab in cast("list[dict[str, object]]", fresh["result"]["tabs"])  # type: ignore[index]
+                for tab in cast("list[dict[str, object]]", result_of(fresh)["tabs"])
             ],
         )
 

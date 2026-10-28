@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import cast
 
 from live_web.protocol import Acceptance, ProtocolViolation, Request, TerminalResult
 
@@ -164,7 +165,8 @@ class RequestMessageTests(unittest.TestCase):
         result = TerminalResult.parse(message)
 
         assert result.debug is not None
-        self.assertNotIn("detail", result.debug.to_message()["events"][0])
+        events = cast("list[dict[str, object]]", result.debug.to_message()["events"])
+        self.assertNotIn("detail", events[0])
         self.assertNotIn("raw engine exception", repr(result.debug.to_message()))
 
     def test_debug_trace_rejects_undeclared_error_codes(self) -> None:

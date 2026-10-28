@@ -8,6 +8,7 @@ import sys
 import unittest
 import urllib.error
 import urllib.request
+from typing import cast
 
 from benchmark.fixtures import (
     LISTING,
@@ -64,7 +65,7 @@ class ListingTests(unittest.TestCase):
         site = FixtureSite()
         rows = []
         for number in range(1, LISTING_PAGE_COUNT + 1):
-            body = site.handle("GET", f"/listing?page={number}").body
+            body = cast("str", site.handle("GET", f"/listing?page={number}").body)
             rows.extend(re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td>", body))
 
         self.assertEqual([(item.name, item.category) for item in LISTING], rows)
@@ -105,7 +106,7 @@ class SiteTests(unittest.TestCase):
             seen.add(path)
             response = site.handle("GET", path)
             self.assertEqual(200, response.status, path)
-            pending.extend(re.findall(r'href="(/[^"]*)"', response.body))
+            pending.extend(re.findall(r'href="(/[^"]*)"', cast("str", response.body)))
         self.assertIn("/docs/changelog", seen)
         self.assertIn("/shop-b/shipping", seen)
         self.assertIn("/search/result/1", seen)
@@ -116,13 +117,13 @@ class SiteTests(unittest.TestCase):
         self.assertIn("No results", body)
 
     def test_search_snippets_do_not_leak_the_answer(self) -> None:
-        body = FixtureSite().handle("GET", "/search?q=cold+brew").body
+        body = cast("str", FixtureSite().handle("GET", "/search?q=cold+brew").body)
 
         self.assertNotRegex(body, r"\b18\b")
 
     def test_reviews_are_served_in_pages_until_exhausted(self) -> None:
         site = FixtureSite()
-        initial = site.handle("GET", "/reviews").body
+        initial = cast("str", site.handle("GET", "/reviews").body)
         count = initial.count("<li>")
         offset = count
         while True:
@@ -343,7 +344,7 @@ class StudioFixtureTests(unittest.TestCase):
         )
 
     def test_invoice_exports_a_blob_through_a_download_link(self) -> None:
-        page = FixtureSite().handle("GET", "/studio/invoice").body
+        page = cast("str", FixtureSite().handle("GET", "/studio/invoice").body)
 
         self.assertIn("URL.createObjectURL(new Blob(", page)
         self.assertIn(f"link.download = {json.dumps(INVOICE_NAME)}", page)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import cast
 
 from live_web import device_identity
 from live_web.camoufox_driver import _generate_identity, _identity_launch_kwargs
@@ -32,14 +33,18 @@ class DeviceIdentityTests(unittest.TestCase):
             (1920, 1080), (config["screen.width"], config["screen.height"])
         )
         self.assertEqual(1920, config["screen.availWidth"])
-        self.assertGreater(config["screen.availTop"], 0)
-        self.assertLess(config["screen.availHeight"], config["screen.height"])
+        self.assertGreater(cast("int", config["screen.availTop"]), 0)
+        self.assertLess(
+            cast("int", config["screen.availHeight"]),
+            cast("int", config["screen.height"]),
+        )
         self.assertEqual(
             (1440, 900), (config["window.outerWidth"], config["window.outerHeight"])
         )
         self.assertEqual(1440, config["window.innerWidth"])
         self.assertGreaterEqual(
-            config["window.outerHeight"] - config["window.innerHeight"],
+            cast("int", config["window.outerHeight"])
+            - cast("int", config["window.innerHeight"]),
             device_identity.BROWSER_CHROME_HEIGHT,
         )
         self.assertEqual(1.0, config["window.devicePixelRatio"])
@@ -74,13 +79,17 @@ class DeviceIdentityTests(unittest.TestCase):
             ),
         )
         for kind in ("microphone", "webcam", "speaker"):
-            self.assertEqual(1, len(config[f"mediaDevices:{kind}Labels"]))
-            self.assertEqual(1, len(config[f"mediaDevices:{kind}Groups"]))
+            self.assertEqual(
+                1, len(cast("list[object]", config[f"mediaDevices:{kind}Labels"]))
+            )
+            self.assertEqual(
+                1, len(cast("list[object]", config[f"mediaDevices:{kind}Groups"]))
+            )
 
     def test_identity_stores_the_values_that_launches_must_not_redraw(self) -> None:
         config = self.config(self.generate())
 
-        self.assertGreater(config["audio:seed"], 0)
+        self.assertGreater(cast("int", config["audio:seed"]), 0)
         self.assertTrue(config["fonts"])
         self.assertTrue(config["voices"])
         self.assertTrue(config["webGl:renderer"])

@@ -81,6 +81,7 @@ class PlainResult(Enum):
     DETECTION_REPORT = "detection_report"
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
+    IMAGE = "image"
 
 
 class CommonOption(Enum):
@@ -859,10 +860,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("look",),
         "page.look",
-        "Save an image of the page or a ref with its visible refs marked, and print its path.",
+        "Save an image of the page, or of a ref enlarged when small, with its "
+        "visible refs marked or else listed with --no-marks, and print its path.",
         OBS,
-        arguments=(REF(False),),
-        plain_result_field="path",
+        arguments=(REF(False), FLAG("no_marks", "--no-marks")),
+        plain_result=PlainResult.IMAGE,
     ),
     _session(
         ("find", "role"),

@@ -15,6 +15,14 @@ MARK_PADDING = 2
 
 
 @dataclass(frozen=True)
+class ImageRef:
+    ref: str
+    role: str
+    name: str | None
+    box: DriverBox
+
+
+@dataclass(frozen=True)
 class MarkedImage:
     png: bytes
     width: int
@@ -22,6 +30,8 @@ class MarkedImage:
     origin: DriverPoint = PAGE_ORIGIN
     page_pixels_per_pixel: float = 1.0
     scroll: DriverPoint = PAGE_ORIGIN
+    boxes: tuple[DriverBox | None, ...] = ()
+    refs: tuple[ImageRef, ...] = ()
 
 
 def mark_view(
@@ -30,6 +40,7 @@ def mark_view(
     *,
     max_edge: int,
     max_zoom: float = 1.0,
+    draw_marks: bool = True,
 ) -> MarkedImage:
     from PIL import Image, ImageDraw, ImageFont
 
@@ -47,13 +58,18 @@ def mark_view(
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default(size=MARK_FONT_SIZE)
     placed: list[tuple[float, float, float, float]] = []
+    boxes: list[DriverBox | None] = []
     for box, label in zip(view.marks, labels, strict=True):
-        if box is None or label is None:
+        if box is None:
+            boxes.append(None)
             continue
         left = box.x * x_scale
         top = box.y * y_scale
         right = (box.x + box.width) * x_scale
         bottom = (box.y + box.height) * y_scale
+        boxes.append(DriverBox(left, top, right - left, bottom - top))
+        if label is None or not draw_marks:
+            continue
         draw.rectangle((left, top, right, bottom), outline=MARK_OUTLINE, width=2)
         text_left, text_top, text_right, text_bottom = draw.textbbox(
             (0, 0), label, font=font
@@ -85,6 +101,7 @@ def mark_view(
         view.origin,
         view.width / image.width,
         view.scroll,
+        tuple(boxes),
     )
 
 

@@ -523,6 +523,44 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
             )
 
 
+def _render_image(result: Mapping[str, object], out: TextIO) -> None:
+    path, width, height = result.get("path"), result.get("width"), result.get("height")
+    zoom, public_ref = result.get("zoom"), result.get("ref")
+    if (
+        not isinstance(path, str)
+        or type(width) is not int
+        or type(height) is not int
+        or type(zoom) not in (int, float)
+        or (public_ref is not None and not isinstance(public_ref, str))
+    ):
+        raise RuntimeError("broker returned an invalid image result")
+    scaled = "" if zoom == 1 else f" at {zoom:g}x"
+    if public_ref is None:
+        frame = "points without a ref use its pixels"
+    else:
+        frame = f"points and offsets for {public_ref} use its pixels"
+    out.write(f"{path}\n")
+    out.write(
+        f"image {width}x{height} of {public_ref or 'the page'}{scaled}; {frame}\n"
+    )
+    for row in _mappings(result, "refs"):
+        listed, role, name = row.get("ref"), row.get("role"), row.get("name")
+        box = row.get("box")
+        if (
+            not isinstance(listed, str)
+            or not isinstance(role, str)
+            or (name is not None and not isinstance(name, str))
+            or not isinstance(box, list)
+            or len(box) != 4
+            or not all(type(item) is int for item in box)
+        ):
+            raise RuntimeError("broker returned an invalid image result")
+        x, y, box_width, box_height = box
+        out.write(
+            f"{listed} {role}{_quoted(name)} at {x},{y} size {box_width}x{box_height}\n"
+        )
+
+
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
@@ -686,6 +724,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.IMAGE:
+        _render_image(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
         _render_search_results(response.result, out)

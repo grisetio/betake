@@ -182,7 +182,8 @@ class LookContractTests(unittest.TestCase):
                 clicked = run_cli(root, ("click", "@e1", "--json"))
                 beyond = cli_json(root, "click", "@e2")
 
-        self.assertEqual({"path", "width", "height"}, set(result))
+        self.assertEqual({"path", "width", "height", "zoom"}, set(result))
+        self.assertEqual(1, result["zoom"])
         self.assertEqual((320, 200), (result["width"], result["height"]))
         self.assertEqual(MARK_TAG, pixels.getpixel((42, 50)))
         self.assertEqual([("tab-1", None, (link, hidden))], driver.view_calls)
@@ -291,12 +292,41 @@ class LookContractTests(unittest.TestCase):
             root = Path(directory)
             with RunningBroker(broker(root, driver)):
                 completed = run_cli(root, ("look",))
-                printed = Path(completed.stdout.strip())
+                lines = completed.stdout.splitlines()
+                printed = Path(lines[0])
                 exists = printed.is_file()
 
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(root / "looks", printed.parent)
         self.assertTrue(exists)
+        self.assertEqual(
+            ["image 320x200 of the page; points without a ref use its pixels"],
+            lines[1:],
+        )
+
+    def test_unmarked_looks_list_refs_with_boxes_in_image_pixels(self) -> None:
+        driver, link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(160, 100)
+        driver.view_size = (160, 100)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "read"))
+                completed = run_cli(root, ("look", "@e1", "--no-marks"))
+                pixels = opened(Path(completed.stdout.splitlines()[0]).read_bytes())
+                clicked = run_cli(root, ("click", "@e3", "--json"))
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual(
+            [
+                "image 640x400 of @e1 at 4x; points and offsets for @e1 use its pixels",
+                '@e3 link "Next page" at 160,240 size 320x80',
+            ],
+            completed.stdout.splitlines()[1:],
+        )
+        self.assertEqual((255, 255, 255), pixels.getpixel((162, 242)))
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual([("click", link)], [(c[0], c[2]) for c in driver.action_calls])
 
 
 if __name__ == "__main__":

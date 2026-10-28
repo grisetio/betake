@@ -127,6 +127,7 @@ class DriverControlMark:
     target: object
     value: str | None = None
     placeholder: str | None = None
+    shown_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,7 @@ class DriverView:
     clickables: tuple[DriverClickable, ...] = ()
     origin: DriverPoint = PAGE_ORIGIN
     scroll: DriverPoint = PAGE_ORIGIN
+    media: tuple[DriverBox | None, ...] = ()
 
 
 class EmbeddedDataKind(StrEnum):
@@ -488,6 +490,7 @@ class SemanticDriver(Protocol):
         *,
         target: object | None = None,
         controls: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverRenderedText: ...
 
     async def run_page_script(
@@ -508,6 +511,7 @@ class SemanticDriver(Protocol):
         *,
         target: object | None = None,
         marks: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverView: ...
 
     async def inspect_element(

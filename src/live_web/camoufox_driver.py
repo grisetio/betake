@@ -691,13 +691,48 @@ def create_or_load_identity(path: Path) -> Mapping[str, object]:
     return _store_identity_safely(path, lambda: _persist_new_identity(path, identity))
 
 
-_RENDERED_PARTS_SCRIPT = r"""
-(root, controls) => {
+_MEDIA_HELPERS = r"""
+  const backgroundOf = (node) => {
+    const match = /url\(\s*(["']?)(.*?)\1\s*\)/.exec(getComputedStyle(node).backgroundImage);
+    return match ? match[2] : null;
+  };
+  const drawsMedia = (node) => ['img', 'svg', 'canvas'].includes(node.localName)
+    || (node.localName === 'video' && node.hasAttribute('poster'))
+    || backgroundOf(node) !== null;
+  const saveableMedia = (media, controls, root) => media.map((element) =>
+    element.isConnected && element !== root
+    && !controls.some((control) => control.contains(element))
+    && !media.some((other) => other !== element && element.contains(other))
+    && (drawsMedia(element) || Array.from(element.querySelectorAll('*')).some(drawsMedia)));
+"""
+
+
+_SAVEABLE_MEDIA_SCRIPT = (
+    r"""
+({ media, controls, root }) => {
+"""
+    + _MEDIA_HELPERS
+    + r"""
+  return saveableMedia(media, controls, root);
+}
+"""
+)
+_RENDERED_PARTS_SCRIPT = (
+    r"""
+(root, { controls, media }) => {
   if (!root.isConnected) throw new Error('detached');
+"""
+    + _MEDIA_HELPERS
+    + r"""
   const frames = Array.from(root.querySelectorAll('iframe, frame'));
   const controlIndex = new Map(controls.map((control, index) => [control, index]));
+  const mediaIndex = new Map();
+  saveableMedia(media, controls, root).forEach((saveable, index) => {
+    if (saveable) mediaIndex.set(media[index], controls.length + index);
+  });
+  const marked = [...controls, ...mediaIndex.keys()];
   const containing = new Set();
-  for (const control of controls) {
+  for (const control of marked) {
     const ancestors = [];
     let node = control.parentNode;
     while (node && node !== root) {
@@ -733,7 +768,7 @@ _RENDERED_PARTS_SCRIPT = r"""
   const markEndsText = () => marks.length > 0 && marks[marks.length - 1].at === text.length;
   const breakLine = () => {
     if ((!text || text.endsWith('\n')) && !markEndsText()) return;
-    if (controls.length) {
+    if (marked.length) {
       text = text.replace(/ +$/, '');
       for (const mark of marks) mark.at = Math.min(mark.at, text.length);
     }
@@ -748,13 +783,16 @@ _RENDERED_PARTS_SCRIPT = r"""
   const flush = () => {
     const leading = text.length - text.trimStart().length;
     const lead = marks.length ? Math.min(leading, marks[0].at) : leading;
-    const value = text.slice(lead).trimEnd();
+    const last = marks[marks.length - 1];
+    const ending = last !== undefined && last.media && last.at === text.length;
+    const value = ending ? text.slice(lead) : text.slice(lead).trimEnd();
     let cursor = 0;
     for (const mark of marks) {
       const at = Math.min(Math.max(mark.at - lead, 0), value.length);
       if (at > cursor) output.push({ text: value.slice(cursor, at) });
       output.push({
         control: mark.index, value: mark.value, placeholder: mark.placeholder,
+        shown: mark.shown,
       });
       cursor = at;
     }
@@ -765,7 +803,7 @@ _RENDERED_PARTS_SCRIPT = r"""
   };
   const textOf = (node) => {
     const value = node.textContent || '';
-    if (!controls.length) return value;
+    if (!marked.length) return value;
     const parent = node.parentElement;
     if (parent && getComputedStyle(parent).whiteSpace.startsWith('pre')) return value;
     const collapsed = value.replace(/[ \t\n\r\f]+/g, ' ');
@@ -843,6 +881,30 @@ _RENDERED_PARTS_SCRIPT = r"""
         previousBlock = block;
       }
       marks.push({ at: text.length, index, ...fieldOf(element) });
+    } else if (mediaIndex.has(element) && !hasFrame) {
+      const block = !cell && isBlock(element);
+      const start = text.length;
+      const holding = containing.has(element);
+      if (holding) {
+        if (block) breakLine();
+        for (const child of element.childNodes) visit(child);
+      } else {
+        append(element.innerText, !cell && (block || holdsBlock(element)));
+      }
+      const shown = text.slice(start);
+      if (!shown && (previousBlock || block)) {
+        breakLine();
+      } else if (!shown && /\n +$/.test(text)) {
+        text = text.replace(/ +$/, '');
+        for (const mark of marks) mark.at = Math.min(mark.at, text.length);
+      }
+      const closed = shown.endsWith('\n');
+      marks.push({
+        at: closed ? text.length - 1 : text.length, index: mediaIndex.get(element),
+        media: true, shown,
+      });
+      if (holding && block) breakLine();
+      previousBlock = block;
     } else if (!hasFrame && !containing.has(element)) {
       append(element.innerText, !cell && (isBlock(element) || holdsBlock(element)));
     } else {
@@ -863,6 +925,7 @@ _RENDERED_PARTS_SCRIPT = r"""
   return output;
 }
 """
+)
 
 
 _VISIBILITY_SCRIPT = r"""
@@ -898,13 +961,13 @@ _EMBEDDED_DATA_SCRIPT = r"""
   return found;
 }
 """
-_MEDIA_SCRIPT = r"""
+_MEDIA_SCRIPT = (
+    r"""
 (element) => {
   const base = document.baseURI;
-  const backgroundOf = (node) => {
-    const match = /url\(\s*(["']?)(.*?)\1\s*\)/.exec(getComputedStyle(node).backgroundImage);
-    return match ? match[2] : null;
-  };
+"""
+    + _MEDIA_HELPERS
+    + r"""
   const describe = (node, self) => {
     const tag = node.localName;
     if (tag === 'img') {
@@ -946,6 +1009,7 @@ _MEDIA_SCRIPT = r"""
   return null;
 }
 """
+)
 _LOAD_MEDIA_SCRIPT = r"""
 (url) => new Promise((resolve) => {
   const image = new Image();
@@ -3127,6 +3191,53 @@ async def _unreferenced_clickables(
     return tuple(clickables), frozenset(absorbed)
 
 
+async def _no_box() -> None:
+    return None
+
+
+def _in_scope(page: CamoufoxPage, target: _CamoufoxTarget, scope: object) -> bool:
+    return (page if target.scope is None else target.scope) is scope
+
+
+async def _saveable_media(
+    page: CamoufoxPage,
+    media: Sequence[_CamoufoxTarget],
+    controls: Sequence[_CamoufoxTarget],
+    root: _CamoufoxTarget | None,
+) -> tuple[bool, ...]:
+    saveable = [False] * len(media)
+    scopes: dict[int, tuple[_AriaRefScope, list[int]]] = {}
+    for index, item in enumerate(media):
+        scope = page if item.scope is None else item.scope
+        scopes.setdefault(id(scope), (scope, []))[1].append(index)
+    for scope, indices in scopes.values():
+        try:
+            found = await scope.evaluate(
+                _SAVEABLE_MEDIA_SCRIPT,
+                {
+                    "media": [media[index].element for index in indices],
+                    "controls": [
+                        control.element
+                        for control in controls
+                        if _in_scope(page, control, scope)
+                    ],
+                    "root": (
+                        root.element
+                        if root is not None and _in_scope(page, root, scope)
+                        else None
+                    ),
+                },
+            )
+        except Exception as error:  # noqa: BLE001
+            _raise_if_timeout(error)
+            continue
+        if not isinstance(found, list) or len(found) != len(indices):
+            continue
+        for index, shown in zip(indices, found, strict=True):
+            saveable[index] = shown is True
+    return tuple(saveable)
+
+
 async def _uncovered_box(element: CamoufoxElement, area: DriverBox) -> DriverBox | None:
     try:
         if await element.evaluate(_UNCOVERED_SCRIPT) is not True:
@@ -3785,15 +3896,17 @@ class CamoufoxDriver:
         *,
         target: object | None = None,
         controls: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverRenderedText:
         page = self._page(tab_id)
         control_targets = tuple(self._scoped_target(control) for control in controls)
+        media_targets = tuple(self._scoped_target(item) for item in media)
         if target is not None:
             if not isinstance(target, _CamoufoxTarget):
                 raise ProtocolError(STALE_REF, "element is detached")
             try:
                 return await self._read_rendered_root(
-                    target.element, target.scope, control_targets
+                    target.element, target.scope, control_targets, media_targets
                 )
             except Exception as error:  # noqa: BLE001
                 await _raise_observation_error(
@@ -3806,7 +3919,9 @@ class CamoufoxDriver:
             root = await page.locator("body").element_handle(
                 timeout=engine_timeout_ms()
             )
-            return await self._read_rendered_root(root, page, control_targets)
+            return await self._read_rendered_root(
+                root, page, control_targets, media_targets
+            )
         except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
                 error,
@@ -3936,10 +4051,12 @@ class CamoufoxDriver:
         *,
         target: object | None = None,
         marks: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverView:
         page = self._page(tab_id)
         scoped_target = None if target is None else self._scoped_target(target)
         mark_targets = tuple(self._scoped_target(mark) for mark in marks)
+        media_targets = tuple(self._scoped_target(item) for item in media)
         try:
             await page.evaluate(
                 _LOOK_SETTLE_SCRIPT,
@@ -3999,6 +4116,15 @@ class CamoufoxDriver:
             boxes = [
                 None if index in hidden else box for index, box in enumerate(boxes)
             ]
+            saveable = await _saveable_media(
+                page, media_targets, mark_targets, scoped_target
+            )
+            media_boxes = await asyncio.gather(
+                *(
+                    _uncovered_box(item.element, area) if shown else _no_box()
+                    for item, shown in zip(media_targets, saveable, strict=True)
+                )
+            )
             png = await page.screenshot(
                 type="png",
                 clip={
@@ -4028,6 +4154,7 @@ class CamoufoxDriver:
             clickables=clickables,
             origin=DriverPoint(area.x - target_box.x, area.y - target_box.y),
             scroll=scroll,
+            media=tuple(media_boxes),
         )
 
     async def inspect_element(
@@ -5088,10 +5215,17 @@ class CamoufoxDriver:
         root: CamoufoxElement,
         scope: object | None = None,
         controls: Sequence[_CamoufoxTarget] = (),
+        media: Sequence[_CamoufoxTarget] = (),
     ) -> DriverRenderedText:
         scoped_controls = [control for control in controls if control.scope is scope]
+        scoped_media = [target for target in media if target.scope is scope]
+        marked = [*scoped_controls, *scoped_media]
         raw_parts = await root.evaluate(
-            _RENDERED_PARTS_SCRIPT, [control.element for control in scoped_controls]
+            _RENDERED_PARTS_SCRIPT,
+            {
+                "controls": [control.element for control in scoped_controls],
+                "media": [item.element for item in scoped_media],
+            },
         )
         frame_elements = await root.query_selector_all("iframe, frame")
         if not isinstance(raw_parts, list):
@@ -5109,19 +5243,19 @@ class CamoufoxDriver:
                 if (
                     isinstance(control_index, bool)
                     or not isinstance(control_index, int)
-                    or not 0 <= control_index < len(scoped_controls)
+                    or not 0 <= control_index < len(marked)
                 ):
                     raise TypeError("browser returned invalid control position")
                 value = raw.get("value")
                 placeholder = raw.get("placeholder")
-                if not isinstance(value, (str, type(None))) or not isinstance(
-                    placeholder, (str, type(None))
+                shown = raw.get("shown")
+                if not all(
+                    isinstance(field, (str, type(None)))
+                    for field in (value, placeholder, shown)
                 ):
                     raise TypeError("browser returned an invalid field value")
                 parts.append(
-                    DriverControlMark(
-                        scoped_controls[control_index], value, placeholder
-                    )
+                    DriverControlMark(marked[control_index], value, placeholder, shown)
                 )
                 continue
             frame_index = raw.get("frame")
@@ -5136,7 +5270,7 @@ class CamoufoxDriver:
                             timeout=engine_timeout_ms(_FRAME_READY_TIMEOUT_MS)
                         )
                         document = await self._read_rendered_root(
-                            frame_root, frame, controls
+                            frame_root, frame, controls, media
                         )
                 except Exception:  # noqa: BLE001
                     document = None

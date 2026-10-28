@@ -146,9 +146,11 @@ class FakeDriver:
         self.view_origin = DriverPoint(0.0, 0.0)
         self.view_scroll = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
+        self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
         self.read_controls: list[tuple[object, ...]] = []
+        self.read_media: list[tuple[object, ...]] = []
         self.page_snapshot = DriverPageSnapshot(
             url=url or "about:blank", document=DriverSnapshotDocument(())
         )
@@ -477,10 +479,12 @@ class FakeDriver:
         *,
         target: object | None = None,
         controls: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverRenderedText:
         self.read_text_calls.append(tab_id)
         self.read_targets.append(target)
         self.read_controls.append(tuple(controls))
+        self.read_media.append(tuple(media))
         return self.rendered_text
 
     async def capture_view(
@@ -489,8 +493,10 @@ class FakeDriver:
         *,
         target: object | None = None,
         marks: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverView:
         self.view_calls.append((tab_id, target, tuple(marks)))
+        self.view_media.append(tuple(media))
         if self.view_png is None:
             raise RuntimeError("no page view was scripted")
         return DriverView(
@@ -501,6 +507,7 @@ class FakeDriver:
             self.view_clickables,
             self.view_origin,
             self.view_scroll,
+            tuple(self.mark_boxes.get(item) for item in media),
         )
 
     async def run_page_script(

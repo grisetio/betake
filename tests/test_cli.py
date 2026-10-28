@@ -1079,6 +1079,27 @@ class CliContractTests(unittest.TestCase):
                 self.assertIn("unknown help topic", stderr)
                 self.assertEqual([], sent)
 
+    def test_help_command_prints_the_help_flag_output_for_its_topic(self) -> None:
+        cases = (
+            (["help"], ["--help"]),
+            (["help", "read"], ["read", "--help"]),
+            (["help", "find", "text"], ["find", "text", "--help"]),
+            (["help", "find", "text", "Ready"], ["find", "text", "Ready", "-h"]),
+            (["help", "admin", "tab"], ["admin", "tab", "--help"]),
+            (["help", "--help"], ["--help"]),
+            (["help", "unknown"], ["unknown", "--help"]),
+        )
+        for argv, flag_argv in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_cli(flag_argv), self.run_cli(argv))
+                self.assertEqual([], self.run_cli(argv)[3])
+
+    def test_help_lists_the_help_command(self) -> None:
+        for argv in (["help"], ["help", "read"], ["help", "admin"]):
+            with self.subTest(argv=argv):
+                _, stdout, _, _ = self.run_cli(argv)
+                self.assertIn("\n  live-web help [COMMAND...]\n", stdout)
+
     def test_help_token_after_separator_is_dispatched_as_text(self) -> None:
         for text in ("-h", "--help"):
             with self.subTest(text=text):

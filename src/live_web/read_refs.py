@@ -10,6 +10,7 @@ from .observation import (
     ObservationEngine,
     ObservationEngineError,
     is_interactive_role,
+    may_show_media,
 )
 from .output_bounds import normalize_rendered_text, render_page_text, rendered_controls
 from .reference import command_invocation
@@ -43,25 +44,39 @@ async def read_text(
         survey = await observations.survey(workspace_id, tab_id, target=target)
     except ObservationEngineError:
         survey = None
-    elements = (
+    candidates = (
         ()
         if survey is None
-        else tuple(
-            element
-            for element in survey.elements
-            if element.target is not None
-            and is_interactive_role(element.descriptor.role)
-        )
+        else tuple(element for element in survey.elements if element.target is not None)
     )
-    if survey is None or not elements:
+    controls = tuple(
+        element
+        for element in candidates
+        if is_interactive_role(element.descriptor.role)
+    )
+    media = tuple(
+        element
+        for element in candidates
+        if may_show_media(element.descriptor.role, element.descriptor.name)
+    )
+    if survey is None or not (controls or media):
         plain = await driver.read_rendered_text(tab_id, target=target)
         return normalize_rendered_text(render_page_text(plain))
     rendered = await driver.read_rendered_text(
-        tab_id, target=target, controls=[element.target for element in elements]
+        tab_id,
+        target=target,
+        controls=[element.target for element in controls],
+        media=[element.target for element in media],
     )
-    by_target = {id(element.target): element for element in elements}
+    by_target = {id(element.target): element for element in (*controls, *media)}
+    media_targets = {id(element.target) for element in media}
     marked = rendered_controls(rendered)
-    shown = [by_target[id(control)] for control in marked[:READ_REF_LIMIT]]
+    marked_controls = [item for item in marked if id(item) not in media_targets]
+    marked_media = [item for item in marked if id(item) in media_targets]
+    kept_controls = marked_controls[:READ_REF_LIMIT]
+    kept_media = marked_media[: READ_REF_LIMIT - len(kept_controls)]
+    kept = {id(item) for item in (*kept_controls, *kept_media)}
+    shown = [by_target[id(item)] for item in marked if id(item) in kept]
     refs = observations.attach(
         workspace_id,
         tab_id,
@@ -79,17 +94,43 @@ async def read_text(
 
     def marker(control: DriverControlMark, before: str, after: str) -> str | None:
         found = attached.get(id(control.target))
-        return None if found is None else _marker(*found, control, before, after)
+        if found is None:
+            return None
+        if id(control.target) in media_targets:
+            return _media_marker(*found, control, before, after)
+        return _marker(*found, control, before, after)
 
     text = normalize_rendered_text(render_page_text(rendered, marker))
-    hidden = len(marked) - len(shown)
-    if not hidden:
-        return text
-    notice = (
-        f"[{hidden} more controls unmarked: "
-        f"{command_invocation('page.snapshot', ('interactive',))}]"
-    )
-    return f"{text}\n{notice}" if text else notice
+    notices = [
+        f"[{hidden} more {kind} unmarked: {invocation}]"
+        for hidden, kind, invocation in (
+            (
+                len(marked_controls) - len(kept_controls),
+                "controls",
+                command_invocation("page.snapshot", ("interactive",)),
+            ),
+            (
+                len(marked_media) - len(kept_media),
+                "media",
+                command_invocation("page.snapshot"),
+            ),
+        )
+        if hidden
+    ]
+    return "\n".join([text, *notices] if text else notices)
+
+
+def _media_marker(
+    ref: str,
+    element: DescribedElement,
+    control: DriverControlMark,
+    before: str,
+    after: str,
+) -> str:
+    name = _flat(element.descriptor.name or "")
+    if _mentions(control.shown_text or "", name) or _shows(before, after, name):
+        return f"[{ref}]"
+    return f"{name} [{ref}]"
 
 
 def _marker(
@@ -122,9 +163,12 @@ def _flat(text: str) -> str:
 
 def _shows(before: str, after: str, name: str) -> bool:
     lines = [*before.split("\n")[-2:], after.split("\n")[0]]
-    nearby = _flat(" ".join(lines)).casefold()
+    return _mentions(" ".join(lines), name)
+
+
+def _mentions(text: str, name: str) -> bool:
     pattern = rf"(?<!\w){re.escape(name.casefold())}(?!\w)"
-    return re.search(pattern, nearby) is not None
+    return re.search(pattern, _flat(text).casefold()) is not None
 
 
 def _quoted(text: str) -> str:

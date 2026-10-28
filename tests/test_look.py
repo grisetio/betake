@@ -216,6 +216,53 @@ class LookContractTests(unittest.TestCase):
             [("click", swatch)], [(c[0], c[2]) for c in driver.action_calls]
         )
 
+    def test_look_lists_named_media_with_their_boxes_after_the_controls(
+        self,
+    ) -> None:
+        driver, link, hidden = self.scripted_driver()
+        photo, swatch, unnamed = object(), object(), object()
+        driver.page_snapshot = DriverPageSnapshot(
+            URL,
+            DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode("img", "Harbor at dawn", target=photo),
+                    DriverAccessibilityNode("img", None, target=unnamed),
+                    control("link", "Next page", link),
+                    DriverAccessibilityNode("figure", "Harbor green", target=swatch),
+                    control("button", "Menu", hidden),
+                )
+            ),
+        )
+        driver.mark_boxes = {
+            link: DriverBox(40, 60, 80, 20),
+            photo: DriverBox(0, 100, 160, 100),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                result = cli_json(root, "look")["result"]
+                assert isinstance(result, dict)
+
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e1",
+                    "role": "link",
+                    "name": "Next page",
+                    "box": [40, 60, 80, 20],
+                },
+                {
+                    "ref": "@e2",
+                    "role": "img",
+                    "name": "Harbor at dawn",
+                    "box": [0, 100, 160, 100],
+                },
+            ],
+            result["refs"],
+        )
+        self.assertEqual([("tab-1", None, (link, hidden))], driver.view_calls)
+        self.assertEqual([(photo, swatch)], driver.view_media)
+
     def test_points_are_read_in_the_pixels_of_the_refs_latest_look(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         driver.view_png = blank_png(2560, 400)

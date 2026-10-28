@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -103,10 +103,23 @@ class ModalGuard:
         self._poll_ms = poll_ms
         self._covered: set[TabKey] = set()
         self._kept: dict[TabKey, set[ModalIdentity]] = {}
+        self._held_under: dict[TabKey, dict[ModalIdentity, frozenset[str]]] = {}
         self._checked: dict[str, tuple[str, Modal | None]] = {}
 
     def keep(self, workspace_id: str, tab_id: str, modal: Modal) -> None:
         self._kept.setdefault((workspace_id, tab_id), set()).add(modal.identity)
+
+    def opened_over(
+        self, workspace_id: str, tab_id: str, modal: Modal, held: Collection[str]
+    ) -> None:
+        self._held_under.setdefault((workspace_id, tab_id), {})[modal.identity] = (
+            frozenset(held)
+        )
+
+    def held_under(
+        self, workspace_id: str, tab_id: str, modal: Modal
+    ) -> frozenset[str] | None:
+        return self._held_under.get((workspace_id, tab_id), {}).get(modal.identity)
 
     def checked(self, workspace_id: str) -> tuple[str, Modal | None] | None:
         return self._checked.get(workspace_id)
@@ -115,6 +128,8 @@ class ModalGuard:
         self._covered = {key for key in self._covered if key[1] != tab_id}
         for key in [key for key in self._kept if key[1] == tab_id]:
             del self._kept[key]
+        for key in [key for key in self._held_under if key[1] == tab_id]:
+            del self._held_under[key]
         for workspace_id in [
             workspace_id
             for workspace_id, (known_tab, _) in self._checked.items()
@@ -126,6 +141,8 @@ class ModalGuard:
         self._covered = {key for key in self._covered if key[0] != workspace_id}
         for key in [key for key in self._kept if key[0] == workspace_id]:
             del self._kept[key]
+        for key in [key for key in self._held_under if key[0] == workspace_id]:
+            del self._held_under[key]
         self._checked.pop(workspace_id, None)
 
     async def before(
@@ -209,7 +226,7 @@ class ModalGuard:
     async def inspect(self, workspace_id: str, tab_id: str) -> Modal | None:
         key = (workspace_id, tab_id)
         if not _blocking(await self._driver.inertness(tab_id)):
-            self._kept.pop(key, None)
+            self._uncovered(key)
             return None
         survey = await self._observations.survey(workspace_id, tab_id)
         dialogs = [
@@ -228,7 +245,7 @@ class ModalGuard:
             if cover is not None
         ]
         if not blocking:
-            self._kept.pop(key, None)
+            self._uncovered(key)
             return None
         dialog, cover = blocking[-1]
         self._covered.add(key)
@@ -244,6 +261,10 @@ class ModalGuard:
         self._covered.discard(key)
         await self._released(tab_id, None)
         return True
+
+    def _uncovered(self, key: TabKey) -> None:
+        self._kept.pop(key, None)
+        self._held_under.pop(key, None)
 
     def set_aside(self, workspace_id: str, tab_id: str) -> None:
         self._covered.discard((workspace_id, tab_id))

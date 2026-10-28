@@ -604,6 +604,33 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(matches[1].target)
         self.assertIs(after, matches[2].target.element)
 
+    async def test_named_role_find_without_a_match_returns_other_names_unresolved(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            '  - button "Theme Custom" [ref=custom]\n'
+            '  - link "Theme" [ref=link]\n'
+            '  - button "Publish" [ref=publish]'
+        )
+        custom = FakeElement()
+        page.refs.update(custom=custom, link=FakeElement(), publish=FakeElement())
+        page.role_candidates["button"] = [custom]
+        driver, tab_id = self.driver_with_page(page)
+
+        with mock.patch.object(page, "locator", wraps=page.locator) as located:
+            missing = await driver.find(tab_id, "role", "button", name="Theme")
+        found = await driver.find(tab_id, "role", "button", name="theme custom")
+
+        self.assertEqual(
+            [("button", "Theme Custom", None, True), ("button", "Publish", None, True)],
+            [(m.role, m.name, m.target, m.name_mismatch) for m in missing],
+        )
+        located.assert_not_called()
+        self.assertEqual(["Theme Custom"], [match.name for match in found])
+        self.assertIs(custom, found[0].target.element)
+        self.assertFalse(found[0].name_mismatch)
+
     async def test_find_returns_targetless_resolved_ref_identity_mismatches(
         self,
     ) -> None:

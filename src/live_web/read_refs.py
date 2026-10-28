@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
+import re
 from typing import Final
 
-from .driver import SemanticDriver
+from .driver import DriverControlMark, SemanticDriver
 from .observation import (
     DescribedElement,
     ObservationEngine,
@@ -60,14 +62,17 @@ async def read_text(
     marked = rendered_controls(rendered)
     shown = [by_target[id(control)] for control in marked[:READ_REF_LIMIT]]
     refs = observations.attach(workspace_id, tab_id, survey.token, shown)
-    markers = {
-        id(element.target): _marker(ref, element)
+    attached = {
+        id(element.target): (ref, element)
         for ref, element in zip(refs, shown, strict=True)
         if ref is not None
     }
-    text = normalize_rendered_text(
-        render_page_text(rendered, lambda control: markers.get(id(control)))
-    )
+
+    def marker(control: DriverControlMark, lead: str) -> str | None:
+        found = attached.get(id(control.target))
+        return None if found is None else _marker(*found, lead)
+
+    text = normalize_rendered_text(render_page_text(rendered, marker))
     hidden = len(marked) - len(shown)
     if not hidden:
         return text
@@ -78,6 +83,24 @@ async def read_text(
     return f"{text}\n{notice}" if text else notice
 
 
-def _marker(ref: str, element: DescribedElement) -> str:
+def _marker(ref: str, element: DescribedElement, lead: str) -> str:
     role = element.descriptor.role
-    return f"[{ref} {role}]" if role in FIELD_ROLES else f"[{ref}]"
+    words = [ref, role] if role in FIELD_ROLES else [ref]
+    name = _flat(element.descriptor.name or "")
+    if name and not _shows(lead, name):
+        words.append(_quoted(name))
+    return f"[{' '.join(words)}]"
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _shows(lead: str, name: str) -> bool:
+    nearby = _flat(" ".join(lead.split("\n")[-2:])).casefold()
+    pattern = rf"(?<!\w){re.escape(name.casefold())}(?!\w)"
+    return re.search(pattern, nearby) is not None
+
+
+def _quoted(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)

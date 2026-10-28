@@ -42,6 +42,20 @@ INLINE = (
     "</body></html>"
 )
 
+LINE_BREAKS = (
+    "<html><head><title>Line breaks</title></head><body>"
+    '<p>12 Main St<br>Springfield <a href="plain.html">map</a></p>'
+    "<p>Plain one<br>Plain two</p>"
+    "Before<span><div>Inside block</div></span>After"
+    '<p>Last <a href="plain.html">link</a></p>'
+    "</body></html>"
+)
+HELD_BLOCKS = (
+    "<html><head><title>Held blocks</title></head><body>"
+    "Top<br>Before<span><div>Inside block</div></span>After"
+    "</body></html>"
+)
+
 
 def marker_ref(content: str, label: str) -> str:
     match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
@@ -186,6 +200,32 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "text", heading_ref),
             )
             self.assertIn("heading", snapshot)
+
+    def test_line_breaks_and_blocks_in_inline_elements_keep_their_lines(
+        self,
+    ) -> None:
+        breaks_url = self.fixture_url("breaks.html", LINE_BREAKS)
+        held_url = self.fixture_url("held.html", HELD_BLOCKS)
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", breaks_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(
+                content,
+                r"^12 Main St\nSpringfield map \[@e\d+\]\nPlain one\nPlain two\n"
+                r"Before\nInside block\nAfter\nLast link \[@e\d+\]$",
+            )
+            self.session_result(session, "open", held_url)
+            self.assertEqual(
+                {"content": "Top\nBefore\nInside block\nAfter"},
+                self.session_result(session, "read"),
+            )
 
     def test_inline_refs_are_bounded_and_announce_the_rest_once(self) -> None:
         links = "".join(

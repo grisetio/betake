@@ -2,8 +2,10 @@ import asyncio
 import tempfile
 import threading
 import unittest
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -25,8 +27,10 @@ from tests.broker_test_support import (
     NO_CREDENTIAL,
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     receive_message,
+    result_of,
 )
 
 
@@ -101,7 +105,13 @@ class _BlockingFailingTitleDriver(_BlockingTitleDriver):
 class CaptureBrokerTests(unittest.TestCase):
     request_number = 0
 
-    def request(self, socket: Path, credential: str, operation: str, arguments=None):
+    def request(
+        self,
+        socket: Path,
+        credential: str | None,
+        operation: str,
+        arguments: Mapping[str, object] | None = None,
+    ) -> dict[str, object]:
         self.request_number += 1
         with open_command_request(
             socket,
@@ -186,9 +196,9 @@ class CaptureBrokerTests(unittest.TestCase):
                     ],
                 )
                 self.assertTrue(
-                    self.request(socket, admin, "admin.diagnostics.capture.status")[
-                        "result"
-                    ]["active"]  # type: ignore[index]
+                    result_of(
+                        self.request(socket, admin, "admin.diagnostics.capture.status")
+                    )["active"]
                 )
                 driver.fail = True
                 self.assertEqual(
@@ -206,7 +216,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertIn("CAPTURE_SECRET", files[0].read_text())
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
                 self.assertIsInstance(status["result"], dict)
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
                 export = self.request(socket, admin, "admin.logs.export")
                 self.assertNotIn("CAPTURE_SECRET", str(export))
             journal = SQLiteJournal.open(root / "journal")
@@ -251,7 +261,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     "admin.diagnostics.capture.status",
                 )
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
 
     def test_administrator_failure_does_not_disarm_workspace_capture(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -280,7 +290,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.request(socket, admin, "page.get_title")["status"],
                 )
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertTrue(status["result"]["active"])  # type: ignore[index]
+                self.assertTrue(result_of(status)["active"])
 
                 driver.fail = True
                 self.assertEqual(
@@ -288,7 +298,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
                 )
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
                 self.assertEqual(1, len(list((root / "capture").iterdir())))
 
     def test_fallback_does_not_read_browser_during_takeover(self):
@@ -333,12 +343,12 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual("failed", terminal["status"])
                     self.assertEqual(
                         "browser_crashed",
-                        terminal["error"]["code"],  # type: ignore[index]
+                        error_of(terminal)["code"],
                     )
                 self.assertEqual([], driver.capture_calls)
                 self.assertEqual([], list((root / "capture").iterdir()))
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
                 export = self.request(socket, admin, "admin.logs.export")
                 self.assertIn("capture.failed", str(export))
                 self.assertNotIn("private failure text", str(export))
@@ -399,7 +409,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual("failed", terminal["status"])
                     self.assertEqual(
                         "browser_crashed",
-                        terminal["error"]["code"],  # type: ignore[index]
+                        error_of(terminal)["code"],
                     )
 
     def test_execution_timeout_returns_before_fallback_snapshot(self):
@@ -458,7 +468,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     self.assertEqual("failed", terminal["status"])
                     self.assertEqual(
                         "wait_timeout",
-                        terminal["error"]["code"],  # type: ignore[index]
+                        error_of(terminal)["code"],
                     )
 
     def test_fallback_snapshot_keeps_browser_stop_waiting_for_driver(self):
@@ -509,15 +519,17 @@ class CaptureBrokerTests(unittest.TestCase):
                         for _attempt in range(100):
                             status = self.request(socket, admin, "admin.status")
                             if (
-                                status["result"]["browser_state"]
+                                result_of(status)["browser_state"]
                                 == "stopped_by_operator"
-                            ):  # type: ignore[index]
+                            ):
                                 break
                             threading.Event().wait(0.01)
                         self.assertIsNotNone(status)
                         self.assertEqual(
                             "stopped_by_operator",
-                            status["result"]["browser_state"],  # type: ignore[index]
+                            result_of(cast("dict[str, object]", status))[
+                                "browser_state"
+                            ],
                         )
                         stop_calls_during_snapshot = tuple(driver.stop_calls)
                         capture_gate.release()
@@ -567,7 +579,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     "succeeded", self.request(socket, admin, "admin.status")["status"]
                 )
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
             journal = SQLiteJournal.open(root / "journal")
             events = [
                 r.event
@@ -809,14 +821,12 @@ class CaptureBrokerTests(unittest.TestCase):
                 status = self.request(socket_path, admin, "admin.status")
                 self.assertEqual(
                     "running",
-                    status["result"]["broker_state"],  # type: ignore[index]
+                    result_of(status)["broker_state"],
                 )
                 capture_status = self.request(
                     socket_path, admin, "admin.diagnostics.capture.status"
                 )
-                self.assertFalse(
-                    capture_status["result"]["active"]  # type: ignore[index]
-                )
+                self.assertFalse(result_of(capture_status)["active"])
                 export = self.request(socket_path, admin, "admin.logs.export")
                 self.assertNotIn("CAPTURE_SECRET", str(export))
                 self.assertTrue((root / "capture-stash" / artifact_id).exists())
@@ -848,7 +858,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     elapsed.advance_to(3_600), running.loop
                 ).result(2)
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
 
     def test_expiry_and_stop_leave_no_active_configuration(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -885,7 +895,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertEqual([], list((root / "capture").iterdir()))
                 status = self.request(socket, admin, "admin.diagnostics.capture.status")
                 self.assertIsInstance(status["result"], dict)
-                self.assertFalse(status["result"]["active"])  # type: ignore[index]
+                self.assertFalse(result_of(status)["active"])
                 self.assertEqual(
                     "succeeded",
                     self.request(socket, admin, "admin.diagnostics.capture.stop")[
@@ -911,5 +921,5 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(1, len(list((root / "capture").iterdir())))
                 purged = self.request(socket, admin, "admin.diagnostics.capture.purge")
-                self.assertEqual(1, purged["result"]["purged"])  # type: ignore[index]
+                self.assertEqual(1, result_of(purged)["purged"])
                 self.assertEqual([], list((root / "capture").iterdir()))

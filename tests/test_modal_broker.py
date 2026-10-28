@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -119,7 +120,7 @@ class ConfirmingDriver(FakeDriver):
 class LateModalDriver(FakeDriver):
     def __init__(self, url: str) -> None:
         super().__init__(url)
-        self.during_view: list[Callable[[], None]] = []
+        self.during_view: list[Callable[[], object]] = []
 
     async def capture_view(
         self,
@@ -402,7 +403,9 @@ class ModalBrokerTests(unittest.TestCase):
 
         look = result(self.root, "look")
 
-        self.assertEqual("Join the waitlist", look["modal"]["name"])  # type: ignore[index]
+        self.assertEqual(
+            "Join the waitlist", cast("dict[str, object]", look["modal"])["name"]
+        )
         self.assertNotIn("modal_dismissed", look)
         self.assertEqual(1, len(driver.view_calls))
 
@@ -429,7 +432,9 @@ class ModalBrokerTests(unittest.TestCase):
         self.assertEqual(
             {"kind": "confirm", "message": "Delete it?"}, clicked["dialog"]
         )
-        self.assertEqual("Edit widget", clicked["modal"]["name"])  # type: ignore[index]
+        self.assertEqual(
+            "Edit widget", cast("dict[str, object]", clicked["modal"])["name"]
+        )
         self.assertNotIn("dialog", answered)
         self.assertEqual([("tab-1", True, None)], driver.dialog_answers)
         self.assertEqual(0, driver.inspected_under_dialog)
@@ -448,7 +453,9 @@ class ModalBrokerTests(unittest.TestCase):
 
         again = result(self.root, "snapshot", "-i")
 
-        self.assertEqual("Edit widget", again["modal"]["name"])  # type: ignore[index]
+        self.assertEqual(
+            "Edit widget", cast("dict[str, object]", again["modal"])["name"]
+        )
         self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
         self.assertEqual(0, driver.inspected_under_dialog)
 

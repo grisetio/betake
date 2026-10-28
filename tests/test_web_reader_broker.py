@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -52,6 +53,10 @@ def signals(url: str, title: str) -> PageSignals:
     return PageSignals(url, title, 200, (), (), AbckState.ABSENT, "body", 4)
 
 
+def error_of_page(page: dict[str, object]) -> dict[str, str]:
+    return cast("dict[str, str]", page["error"])
+
+
 def raw_result(host: str, path: str, title: str) -> dict[str, str]:
     return {"href": f"https://{host}/{path}", "title": title, "snippet": f"{title}."}
 
@@ -68,7 +73,7 @@ class ReaderDriver(FakeDriver):
         self.current_signals = self.scripted_signals
         self.script_results = self.run_script
         self.engine_results: dict[str, list[dict[str, str]]] = {}
-        self.articles: dict[str, dict[str, str] | None] = {}
+        self.articles: dict[str, dict[str, object] | None] = {}
         self.titles: dict[str, str] = {}
         self.delays: dict[str, float] = {}
         self.broken_hosts: set[str] = set()
@@ -202,7 +207,7 @@ class ReaderBrokerTestCase(unittest.TestCase):
         return self.request("web.fetch", {"urls": list(urls), **options})
 
     def pages_of(self, terminal: dict[str, object]) -> list[dict[str, object]]:
-        return self.result_of(terminal)["pages"]  # type: ignore[return-value]
+        return cast("list[dict[str, object]]", self.result_of(terminal)["pages"])
 
     def assert_no_temporary_tabs(self) -> None:
         self.assertEqual({}, self.driver.tabs)
@@ -254,7 +259,7 @@ class SearchTests(ReaderBrokerTestCase):
         with RunningBroker(self.broker()):
             result = self.result_of(self.search("c++ & rust", limit=3))
 
-        self.assertEqual(3, len(result["results"]))  # type: ignore[arg-type]
+        self.assertEqual(3, len(cast("list[object]", result["results"])))
         self.assertEqual(
             f"https://ddg.test/search?q={quote('c++ & rust').replace('%20', '+')}",
             self.driver.navigation_calls[0][1],
@@ -273,7 +278,10 @@ class SearchTests(ReaderBrokerTestCase):
 
         self.assertEqual(
             ["https://example.org/x"],
-            [item["url"] for item in result["results"]],  # type: ignore[index,union-attr]
+            [
+                item["url"]
+                for item in cast("list[dict[str, object]]", result["results"])
+            ],
         )
 
     def test_a_challenged_engine_falls_through_and_is_not_asked_again(self) -> None:
@@ -345,7 +353,10 @@ class SearchTests(ReaderBrokerTestCase):
         self.assertEqual([], result["results"])
         self.assertEqual(
             ["duckduckgo"],
-            [item["engine"] for item in result["skipped"]],  # type: ignore[union-attr]
+            [
+                item["engine"]
+                for item in cast("list[dict[str, object]]", result["skipped"])
+            ],
         )
 
     def test_every_engine_unavailable_fails_with_each_reason(self) -> None:
@@ -480,10 +491,12 @@ class FetchTests(ReaderBrokerTestCase):
                 )
             )
 
-        errors = [page.get("error") for page in pages]
-        self.assertEqual("challenge_needs_human", errors[0]["code"])  # type: ignore[index]
+        errors = [cast("dict[str, str] | None", page.get("error")) for page in pages]
+        assert errors[0] is not None
+        assert errors[2] is not None
+        self.assertEqual("challenge_needs_human", errors[0]["code"])
         self.assertIsNone(errors[1])
-        self.assertEqual("navigation_failed", errors[2]["code"])  # type: ignore[index]
+        self.assertEqual("navigation_failed", errors[2]["code"])
         self.assertEqual("article", pages[1]["extraction"])
         self.assert_no_temporary_tabs()
 
@@ -494,7 +507,7 @@ class FetchTests(ReaderBrokerTestCase):
             opened = self.driver.create_tab_calls
             pages = self.pages_of(self.fetch("https://shield.test/again"))
 
-        self.assertEqual("site_cooling_down", pages[0]["error"]["code"])  # type: ignore[index]
+        self.assertEqual("site_cooling_down", error_of_page(pages[0])["code"])
         self.assertEqual(opened, self.driver.create_tab_calls)
 
     def test_a_slow_url_times_out_alone(self) -> None:
@@ -509,7 +522,7 @@ class FetchTests(ReaderBrokerTestCase):
                 self.fetch("https://slow.test/page", "https://ok.test/page")
             )
 
-        self.assertEqual("wait_timeout", pages[0]["error"]["code"])  # type: ignore[index]
+        self.assertEqual("wait_timeout", error_of_page(pages[0])["code"])
         self.assertEqual("article", pages[1]["extraction"])
         self.assert_no_temporary_tabs()
 
@@ -608,7 +621,7 @@ class FetchTests(ReaderBrokerTestCase):
                 command = parse_command(shlex.split(str(collected[-1]["continue"]))[1:])
                 [following] = self.pages_of(
                     self.fetch(
-                        *command.arguments["urls"],  # type: ignore[misc]
+                        *cast("list[str]", command.arguments["urls"]),
                         from_byte=command.arguments["from_byte"],
                     )
                 )
@@ -697,16 +710,16 @@ class BlockedPageTests(ReaderBrokerTestCase):
             opened = self.driver.create_tab_calls
             second = self.pages_of(self.fetch("https://walled.test/again"))
 
-        self.assertEqual("site_cooling_down", first[0]["error"]["code"])  # type: ignore[index]
+        self.assertEqual("site_cooling_down", error_of_page(first[0])["code"])
         self.assertIn(
             "walled.test blocked or challenged this load",
-            first[0]["error"]["detail"],  # type: ignore[index]
+            error_of_page(first[0])["detail"],
         )
         self.assertEqual("article", first[1]["extraction"])
-        self.assertEqual("site_cooling_down", second[0]["error"]["code"])  # type: ignore[index]
+        self.assertEqual("site_cooling_down", error_of_page(second[0])["code"])
         self.assertIn(
             "walled.test is cooling down after a block or challenge",
-            second[0]["error"]["detail"],  # type: ignore[index]
+            error_of_page(second[0])["detail"],
         )
         self.assertEqual(opened, self.driver.create_tab_calls)
         self.assert_no_temporary_tabs()

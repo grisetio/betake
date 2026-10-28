@@ -5,8 +5,10 @@ import json
 import stat
 import tempfile
 import unittest
+from collections.abc import Iterable
 from io import BytesIO
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -27,8 +29,12 @@ from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
+    error_of,
     run_cli,
 )
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
 
 URL = "https://example.test/"
 HAS_PILLOW = importlib.util.find_spec("PIL") is not None
@@ -42,7 +48,7 @@ def blank_png(width: int, height: int) -> bytes:
     return output.getvalue()
 
 
-def opened(png: bytes) -> object:
+def opened(png: bytes) -> Image:
     from PIL import Image
 
     return Image.open(BytesIO(png)).convert("RGB")
@@ -83,7 +89,10 @@ class ScaleViewTests(unittest.TestCase):
         image = scale_view(view, max_edge=1280)
 
         self.assertEqual((200, 100), (image.width, image.height))
-        self.assertEqual({(255, 255, 255)}, set(opened(image.png).getdata()))
+        self.assertEqual(
+            {(255, 255, 255)},
+            set(cast("Iterable[tuple[int, int, int]]", opened(image.png).getdata())),
+        )
         self.assertEqual(
             (DriverBox(40, 40, 60, 30), None, DriverBox(150, 60, 30, 30)), image.boxes
         )
@@ -181,11 +190,14 @@ class LookContractTests(unittest.TestCase):
         )
         self.assertEqual(1, result["zoom"])
         self.assertEqual((320, 200), (result["width"], result["height"]))
-        self.assertEqual({(255, 255, 255)}, set(pixels.getdata()))
+        self.assertEqual(
+            {(255, 255, 255)},
+            set(cast("Iterable[tuple[int, int, int]]", pixels.getdata())),
+        )
         self.assertEqual([("tab-1", None, (link, hidden))], driver.view_calls)
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual([("click", link)], [(c[0], c[2]) for c in driver.action_calls])
-        self.assertEqual("not_found", beyond["error"]["code"])
+        self.assertEqual("not_found", error_of(beyond)["code"])
 
     def test_clickables_without_refs_get_listed_refs_that_act_on_them(
         self,
@@ -316,8 +328,8 @@ class LookContractTests(unittest.TestCase):
                 self.assertIn("result", cli_json(root, "look", "@e1"))
                 after_ref = run_cli(root, ("drag", "@e1", "--by", "-5,0"))
 
-        self.assertEqual("invalid_target", unseen["error"]["code"])
-        self.assertIn("run look first", unseen["error"]["detail"])
+        self.assertEqual("invalid_target", error_of(unseen)["code"])
+        self.assertIn("run look first", cast("str", error_of(unseen)["detail"]))
         self.assertEqual(0, after_page.returncode, after_page.stdout)
         self.assertEqual(0, after_ref.returncode, after_ref.stdout)
         self.assertEqual(
@@ -348,8 +360,8 @@ class LookContractTests(unittest.TestCase):
                     root, ("drag", "--from", "10,20", "--by", "-5,0", "--json")
                 )
 
-        self.assertEqual("invalid_target", unseen["error"]["code"])
-        self.assertIn("run look first", unseen["error"]["detail"])
+        self.assertEqual("invalid_target", error_of(unseen)["code"])
+        self.assertIn("run look first", cast("str", error_of(unseen)["detail"]))
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual(0, again.returncode, again.stdout)
         self.assertEqual(0, dragged.returncode, dragged.stdout)

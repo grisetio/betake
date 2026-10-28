@@ -26,6 +26,7 @@ from benchmark.pick_fixtures import (
     wrong_picks,
 )
 from benchmark.server import FixtureServer
+from benchmark.studio_fixtures import GALLERY, GALLERY_TARGET
 from benchmark.visual_fixtures import (
     CHART_MONTHS,
     CHART_PEAK_MONTH,
@@ -223,6 +224,46 @@ class PickFixtureTests(unittest.TestCase):
         self.assertEqual(
             ["/palette", "/toolbar", "/format-bar"],
             [item.path for item in submissions],
+        )
+
+
+class StudioFixtureTests(unittest.TestCase):
+    def test_gallery_deletes_only_after_a_confirmation(self) -> None:
+        page = FixtureSite().handle("GET", "/studio/gallery").body
+
+        self.assertIn(f'aria-label="Delete {GALLERY_TARGET}"', page)
+        self.assertIn("if (!confirm(", page)
+        self.assertIn(",".join(piece.id for piece in GALLERY), page)
+
+    def test_rename_takes_the_new_title_from_a_prompt(self) -> None:
+        page = FixtureSite().handle("GET", "/studio/rename").body
+
+        self.assertIn("prompt('New project name'", page)
+
+    def test_photo_has_a_labelled_file_input(self) -> None:
+        page = FixtureSite().handle("GET", "/studio/photo").body
+
+        self.assertIn('<label for="photo">Profile photo</label>', page)
+        self.assertIn('<input id="photo" type="file"', page)
+
+    def test_cover_hides_its_file_input_behind_a_drop_zone(self) -> None:
+        page = FixtureSite().handle("GET", "/studio/cover").body
+
+        self.assertIn('<input id="cover" type="file" accept="image/*" hidden>', page)
+        self.assertIn('role="button"', page)
+        self.assertIn("input.click()", page)
+
+    def test_studio_pages_record_their_submissions(self) -> None:
+        site = FixtureSite()
+
+        for path in ("/studio/gallery", "/studio/rename", "/studio/photo"):
+            site.handle("POST", path, b"x=1")
+        site.handle("POST", "/studio/cover", b"cover_name=c.png&cover_sha256=ab")
+
+        submissions, _ = site.snapshot()
+        self.assertEqual(4, len(submissions))
+        self.assertEqual(
+            {"cover_name": "c.png", "cover_sha256": "ab"}, submissions[-1].fields
         )
 
 

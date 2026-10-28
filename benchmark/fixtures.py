@@ -15,6 +15,17 @@ from benchmark.pick_fixtures import (
     palette_page,
     toolbar_page,
 )
+from benchmark.studio_fixtures import (
+    COVER_PATH,
+    GALLERY_PATH,
+    PHOTO_PATH,
+    RENAME_PATH,
+    STUDIO_PATHS,
+    cover_page,
+    gallery_page,
+    photo_page,
+    rename_page,
+)
 from benchmark.visual_fixtures import (
     CHART_DATA_PATH,
     CHART_PATH,
@@ -160,6 +171,7 @@ FORM_PATHS = (
     PALETTE_PATH,
     TOOLBAR_PATH,
     FORMAT_BAR_PATH,
+    *STUDIO_PATHS,
 )
 SHIPPING_REQUIRED = ("first_name", "last_name", "street", "city", "postal_code")
 
@@ -693,6 +705,10 @@ class FixtureSite:
             PALETTE_PATH: Response(200, palette_page()),
             TOOLBAR_PATH: Response(200, toolbar_page()),
             FORMAT_BAR_PATH: Response(200, format_bar_page()),
+            GALLERY_PATH: Response(200, gallery_page()),
+            RENAME_PATH: Response(200, rename_page()),
+            PHOTO_PATH: Response(200, photo_page()),
+            COVER_PATH: Response(200, cover_page()),
         }
 
     def reset(self) -> None:

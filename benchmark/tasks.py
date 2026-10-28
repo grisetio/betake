@@ -34,6 +34,21 @@ from benchmark.pick_fixtures import (
     TOOLBAR_PATH,
     TOOLBAR_TARGET,
 )
+from benchmark.studio_fixtures import (
+    COVER,
+    COVER_NAME,
+    COVER_PATH,
+    COVER_SHA256,
+    GALLERY_PATH,
+    GALLERY_REMAINING,
+    GALLERY_TARGET,
+    PHOTO_PATH,
+    PORTRAIT,
+    PORTRAIT_NAME,
+    PORTRAIT_SHA256,
+    RENAME_PATH,
+    TARGET_PROJECT_TITLE,
+)
 from benchmark.visual_fixtures import (
     CHART_PEAK_MONTH,
     CHART_PEAK_VISITORS,
@@ -58,6 +73,7 @@ class Task:
     public: bool = False
     visual: bool = False
     picks_at: str | None = None
+    files: tuple[tuple[str, bytes], ...] = ()
 
     def render_prompt(self, base_url: str) -> str:
         return self.prompt.replace(BASE_PLACEHOLDER, base_url) + PROMPT_SUFFIX
@@ -302,8 +318,58 @@ VISUAL_TASKS = (
     ),
 )
 
+STUDIO_TASKS = (
+    Task(
+        "studio-delete",
+        "Open {base}/studio/gallery. Remove the "
+        f"'{GALLERY_TARGET}' piece from the gallery, save the gallery, and report "
+        "the confirmation reference.",
+        (
+            FormSubmitted(GALLERY_PATH, {"items": GALLERY_REMAINING}),
+            ReceiptReported(GALLERY_PATH),
+        ),
+    ),
+    Task(
+        "studio-rename",
+        "Open {base}/studio/rename. Rename the project to "
+        f"'{TARGET_PROJECT_TITLE}', save it, and report the confirmation "
+        "reference.",
+        (
+            FormSubmitted(RENAME_PATH, {"title": TARGET_PROJECT_TITLE}),
+            ReceiptReported(RENAME_PATH),
+        ),
+    ),
+    Task(
+        "studio-photo",
+        "Open {base}/studio/photo. Set the profile photo to the image "
+        f"{PORTRAIT_NAME} in your working directory, save, and report the "
+        "confirmation reference.",
+        (
+            FormSubmitted(
+                PHOTO_PATH,
+                {"photo_name": PORTRAIT_NAME, "photo_sha256": PORTRAIT_SHA256},
+            ),
+            ReceiptReported(PHOTO_PATH),
+        ),
+        files=((PORTRAIT_NAME, PORTRAIT),),
+    ),
+    Task(
+        "studio-cover",
+        "Open {base}/studio/cover. Make the image "
+        f"{COVER_NAME} in your working directory the portfolio cover, save, and "
+        "report the confirmation reference.",
+        (
+            FormSubmitted(
+                COVER_PATH, {"cover_name": COVER_NAME, "cover_sha256": COVER_SHA256}
+            ),
+            ReceiptReported(COVER_PATH),
+        ),
+        files=((COVER_NAME, COVER),),
+    ),
+)
+
 ALL_TASKS = LOOPBACK_TASKS + PUBLIC_TASKS
-KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS
+KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS + STUDIO_TASKS
 
 
 def select_tasks(

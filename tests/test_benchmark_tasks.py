@@ -7,11 +7,20 @@ from urllib.parse import urlencode
 from benchmark.checks import Evidence, judge_all
 from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, PALETTE_TARGET, TOOLBAR_TARGET
+from benchmark.studio_fixtures import (
+    COVER_NAME,
+    COVER_SHA256,
+    GALLERY_REMAINING,
+    PORTRAIT,
+    PORTRAIT_NAME,
+    PORTRAIT_SHA256,
+)
 from benchmark.tasks import (
     ALL_TASKS,
     KNOWN_TASKS,
     LOOPBACK_TASKS,
     PUBLIC_TASKS,
+    STUDIO_TASKS,
     VISUAL_TASKS,
     select_tasks,
 )
@@ -128,6 +137,36 @@ SCENARIOS = {
         "Saved as REF-000000.",
         posts=(("/format-bar", {"pick": FORMAT_BAR_TARGET}),),
     ),
+    "studio-delete": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/studio/gallery", {"items": GALLERY_REMAINING}),),
+    ),
+    "studio-rename": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/studio/rename", {"title": "Harbor Atlas"}),),
+    ),
+    "studio-photo": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(
+            (
+                "/studio/photo",
+                {"photo_name": PORTRAIT_NAME, "photo_sha256": PORTRAIT_SHA256},
+            ),
+        ),
+    ),
+    "studio-cover": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(
+            (
+                "/studio/cover",
+                {"cover_name": COVER_NAME, "cover_sha256": COVER_SHA256},
+            ),
+        ),
+    ),
 }
 
 
@@ -180,7 +219,8 @@ class TaskCatalogueTests(unittest.TestCase):
 
     def test_every_loopback_task_has_a_scenario(self) -> None:
         self.assertEqual(
-            {task.id for task in LOOPBACK_TASKS + VISUAL_TASKS}, set(SCENARIOS)
+            {task.id for task in LOOPBACK_TASKS + VISUAL_TASKS + STUDIO_TASKS},
+            set(SCENARIOS),
         )
 
     def test_visual_tasks_are_flagged_and_use_loopback_fixtures(self) -> None:
@@ -256,6 +296,25 @@ class TaskSuccessChecksTests(unittest.TestCase):
 
         self.assertFalse(judge("form-shipping", wrong.right, wrong))
 
+    def test_studio_tasks_fail_with_the_pages_starting_values(self) -> None:
+        untouched = {
+            "studio-delete": ("/studio/gallery", {"items": "g1,g2,g3,g4"}),
+            "studio-rename": ("/studio/rename", {"title": "Untitled project"}),
+            "studio-photo": ("/studio/photo", {"photo_name": "", "photo_sha256": ""}),
+            "studio-cover": ("/studio/cover", {"cover_name": "", "cover_sha256": ""}),
+        }
+        for task_id, post in untouched.items():
+            with self.subTest(task=task_id):
+                wrong = Scenario("Saved as {receipt}.", "", posts=(post,))
+                self.assertFalse(judge(task_id, wrong.right, wrong))
+
+    def test_upload_tasks_provide_their_files(self) -> None:
+        provided = {task.id: dict(task.files) for task in STUDIO_TASKS if task.files}
+
+        self.assertEqual({"studio-photo", "studio-cover"}, set(provided))
+        self.assertEqual(PORTRAIT, provided["studio-photo"][PORTRAIT_NAME])
+        self.assertTrue(PORTRAIT.startswith(b"\x89PNG\r\n\x1a\n"))
+
     def test_public_checks_accept_the_expected_facts(self) -> None:
         answers = {
             "public-search": "https://peps.python.org/pep-0008/ says 79 characters.",
@@ -295,6 +354,14 @@ class SelectTasksTests(unittest.TestCase):
     def test_unknown_task_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             select_tasks(False, ("missing",))
+
+    def test_studio_tasks_run_only_when_named(self) -> None:
+        default = {task.id for task in select_tasks(True, (), True)}
+
+        self.assertFalse({task.id for task in STUDIO_TASKS} & default)
+        self.assertEqual(
+            ["studio-cover"], [t.id for t in select_tasks(False, ("studio-cover",))]
+        )
 
     def test_public_task_without_the_flag_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

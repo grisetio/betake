@@ -28,7 +28,7 @@ AGENT_SYNTAXES = {
     "live-web reload",
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
-    "live-web look [@REF] [--no-marks]",
+    "live-web look [@REF]",
     "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
     "live-web find label LABEL [--limit N] [--full]",
     "live-web find text TEXT [--limit N] [--full]",

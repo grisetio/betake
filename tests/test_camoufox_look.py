@@ -263,7 +263,7 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
-            page = self.session_result(session, "look", "--no-marks")
+            page = self.session_result(session, "look")
             assert isinstance(page, dict)
             tile = next(
                 str(listed["ref"])
@@ -271,7 +271,7 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
                 if listed["name"] == "Experiments tile"
             )
 
-            scoped = self.session_result(session, "look", tile, "--no-marks")
+            scoped = self.session_result(session, "look", tile)
             assert isinstance(scoped, dict)
             listed = {str(entry["name"]): entry for entry in scoped["refs"]}
             self.session_result(session, "click", str(listed["Hide"]["ref"]))

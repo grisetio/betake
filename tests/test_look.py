@@ -22,7 +22,7 @@ from live_web.driver import (
     DriverTextChunk,
     DriverView,
 )
-from live_web.look_image import MARK_TAG, mark_view
+from live_web.look_image import scale_view
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -48,11 +48,6 @@ def opened(png: bytes) -> object:
     return Image.open(BytesIO(png)).convert("RGB")
 
 
-def tag_area(png: bytes) -> int:
-    pixels = opened(png)
-    return sum(1 for pixel in pixels.get_flattened_data() if pixel == MARK_TAG)
-
-
 def broker(root: Path, driver: FakeDriver) -> Broker:
     return Broker(
         root / "broker.sock",
@@ -76,8 +71,8 @@ def cli_json(root: Path, *arguments: str) -> dict[str, object]:
 
 
 @unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
-class MarkViewTests(unittest.TestCase):
-    def test_labels_only_visible_marks_that_have_refs(self) -> None:
+class ScaleViewTests(unittest.TestCase):
+    def test_images_are_left_clean_and_boxes_keep_their_slots(self) -> None:
         view = DriverView(
             blank_png(200, 100),
             200,
@@ -85,37 +80,38 @@ class MarkViewTests(unittest.TestCase):
             (DriverBox(40, 40, 60, 30), None, DriverBox(150, 60, 30, 30)),
         )
 
-        image = mark_view(view, ["@e1", "@e2", None], max_edge=1280)
+        image = scale_view(view, max_edge=1280)
 
-        pixels = opened(image.png)
         self.assertEqual((200, 100), (image.width, image.height))
-        self.assertEqual(MARK_TAG, pixels.getpixel((42, 30)))
-        self.assertEqual((255, 255, 255), pixels.getpixel((165, 75)))
+        self.assertEqual({(255, 255, 255)}, set(opened(image.png).getdata()))
+        self.assertEqual(
+            (DriverBox(40, 40, 60, 30), None, DriverBox(150, 60, 30, 30)), image.boxes
+        )
 
-    def test_large_views_shrink_to_the_edge_limit_and_marks_follow(self) -> None:
+    def test_large_views_shrink_to_the_edge_limit_and_boxes_follow(self) -> None:
         view = DriverView(
             blank_png(2000, 1000), 2000, 1000, (DriverBox(1000, 500, 400, 200),)
         )
 
-        image = mark_view(view, ["@e1"], max_edge=1000)
+        image = scale_view(view, max_edge=1000)
 
         self.assertEqual((1000, 500), (image.width, image.height))
-        self.assertEqual(MARK_TAG, opened(image.png).getpixel((502, 240)))
+        self.assertEqual((DriverBox(500, 250, 200, 100),), image.boxes)
+        self.assertEqual(2.0, image.page_pixels_per_pixel)
 
     def test_small_views_enlarge_up_to_the_zoom_limit_only_when_allowed(
         self,
     ) -> None:
         view = DriverView(blank_png(100, 40), 100, 40, (DriverBox(10, 10, 20, 20),))
 
-        zoomed = mark_view(view, ["@e1"], max_edge=1280, max_zoom=4.0)
-        wide = mark_view(
-            DriverView(blank_png(640, 40), 640, 40, ()), [], max_edge=1280, max_zoom=4.0
+        zoomed = scale_view(view, max_edge=1280, max_zoom=4.0)
+        wide = scale_view(
+            DriverView(blank_png(640, 40), 640, 40, ()), max_edge=1280, max_zoom=4.0
         )
-        unzoomed = mark_view(view, ["@e1"], max_edge=1280)
-        capped = mark_view(view, ["@e1"], max_edge=1280, max_zoom=4.0, zoom_edge=640)
-        kept = mark_view(
+        unzoomed = scale_view(view, max_edge=1280)
+        capped = scale_view(view, max_edge=1280, max_zoom=4.0, zoom_edge=640)
+        kept = scale_view(
             DriverView(blank_png(800, 300), 800, 300, ()),
-            [],
             max_edge=1280,
             max_zoom=4.0,
             zoom_edge=640,
@@ -123,32 +119,11 @@ class MarkViewTests(unittest.TestCase):
 
         self.assertEqual((400, 160), (zoomed.width, zoomed.height))
         self.assertEqual(0.25, zoomed.page_pixels_per_pixel)
+        self.assertEqual((DriverBox(40, 40, 80, 80),), zoomed.boxes)
         self.assertEqual((1280, 80), (wide.width, wide.height))
         self.assertEqual((100, 40), (unzoomed.width, unzoomed.height))
         self.assertEqual((400, 160), (capped.width, capped.height))
         self.assertEqual((800, 300), (kept.width, kept.height))
-
-    def test_neighbouring_tags_do_not_cover_each_other(self) -> None:
-        boxes = tuple(DriverBox(10 + index * 4, 40, 30, 30) for index in range(3))
-
-        crowded = mark_view(
-            DriverView(blank_png(200, 120), 200, 120, boxes),
-            ["@e1", "@e2", "@e3"],
-            max_edge=1280,
-        )
-        single = mark_view(
-            DriverView(blank_png(200, 120), 200, 120, boxes[:1]),
-            ["@e1"],
-            max_edge=1280,
-        )
-
-        self.assertGreater(tag_area(crowded.png), 2 * tag_area(single.png))
-
-    def test_every_mark_needs_a_label_slot(self) -> None:
-        view = DriverView(blank_png(10, 10), 10, 10, (None, None))
-
-        with self.assertRaises(ValueError):
-            mark_view(view, ["@e1"], max_edge=1280)
 
 
 @unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
@@ -175,7 +150,7 @@ class LookContractTests(unittest.TestCase):
         driver.mark_boxes = {link: DriverBox(40, 60, 80, 20)}
         return driver, link, hidden
 
-    def test_look_saves_a_private_image_whose_marks_act_on_the_right_element(
+    def test_look_saves_a_private_clean_image_and_lists_refs_that_act(
         self,
     ) -> None:
         driver, link, hidden = self.scripted_driver()
@@ -206,13 +181,13 @@ class LookContractTests(unittest.TestCase):
         )
         self.assertEqual(1, result["zoom"])
         self.assertEqual((320, 200), (result["width"], result["height"]))
-        self.assertEqual(MARK_TAG, pixels.getpixel((42, 50)))
+        self.assertEqual({(255, 255, 255)}, set(pixels.getdata()))
         self.assertEqual([("tab-1", None, (link, hidden))], driver.view_calls)
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual([("click", link)], [(c[0], c[2]) for c in driver.action_calls])
         self.assertEqual("not_found", beyond["error"]["code"])
 
-    def test_clickables_without_refs_get_marked_refs_that_act_on_them(
+    def test_clickables_without_refs_get_listed_refs_that_act_on_them(
         self,
     ) -> None:
         driver, _link, _hidden = self.scripted_driver()
@@ -225,10 +200,17 @@ class LookContractTests(unittest.TestCase):
             with RunningBroker(broker(root, driver)):
                 result = cli_json(root, "look")["result"]
                 assert isinstance(result, dict)
-                pixels = opened(Path(str(result["path"])).read_bytes())
                 clicked = run_cli(root, ("click", "@e2", "--json"))
 
-        self.assertEqual(MARK_TAG, pixels.getpixel((202, 110)))
+        self.assertEqual(
+            {
+                "ref": "@e2",
+                "role": "clickable",
+                "name": None,
+                "box": [200, 120, 40, 40],
+            },
+            result["refs"][-1],
+        )
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual(
             [("click", swatch)], [(c[0], c[2]) for c in driver.action_calls]
@@ -358,7 +340,7 @@ class LookContractTests(unittest.TestCase):
             root = Path(directory)
             with RunningBroker(broker(root, driver)):
                 self.assertIn("result", cli_json(root, "read"))
-                completed = run_cli(root, ("look", "@e1", "--no-marks"))
+                completed = run_cli(root, ("look", "@e1"))
                 pixels = opened(Path(completed.stdout.splitlines()[0]).read_bytes())
                 clicked = run_cli(root, ("click", "@e3", "--json"))
 

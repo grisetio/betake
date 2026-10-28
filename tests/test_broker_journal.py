@@ -7,8 +7,10 @@ import shlex
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
@@ -18,6 +20,7 @@ from live_web.cli import parse_command
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
@@ -43,13 +46,23 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
     open_command_request,
     open_initial_tab,
     receive_message,
+    result_of,
     run_cli,
     seed_credential_file,
     workspace_id_for,
 )
+
+
+def _records(message: Mapping[str, object]) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", result_of(message)["records"])
+
+
+def _tabs(message: Mapping[str, object]) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", result_of(message)["tabs"])
 
 
 class _BlockingTitleDriver(FakeDriver):
@@ -115,6 +128,7 @@ class _UncertainClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
@@ -201,9 +215,11 @@ class BrokerJournalContractTests(unittest.TestCase):
 
         events = tuple(record.event for record in reversed(page.records))
         self.assertIsInstance(events[0], BrokerEvent)
-        self.assertEqual(BrokerPhase.STARTED, events[0].phase)
+        self.assertEqual(BrokerPhase.STARTED, cast("BrokerEvent", events[0]).phase)
         self.assertIsInstance(events[-1], BrokerEvent)
-        self.assertEqual(BrokerPhase.CLEAN_STOPPED, events[-1].phase)
+        self.assertEqual(
+            BrokerPhase.CLEAN_STOPPED, cast("BrokerEvent", events[-1]).phase
+        )
         title_events = tuple(
             event
             for event in events
@@ -294,7 +310,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "logs.list",
                     {
                         "operation": "page.get_title",
-                        "before_sequence": listed["result"]["next_before"],
+                        "before_sequence": result_of(listed)["next_before"],
                     },
                 )
                 failed = self.request(
@@ -321,12 +337,12 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             journal.close()
 
-        self.assertEqual("not_found", missing["error"]["code"])
-        records = listed["result"]["records"]
-        next_page_records = next_page["result"]["records"]
+        self.assertEqual("not_found", error_of(missing)["code"])
+        records = _records(listed)
+        next_page_records = _records(next_page)
         self.assertEqual(100, len(records))
         self.assertTrue(next_page_records)
-        sequences = [int(record["sequence"]) for record in records]
+        sequences = [int(cast("int", record["sequence"])) for record in records]
         self.assertTrue(
             any(newer - older > 1 for newer, older in itertools.pairwise(sequences))
         )
@@ -342,7 +358,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertTrue(
             all(record["operation"] == "page.get_title" for record in records)
         )
-        failed_records = failed["result"]["records"]
+        failed_records = _records(failed)
         self.assertTrue(failed_records)
         self.assertTrue(
             all(
@@ -353,7 +369,8 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
         )
         exported_records = tuple(
-            json.loads(line) for line in exported["result"]["content"].splitlines()
+            json.loads(line)
+            for line in cast("str", result_of(exported)["content"]).splitlines()
         )
         self.assertTrue(exported_records)
         self.assertTrue(
@@ -396,14 +413,18 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker) as running:
                 open_initial_tab(root / "broker.sock")
-                baseline = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "external-close-history-baseline",
-                    "admin.logs.list",
-                    {"full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in baseline)
+                baseline = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "external-close-history-baseline",
+                        "admin.logs.list",
+                        {"full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in baseline
+                )
                 unowned = asyncio.run_coroutine_threadsafe(
                     driver.emit_page(None), running.loop
                 ).result(2)
@@ -415,17 +436,19 @@ class BrokerJournalContractTests(unittest.TestCase):
                 ).result(2)
                 deadline = time.monotonic() + 5
                 while True:
-                    history = self.request(
-                        root / "broker.sock",
-                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                        f"external-close-history-{time.monotonic_ns()}",
-                        "admin.logs.list",
-                        {"full": True},
-                    )["result"]["records"]
+                    history = _records(
+                        self.request(
+                            root / "broker.sock",
+                            DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                            f"external-close-history-{time.monotonic_ns()}",
+                            "admin.logs.list",
+                            {"full": True},
+                        )
+                    )
                     event_types = {
                         record["event_type"]
                         for record in history
-                        if record["sequence"] > baseline_sequence
+                        if cast("int", record["sequence"]) > baseline_sequence
                     }
                     if (
                         "ownership.tab_closed" in event_types
@@ -450,14 +473,18 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker):
                 open_initial_tab(root / "broker.sock")
-                baseline = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "requested-close-history-baseline",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in baseline)
+                baseline = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "requested-close-history-baseline",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in baseline
+                )
                 closed = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -465,20 +492,22 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.tab.close",
                     {"tab_id": "tab-1"},
                 )
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "requested-close-history-after",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "requested-close-history-after",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
 
         self.assertEqual("succeeded", closed["status"])
         transitions = [
             record["event_type"]
             for record in history
-            if record["sequence"] > baseline_sequence
-            and record["event_type"].startswith("ownership.tab_")
+            if cast("int", record["sequence"]) > baseline_sequence
+            and cast("str", record["event_type"]).startswith("ownership.tab_")
         ]
         self.assertEqual(1, transitions.count("ownership.tab_closed"))
         self.assertEqual(1, transitions.count("ownership.tab_opened"))
@@ -495,14 +524,18 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker):
                 open_initial_tab(root / "broker.sock")
-                baseline = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "timed-out-close-history-baseline",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in baseline)
+                baseline = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "timed-out-close-history-baseline",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in baseline
+                )
                 with open_command_request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -515,22 +548,24 @@ class BrokerJournalContractTests(unittest.TestCase):
                     time.sleep(0.05)
                     driver.close_gate.release()
                     closed = receive_message(close_request)
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "timed-out-close-history-after",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "timed-out-close-history-after",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
 
         transitions = [
             record["event_type"]
             for record in history
-            if record["sequence"] > baseline_sequence
+            if cast("int", record["sequence"]) > baseline_sequence
             and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
         ]
         self.assertEqual("failed", closed["status"])
-        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual("unknown_outcome", error_of(closed)["code"])
         self.assertEqual(1, transitions.count("ownership.tab_closed"))
         self.assertEqual(1, transitions.count("ownership.tab_opened"))
 
@@ -548,14 +583,18 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker):
                 open_initial_tab(root / "broker.sock")
-                baseline = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "failed-requested-close-history-baseline",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in baseline)
+                baseline = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "failed-requested-close-history-baseline",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in baseline
+                )
                 closed = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -563,22 +602,24 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.tab.close",
                     {"tab_id": "tab-1"},
                 )
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "failed-requested-close-history-after",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "failed-requested-close-history-after",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
 
         transitions = [
             record["event_type"]
             for record in history
-            if record["sequence"] > baseline_sequence
+            if cast("int", record["sequence"]) > baseline_sequence
             and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
         ]
         self.assertEqual("failed", closed["status"])
-        self.assertEqual("unknown_outcome", closed["error"]["code"])
+        self.assertEqual("unknown_outcome", error_of(closed)["code"])
         self.assertEqual(["ownership.tab_closed"], transitions)
 
     def test_admin_close_records_last_tab_replacement(self) -> None:
@@ -592,21 +633,27 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker):
                 open_initial_tab(root / "broker.sock")
-                tabs_before = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tabs-before-close",
-                    "admin.tab.list",
-                )["result"]["tabs"]
+                tabs_before = _tabs(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tabs-before-close",
+                        "admin.tab.list",
+                    )
+                )
                 closed_tab_id = tabs_before[0]["tab_id"]
-                history_before = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tab-close-baseline",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in history_before)
+                history_before = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tab-close-baseline",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in history_before
+                )
                 closed = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -614,26 +661,30 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.tab.close",
                     {"tab_id": closed_tab_id},
                 )
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tab-close-history",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                tabs_after = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tabs-after-close",
-                    "admin.tab.list",
-                )["result"]["tabs"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tab-close-history",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                tabs_after = _tabs(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tabs-after-close",
+                        "admin.tab.list",
+                    )
+                )
 
         self.assertEqual("succeeded", closed["status"])
         self.assertNotEqual(closed_tab_id, tabs_after[0]["tab_id"])
         tab_events = [
             record["event_type"]
             for record in history
-            if record["sequence"] > baseline_sequence
+            if cast("int", record["sequence"]) > baseline_sequence
             and record["event_type"] in {"ownership.tab_closed", "ownership.tab_opened"}
         ]
         self.assertIn("ownership.tab_closed", tab_events)
@@ -650,21 +701,27 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
             with RunningBroker(broker):
                 open_initial_tab(root / "broker.sock")
-                opened = self.request(
-                    root / "broker.sock",
-                    NO_CREDENTIAL,
-                    "workspace-open-second-tab",
-                    "tab.new",
-                )["result"]
-                opened_tab_id = opened["tab_id"]
-                baseline = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tab-select-baseline",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                baseline_sequence = max(record["sequence"] for record in baseline)
+                opened = result_of(
+                    self.request(
+                        root / "broker.sock",
+                        NO_CREDENTIAL,
+                        "workspace-open-second-tab",
+                        "tab.new",
+                    )
+                )
+                opened_tab_id = cast("str", opened["tab_id"])
+                baseline = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tab-select-baseline",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                baseline_sequence = max(
+                    cast("int", record["sequence"]) for record in baseline
+                )
                 closed = self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -672,19 +729,23 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.tab.close",
                     {"tab_id": opened_tab_id},
                 )
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tab-reselection-history",
-                    "admin.logs.list",
-                    {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
-                )["result"]["records"]
-                tabs_after = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin-tabs-after-current-close",
-                    "admin.tab.list",
-                )["result"]["tabs"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tab-reselection-history",
+                        "admin.logs.list",
+                        {"session_id": DEFAULT_WORKSPACE_ID, "full": True},
+                    )
+                )
+                tabs_after = _tabs(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "admin-tabs-after-current-close",
+                        "admin.tab.list",
+                    )
+                )
 
         self.assertEqual("succeeded", closed["status"])
         self.assertNotIn(opened_tab_id, [tab["tab_id"] for tab in tabs_after])
@@ -692,7 +753,7 @@ class BrokerJournalContractTests(unittest.TestCase):
         transition_kinds = {
             record["event_type"]
             for record in history
-            if record["sequence"] > baseline_sequence
+            if cast("int", record["sequence"]) > baseline_sequence
         }
         self.assertIn("ownership.tab_closed", transition_kinds)
         self.assertIn("ownership.tab_selected", transition_kinds)
@@ -719,19 +780,23 @@ class BrokerJournalContractTests(unittest.TestCase):
 
             broker = self.broker(root, FakeDriver(), journal_factory)
             with RunningBroker(broker, start_browser=False):
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "byte-cap-retention-history",
-                    "admin.logs.list",
-                    {"full": True},
-                )["result"]["records"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "byte-cap-retention-history",
+                        "admin.logs.list",
+                        {"full": True},
+                    )
+                )
 
         summaries = [
             record for record in history if record["event_type"] == "retention"
         ]
         self.assertTrue(summaries)
-        self.assertTrue(any(record["event_count"] >= 2 for record in summaries))
+        self.assertTrue(
+            any(cast("int", record["event_count"]) >= 2 for record in summaries)
+        )
 
     def test_debug_presentation_does_not_change_journal_records(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -755,17 +820,21 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "page.get_title",
                     debug=True,
                 )
-                records = self.request(
-                    root / "broker.sock",
-                    NO_CREDENTIAL,
-                    "title-history",
-                    "logs.list",
-                    {"full": True, "operation": "page.get_title"},
-                )["result"]["records"]
+                records = _records(
+                    self.request(
+                        root / "broker.sock",
+                        NO_CREDENTIAL,
+                        "title-history",
+                        "logs.list",
+                        {"full": True, "operation": "page.get_title"},
+                    )
+                )
 
         traces: dict[str, set[str]] = {}
         for record in records:
-            traces.setdefault(record["trace_id"], set()).add(record["event_type"])
+            traces.setdefault(cast("str", record["trace_id"]), set()).add(
+                cast("str", record["event_type"])
+            )
         self.assertEqual(2, len(traces))
         self.assertEqual(
             {
@@ -812,8 +881,8 @@ class BrokerJournalContractTests(unittest.TestCase):
                     },
                 )
 
-        self.assertEqual("browser_crashed", failed["error"]["code"])
-        records = history["result"]["records"]
+        self.assertEqual("browser_crashed", error_of(failed)["code"])
+        records = _records(history)
         diagnostic = next(
             record for record in records if record["event_type"] == "driver.failure"
         )
@@ -843,16 +912,18 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "page.get_title",
                     debug=True,
                 )
-                history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "failed-recovery-history",
-                    "admin.logs.list",
-                    {"full": True, "operation": "page.get_title"},
-                )["result"]["records"]
+                history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "failed-recovery-history",
+                        "admin.logs.list",
+                        {"full": True, "operation": "page.get_title"},
+                    )
+                )
             stored = (journal_directory / "operational-journal.sqlite3").read_bytes()
 
-        self.assertEqual("browser_crashed", failed["error"]["code"])
+        self.assertEqual("browser_crashed", error_of(failed)["code"])
         self.assertEqual(
             [
                 {"type": "recovery", "phase": "started"},
@@ -863,7 +934,9 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "cause": "recovery_failure",
                 },
             ],
-            failed["debug"]["events"][-3:],
+            cast("list[object]", cast("dict[str, object]", failed["debug"])["events"])[
+                -3:
+            ],
         )
         self.assertNotIn("fake browser recovery failed", repr(failed))
         recovery_failures = [
@@ -961,7 +1034,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.logs.list",
                 )
                 old_cursor = min(
-                    record["sequence"] for record in initial["result"]["records"]
+                    cast("int", record["sequence"]) for record in _records(initial)
                 )
                 clock[0] += timedelta(days=2)
                 expired = self.request(
@@ -984,18 +1057,21 @@ class BrokerJournalContractTests(unittest.TestCase):
                     credential_path=admin_path,
                 )
 
-        result = expired["result"]
-        exported = expired_export["result"]
+        result = result_of(expired)
+        exported = result_of(expired_export)
         self.assertTrue(result.get("cursor_expired"))
         self.assertTrue(result["records"])
-        self.assertGreater(result["retained_range"]["oldest_sequence"], old_cursor)
+        self.assertGreater(
+            cast("dict[str, int]", result["retained_range"])["oldest_sequence"],
+            old_cursor,
+        )
         self.assertEqual(
-            result["retained_range"]["oldest_sequence"],
-            exported["retained_range"]["oldest_sequence"],
+            cast("dict[str, int]", result["retained_range"])["oldest_sequence"],
+            cast("dict[str, int]", exported["retained_range"])["oldest_sequence"],
         )
         self.assertGreaterEqual(
-            exported["retained_range"]["newest_sequence"],
-            result["retained_range"]["newest_sequence"],
+            cast("dict[str, int]", exported["retained_range"])["newest_sequence"],
+            cast("dict[str, int]", result["retained_range"])["newest_sequence"],
         )
         self.assertTrue(exported.get("cursor_expired"))
         self.assertTrue(exported["content"])
@@ -1038,12 +1114,14 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "open-other-session-tab",
                     "tab.list",
                 )
-                opened = self.request(
-                    root / "broker.sock",
-                    NO_CREDENTIAL,
-                    "open-workspace-tab",
-                    "tab.new",
-                )["result"]
+                opened = result_of(
+                    self.request(
+                        root / "broker.sock",
+                        NO_CREDENTIAL,
+                        "open-workspace-tab",
+                        "tab.new",
+                    )
+                )
                 self.request(
                     root / "broker.sock",
                     NO_CREDENTIAL,
@@ -1058,13 +1136,18 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "tab.close",
                     {"tab_id": opened["tab_id"]},
                 )
-                login_tab = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "manual-login",
-                    "admin.login",
-                    {"url": login_url},
-                )["result"]["tab_id"]
+                login_tab = cast(
+                    "str",
+                    result_of(
+                        self.request(
+                            root / "broker.sock",
+                            DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                            "manual-login",
+                            "admin.login",
+                            {"url": login_url},
+                        )
+                    )["tab_id"],
+                )
                 self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -1122,7 +1205,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "page.read",
                     {"full": True},
                 )
-                self.assertEqual("output_too_large", oversized["error"]["code"])
+                self.assertEqual("output_too_large", error_of(oversized)["code"])
                 self.request(
                     root / "broker.sock",
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -1150,28 +1233,34 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "trigger-browser-recovery",
                     "page.get_title",
                 )
-                self.assertEqual("browser_crashed", recovery_failure["error"]["code"])
-                admin_history = self.request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "all-operational-events",
-                    "admin.logs.list",
-                    {"full": True},
-                )["result"]["records"]
-                first_history = self.request(
-                    root / "broker.sock",
-                    NO_CREDENTIAL,
-                    "first-session-events",
-                    "logs.list",
-                    {"full": True},
-                )["result"]["records"]
-                second_history = self.request(
-                    root / "broker.sock",
-                    other_session,
-                    "second-session-events",
-                    "logs.list",
-                    {"full": True},
-                )["result"]["records"]
+                self.assertEqual("browser_crashed", error_of(recovery_failure)["code"])
+                admin_history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        DEFAULT_ADMINISTRATOR_CREDENTIAL,
+                        "all-operational-events",
+                        "admin.logs.list",
+                        {"full": True},
+                    )
+                )
+                first_history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        NO_CREDENTIAL,
+                        "first-session-events",
+                        "logs.list",
+                        {"full": True},
+                    )
+                )
+                second_history = _records(
+                    self.request(
+                        root / "broker.sock",
+                        other_session,
+                        "second-session-events",
+                        "logs.list",
+                        {"full": True},
+                    )
+                )
             stored = b"".join(path.read_bytes() for path in journal_directory.iterdir())
 
         event_types = {record["event_type"] for record in admin_history}
@@ -1215,12 +1304,12 @@ class BrokerJournalContractTests(unittest.TestCase):
         browser_records = [
             record
             for record in admin_history
-            if record["event_type"].startswith("browser.")
+            if cast("str", record["event_type"]).startswith("browser.")
         ]
         self.assertTrue(
             all(
                 isinstance(record.get("browser_generation"), int)
-                and record["browser_generation"] > 0
+                and cast("int", record["browser_generation"]) > 0
                 for record in browser_records
             )
         )
@@ -1280,7 +1369,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             for record in admin_history
             if record.get("trace_id") == close_trace
             and record.get("session_id") == DEFAULT_WORKSPACE_ID
-            and record["event_type"].startswith("ownership.")
+            and cast("str", record["event_type"]).startswith("ownership.")
         ]
         self.assertEqual(
             ["ownership.tab_closed"],
@@ -1462,8 +1551,8 @@ class BrokerJournalContractTests(unittest.TestCase):
         self.assertEqual(0, expired.returncode, expired.stderr)
         self.assertEqual("succeeded", bounded_export["status"])
         self.assertEqual("succeeded", exported["status"])
-        self.assertEqual("not_found", failed_close["error"]["code"])
-        failed_close_records = failed_close_history["result"]["records"]
+        self.assertEqual("not_found", error_of(failed_close)["code"])
+        failed_close_records = _records(failed_close_history)
         self.assertTrue(
             any(
                 record["operation"] == "admin.tab.close"
@@ -1480,8 +1569,8 @@ class BrokerJournalContractTests(unittest.TestCase):
         expired_result = json.loads(expired.stdout)["result"]
         self.assertTrue(expired_result["records"])
         self.assertTrue(expired_result["cursor_expired"])
-        bounded_export_result = bounded_export["result"]
-        exported_content = exported["result"]["content"]
+        bounded_export_result = result_of(bounded_export)
+        exported_content = cast("str", result_of(exported)["content"])
         exported_records = [json.loads(line) for line in exported_content.splitlines()]
         self.assertTrue(scoped_records)
         self.assertTrue(
@@ -1509,7 +1598,7 @@ class BrokerJournalContractTests(unittest.TestCase):
             )
         )
         self.assertIn("next_before", bounded_export_result)
-        continuation = bounded_export_result["recovery"][0]
+        continuation = cast("list[str]", bounded_export_result["recovery"])[0]
         self.assertEqual(
             "admin.logs.export", parse_command(shlex.split(continuation)[1:]).operation
         )
@@ -1572,7 +1661,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "first-log-page",
                     "logs.list",
                 )
-                first_result = first["result"]
+                first_result = result_of(first)
                 next_before = first_result["next_before"]
                 second = self.request(
                     root / "broker.sock",
@@ -1588,23 +1677,26 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "logs.export",
                 )
 
-        first_records = first_result["records"]
-        second_records = second["result"]["records"]
+        first_records = _records(first)
+        second_records = _records(second)
         self.assertEqual(100, len(first_records))
         self.assertTrue(second_records)
-        self.assertGreater(first_records[-1]["sequence"], second_records[0]["sequence"])
+        self.assertGreater(
+            cast("int", first_records[-1]["sequence"]),
+            cast("int", second_records[0]["sequence"]),
+        )
         self.assertEqual(
             set(),
             {record["sequence"] for record in first_records}
             & {record["sequence"] for record in second_records},
         )
-        export_result = exported["result"]
-        exported_lines = export_result["content"].splitlines()
+        export_result = result_of(exported)
+        exported_lines = cast("str", export_result["content"]).splitlines()
         self.assertTrue(exported_lines)
         self.assertTrue(
             all(isinstance(json.loads(line), dict) for line in exported_lines)
         )
-        recovery = export_result["recovery"][0]
+        recovery = cast("list[str]", export_result["recovery"])[0]
         self.assertEqual(
             "logs.export", parse_command(shlex.split(recovery)[1:]).operation
         )
@@ -1636,10 +1728,10 @@ class BrokerJournalContractTests(unittest.TestCase):
                 for path in journal_directory.glob("operational-journal.sqlite3*")
             )
 
-        self.assertEqual("unsupported_operation", terminal["error"]["code"])
+        self.assertEqual("unsupported_operation", error_of(terminal)["code"])
         request_records = [
             record
-            for record in logs["result"]["records"]
+            for record in _records(logs)
             if record.get("operation") == "<unrecognized>"
         ]
         self.assertEqual(3, len(request_records))
@@ -1720,13 +1812,13 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("succeeded", since_underflow["status"])
-        self.assertTrue(since_underflow["result"]["records"])
+        self.assertTrue(_records(since_underflow))
         self.assertEqual("succeeded", since_overflow["status"])
-        self.assertTrue(since_overflow["result"]["records"])
+        self.assertTrue(_records(since_overflow))
         self.assertEqual("succeeded", before["status"])
-        self.assertTrue(before["result"]["records"])
+        self.assertTrue(_records(before))
         self.assertEqual("succeeded", oversized_continuation["status"])
-        recovery = oversized_continuation["result"]["recovery"][0]
+        recovery = cast("list[str]", result_of(oversized_continuation)["recovery"])[0]
         command = parse_command(shlex.split(recovery)[1:])
         self.assertEqual("logs.list", command.operation)
         self.assertNotIn("--since", recovery)
@@ -1775,8 +1867,8 @@ class BrokerJournalContractTests(unittest.TestCase):
             ("logs.list", page),
             ("logs.export", export),
         ):
-            result = response["result"]
-            recovery = result["recovery"][0]
+            result = result_of(response)
+            recovery = cast("list[str]", result["recovery"])[0]
             command = parse_command(shlex.split(recovery)[1:])
             self.assertEqual(operation, command.operation)
             self.assertIs(command.arguments["failed"], True)
@@ -1932,11 +2024,11 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.broker.shutdown",
                 )
 
-        self.assertEqual("journal_failed", failed["error"]["code"])
-        self.assertEqual("journal_failed", status["result"]["broker_state"])
-        self.assertEqual("journal_failed", request_status["error"]["code"])
+        self.assertEqual("journal_failed", error_of(failed)["code"])
+        self.assertEqual("journal_failed", result_of(status)["broker_state"])
+        self.assertEqual("journal_failed", error_of(request_status)["code"])
         self.assertEqual("succeeded", logs["status"])
-        admin_records = admin_logs["result"]["records"]
+        admin_records = _records(admin_logs)
         self.assertTrue(admin_records)
         self.assertTrue(
             all(
@@ -1947,7 +2039,8 @@ class BrokerJournalContractTests(unittest.TestCase):
         )
         self.assertEqual("succeeded", admin_export["status"])
         exported_records = [
-            json.loads(line) for line in admin_export["result"]["content"].splitlines()
+            json.loads(line)
+            for line in cast("str", result_of(admin_export)["content"]).splitlines()
         ]
         self.assertTrue(exported_records)
         self.assertTrue(
@@ -1984,7 +2077,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                         try:
                             error = receive_message(connection)
                             self.assertEqual("error", error["type"])
-                            self.assertEqual("journal_failed", error["error"]["code"])
+                            self.assertEqual("journal_failed", error_of(error)["code"])
                             with self.assertRaises(RuntimeError):
                                 receive_message(connection)
                         finally:
@@ -1996,7 +2089,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                             "admin.status",
                         )
 
-                self.assertEqual("journal_failed", status["result"]["broker_state"])
+                self.assertEqual("journal_failed", result_of(status)["broker_state"])
                 self.assertEqual([], driver.get_title_calls)
                 self.assertEqual([], driver.recover_calls)
 
@@ -2033,10 +2126,10 @@ class BrokerJournalContractTests(unittest.TestCase):
                     "admin.takeover.begin",
                 )
 
-        self.assertEqual("journal_failed", failed["error"]["code"])
+        self.assertEqual("journal_failed", error_of(failed)["code"])
         self.assertEqual([], driver.start_calls)
-        self.assertEqual("journal_failed", status["result"]["broker_state"])
-        self.assertEqual("journal_failed", state_change["error"]["code"])
+        self.assertEqual("journal_failed", result_of(status)["broker_state"])
+        self.assertEqual("journal_failed", error_of(state_change)["code"])
         self.assertEqual([], driver.recover_calls)
 
     def test_concurrent_active_and_queued_work_drains_without_replay_or_deadlock(
@@ -2090,7 +2183,7 @@ class BrokerJournalContractTests(unittest.TestCase):
 
         self.assertEqual("succeeded", concurrent["status"])
         self.assertEqual("succeeded", active_terminal["status"])
-        self.assertEqual("journal_failed", queued_terminal["error"]["code"])
+        self.assertEqual("journal_failed", error_of(queued_terminal)["code"])
         self.assertEqual(["tab-1"], driver.get_title_calls)
         self.assertEqual([], driver.recover_calls)
         self.assertGreaterEqual(len(driver.stop_calls), 1)
@@ -2136,9 +2229,9 @@ class BrokerJournalContractTests(unittest.TestCase):
 
         self.assertEqual("succeeded", takeover["status"])
         self.assertEqual("error", failure_frame["type"])
-        self.assertEqual("journal_failed", failure_frame["error"]["code"])
+        self.assertEqual("journal_failed", error_of(failure_frame)["code"])
         self.assertEqual("failed", parked_terminal["status"])
-        self.assertEqual("journal_failed", parked_terminal["error"]["code"])
+        self.assertEqual("journal_failed", error_of(parked_terminal)["code"])
         self.assertEqual([], driver.get_title_calls)
         self.assertEqual([], driver.recover_calls)
 
@@ -2170,7 +2263,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("succeeded", started["status"])
-        self.assertEqual("journal_failed", status["result"]["broker_state"])
+        self.assertEqual("journal_failed", result_of(status)["broker_state"])
         self.assertEqual([None], driver.start_calls)
         self.assertGreaterEqual(len(driver.stop_calls), 1)
 
@@ -2203,7 +2296,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("succeeded", snapshot["status"])
-        self.assertEqual("unknown_outcome", terminal["error"]["code"])
+        self.assertEqual("unknown_outcome", error_of(terminal)["code"])
         self.assertEqual(1, len(driver.action_calls))
         self.assertEqual([], driver.recover_calls)
         self.assertGreaterEqual(len(driver.stop_calls), 1)
@@ -2253,7 +2346,7 @@ class BrokerJournalContractTests(unittest.TestCase):
                 )
 
         self.assertEqual("succeeded", terminal["status"])
-        self.assertEqual("journal_failed", rejected["error"]["code"])
+        self.assertEqual("journal_failed", error_of(rejected)["code"])
         self.assertEqual(1, len(driver.action_calls))
         self.assertGreaterEqual(len(driver.stop_calls), 1)
         self.assertEqual([], driver.recover_calls)

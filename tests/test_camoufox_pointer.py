@@ -96,19 +96,39 @@ UNMARKED = (
     "</script></body></html>"
 )
 
-RESIZING = (
-    "<html><head><title>Resizing</title><style>body{margin:0;height:3000px}"
+GEOMETRY = (
+    "<html><head><title>Geometry</title><style>"
+    "body{margin:0;height:3000px;font-family:sans-serif}"
     "#tile{position:absolute;left:20px;top:20px;width:200px;height:100px;"
     "background:#9ad;cursor:grab}"
-    "#tile.big{left:50px;width:400px;height:200px}"
-    "#jump{position:absolute;left:20px;top:400px}"
+    "#tile.big{width:400px;height:200px}#tile.shifted{left:300px}"
+    "#controls{position:absolute;left:20px;top:240px}"
+    "#list{position:absolute;left:20px;top:300px;width:200px;height:120px;"
+    "overflow:auto}#list button{display:block;width:180px;height:40px}"
+    "#handle{position:absolute;left:500px;top:300px;width:80px;height:80px;"
+    "background:#d9a;cursor:grab}"
     "</style></head><body>"
-    '<div id="tile"></div><button id="jump" type="button">Jump</button>'
+    '<div id="tile"></div><div id="controls">'
+    '<button id="grow" type="button">Grow</button>'
+    '<button id="shift" type="button">Shift</button>'
+    '<button type="button">Nothing</button>'
+    '<button id="roll" type="button">Roll</button></div>'
+    '<div id="list">'
+    + "".join(f'<button type="button">Item {index}</button>' for index in range(1, 7))
+    + '</div><div id="handle"></div>'
     "<script>"
-    "document.getElementById('tile').addEventListener('click',(event)=>{"
-    "event.currentTarget.classList.toggle('big');});"
-    "document.getElementById('jump').addEventListener('click',()=>{"
-    "window.scrollTo(0,500);});"
+    "const tile=document.getElementById('tile');"
+    "document.getElementById('grow').addEventListener('click',()=>{"
+    "tile.classList.toggle('big');});"
+    "document.getElementById('shift').addEventListener('click',()=>{"
+    "tile.classList.toggle('shifted');});"
+    "document.getElementById('roll').addEventListener('click',()=>{"
+    "document.getElementById('list').scrollTop=80;});"
+    "const handle=document.getElementById('handle');let held=false;"
+    "handle.addEventListener('pointerdown',()=>{held=true;});"
+    "window.addEventListener('pointermove',()=>{"
+    "if(held&&window.scrollY===0){window.scrollTo(0,330);}});"
+    "window.addEventListener('pointerup',()=>{held=false;});"
     "</script></body></html>"
 )
 
@@ -296,22 +316,61 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "click", "--at", "20,20")
             self.session_result(session, "wait", "--text", "lower hit")
 
-    def test_reports_say_when_the_page_scrolled_or_the_ref_moved_or_resized(
+    def test_reports_name_refs_that_moved_resized_or_scrolled_with_the_page(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.opened("resizing.html", RESIZING)
-            self.session_result(session, "look")
+            session = self.opened("geometry.html", GEOMETRY)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            refs = {
+                str(listed["name"]): str(listed["ref"]) for listed in looked["refs"]
+            }
+            tile, handle = (
+                str(listed["ref"])
+                for listed in looked["refs"]
+                if listed["role"] == "clickable"
+            )
 
-            resized = self.session_result(session, "click", "@e2")
-            scrolled = self.session_result(session, "click", "@e1")
+            resized = self.session_result(session, "click", refs["Grow"])
+            moved = self.session_result(session, "click", refs["Shift"])
+            unchanged = self.session_result(session, "click", refs["Nothing"])
+            rolled = self.session_result(session, "click", refs["Roll"])
+            stale_point = self.session_error(session, "click", "--at", "40,40")
+            relooked = self.session_result(session, "look")
+            assert isinstance(relooked, dict)
+            x, y, width, height = next(
+                listed["box"] for listed in relooked["refs"] if listed["ref"] == handle
+            )
+            dragged = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "0,-60",
+            )
+            scrolled_point = self.session_error(session, "click", "--at", "40,40")
 
         self.assertEqual(
             {
                 "changed": True,
-                "moved": [{"ref": "@e2", "by": [30, 0]}],
-                "resized": [{"ref": "@e2", "from": [200, 100], "to": [400, 200]}],
+                "resized": [{"ref": tile, "from": [200, 100], "to": [400, 200]}],
             },
             resized,
         )
-        self.assertEqual({"changed": True, "scrolled": [0, 500]}, scrolled)
+        self.assertEqual(
+            {"changed": True, "moved": [{"ref": tile, "by": [280, 0]}]}, moved
+        )
+        self.assertEqual({"changed": False}, unchanged)
+        self.assertEqual(
+            {
+                "changed": True,
+                "scrolled_within": [{"ref": refs["Item 1"], "by": [0, 80]}],
+            },
+            rolled,
+        )
+        self.assertEqual({"changed": True, "scrolled": [0, 330]}, dragged)
+        for refused in (stale_point, scrolled_point):
+            self.assertEqual("invalid_target", refused["code"])
+            self.assertIn("run look again", refused["detail"])

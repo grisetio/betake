@@ -7,7 +7,9 @@ from typing import Any
 from .driver import DriverJsonResponse
 from .page_data import (
     DATA_BODY_MAX_BYTES,
+    DATA_LOADING_POLL_SECONDS,
     DATA_MAX_READING,
+    DATA_REQUEST_TYPES,
     DATA_TAB_MAX_BYTES,
     DATA_TAB_MAX_ENTRIES,
     is_json_type,
@@ -35,12 +37,29 @@ class ResponseBodies:
         self._floors: dict[object, int] = {}
         self._navigations: dict[object, int] = {}
         self._reading: dict[object, set[asyncio.Task[None]]] = {}
+        self._requested: dict[object, dict[object, int]] = {}
+
+    def requested(self, page: object, request: Any) -> None:
+        try:
+            if request.resource_type not in DATA_REQUEST_TYPES:
+                return
+        except Exception:  # noqa: BLE001
+            return
+        self._requested.setdefault(page, {})[request] = self._next_sequence
+        self._next_sequence += 1
+
+    def request_ended(self, page: object, request: object) -> None:
+        self._requested.get(page, {}).pop(request, None)
+
+    def loading(self, page: object) -> int:
+        return len(self._requested.get(page, {})) + len(self._reading.get(page, ()))
 
     def response(self, page: object, response: Any) -> None:
         sequence = self._next_sequence
         self._next_sequence += 1
         try:
             request = response.request
+            self.request_ended(page, request)
             if request.is_navigation_request() and request.frame.parent_frame is None:
                 self._navigations[page] = sequence
             headers = response.headers
@@ -66,13 +85,27 @@ class ResponseBodies:
         kept = self._kept.get(page, {})
         for stale in [number for number in kept if number < sequence]:
             self._drop(page, stale)
+        requested = self._requested.get(page, {})
+        older = [
+            request for request, started in requested.items() if started < sequence
+        ]
+        for request in older:
+            del requested[request]
 
     async def captured(
         self, page: object, timeout_s: float
     ) -> tuple[DriverJsonResponse, ...]:
-        reading = tuple(self._reading.get(page, ()))
-        if reading:
-            await asyncio.wait(reading, timeout=max(0.0, timeout_s))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
+        while self.loading(page) and (remaining := deadline - loop.time()) > 0:
+            pause = min(remaining, DATA_LOADING_POLL_SECONDS)
+            reading = tuple(self._reading.get(page, ()))
+            if reading:
+                await asyncio.wait(
+                    reading, timeout=pause, return_when=asyncio.FIRST_COMPLETED
+                )
+            else:
+                await asyncio.sleep(pause)
         kept = self._kept.get(page, {})
         return tuple(kept[number] for number in sorted(kept))
 
@@ -82,6 +115,7 @@ class ResponseBodies:
     def forget(self, page: object) -> None:
         for task in self._reading.pop(page, ()):
             task.cancel()
+        self._requested.pop(page, None)
         self._kept.pop(page, None)
         self._kept_bytes.pop(page, None)
         self._floors.pop(page, None)
@@ -92,6 +126,7 @@ class ResponseBodies:
             for task in reading:
                 task.cancel()
         self._reading.clear()
+        self._requested.clear()
         self._kept.clear()
         self._kept_bytes.clear()
         self._floors.clear()

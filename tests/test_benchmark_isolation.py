@@ -15,8 +15,8 @@ from benchmark.isolation import (
     isolated_variables,
     managed_roots,
     process_environment,
-    resolve_pi_executable,
     refuse_managed_paths,
+    resolve_pi_executable,
 )
 
 PATH_VARIABLES = (

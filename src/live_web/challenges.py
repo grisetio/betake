@@ -7,11 +7,11 @@ from .deadlines import DeadlineClock, engine_timeout_ms
 from .driver import SemanticDriver
 from .page_classifier import (
     CHALLENGE_KIND_SEVERITY,
-    ChallengeKind,
     CONSENT_WALL_RULES,
+    UNCLASSIFIED,
+    ChallengeKind,
     ChallengeOutcome,
     Classification,
-    UNCLASSIFIED,
     PageClass,
     classify_within_budget,
 )

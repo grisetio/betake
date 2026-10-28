@@ -9,8 +9,8 @@ from unittest import mock
 from live_web.protected_fs import (
     ProtectedPathError,
     ensure_private_directory,
-    verify_private_directory,
     replace_keeping_backup,
+    verify_private_directory,
     verify_private_file,
     write_once,
 )

@@ -458,6 +458,8 @@ class SemanticDriver(Protocol):
         self, tab_id: str, script: str, argument: object | None = None
     ) -> object: ...
 
+    async def page_data(self, tab_id: str) -> DriverPageData: ...
+
     async def capture_view(
         self,
         tab_id: str,

@@ -19,6 +19,7 @@ from live_web.downloads import DownloadedFile
 from live_web.driver import (
     DriverBox,
     DriverClickable,
+    DriverPageData,
     DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -177,6 +178,7 @@ class FakeDriver:
         self.dialog_holds: Counter[str] = Counter()
         self.dialog_answers: list[tuple[str, bool, str | None]] = []
         self.pending_downloads: dict[str, list[DownloadedFile]] = {}
+        self.page_data_by_tab: dict[str, DriverPageData] = {}
         self.download_waits: list[tuple[str, int]] = []
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
@@ -235,6 +237,9 @@ class FakeDriver:
     ) -> tuple[DownloadedFile, ...]:
         self.download_waits.append((tab_id, timeout_ms))
         return tuple(self.pending_downloads.pop(tab_id, ()))
+
+    async def page_data(self, tab_id: str) -> DriverPageData:
+        return self.page_data_by_tab.get(tab_id, DriverPageData((), ()))
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))

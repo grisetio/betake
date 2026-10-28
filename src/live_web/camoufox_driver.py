@@ -49,10 +49,12 @@ from .driver import (
     DriverElementInspection,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverEmbeddedScript,
     DriverFailureError,
     DriverGeometry,
     DriverInertness,
     DriverModalCover,
+    DriverPageData,
     DriverPageLoad,
     DriverPageOpened,
     DriverPlacement,
@@ -63,6 +65,7 @@ from .driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    EmbeddedDataKind,
     HistoryDirection,
     LaunchConfiguration,
     LoadState,
@@ -94,6 +97,11 @@ from .observation import (
 from .output_bounds import normalize_rendered_text, render_page_text
 from .page_activity import PageActivityTracker
 from .page_classifier import PageSignals
+from .page_data import (
+    DATA_BODY_MAX_BYTES,
+    DATA_EMBEDDED_MAX_SCRIPTS,
+    DATA_TAB_MAX_BYTES,
+)
 from .page_downloads import PageDownloads
 from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .profile_lock import ProfileLock
@@ -116,6 +124,7 @@ from .protocol.errors import (
     WAIT_TIMEOUT,
 )
 from .registry import LOOK_CLICKABLE_LIMIT
+from .response_bodies import ResponseBodies
 from .uploads import UploadFile
 
 PINNED_CAMOUFOX_VERSION = "0.5.8"
@@ -826,6 +835,30 @@ _VISIBILITY_SCRIPT = r"""
 }
 """
 
+_EMBEDDED_DATA_SCRIPT = r"""
+({ maxChars, maxTotal, maxScripts }) => {
+  const state = /^\s*(?:(?:window|self|globalThis)\s*\.\s*)?__[A-Za-z0-9_]+__\s*=/;
+  const found = [];
+  let total = 0;
+  for (const script of document.querySelectorAll('script:not([src])')) {
+    if (found.length >= maxScripts) break;
+    const type = (script.getAttribute('type') || '').trim().toLowerCase();
+    let kind = null;
+    if (type === 'application/ld+json') kind = 'json-ld';
+    else if (type === 'application/json' || type.endsWith('+json')) kind = 'json';
+    else if (['', 'text/javascript', 'application/javascript', 'module'].includes(type)) {
+      kind = 'state';
+    }
+    if (kind === null) continue;
+    const text = script.textContent || '';
+    if (kind === 'state' && !state.test(text.slice(0, 256))) continue;
+    if (text.length > maxChars || total + text.length > maxTotal) continue;
+    total += text.length;
+    found.push([kind, script.id || '', text]);
+  }
+  return found;
+}
+"""
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
 _SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
 _SAME_ELEMENTS_SCRIPT = r"""
@@ -1573,6 +1606,21 @@ def _contains_ref(entries: list[_AriaEntry], ref: str) -> bool:
     return False
 
 
+def _embedded_scripts(found: object) -> tuple[DriverEmbeddedScript, ...]:
+    kinds = {kind.value: kind for kind in EmbeddedDataKind}
+    scripts: list[DriverEmbeddedScript] = []
+    for item in found if isinstance(found, list) else ():
+        if (
+            isinstance(item, list)
+            and len(item) == 3
+            and item[0] in kinds
+            and isinstance(item[1], str)
+            and isinstance(item[2], str)
+        ):
+            scripts.append(DriverEmbeddedScript(kinds[item[0]], item[1], item[2]))
+    return tuple(scripts)
+
+
 async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bool:
 
     try:
@@ -1956,6 +2004,7 @@ _SETTLE_SCRIPT = r"""
 
 _WAIT_POLL_SECONDS = 0.1
 _DOWNLOAD_START_GRACE_MS = 2_000
+_RESPONSE_BODY_WAIT_SECONDS = 1.0
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
@@ -2664,6 +2713,7 @@ class CamoufoxDriver:
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
         self._downloads = PageDownloads()
+        self._bodies = ResponseBodies()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -3162,6 +3212,29 @@ class CamoufoxDriver:
                 page=page,
                 failure_detail="the page script could not run",
             )
+
+    async def page_data(self, tab_id: str) -> DriverPageData:
+        page = self._page(tab_id)
+        responses = await self._bodies.captured(page, _RESPONSE_BODY_WAIT_SECONDS)
+        try:
+            found = await asyncio.wait_for(
+                page.evaluate(
+                    _EMBEDDED_DATA_SCRIPT,
+                    {
+                        "maxChars": DATA_BODY_MAX_BYTES,
+                        "maxTotal": DATA_TAB_MAX_BYTES,
+                        "maxScripts": DATA_EMBEDDED_MAX_SCRIPTS,
+                    },
+                ),
+                engine_timeout_ms() / 1000,
+            )
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error,
+                page=page,
+                failure_detail="the page's embedded data could not be read",
+            )
+        return DriverPageData(responses, _embedded_scripts(found))
 
     async def capture_view(
         self,
@@ -4160,6 +4233,7 @@ class CamoufoxDriver:
             self._activity.request_ended(page, request)
 
     def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
+        self._bodies.response(page, response)
         self._downloads.response(page, response)
         self._page_loads.response(page, response)
 
@@ -4189,6 +4263,7 @@ class CamoufoxDriver:
     ) -> None:
         if frame.parent_frame is not None:
             return
+        self._bodies.navigated(page)
         tab_id = self._tab_ids.get(page)
         if tab_id is not None:
             self._page_loads.navigated(page, tab_id, frame.url)
@@ -4208,6 +4283,7 @@ class CamoufoxDriver:
         self._page_loads.forget(page, tab_id)
         self._activity.forget(page, tab_id)
         self._downloads.forget(page, tab_id)
+        self._bodies.forget(page)
         if tab_id is None:
             return
         self._dialogs.forget(tab_id)
@@ -4401,6 +4477,7 @@ class CamoufoxDriver:
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
         self._tab_ids.pop(page, None)
+        self._bodies.forget(page)
 
     async def _forget_tab(self, tab_id: str, page: CamoufoxPage) -> None:
         try:
@@ -4495,6 +4572,7 @@ class CamoufoxDriver:
         self._page_loads.reset()
         self._activity.reset()
         self._downloads.reset()
+        self._bodies.reset()
         self._dialogs.reset()
         self._pages.clear()
         self._tab_ids.clear()

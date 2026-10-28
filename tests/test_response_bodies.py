@@ -139,7 +139,7 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([[2]], await self.kept(bodies, OTHER_PAGE))
 
     async def test_a_new_document_drops_what_the_old_one_received(self) -> None:
-        bodies = ResponseBodies()
+        bodies = ResponseBodies(fresh_document_s=0.0)
         bodies.response(PAGE, FakeResponse("https://a.test/old", b"[1]"))
         await bodies.captured(PAGE, 1.0)
         late = FakeResponse("https://a.test/late", b"[2]")
@@ -158,7 +158,7 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
     async def test_same_document_and_child_frame_navigations_keep_bodies(
         self,
     ) -> None:
-        bodies = ResponseBodies()
+        bodies = ResponseBodies(fresh_document_s=0.0)
         bodies.response(PAGE, FakeResponse("https://a.test/1", b"[1]"))
         bodies.navigated(PAGE)
         bodies.response(
@@ -261,6 +261,58 @@ class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((), captured)
         self.assertEqual(2, bodies.loading(PAGE))
         reading.release.set()
+
+    async def test_a_fresh_document_waits_for_requests_not_yet_reported(
+        self,
+    ) -> None:
+        bodies = ResponseBodies(fresh_document_s=0.3)
+        bodies.response(
+            PAGE,
+            FakeResponse(
+                "https://a.test/chart",
+                b"<p>",
+                content_type="text/html",
+                navigation=True,
+            ),
+        )
+        bodies.navigated(PAGE)
+        late = FakeResponse("https://a.test/rows", b"[1]")
+
+        async def report() -> None:
+            await asyncio.sleep(0.15)
+            bodies.requested(PAGE, late.request)
+            await asyncio.sleep(0.05)
+            bodies.response(PAGE, late)
+
+        reporting = asyncio.ensure_future(report())
+        captured = await bodies.captured(PAGE, 1.0)
+        await reporting
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        again = await bodies.captured(PAGE, 1.0)
+
+        self.assertEqual(["https://a.test/rows"], [item.url for item in captured])
+        self.assertEqual(captured, again)
+        self.assertLess(loop.time() - started, 0.01)
+
+    async def test_the_fresh_document_wait_stays_within_the_bound(self) -> None:
+        bodies = ResponseBodies(fresh_document_s=5.0)
+        bodies.response(
+            PAGE,
+            FakeResponse(
+                "https://a.test/chart",
+                b"<p>",
+                content_type="text/html",
+                navigation=True,
+            ),
+        )
+        bodies.navigated(PAGE)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        self.assertEqual((), await bodies.captured(PAGE, 0.2))
+        self.assertLess(loop.time() - started, 0.5)
+        self.assertEqual(0, bodies.loading(PAGE))
 
     async def test_only_requests_that_may_return_json_are_counted(self) -> None:
         bodies = ResponseBodies()

@@ -129,7 +129,7 @@ class SnapshotContractTests(unittest.TestCase):
             "  [frame 1]\n"
             '    - link "Child link" [ref=e5]\n'
             "  [/frame 1]\n"
-            "  [frame 2 unavailable]",
+            "  [frame 2 unavailable]\n",
             full.stdout,
         )
         self.assertEqual(0, interactive.returncode)

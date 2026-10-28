@@ -722,6 +722,10 @@ def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
             out.write(f"   {snippet}\n")
 
 
+def _line_terminated(content: str) -> str:
+    return content if content.endswith("\n") or not content else content + "\n"
+
+
 def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
     for page in _mappings(result, "pages"):
         url = page.get("url")
@@ -770,7 +774,7 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
         redirect = f" => {final_url}" if final_url != url else ""
         summary = f" ({'; '.join(notes)})" if notes else ""
         out.write(f"== {url}{redirect}{_quoted(title or None)}{summary}\n")
-        out.write(content if content.endswith("\n") or not content else content + "\n")
+        out.write(_line_terminated(content))
         if not content:
             out.write(f"nothing at byte {start}; the page has {total_bytes} bytes\n")
         if page.get("truncated") is True:
@@ -810,7 +814,7 @@ def _render_success(
         if not isinstance(content, str) or not isinstance(truncated, bool):
             raise RuntimeError("broker returned an invalid bounded content result")
         _render_modals(response.result, err)
-        out.write(content)
+        out.write(_line_terminated(content))
         return
     if parsed.command.plain_result is PlainResult.NAVIGATION:
         fields = ("tab_id", "final_url", "title")

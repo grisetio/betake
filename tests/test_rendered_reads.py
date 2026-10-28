@@ -147,7 +147,7 @@ class RenderedReadContractTests(unittest.TestCase):
                 )
 
         self.assertEqual(0, completed.returncode)
-        self.assertEqual(text, completed.stdout)
+        self.assertEqual(text + "\n", completed.stdout)
         self.assertEqual("", completed.stderr)
 
     def test_full_read_over_the_hard_ceiling_has_no_partial_stdout(self) -> None:

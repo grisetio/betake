@@ -814,6 +814,32 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual("page.read", sent[0].operation)
         self.assertEqual(False, sent[0].arguments["full"])
 
+    def test_plain_content_ends_its_last_line_once(self) -> None:
+        cases = (
+            (["read"], "Plain\ntwo", "Plain\ntwo\n"),
+            (["read"], "Plain\ntwo\n", "Plain\ntwo\n"),
+            (["read"], "", ""),
+            (
+                ["snapshot", "-i"],
+                '- button "Save" [ref=e1]',
+                '- button "Save" [ref=e1]\n',
+            ),
+            (["get", "text", "@e1"], "Save", "Save\n"),
+        )
+        for argv, content, expected in cases:
+            with self.subTest(argv=argv, content=content):
+                stdout = io.StringIO()
+                status = main(
+                    argv,
+                    dispatch=lambda _command, content=content: ClientResult(
+                        "request-1", {"content": content}
+                    ),
+                    stdout=stdout,
+                    stderr=io.StringIO(),
+                )
+                self.assertEqual(0, status)
+                self.assertEqual(expected, stdout.getvalue())
+
     def test_redirected_read_writes_opted_in_debug_trace_only_to_stderr(self) -> None:
         trace = DebugTrace(
             "22222222-2222-4222-8222-222222222222",

@@ -279,6 +279,16 @@ class TaskSuccessChecksTests(unittest.TestCase):
             judge("studio-statement", scenario.right, Scenario(scenario.right, ""))
         )
 
+    def test_statement_accepts_a_balance_with_a_thousands_separator(self) -> None:
+        scenario = SCENARIOS["studio-statement"]
+
+        self.assertTrue(
+            judge("studio-statement", "The closing balance is 4,812.37.", scenario)
+        )
+        self.assertFalse(
+            judge("studio-statement", "The closing balance is 14,812.37.", scenario)
+        )
+
     def test_forms_fail_without_a_submission(self) -> None:
         for task_id in ("form-register", "form-shipping"):
             with self.subTest(task=task_id):

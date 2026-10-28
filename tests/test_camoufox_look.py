@@ -286,6 +286,38 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             {key: listed["Experiments tile"][key] for key in ("ref", "box")},
         )
 
+    def test_elements_keep_their_refs_across_page_and_ref_looks(self) -> None:
+        url = self.fixture_url("tile-tools.html", TILE_TOOLS)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            first = self.session_result(session, "look")
+            second = self.session_result(session, "look")
+            assert isinstance(first, dict)
+            assert isinstance(second, dict)
+            tile = next(
+                str(entry["ref"])
+                for entry in first["refs"]
+                if entry["name"] == "Experiments tile"
+            )
+            scoped = self.session_result(session, "look", tile)
+            again = self.session_result(session, "look", tile)
+            assert isinstance(scoped, dict)
+            assert isinstance(again, dict)
+
+        self.assertEqual(
+            [(entry["ref"], entry["name"]) for entry in first["refs"]],
+            [(entry["ref"], entry["name"]) for entry in second["refs"]],
+        )
+        self.assertEqual(
+            [(entry["ref"], entry["name"]) for entry in scoped["refs"]],
+            [(entry["ref"], entry["name"]) for entry in again["refs"]],
+        )
+
     def test_look_waits_for_a_closing_panel_to_finish(self) -> None:
         from PIL import Image
 

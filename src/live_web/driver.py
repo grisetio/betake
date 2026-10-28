@@ -407,6 +407,10 @@ class SemanticDriver(Protocol):
 
     async def scroll_position(self, tab_id: str) -> DriverPoint: ...
 
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]: ...
+
     async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None: ...
 
     async def click(

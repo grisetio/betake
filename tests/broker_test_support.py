@@ -551,6 +551,14 @@ class FakeDriver:
         mark_visible_input()
         self.action_calls.append(("click_at", tab_id, point, scroll))
 
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        return tuple(
+            next((index for index, item in enumerate(known) if item is target), None)
+            for target in found
+        )
+
     async def drag_at(
         self,
         tab_id: str,

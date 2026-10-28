@@ -8,6 +8,7 @@ from live_web.reference import bounded_output_recovery, format_recovery
 from live_web.registry import (
     COMMON_ARGUMENTS,
     FETCH_LIMITS,
+    RECOVERY_RULES,
     REGISTRY,
     SHARED_OPTION_SUMMARIES,
     Audience,
@@ -184,6 +185,18 @@ class RecoveryContractTests(unittest.TestCase):
                 )
                 for command in commands:
                     parse_command(self.concrete(command))
+
+    def test_a_browser_that_cannot_start_offers_no_continuation(self) -> None:
+        detail = (
+            "the browser cannot start (read_only_filesystem, 3 failed launches); "
+            "ask the administrator to fix it"
+        )
+        self.assertIn(("browser_cannot_start", None), RECOVERY_RULES)
+
+        self.assertEqual(
+            f"browser_cannot_start: {detail}\n",
+            format_recovery("browser_cannot_start", detail, "page.snapshot"),
+        )
 
     def test_recovery_never_exposes_administrator_syntax(self) -> None:
         for code in (

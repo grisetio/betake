@@ -209,6 +209,7 @@ class DriverEmbeddedScript:
 class DriverPageData:
     responses: tuple[DriverJsonResponse, ...]
     embedded: tuple[DriverEmbeddedScript, ...]
+    loading: int = 0
 
 
 class MediaKind(StrEnum):

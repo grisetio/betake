@@ -226,8 +226,13 @@ def value_at(source: DataSource, steps: Sequence[str | int]) -> object:
     return value
 
 
-def render_listing(sources: Sequence[DataSource]) -> str:
+def render_listing(sources: Sequence[DataSource], loading: int = 0) -> str:
     if not sources:
+        if loading:
+            return (
+                "no data yet: the page has received no JSON responses and embeds "
+                f"no JSON data, but {_still_loading(loading)}; run data again\n"
+            )
         return (
             "no data: the page has received no JSON responses and embeds no JSON data\n"
         )
@@ -235,7 +240,20 @@ def render_listing(sources: Sequence[DataSource]) -> str:
         f"{source.id} {source.kind.value} {source.label} "
         f"{_size(source.size)}: {_shape(source.value)}\n"
         for source in sources
-    )
+    ) + _loading_notice(loading, "run data again to list")
+
+
+def _still_loading(loading: int) -> str:
+    if loading == 1:
+        return "1 request that may return JSON is still loading"
+    return f"{loading} requests that may return JSON are still loading"
+
+
+def _loading_notice(loading: int, recovery: str) -> str:
+    if not loading:
+        return ""
+    them = "it" if loading == 1 else "them"
+    return f"{_still_loading(loading)}; {recovery} {them}\n"
 
 
 def render_value(source: DataSource, steps: Sequence[str | int]) -> str:
@@ -285,6 +303,7 @@ def render_data(
     find: str | None,
     path: str | None,
     full: bool,
+    loading: int = 0,
 ) -> str:
     if path is not None and source_id is None:
         raise DataLookupError("--path needs a SOURCE; run data to list them")
@@ -292,9 +311,12 @@ def render_data(
         raise DataLookupError("use --path or --find, not both")
     chosen = list(sources) if source_id is None else [find_source(sources, source_id)]
     if find is not None:
-        return render_matches(chosen, find, None if full else DATA_MATCH_LIMIT)
+        matches = render_matches(chosen, find, None if full else DATA_MATCH_LIMIT)
+        if source_id is None:
+            return matches + _loading_notice(loading, "repeat the search to include")
+        return matches
     if source_id is None:
-        return render_listing(sources)
+        return render_listing(sources, loading)
     return render_value(chosen[0], parse_path(path or "$"))
 
 

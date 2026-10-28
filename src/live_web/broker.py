@@ -4809,6 +4809,7 @@ class Broker:
                     find=cast("str | None", arguments.get("find")),
                     path=cast("str | None", arguments.get("path")),
                     full=arguments.get("full") is True,
+                    loading=data.loading,
                 )
             except DataLookupError as error:
                 raise ProtocolError(NOT_FOUND, str(error)) from None

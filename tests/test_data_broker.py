@@ -94,6 +94,18 @@ class BrokerDataTests(unittest.TestCase):
             self.driver.settle_calls,
         )
 
+    def test_data_says_how_many_requests_are_still_loading(self) -> None:
+        self.driver.page_data_by_tab["tab-1"] = DriverPageData((), (), loading=1)
+        with self.running():
+            output = self.plain("data")
+
+        self.assertEqual(
+            "no data yet: the page has received no JSON responses and embeds no "
+            "JSON data, but 1 request that may return JSON is still loading; "
+            "run data again\n",
+            output,
+        )
+
     def test_find_and_path_read_values_from_a_source(self) -> None:
         with self.running():
             found = self.plain("data", "--find", "price")

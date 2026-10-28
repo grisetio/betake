@@ -46,8 +46,16 @@ def render(
     find: str | None = None,
     path: str | None = None,
     full: bool = False,
+    loading: int = 0,
 ) -> str:
-    return render_data(found, source_id=source_id, find=find, path=path, full=full)
+    return render_data(
+        found,
+        source_id=source_id,
+        find=find,
+        path=path,
+        full=full,
+        loading=loading,
+    )
 
 
 class JsonTypeTests(unittest.TestCase):
@@ -185,6 +193,30 @@ class ListingTests(unittest.TestCase):
 
     def test_an_empty_page_says_it_holds_no_data(self) -> None:
         self.assertIn("no data", render([]))
+
+    def test_requests_still_loading_are_counted_with_their_recovery(self) -> None:
+        found = sources({"a": 1})
+
+        self.assertEqual(
+            "no data yet: the page has received no JSON responses and embeds no "
+            "JSON data, but 1 request that may return JSON is still loading; "
+            "run data again\n",
+            render([], loading=1),
+        )
+        self.assertEqual(
+            "r1 response https://a.test/p 7 B: {a}\n"
+            "2 requests that may return JSON are still loading; "
+            "run data again to list them\n",
+            render(found, loading=2),
+        )
+        self.assertTrue(
+            render(found, find="a", loading=1).endswith(
+                "1 request that may return JSON is still loading; "
+                "repeat the search to include it\n"
+            )
+        )
+        self.assertEqual('r1 $\n{\n "a": 1\n}\n', render(found, "r1", loading=1))
+        self.assertEqual("r1 $.a = 1\n", render(found, "r1", find="a", loading=1))
 
 
 class SearchTests(unittest.TestCase):

@@ -183,6 +183,10 @@ FREE = (
     "</script></body></html>"
 )
 
+PARTLY = FREE.replace("top:200px", "top:760px").replace(
+    "body{margin:0}", "body{margin:0;height:2400px}"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -303,6 +307,67 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
                 for got, wanted in zip(moved[0]["by"], expected, strict=True):
                     self.assertAlmostEqual(wanted, got, delta=1)
+
+    def test_a_drag_from_an_empty_point_says_it_had_no_effect(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("free.html", FREE)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            x, y, width, height = next(
+                listed["box"]
+                for listed in looked["refs"]
+                if listed["role"] == "clickable"
+            )
+
+            empty = self.session_result(
+                session, "drag", "--from", f"{x + width + 60},{y}", "--by", "100,0"
+            )
+            plain = self.cli(
+                session, "drag", "--from", f"{x + width + 60},{y}", "--by", "100,0"
+            )
+
+        self.assertEqual({"changed": False, "no_effect": True}, empty)
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertEqual("the gesture had no effect: nothing moved\n", plain.stdout)
+
+    def test_a_drag_from_a_partly_visible_tile_moves_it_or_says_why_not(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("partly.html", PARTLY)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed for listed in looked["refs"] if listed["role"] == "clickable"
+            )
+            x, y, width, _height = tile["box"]
+            by_point = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{looked['height'] - 4}",
+                "--by",
+                "0,-200",
+            )
+            self.session_result(
+                session, "tab", "new", self.fixture_url("partly.html", PARTLY)
+            )
+            again = self.session_result(session, "look")
+            assert isinstance(again, dict)
+            ref = next(
+                str(listed["ref"])
+                for listed in again["refs"]
+                if listed["role"] == "clickable"
+            )
+            by_ref = self.session_result(session, "drag", ref, "--by", "0,-200")
+
+        self.assertTrue(
+            "moved" in by_point or by_point.get("partly_in_view") == tile["ref"],
+            by_point,
+        )
+        self.assertNotIn("no_effect", by_ref)
+        self.assertEqual([ref], [row["ref"] for row in by_ref["moved"]])
+        self.assertAlmostEqual(-200, by_ref["moved"][0]["by"][1], delta=1)
 
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

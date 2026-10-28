@@ -1043,7 +1043,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.drag",
         "Drag a ref onto another ref or --by DX,DY, or without a ref from "
         "--from X,Y to --to X,Y or --by DX,DY; points are pixels of the latest "
-        "look of that ref or else of the page.",
+        "look of that ref or else of the page, and --by without --from is pixels "
+        "of the latest look of the page or the ref.",
         ACT,
         arguments=(
             REF(False),

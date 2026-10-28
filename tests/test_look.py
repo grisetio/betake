@@ -251,6 +251,34 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_an_offset_for_a_ref_is_read_in_the_pixels_of_the_latest_look(
+        self,
+    ) -> None:
+        driver, link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "read"))
+                unseen = cli_json(root, "drag", "@e1", "--by", "-5,0")
+                self.assertIn("result", cli_json(root, "look"))
+                after_page = run_cli(root, ("drag", "@e1", "--by", "-5,0"))
+                driver.view_png = blank_png(160, 40)
+                driver.view_size = (160, 40)
+                self.assertIn("result", cli_json(root, "look", "@e1"))
+                after_ref = run_cli(root, ("drag", "@e1", "--by", "-5,0"))
+
+        self.assertEqual("invalid_target", unseen["error"]["code"])
+        self.assertIn("run look first", unseen["error"]["detail"])
+        self.assertEqual(0, after_page.returncode, after_page.stdout)
+        self.assertEqual(0, after_ref.returncode, after_ref.stdout)
+        self.assertEqual(
+            [DriverPoint(-10, 0), DriverPoint(-1.25, 0)],
+            [call[6] for call in driver.action_calls],
+        )
+        self.assertEqual([link, link], [call[2] for call in driver.action_calls])
+
     def test_points_without_a_ref_are_read_in_the_pixels_of_the_pages_look(
         self,
     ) -> None:

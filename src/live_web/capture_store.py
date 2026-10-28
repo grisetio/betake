@@ -7,8 +7,12 @@ import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
-_MAX_CAPTURE_BYTES = 25 * 1024 * 1024
+MAX_CAPTURE_BYTES: Final[int] = 25 * 1024 * 1024
+ARTIFACT_NAME: Final[re.Pattern[str]] = re.compile(
+    r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9])?"
+)
 _RETENTION_NS = 24 * 60 * 60 * 1_000_000_000
 _DIRECTORY_MODE = 0o700
 _FILE_MODE = 0o600
@@ -22,19 +26,33 @@ class CaptureStoreError(Exception):
 
 class CaptureStore:
     def __init__(
-        self, path: Path, wall_clock: Callable[[], datetime], *, suffix: str = ""
+        self,
+        path: Path,
+        wall_clock: Callable[[], datetime],
+        *,
+        suffix: str = "",
+        named: bool = False,
     ) -> None:
         self._path = path
         self._wall_clock = wall_clock
         self._suffix = suffix
-        self._artifact_name = re.compile(rf"[0-9a-f]{{32}}{re.escape(suffix)}\Z")
+        self._named = named
+        name_part = f"-(?:{ARTIFACT_NAME.pattern})" if named else ""
+        self._artifact_name = re.compile(
+            rf"[0-9a-f]{{32}}{name_part}{re.escape(suffix)}\Z"
+        )
 
     @classmethod
     def open(
-        cls, path: Path, wall_clock: Callable[[], datetime], *, suffix: str = ""
+        cls,
+        path: Path,
+        wall_clock: Callable[[], datetime],
+        *,
+        suffix: str = "",
+        named: bool = False,
     ) -> CaptureStore:
 
-        store = cls(Path(path), wall_clock, suffix=suffix)
+        store = cls(Path(path), wall_clock, suffix=suffix, named=named)
         now_ns = _datetime_to_ns(wall_clock())
         try:
             directory_fd = store._open_directory(create=True)
@@ -48,19 +66,20 @@ class CaptureStore:
             raise CaptureStoreError("capture storage is unavailable") from error
         return store
 
-    def write(self, candidate: bytes) -> str:
+    def write(self, candidate: bytes, *, name: str | None = None) -> str:
 
         if not isinstance(candidate, bytes):
             raise TypeError("capture candidate must be bytes")
-        if len(candidate) > _MAX_CAPTURE_BYTES:
+        if len(candidate) > MAX_CAPTURE_BYTES:
             raise ValueError("capture candidate exceeds 25 MiB")
+        self._require_name(name)
         created_ns = _datetime_to_ns(self._wall_clock())
         try:
             directory_fd = self._open_directory(create=False)
             try:
                 for _attempt in range(8):
                     artifact_id = secrets.token_hex(16)
-                    artifact_name = artifact_id + self._suffix
+                    artifact_name = self._file_name(artifact_id, name)
                     temporary_name = f".{artifact_id}.tmp"
                     descriptor = -1
                     linked = False
@@ -127,11 +146,25 @@ class CaptureStore:
         except OSError as error:
             raise CaptureStoreError("capture storage is unavailable") from error
 
-    def path_of(self, artifact_id: str) -> Path:
-        name = artifact_id + self._suffix
-        if self._artifact_name.fullmatch(name) is None:
+    def path_of(self, artifact_id: str, name: str | None = None) -> Path:
+        self._require_name(name)
+        file_name = self._file_name(artifact_id, name)
+        if self._artifact_name.fullmatch(file_name) is None:
             raise ValueError("not an artifact identifier")
-        return self._path / name
+        return self._path / file_name
+
+    def _require_name(self, name: str | None) -> None:
+        if self._named != (name is not None):
+            raise ValueError(
+                "a named store needs an artifact name"
+                if self._named
+                else "only a named store takes an artifact name"
+            )
+        if name is not None and ARTIFACT_NAME.fullmatch(name) is None:
+            raise ValueError("not a safe artifact name")
+
+    def _file_name(self, artifact_id: str, name: str | None) -> str:
+        return artifact_id + ("" if name is None else "-" + name) + self._suffix
 
     def seconds_until_next_expiry(self) -> float | None:
 
@@ -234,7 +267,7 @@ class CaptureStore:
             if metadata.st_mtime_ns > cutoff_ns and (
                 stat.S_IMODE(metadata.st_mode) != _FILE_MODE
                 or metadata.st_uid != os.geteuid()
-                or metadata.st_size > _MAX_CAPTURE_BYTES
+                or metadata.st_size > MAX_CAPTURE_BYTES
             ):
                 raise CaptureStoreError("capture store contains an unsafe artifact")
             expiry_ns = metadata.st_mtime_ns + _RETENTION_NS
@@ -256,7 +289,7 @@ class CaptureStore:
             elif (
                 stat.S_IMODE(metadata.st_mode) != _FILE_MODE
                 or metadata.st_uid != os.geteuid()
-                or metadata.st_size > _MAX_CAPTURE_BYTES
+                or metadata.st_size > MAX_CAPTURE_BYTES
             ):
                 raise CaptureStoreError("capture store contains an unsafe artifact")
         for name in expired:

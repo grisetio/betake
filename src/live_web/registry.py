@@ -887,7 +887,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("find", "role"),
         "page.find_role",
-        "Find elements by accessibility role; --with-url adds link targets.",
+        "Find elements by accessibility role; --name matches whole names, and "
+        "--with-url adds link targets.",
         OBS,
         arguments=_semantic_find_arguments(
             TEXT("role", "ROLE"),

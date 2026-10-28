@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import unittest
+from collections.abc import Sequence
 from dataclasses import replace
 
 from live_web.action_changes import ActionChangeReporter, diff_elements
 from live_web.driver import (
     DriverBox,
     DriverDialog,
+    DriverInertness,
+    DriverModalCover,
     DriverPoint,
     DriverTab,
     ObservationLookupKind,
 )
+from live_web.modals import ModalGuard
 from live_web.observation import (
     DescribedElement,
     ElementDescriptor,
@@ -55,6 +59,30 @@ class ScriptedDriver:
         self.on_settle: list[object] = []
         self.scroll = DriverPoint(0, 0)
         self.boxes: dict[object, DriverBox | None] = {}
+        self.cover: object | None = None
+        self.inert = 0
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        cover = DriverModalCover(self.inert, escapable=False)
+        if not dialogs:
+            return DriverInertness(
+                () if self.cover is None else (cover,),
+                0 if self.cover is None else self.inert,
+            )
+        return DriverInertness(
+            tuple(cover if item is self.cover else None for item in dialogs),
+            0 if self.cover is None else self.inert,
+        )
+
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        return tuple(
+            next((index for index, item in enumerate(known) if item is target), None)
+            for target in found
+        )
 
     async def scroll_position(self, tab_id: str) -> DriverPoint:
         return self.scroll
@@ -86,16 +114,30 @@ class ScriptedTabs:
         return tuple((tab, index == 0) for index, tab in enumerate(self.tabs))
 
 
+class FixedClock:
+    def time(self) -> float:
+        return 0.0
+
+    async def sleep_until(self, deadline: float) -> None:
+        return None
+
+
 class Fixture:
     def __init__(self, initial: ObservationPage) -> None:
         self.adapter = InMemoryObservationAdapter(initial, tab_id=TAB)
         self.engine = ObservationEngine(self.adapter)
         self.driver = ScriptedDriver()
         self.tabs = ScriptedTabs()
+        self.modals = ModalGuard(
+            self.driver,  # type: ignore[arg-type]
+            self.engine,
+            FixedClock(),
+        )
         self.reporter = ActionChangeReporter(
             self.driver,  # type: ignore[arg-type]
             self.engine,
             self.tabs,  # type: ignore[arg-type]
+            modals=self.modals,
         )
 
     async def act(
@@ -105,12 +147,15 @@ class Fixture:
         subject: object | None = None,
         scroll: DriverPoint | None = None,
         box: DriverBox | None = None,
+        cover: object | None = None,
     ) -> dict[str, object]:
-        baseline = await self.reporter.begin(WORKSPACE, TAB)
+        modal = await self.modals.inspect(WORKSPACE, TAB)
+        baseline = await self.reporter.begin(WORKSPACE, TAB, modal=modal)
         if subject is not None:
             baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
             self.adapter.set_page(TAB, after)
+            self.driver.cover = cover
         if scroll is not None:
             self.driver.scroll = scroll
         if subject is not None:
@@ -389,6 +434,71 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         roles = [(row["role"], row.get("ref")) for row in report["appeared"]]  # type: ignore[attr-defined]
         self.assertEqual([("dialog", None), ("button", "@e1")], roles)
+
+
+class ModalReportTests(unittest.IsolatedAsyncioTestCase):
+    def covered_page(self, dialog: ObservationNode) -> ObservationPage:
+        return page(
+            ObservationNode("button", interactive=True),
+            ObservationNode("button", interactive=True),
+            dialog,
+        )
+
+    def promotion(self) -> ObservationNode:
+        return ObservationNode(
+            "dialog",
+            target=object(),
+            children=(
+                ObservationNode("heading", "Join our Discord", target=object()),
+                button("Close"),
+            ),
+        )
+
+    async def test_a_modal_the_action_opens_is_reported_once_and_kept(self) -> None:
+        fixture = Fixture(page(button("Home"), button("Add Widget")))
+        fixture.driver.inert = 2
+        dialog = self.promotion()
+
+        report = await fixture.act(self.covered_page(dialog), cover=dialog.target)
+
+        self.assertNotIn("disappeared", report)
+        appeared = report["appeared"]
+        assert isinstance(appeared, list)
+        self.assertEqual(
+            [("dialog", None), ("button", "Close")],
+            [(row["role"], row.get("name")) for row in appeared],
+        )
+        close = appeared[1]["ref"]
+        self.assertEqual(
+            {"role": "dialog", "name": "Join our Discord", "inert": 2, "close": close},
+            report["modal"],
+        )
+        check = await fixture.modals.before(WORKSPACE, TAB)
+        self.assertIsNotNone(check.open)
+        self.assertEqual((), check.dismissed)
+
+    async def test_a_modal_the_action_closes_reports_the_controls_it_covered(
+        self,
+    ) -> None:
+        dialog = self.promotion()
+        fixture = Fixture(self.covered_page(dialog))
+        fixture.driver.cover = dialog.target
+        fixture.driver.inert = 2
+
+        report = await fixture.act(page(button("Home"), button("Add Widget")))
+
+        self.assertEqual(
+            {"role": "dialog", "name": "Join our Discord"}, report["modal_closed"]
+        )
+        self.assertNotIn("modal", report)
+        self.assertEqual(
+            [("button", "Home"), ("button", "Add Widget")],
+            [(row["role"], row["name"]) for row in report["appeared"]],  # type: ignore[attr-defined]
+        )
+        self.assertEqual(
+            [("dialog", None), ("button", "Close")],
+            [(row["role"], row.get("name")) for row in report["disappeared"]],  # type: ignore[attr-defined]
+        )
 
 
 class ReplacementTests(unittest.IsolatedAsyncioTestCase):

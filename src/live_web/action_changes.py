@@ -9,6 +9,7 @@ from typing import Final, TypeVar
 
 from .deadlines import engine_timeout_ms
 from .driver import DriverBox, DriverPoint, SemanticDriver
+from .modals import Modal, ModalGuard, describe_modal
 from .observation import DescribedElement, ObservationEngine, PageSurvey
 from .registry import CHANGE_REPORT_LIMITS, ChangeReportLimits
 from .tab_state import TabState
@@ -42,6 +43,7 @@ class ActionBaseline:
     survey: PageSurvey | None
     scroll: DriverPoint | None = None
     subject: ActionSubject | None = None
+    modal: Modal | None = None
 
 
 def diff_elements(
@@ -85,6 +87,10 @@ def _moved(before: DriverPoint, after: DriverPoint) -> bool:
     )
 
 
+def _named_or_addressable(element: DescribedElement) -> bool:
+    return element.descriptor.name is not None or element.target is not None
+
+
 def clip_text(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + ELLIPSIS
 
@@ -96,13 +102,17 @@ class ActionChangeReporter:
         observations: ObservationEngine,
         tabs: TabState,
         limits: ChangeReportLimits = CHANGE_REPORT_LIMITS,
+        modals: ModalGuard | None = None,
     ) -> None:
         self._driver = driver
         self._observations = observations
         self._tabs = tabs
         self._limits = limits
+        self._modals = modals
 
-    async def begin(self, workspace_id: str, tab_id: str) -> ActionBaseline:
+    async def begin(
+        self, workspace_id: str, tab_id: str, *, modal: Modal | None = None
+    ) -> ActionBaseline:
         survey: PageSurvey | None = None
         tab_ids: frozenset[str] = frozenset()
         try:
@@ -125,6 +135,7 @@ class ActionChangeReporter:
             tab_ids,
             survey,
             scroll,
+            modal=modal,
         )
 
     async def measure(
@@ -169,6 +180,7 @@ class ActionChangeReporter:
         if opened:
             changes["new_tabs"] = opened
 
+        modal = await self._modal_after(baseline)
         after: PageSurvey | None = None
         try:
             after = await self._bounded(
@@ -188,14 +200,54 @@ class ActionChangeReporter:
             changes["navigated"] = await self._navigation(tab_id, after)
         else:
             changes.update(await self._geometry_changes(baseline))
+            opened = modal is not None and (
+                baseline.modal is None or baseline.modal.identity != modal.identity
+            )
+            closed = baseline.modal is not None and modal is None
+            if opened:
+                assert modal is not None
+                if self._modals is not None:
+                    self._modals.keep(workspace_id, tab_id, modal)
+            if closed:
+                assert baseline.modal is not None
+                changes["modal_closed"] = {
+                    "role": baseline.modal.dialog.descriptor.role,
+                    "name": baseline.modal.name,
+                }
             if after is not None and baseline.survey is not None:
                 observed = True
-                changes.update(self._element_changes(baseline, baseline.survey, after))
+                changes.update(
+                    self._element_changes(
+                        baseline,
+                        baseline.survey,
+                        after,
+                        covered=opened,
+                        churned=opened or closed,
+                    )
+                )
         report: dict[str, object] = {"changed": bool(changes)}
         report.update(changes)
+        if modal is not None and not navigated and self._modals is not None:
+            report["modal"] = describe_modal(
+                modal, await self._modals.close_ref(workspace_id, tab_id, modal)
+            )
         if not observed:
             report["observed"] = False
         return report
+
+    async def _modal_after(self, baseline: ActionBaseline) -> Modal | None:
+        if self._modals is None:
+            return None
+        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+        try:
+            modal = await self._bounded(
+                self._modals.inspect(workspace_id, tab_id), share=4
+            )
+            if modal is None and baseline.modal is not None:
+                await self._modals.release(workspace_id, tab_id)
+        except Exception:  # noqa: BLE001
+            return None
+        return modal
 
     async def _geometry_changes(self, baseline: ActionBaseline) -> dict[str, object]:
         changes: dict[str, object] = {}
@@ -240,11 +292,32 @@ class ActionChangeReporter:
         return changes
 
     def _element_changes(
-        self, baseline: ActionBaseline, before: PageSurvey, after: PageSurvey
+        self,
+        baseline: ActionBaseline,
+        before: PageSurvey,
+        after: PageSurvey,
+        *,
+        covered: bool = False,
+        churned: bool = False,
     ) -> dict[str, object]:
         limits = self._limits
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
         diff = diff_elements(before.elements, after.elements)
+        if churned:
+            diff = ElementDiff(
+                appeared=tuple(
+                    element
+                    for element in diff.appeared
+                    if _named_or_addressable(element)
+                ),
+                disappeared=()
+                if covered
+                else tuple(
+                    element
+                    for element in diff.disappeared
+                    if _named_or_addressable(element)
+                ),
+            )
         changes: dict[str, object] = {}
         if diff.appeared:
             shown = diff.appeared[: limits.max_elements]

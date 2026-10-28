@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import dataclasses
 import json
 import os
 import shlex
@@ -27,8 +28,6 @@ from typing import TypedDict, TypeVar, cast
 from .action_changes import ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
-from .look import look_at
-from .look_image import LookImage
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
 from .deadlines import (
     Deadline,
@@ -101,6 +100,15 @@ from .journal import (
     project_record,
     project_report,
 )
+from .look import look_at
+from .look_image import LookImage
+from .modals import (
+    Modal,
+    ModalCheck,
+    ModalGuard,
+    describe_dismissed,
+    describe_modal,
+)
 from .observation import (
     PAGE_NOT_OBSERVABLE_DETAIL,
     ObservationEngine,
@@ -164,7 +172,7 @@ from .protocol.warning_codes import (
     TABS_RECLAIMED,
 )
 from .read_refs import read_text
-from .reference import bounded_output_recovery
+from .reference import bounded_output_recovery, modal_notice
 from .registry import (
     BROWSER_IDLE_STOP_SECONDS,
     CHALLENGE_WAIT_SECONDS,
@@ -204,6 +212,7 @@ LOOK_FRAME_LIMIT = 64
 _PAGE_LOOK = ""
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
+_MODAL_EXPLANATION_MS = 1_500
 _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
     "manual login timed out; takeover remains active; run admin status, start the "
     "browser if needed, then release takeover"
@@ -501,8 +510,9 @@ class Broker:
             restore_navigation=self._restore_tab_navigation,
             confirm_page_close=self._page_close_is_confirmed,
         )
+        self._modals = ModalGuard(driver, self._observations, self._clock)
         self._action_changes = ActionChangeReporter(
-            driver, self._observations, self._tabs
+            driver, self._observations, self._tabs, modals=self._modals
         )
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._restart_pending = False
@@ -569,6 +579,7 @@ class Broker:
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
         self._forget_look_frames(tab_id)
+        self._modals.forget_tab(tab_id)
 
     def _forget_look_frames(self, tab_id: str) -> None:
         for key in [key for key in self._look_frames if key[1] == tab_id]:
@@ -591,6 +602,7 @@ class Broker:
             return
         self._observations.invalidate_tab_id(tab_id)
         self._forget_look_frames(tab_id)
+        self._modals.forget_tab(tab_id)
         self._page_close_tasks.add(task)
         task.add_done_callback(self._page_close_task_done)
 
@@ -1310,6 +1322,7 @@ class Broker:
     def _drop_session_state(self, session_id: str) -> None:
         self._workspace_warnings.pop(session_id, None)
         self._observations.forget_workspace(session_id)
+        self._modals.forget_workspace(session_id)
         self._takeover_tabs_requiring_observation = {
             key
             for key in self._takeover_tabs_requiring_observation
@@ -3044,6 +3057,15 @@ class Broker:
             )
             operation_error = ProtocolError(code, _UNEXPECTED_REQUEST_FAILURE_DETAIL)
         if (
+            operation_error is not None
+            and operation_error.code == WAIT_TIMEOUT
+            and isinstance(caller, SessionIdentity)
+            and not browser_unhealthy
+        ):
+            operation_error = await self._name_blocking_modal(
+                caller.workspace_id, operation_error
+            )
+        if (
             journal_request is not None
             and journal_request.journaled
             and command is not None
@@ -3690,6 +3712,97 @@ class Broker:
             ) from error
         return {}
 
+    async def _check_modals(
+        self, workspace_id: str, tab_id: str, *, dismiss: bool = True
+    ) -> ModalCheck:
+        allowed = WorkspaceTabKey(workspace_id, tab_id) not in (
+            self._takeover_tabs_requiring_observation
+        )
+        try:
+            return await self._modals.before(
+                workspace_id, tab_id, dismiss=dismiss and allowed
+            )
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return ModalCheck()
+
+    async def _modal_close_ref(
+        self, workspace_id: str, tab_id: str, modal: Modal
+    ) -> str | None:
+        try:
+            return await self._modals.close_ref(workspace_id, tab_id, modal)
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _name_blocking_modal(
+        self, workspace_id: str, error: ProtocolError
+    ) -> ProtocolError:
+        checked = self._modals.checked(workspace_id)
+        if checked is None or self._browser_state is not BrowserState.RUNNING:
+            return error
+        tab_id, modal = checked
+        close_ref: str | None = None
+        try:
+            with engine_deadline(Deadline(self._clock, _MODAL_EXPLANATION_MS)):
+                modal = await asyncio.wait_for(
+                    self._modals.inspect(workspace_id, tab_id),
+                    _MODAL_EXPLANATION_MS / 1000,
+                )
+                if modal is not None:
+                    close_ref = await asyncio.wait_for(
+                        self._modals.close_ref(workspace_id, tab_id, modal),
+                        _MODAL_EXPLANATION_MS / 1000,
+                    )
+        except Exception:  # noqa: BLE001, S110
+            pass
+        if modal is None:
+            return error
+        return ProtocolError(
+            error.code,
+            f"{error.detail}; {modal_notice(describe_modal(modal, close_ref))}",
+        )
+
+    async def _modal_notice(
+        self, workspace_id: str, tab_id: str, check: ModalCheck
+    ) -> dict[str, object]:
+        notice: dict[str, object] = {}
+        if check.dismissed:
+            notice["modal_dismissed"] = [
+                describe_dismissed(modal) for modal in check.dismissed
+            ]
+        if check.open is not None:
+            notice["modal"] = describe_modal(
+                check.open,
+                await self._modal_close_ref(workspace_id, tab_id, check.open),
+            )
+        return notice
+
+    async def _with_modal_notice[Prepared: (PreparedSnapshot, PreparedFind)](
+        self, prepared: Prepared, check: ModalCheck
+    ) -> Prepared:
+        extra: dict[str, object] = {}
+        if check.dismissed:
+            extra["modal_dismissed"] = [
+                describe_dismissed(modal) for modal in check.dismissed
+            ]
+        if check.open is not None:
+            close_ref: str | None = None
+            try:
+                prepared, close_ref = await self._modals.include_close(
+                    prepared, check.open
+                )
+            except DeadlineExpired:
+                raise
+            except Exception:  # noqa: BLE001, S110
+                pass
+            extra["modal"] = describe_modal(check.open, close_ref)
+        if not extra:
+            return prepared
+        return dataclasses.replace(prepared, extra=extra)
+
     @staticmethod
     def _output_too_large() -> ProtocolError:
         return ProtocolError(
@@ -3720,6 +3833,7 @@ class Broker:
             if prepared.has_more:
                 result["has_more"] = True
             truncated = False
+        result.update(prepared.extra)
         if truncated:
             self._record_warning(WarningKind.OUTPUT_TRUNCATED, event_context)
             result["recovery"] = list(
@@ -4182,6 +4296,7 @@ class Broker:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
             if public_ref is None:
                 content = await read_text(
@@ -4200,11 +4315,15 @@ class Broker:
                         target=target,
                     ),
                 )
-            return {"content": content}
+            return {
+                "content": content,
+                **await self._modal_notice(workspace_id, tab.tab_id, modals),
+            }
         if operation == "page.look":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
             if public_ref is None:
                 image = await look_at(
@@ -4238,7 +4357,10 @@ class Broker:
                 image = await self._run_scoped_ref(
                     workspace_id, tab.tab_id, cast("str", public_ref), look_at_ref
                 )
-            return self._store_look(image, cast("str | None", public_ref))
+            return {
+                **self._store_look(image, cast("str | None", public_ref)),
+                **await self._modal_notice(workspace_id, tab.tab_id, modals),
+            }
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
@@ -4246,25 +4368,28 @@ class Broker:
             interactive_only = arguments.get("interactive") is True
             full = arguments.get("full") is True
             public_ref = arguments.get("ref")
+            modals = await self._check_modals(workspace_id, tab.tab_id)
             if public_ref is None:
-                return await self._observations.prepare_snapshot(
+                snapshot = await self._observations.prepare_snapshot(
                     workspace_id,
                     tab.tab_id,
                     interactive_only=interactive_only,
                     full=full,
                 )
-            return await self._run_scoped_ref(
-                workspace_id,
-                tab.tab_id,
-                cast("str", public_ref),
-                lambda target: self._observations.prepare_snapshot(
+            else:
+                snapshot = await self._run_scoped_ref(
                     workspace_id,
                     tab.tab_id,
-                    interactive_only=interactive_only,
-                    target=target,
-                    full=full,
-                ),
-            )
+                    cast("str", public_ref),
+                    lambda target: self._observations.prepare_snapshot(
+                        workspace_id,
+                        tab.tab_id,
+                        interactive_only=interactive_only,
+                        target=target,
+                        full=full,
+                    ),
+                )
+            return await self._with_modal_notice(snapshot, modals)
         if command.input_lane is InputLane.REQUIRED:
             if visible_input is None:
                 raise RuntimeError("input command has no visible-input state")
@@ -4289,9 +4414,14 @@ class Broker:
                     visible_input.mark_started,
                 )
 
+            modals = await self._check_modals(
+                workspace_action_target.key.workspace_id,
+                workspace_action_target.tab.tab_id,
+            )
             baseline = await self._action_changes.begin(
                 workspace_action_target.key.workspace_id,
                 workspace_action_target.tab.tab_id,
+                modal=modals.open,
             )
             await self._run_action(
                 workspace_action_target,
@@ -4299,7 +4429,15 @@ class Broker:
                 drive,
                 visible_input,
             )
-            return await self._action_changes.finish(baseline)
+            report = await self._action_changes.finish(baseline)
+            if not modals.dismissed:
+                return report
+            return {
+                "modal_dismissed": [
+                    describe_dismissed(modal) for modal in modals.dismissed
+                ],
+                **report,
+            }
         if operation in {"page.find_role", "page.find_label", "page.find_text"}:
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
@@ -4317,7 +4455,8 @@ class Broker:
                 query = cast("str", arguments["text"])
                 name = None
             full = arguments.get("full") is True
-            return await self._observations.prepare_find(
+            modals = await self._check_modals(workspace_id, tab.tab_id)
+            found = await self._observations.prepare_find(
                 workspace_id,
                 tab.tab_id,
                 kind,
@@ -4327,10 +4466,12 @@ class Broker:
                 full=full,
                 with_url=arguments.get("with_url") is True,
             )
+            return await self._with_modal_notice(found, modals)
         if operation == "page.wait_ref":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
             )
+            await self._check_modals(workspace_id, tab.tab_id, dismiss=False)
             await self._run_scoped_ref(
                 workspace_id,
                 tab.tab_id,
@@ -4344,7 +4485,10 @@ class Broker:
             )
             return {}
         if operation in {"page.wait_url", "page.wait_text"}:
-            _, tab = await self._workspace_tab(caller, arguments.get("tab_id"))
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            await self._check_modals(workspace_id, tab.tab_id, dismiss=False)
             timeout_ms = cast("int", arguments["timeout_ms"])
             if operation == "page.wait_url":
                 await self._driver.wait_for_url(

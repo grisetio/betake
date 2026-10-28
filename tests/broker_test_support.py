@@ -16,7 +16,6 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverBox,
     DriverClickable,
-    DriverPoint,
     DriverDialog,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -24,9 +23,12 @@ from live_web.driver import (
     DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverInertness,
+    DriverModalCover,
     DriverPageLoad,
     DriverPageOpened,
     DriverPageSnapshot,
+    DriverPoint,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTab,
@@ -178,6 +180,10 @@ class FakeDriver:
         self.current_signals: Callable[[str], Awaitable[PageSignals]] | None = None
         self.checkbox_clicks: list[str] = []
         self.checkbox_click: Callable[[str], Awaitable[bool]] | None = None
+        self.modal: object | None = None
+        self.modal_inert = 0
+        self.scoped_snapshots: dict[object, DriverPageSnapshot] = {}
+        self.dismissals: dict[object, DriverPageSnapshot] = {}
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
@@ -481,7 +487,20 @@ class FakeDriver:
             gate = self.capture_gate
             self.capture_gate = None
             await gate.wait()
+        if target is not None and target in self.scoped_snapshots:
+            return self.scoped_snapshots[target]
         return self.page_snapshot
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        inert = 0 if self.modal is None else self.modal_inert
+        cover = DriverModalCover(inert, escapable=False)
+        if not dialogs:
+            return DriverInertness(() if self.modal is None else (cover,), inert)
+        return DriverInertness(
+            tuple(cover if item is self.modal else None for item in dialogs), inert
+        )
 
     async def find(
         self,
@@ -539,6 +558,9 @@ class FakeDriver:
             self.action_calls.append(("click", tab_id, target))
         else:
             self.action_calls.append(("click", tab_id, target, point))
+        if target in self.dismissals:
+            self.page_snapshot = self.dismissals.pop(target)
+            self.modal = None
 
     async def click_at(
         self,

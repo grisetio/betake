@@ -768,6 +768,10 @@ _VISIBILITY_SCRIPT = r"""
 
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
 _SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
+_SAME_ELEMENTS_SCRIPT = (
+    "({ known, found }) => found.map((element) => known.indexOf(element))"
+)
+
 _DOCUMENT_BOX_SCRIPT = r"""
 (element) => {
   if (!element.isConnected || element.getClientRects().length === 0) return null;
@@ -3253,6 +3257,45 @@ class CamoufoxDriver:
 
     async def scroll_position(self, tab_id: str) -> DriverPoint:
         return _scroll_point(await self._page(tab_id).evaluate(_SCROLL_SCRIPT))
+
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        page = self._page(tab_id)
+        matches: list[int | None] = [None] * len(found)
+        scopes: dict[int, tuple[_AriaRefScope, list[int], list[int]]] = {}
+        for side, targets in ((0, known), (1, found)):
+            for index, target in enumerate(targets):
+                if not isinstance(target, _CamoufoxTarget):
+                    continue
+                scope = page if target.scope is None else target.scope
+                scopes.setdefault(id(scope), (scope, [], []))[1 + side].append(index)
+        for scope, known_indices, found_indices in scopes.values():
+            if not known_indices or not found_indices:
+                continue
+            try:
+                positions = await scope.evaluate(
+                    _SAME_ELEMENTS_SCRIPT,
+                    {
+                        "known": [
+                            cast("_CamoufoxTarget", known[index]).element
+                            for index in known_indices
+                        ],
+                        "found": [
+                            cast("_CamoufoxTarget", found[index]).element
+                            for index in found_indices
+                        ],
+                    },
+                )
+            except Exception as error:  # noqa: BLE001
+                _raise_if_timeout(error)
+                continue
+            if not isinstance(positions, list) or len(positions) != len(found_indices):
+                continue
+            for index, position in zip(found_indices, positions, strict=True):
+                if type(position) is int and 0 <= position < len(known_indices):
+                    matches[index] = known_indices[position]
+        return tuple(matches)
 
     async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None:
         self._page(tab_id)

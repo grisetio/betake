@@ -332,7 +332,33 @@ class LookContractTests(unittest.TestCase):
             lines[1:],
         )
 
-    def test_unmarked_looks_list_refs_with_boxes_in_image_pixels(self) -> None:
+    def test_elements_keep_their_refs_across_looks(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        swatch, added = object(), object()
+        driver.view_clickables = (
+            DriverClickable(swatch, DriverBox(200, 120, 40, 40), None),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                first = cli_json(root, "look")["result"]
+                second = cli_json(root, "look")["result"]
+                driver.view_clickables = (
+                    *driver.view_clickables,
+                    DriverClickable(added, DriverBox(250, 120, 40, 40), None),
+                )
+                third = cli_json(root, "look")["result"]
+
+        assert isinstance(first, dict)
+        assert isinstance(second, dict)
+        assert isinstance(third, dict)
+        self.assertEqual(["@e1", "@e2"], [entry["ref"] for entry in first["refs"]])
+        self.assertEqual(first["refs"], second["refs"])
+        self.assertEqual(
+            ["@e1", "@e2", "@e3"], [entry["ref"] for entry in third["refs"]]
+        )
+
+    def test_a_refs_look_lists_it_once_under_its_own_ref(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         driver.view_png = blank_png(160, 100)
         driver.view_size = (160, 100)
@@ -342,14 +368,13 @@ class LookContractTests(unittest.TestCase):
                 self.assertIn("result", cli_json(root, "read"))
                 completed = run_cli(root, ("look", "@e1"))
                 pixels = opened(Path(completed.stdout.splitlines()[0]).read_bytes())
-                clicked = run_cli(root, ("click", "@e3", "--json"))
+                clicked = run_cli(root, ("click", "@e1", "--json"))
 
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
             [
                 "image 640x400 of @e1 at 4x; points and offsets for @e1 use its pixels",
                 '@e1 link "Next page" at 0,0 size 640x400',
-                '@e3 link "Next page" at 160,240 size 320x80',
             ],
             completed.stdout.splitlines()[1:],
         )

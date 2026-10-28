@@ -735,17 +735,22 @@ class ObservationEngine:
         tab_id: str,
         token: tuple[int, int, int],
         elements: Sequence[DescribedElement],
+        known: Mapping[int, str] | None = None,
     ) -> tuple[str | None, ...]:
         key = (workspace_id, tab_id)
         self._require_token(key, token)
         active = self._active.setdefault(key, {})
         descriptors = self._descriptors.setdefault(key, {})
         refs: list[str | None] = []
-        for element in elements:
+        for index, element in enumerate(elements):
             if element.target is None:
                 refs.append(None)
                 continue
-            public_ref = self._reserve_ref(workspace_id, element.target, active)
+            public_ref = (known or {}).get(index)
+            if public_ref is None or public_ref not in active or public_ref in refs:
+                public_ref = self._reserve_ref(workspace_id, element.target, active)
+            else:
+                active[public_ref] = element.target
             descriptors[public_ref] = element.descriptor
             refs.append(public_ref)
         return tuple(refs)

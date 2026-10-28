@@ -967,7 +967,7 @@ _SAME_ELEMENTS_SCRIPT = r"""
 """
 
 _GEOMETRY_SCRIPT = r"""
-({ elements, framed }) => {
+({ elements, framed, shown }) => {
   const scroll = [window.scrollX, window.scrollY];
   const root = document.scrollingElement;
   const parentOf = (node) => {
@@ -975,6 +975,15 @@ _GEOMETRY_SCRIPT = r"""
     if (node.parentElement) return node.parentElement;
     const parent = node.parentNode;
     return parent instanceof ShadowRoot ? parent.host : null;
+  };
+  const transparency = new Map();
+  const transparent = (node) => {
+    if (node === null) return false;
+    if (!transparency.has(node)) {
+      transparency.set(node, Number(getComputedStyle(node).opacity) === 0
+        || transparent(parentOf(node)));
+    }
+    return transparency.get(node);
   };
   const placements = elements.map((element) => {
     if (!element.isConnected || element.getClientRects().length === 0) return null;
@@ -986,15 +995,47 @@ _GEOMETRY_SCRIPT = r"""
       within[1] += node.scrollTop;
     }
     const page = framed ? [0, 0] : scroll;
-    return [
+    const placement = [
       rect.left + page[0] + within[0], rect.top + page[1] + within[1],
       rect.width, rect.height, rect.left, rect.top, within[0], within[1],
     ];
+    if (shown) {
+      placement.push(rect.width >= 1 && rect.height >= 1
+        && getComputedStyle(element).visibility === 'visible'
+        && !transparent(element) ? 1 : 0);
+    }
+    return placement;
   });
   return [scroll, placements, [window.innerWidth, window.innerHeight]];
 }
 """
 _SCROLL_TOLERANCE: Final = 1.0
+_NEAR_ANIMATIONS_SCRIPT = r"""
+({ around, margin, maxMs }) => new Promise((resolve) => {
+  const box = around.getBoundingClientRect();
+  const near = (animation) => {
+    const effect = animation.effect;
+    const timing = effect && effect.getComputedTiming();
+    if (animation.playState !== 'running' || !timing
+      || !Number.isFinite(timing.endTime) || !effect.target) return false;
+    const rect = effect.target.getBoundingClientRect();
+    return rect.right >= box.left - margin && rect.left <= box.right + margin
+      && rect.bottom >= box.top - margin && rect.top <= box.bottom + margin;
+  };
+  const running = around.isConnected
+    ? document.getAnimations().filter(near) : [];
+  if (running.length === 0) {
+    resolve(true);
+    return;
+  }
+  const limit = setTimeout(() => resolve(false), maxMs);
+  Promise.all(running.map((animation) => animation.finished.catch(() => null)))
+    .then(() => {
+      clearTimeout(limit);
+      resolve(true);
+    });
+})
+"""
 
 _UNCOVERED_SCRIPT = r"""
 (element) => {
@@ -2881,17 +2922,18 @@ def _scroll_point(value: object) -> DriverPoint:
 def _placement(value: object) -> DriverPlacement | None:
     if (
         not isinstance(value, list)
-        or len(value) != 8
+        or len(value) not in (8, 9)
         or not all(type(item) in (int, float) and math.isfinite(item) for item in value)
     ):
         return None
     x, y, width, height, view_x, view_y, within_x, within_y = (
-        float(item) for item in value
+        float(item) for item in value[:8]
     )
     return DriverPlacement(
         DriverBox(x, y, width, height),
         DriverPoint(view_x, view_y),
         DriverPoint(within_x, within_y),
+        shown=len(value) == 8 or value[8] == 1,
     )
 
 
@@ -4394,7 +4436,26 @@ class CamoufoxDriver:
                     matches[index] = known_indices[position]
         return tuple(matches)
 
-    async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
+    async def finish_animations(
+        self, tab_id: str, around: object, *, margin_px: int, timeout_ms: int
+    ) -> bool:
+        page = self._page(tab_id)
+        if not isinstance(around, _CamoufoxTarget):
+            return False
+        scope = page if around.scope is None else around.scope
+        try:
+            finished = await scope.evaluate(
+                _NEAR_ANIMATIONS_SCRIPT,
+                {"around": around.element, "margin": margin_px, "maxMs": timeout_ms},
+            )
+        except Exception as error:  # noqa: BLE001
+            _raise_if_timeout(error)
+            return False
+        return finished is True
+
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
         page = self._page(tab_id)
         placements: list[DriverPlacement | None] = [None] * len(targets)
         scopes: dict[int, tuple[_AriaRefScope, list[int]]] = {id(page): (page, [])}
@@ -4416,6 +4477,7 @@ class CamoufoxDriver:
                             for index in indices
                         ],
                         "framed": framed,
+                        "shown": shown,
                     },
                 )
             except Exception as error:  # noqa: BLE001

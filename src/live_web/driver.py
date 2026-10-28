@@ -156,6 +156,7 @@ class DriverPlacement:
     box: DriverBox
     view: DriverPoint
     scrolled_within: DriverPoint
+    shown: bool = True
 
 
 @dataclass(frozen=True)
@@ -530,8 +531,12 @@ class SemanticDriver(Protocol):
     ) -> tuple[int | None, ...]: ...
 
     async def geometry(
-        self, tab_id: str, targets: Sequence[object]
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
     ) -> DriverGeometry: ...
+
+    async def finish_animations(
+        self, tab_id: str, around: object, *, margin_px: int, timeout_ms: int
+    ) -> bool: ...
 
     async def click(
         self,

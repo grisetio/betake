@@ -6,6 +6,7 @@
   "frame_limit_bytes": 67108864,
   "request_id_limit_bytes": 4096,
   "stable_error_codes": [
+    "browser_cannot_start",
     "browser_crashed",
     "browser_state_changed",
     "browser_unavailable",
@@ -39,6 +40,7 @@
     "tabs_reclaimed"
   ],
   "fixtures": [
+    "v1.0/errors/browser_cannot_start.json",
     "v1.0/errors/browser_crashed.json",
     "v1.0/errors/browser_state_changed.json",
     "v1.0/errors/browser_unavailable.json",

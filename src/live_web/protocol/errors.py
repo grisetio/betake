@@ -24,6 +24,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "observation_failed",
         "browser_crashed",
         "browser_unavailable",
+        "browser_cannot_start",
         "navigation_failed",
         "invalid_target",
         "unknown_outcome",
@@ -45,6 +46,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
 )
 
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
+BROWSER_CANNOT_START: Final[str] = "browser_cannot_start"
 BROWSER_CRASHED: Final[str] = "browser_crashed"
 BROWSER_STATE_CHANGED: Final[str] = "browser_state_changed"
 BROWSER_UNAVAILABLE: Final[str] = "browser_unavailable"

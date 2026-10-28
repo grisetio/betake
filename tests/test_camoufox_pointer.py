@@ -82,6 +82,20 @@ LAYERED = (
     "</script></body></html>"
 )
 
+UNMARKED = (
+    "<html><head><title>Unmarked</title><style>body{margin:0;height:3000px}"
+    "#upper,#lower{position:absolute;left:0;width:50vw;height:200px}"
+    "#upper{top:0;background:#c84}#lower{top:300px;background:#48c}"
+    "#status{position:fixed;right:20px;bottom:20px}"
+    "</style></head><body>"
+    '<div id="upper"></div><div id="lower"></div><p id="status">idle</p>'
+    "<script>"
+    "const status=document.getElementById('status');"
+    "for(const id of ['upper','lower']){document.getElementById(id)"
+    ".addEventListener('click',()=>{status.textContent=id+' hit';});}"
+    "</script></body></html>"
+)
+
 SORTABLE = (
     "<html><head><title>Sortable</title><style>body{margin:0;font-family:sans-serif}"
     "#list{padding:20px}.item{width:240px;height:48px;margin:8px 0;background:#ddd;"
@@ -197,3 +211,26 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "drag", "@e3", "@e1")
 
             self.session_result(session, "wait", "--text", "three,one,two")
+
+    def test_a_click_without_a_ref_lands_on_the_point_seen_in_the_pages_look(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("unmarked.html", UNMARKED)
+            self.assertEqual(
+                "invalid_target",
+                self.session_error(session, "click", "--at", "20,20")["code"],
+            )
+            self.session_result(session, "look")
+
+            self.session_result(session, "click", "--at", "20,20")
+            self.session_result(session, "wait", "--text", "upper hit")
+
+            self.session_result(session, "scroll", "down", "300")
+            scrolled = self.session_error(session, "click", "--at", "20,20")
+            self.assertEqual("invalid_target", scrolled["code"])
+            self.assertIn("run look again", scrolled["detail"])
+
+            self.session_result(session, "look")
+            self.session_result(session, "click", "--at", "20,20")
+            self.session_result(session, "wait", "--text", "lower hit")

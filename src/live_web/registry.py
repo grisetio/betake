@@ -447,6 +447,8 @@ class Command:
             and values.get("role") != "link"
         ):
             raise ValueError("--with-url requires ROLE to be link")
+        if self.operation == "page.click" and not ({"ref", "at"} & values.keys()):
+            raise ValueError("click needs a @REF or --at X,Y")
         if self.operation == "page.press" and _REF.fullmatch(
             str(values.get("key", ""))
         ):
@@ -905,9 +907,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("click",),
         "page.click",
-        "Click a ref, or the point --at X,Y in pixels of its look @REF image.",
+        "Click a ref, or the point --at X,Y in pixels of the latest look image "
+        "of that ref or else of the page.",
         ACT,
-        arguments=(REF(), POINT("at", "--at")),
+        arguments=(REF(False), POINT("at", "--at")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,

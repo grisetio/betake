@@ -32,7 +32,7 @@ AGENT_SYNTAXES = {
     "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
     "live-web find label LABEL [--limit N] [--full]",
     "live-web find text TEXT [--limit N] [--full]",
-    "live-web click @REF [--at X,Y]",
+    "live-web click [@REF] [--at X,Y]",
     "live-web hover @REF",
     "live-web check @REF",
     "live-web uncheck @REF",
@@ -270,6 +270,15 @@ class RegistryContractTests(unittest.TestCase):
         label.validate_wire_arguments({"label": "Email", "limit": 4, "full": False})
         with self.assertRaises(ValueError):
             label.validate_wire_arguments({"label": "Email", "limit": 0, "full": False})
+
+    def test_click_needs_a_ref_or_a_point(self) -> None:
+        click = registry.command_for_operation("page.click")
+        assert click is not None
+
+        click.validate_wire_arguments({"ref": "@e1"})
+        click.validate_wire_arguments({"at": [10, 20]})
+        with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
+            click.validate_wire_arguments({})
 
     def test_semantic_find_commands_share_find_option_policy(self) -> None:
         commands = [

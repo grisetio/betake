@@ -21,6 +21,7 @@ class MarkedImage:
     height: int
     origin: DriverPoint = PAGE_ORIGIN
     page_pixels_per_pixel: float = 1.0
+    scroll: DriverPoint = PAGE_ORIGIN
 
 
 def mark_view(
@@ -79,6 +80,7 @@ def mark_view(
         image.height,
         view.origin,
         view.width / image.width,
+        view.scroll,
     )
 
 

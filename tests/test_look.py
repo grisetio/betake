@@ -231,6 +231,34 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_points_without_a_ref_are_read_in_the_pixels_of_the_pages_look(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_scroll = DriverPoint(0, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                unseen = cli_json(root, "click", "--at", "10,20")
+                self.assertIn("result", cli_json(root, "look"))
+                clicked = run_cli(root, ("click", "--at", "10,20", "--json"))
+                self.assertIn("result", cli_json(root, "look", "@e1"))
+                again = run_cli(root, ("click", "--at", "30,40", "--json"))
+
+        self.assertEqual("invalid_target", unseen["error"]["code"])
+        self.assertIn("run look first", unseen["error"]["detail"])
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual(0, again.returncode, again.stdout)
+        self.assertEqual(
+            [
+                ("click_at", "tab-1", DriverPoint(20, 40), DriverPoint(0, 900)),
+                ("click_at", "tab-1", DriverPoint(60, 80), DriverPoint(0, 900)),
+            ],
+            driver.action_calls,
+        )
+
     def test_look_at_a_ref_captures_that_element(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         with tempfile.TemporaryDirectory() as directory:

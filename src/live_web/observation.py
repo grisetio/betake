@@ -38,7 +38,9 @@ NAMED_REF_ROLES: Final[frozenset[str]] = frozenset(
     {
         "article",
         "cell",
+        "figure",
         "heading",
+        "img",
         "listitem",
         "navigation",
         "region",

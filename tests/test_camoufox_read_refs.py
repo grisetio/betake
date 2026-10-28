@@ -5,6 +5,7 @@ import re
 import unittest
 
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
+from benchmark.studio_fixtures import png_image
 from live_web.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
@@ -119,6 +120,18 @@ FIND_TEXT = (
     + ' Refunds within <a href="plain.html">30 days</a> of delivery. '
     + " ".join(f"tail{index}" for index in range(30))
     + "</p></body></html>"
+)
+
+UNSAVED = (
+    '<meta charset="utf-8"><h1>Decorative</h1>'
+    '<p><img src="dot.png" width="8" height="8">No alt</p>'
+    '<p><img src="dot.png" alt="" width="8" height="8">Empty alt</p>'
+    '<p><img src="dot.png" alt="Swirl" role="presentation" width="8" height="8">'
+    "Presented</p>"
+    '<p><img src="dot.png" alt="Hidden" aria-hidden="true" width="8" height="8">'
+    "Hidden</p>"
+    '<p><span role="img" aria-label="Thumbs up">\N{THUMBS UP SIGN}</span> Liked</p>'
+    "<figure><pre>print(1)</pre><figcaption>Listing 1</figcaption></figure>"
 )
 
 
@@ -355,6 +368,75 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "text", heading_ref),
             )
             self.assertIn("heading", snapshot)
+
+    def test_decorative_images_and_figures_without_media_read_as_before(
+        self,
+    ) -> None:
+        (self.root / "fixture-pages" / "dot.png").write_bytes(
+            png_image(8, 8, (10, 20, 30))
+        )
+        alone = self.fixture_url("unsaved.html", f"<html><body>{UNSAVED}</body></html>")
+        beside = self.fixture_url(
+            "unsaved-link.html",
+            f'<html><body>{UNSAVED}<p><a href="plain.html">Next</a></p></body></html>',
+        )
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", alone)
+            first = self.session_result(session, "read")
+            self.session_result(session, "open", beside)
+            second = self.session_result(session, "read")
+
+        text = (
+            "Decorative\nNo alt\nEmpty alt\nPresented\nHidden\n"
+            "\N{THUMBS UP SIGN} Liked\nprint(1)\nListing 1"
+        )
+        self.assertEqual({"content": text}, first)
+        self.assertEqual({"content": f"{text}\nNext [@e1]"}, second)
+
+    def test_media_inside_figures_and_beside_caption_links_are_marked_once(
+        self,
+    ) -> None:
+        (self.root / "fixture-pages" / "dot.png").write_bytes(
+            png_image(40, 40, (10, 20, 30))
+        )
+        url = self.fixture_url(
+            "figures.html",
+            "<html><body>"
+            '<figure aria-label="Dock photo">'
+            '<img src="dot.png" alt="Dock" width="40" height="40">'
+            '<figcaption>Dock at <a href="plain.html">noon</a></figcaption></figure>'
+            '<figure aria-label="Chart by Ada"><canvas width="40" height="40"></canvas>'
+            '<figcaption>Chart by <a href="plain.html">Ada</a></figcaption></figure>'
+            '<p><a href="plain.html">'
+            '<img src="dot.png" alt="Home" width="40" height="40"></a></p>'
+            "</body></html>",
+        )
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            content = self.session_result(session, "read")
+            kinds = [
+                self.session_result(session, "save", ref)["kind"]
+                for ref in ("@e1", "@e4", "@e5")
+            ]
+
+        self.assertEqual(
+            {
+                "content": "Dock [@e1]\nDock at noon [@e2]\n"
+                "Chart by Ada [@e3] [@e4]\nHome [@e5]"
+            },
+            content,
+        )
+        self.assertEqual(["image", "canvas", "image"], kinds)
 
     def test_line_breaks_and_blocks_in_inline_elements_keep_their_lines(
         self,

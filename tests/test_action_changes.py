@@ -301,6 +301,31 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
         self.assertEqual({"changed": False}, await fixture.act(subject=tile, box=None))
 
+    async def test_refs_a_later_page_look_did_not_show_are_never_listed(
+        self,
+    ) -> None:
+        hidden, shown = object(), object()
+        fixture = Fixture(page(button("Hidden", hidden), button("Shown", shown)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        survey = await fixture.engine.survey(WORKSPACE, TAB)
+        fixture.engine.attach(
+            WORKSPACE,
+            TAB,
+            survey.token,
+            [survey.elements[1]],
+            {0: "@e2"},
+            supersede=True,
+        )
+        kept = fixture.adapter.page.document.parts[0].children[1]
+
+        report = await fixture.act(page(kept))
+
+        self.assertEqual(
+            {"changed": True, "disappeared": [{"role": "button", "name": "Hidden"}]},
+            report,
+        )
+        self.assertEqual({"@e2": shown}, fixture.engine.current_refs(WORKSPACE, TAB))
+
     async def test_new_controls_arrive_with_refs_that_resolve(self) -> None:
         fresh = object()
         fixture = Fixture(page(button("Open")))

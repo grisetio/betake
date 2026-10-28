@@ -374,7 +374,7 @@ class ActionChangeReporter:
                     ref = next(
                         (
                             candidate
-                            for candidate in self._observations.active_refs_like(
+                            for candidate in self._observations.current_refs_like(
                                 workspace_id, tab_id, element.descriptor
                             )
                             if candidate not in claimed

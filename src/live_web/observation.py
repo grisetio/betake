@@ -474,6 +474,7 @@ class ObservationEngine:
         self._active: dict[tuple[str, str], dict[str, object]] = {}
         self._stale: dict[tuple[str, str], set[str]] = {}
         self._descriptors: dict[tuple[str, str], dict[str, ElementDescriptor]] = {}
+        self._current: dict[tuple[str, str], dict[str, None]] = {}
         self._generation: dict[tuple[str, str], int] = {}
         self._workspace_generation: dict[str, int] = {}
         self._global_generation = 0
@@ -701,6 +702,7 @@ class ObservationEngine:
             self._stale.setdefault(key, set()).update(previous)
         self._active[key] = dict(prepared.refs)
         self._descriptors[key] = dict(prepared.descriptors)
+        self._current[key] = dict.fromkeys(prepared.refs)
 
     def include[Prepared: (PreparedSnapshot, PreparedFind)](
         self, prepared: Prepared, element: DescribedElement
@@ -754,11 +756,16 @@ class ObservationEngine:
         token: tuple[int, int, int],
         elements: Sequence[DescribedElement],
         known: Mapping[int, str] | None = None,
+        *,
+        supersede: bool = False,
     ) -> tuple[str | None, ...]:
         key = (workspace_id, tab_id)
         self._require_token(key, token)
         active = self._active.setdefault(key, {})
         descriptors = self._descriptors.setdefault(key, {})
+        if supersede:
+            self._current[key] = {}
+        current = self._current.setdefault(key, {})
         refs: list[str | None] = []
         for index, element in enumerate(elements):
             if element.target is None:
@@ -770,6 +777,7 @@ class ObservationEngine:
             else:
                 active[public_ref] = element.target
             descriptors[public_ref] = element.descriptor
+            current[public_ref] = None
             refs.append(public_ref)
         return tuple(refs)
 
@@ -778,19 +786,29 @@ class ObservationEngine:
     ) -> ElementDescriptor | None:
         return self._descriptors.get((workspace_id, tab_id), {}).get(public_ref)
 
-    def active_refs_like(
+    def current_refs_like(
         self, workspace_id: str, tab_id: str, descriptor: ElementDescriptor
     ) -> tuple[str, ...]:
         key = (workspace_id, tab_id)
-        active = self._active.get(key, {})
+        descriptors = self._descriptors.get(key, {})
         return tuple(
             public_ref
-            for public_ref, known in sorted(
-                self._descriptors.get(key, {}).items(),
-                key=lambda item: int(item[0].removeprefix("@e")),
+            for public_ref in sorted(
+                self.current_refs(workspace_id, tab_id),
+                key=lambda ref: int(ref.removeprefix("@e")),
             )
-            if known.key == descriptor.key and public_ref in active
+            if public_ref in descriptors
+            and descriptors[public_ref].key == descriptor.key
         )
+
+    def current_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
+        key = (workspace_id, tab_id)
+        active = self._active.get(key, {})
+        return {
+            public_ref: active[public_ref]
+            for public_ref in self._current.get(key, {})
+            if public_ref in active
+        }
 
     async def replacement_for(
         self,
@@ -824,6 +842,7 @@ class ObservationEngine:
             self._require_token(key, survey.token)
             self._active.setdefault(key, {})[public_ref] = matches[0].target
             self._descriptors.setdefault(key, {})[public_ref] = matches[0].descriptor
+            self._current.setdefault(key, {})[public_ref] = None
             self._stale.get(key, set()).discard(public_ref)
             return Replacement(matches[0].target)
         if len(matches) > 1:
@@ -867,7 +886,13 @@ class ObservationEngine:
                 self._invalidate_key(key)
 
     def forget_workspace(self, workspace_id: str) -> None:
-        for table in (self._active, self._stale, self._descriptors, self._generation):
+        for table in (
+            self._active,
+            self._stale,
+            self._descriptors,
+            self._current,
+            self._generation,
+        ):
             for key in tuple(table):
                 if key[0] == workspace_id:
                     del table[key]
@@ -1113,6 +1138,7 @@ class ObservationEngine:
     def _invalidate_key(self, key: tuple[str, str]) -> None:
         active = self._active.pop(key, {})
         self._descriptors.pop(key, None)
+        self._current.pop(key, None)
         if active:
             self._stale.setdefault(key, set()).update(active)
         self._generation[key] = self._generation.get(key, 0) + 1

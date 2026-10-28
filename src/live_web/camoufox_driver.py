@@ -1068,6 +1068,58 @@ def _inertness(value: object, dialogs: int | None) -> DriverInertness:
     return DriverInertness(tuple(parsed), inert)
 
 
+_BEHIND_DIALOG_SCRIPT = r"""
+({ dialog, targets }) => {
+  const body = document.body;
+  const root = document.documentElement;
+  const parentOf = (node) => node.assignedSlot || node.parentElement
+    || (node.parentNode && node.parentNode.host) || null;
+  const within = (outer, node) => {
+    for (let current = node; current !== null; current = parentOf(current)) {
+      if (current === outer) return true;
+    }
+    return false;
+  };
+  const layer = (element) => {
+    let current = element;
+    while (parentOf(current) !== null && parentOf(current) !== body
+      && parentOf(current) !== root) current = parentOf(current);
+    return current;
+  };
+  const isModal = (element) => {
+    try {
+      return element.matches(':modal');
+    } catch (error) {
+      return false;
+    }
+  };
+  const nativeModal = Array.from(document.querySelectorAll('dialog[open]'))
+    .find(isModal) || null;
+  const pointerless = body !== null && (getComputedStyle(body).pointerEvents === 'none'
+    || getComputedStyle(root).pointerEvents === 'none');
+  const behind = (target) => {
+    if (!(target instanceof Element) || !target.isConnected) return false;
+    if (within(dialog, target)) return false;
+    if (target.closest('[inert]') !== null) return true;
+    if (nativeModal !== null && !within(nativeModal, target)) return true;
+    if (pointerless && getComputedStyle(target).pointerEvents === 'none') return true;
+    const rect = target.getBoundingClientRect();
+    const x = (rect.left + rect.right) / 2;
+    const y = (rect.top + rect.bottom) / 2;
+    if (rect.width === 0 || rect.height === 0 || x < 0 || y < 0
+      || x >= window.innerWidth || y >= window.innerHeight) return false;
+    const hit = document.elementFromPoint(x, y);
+    if (hit === null || within(target, hit) || within(hit, target)) return false;
+    return within(dialog, hit) || !within(layer(hit), target);
+  };
+  if (!(dialog instanceof Element) || !dialog.isConnected) {
+    return targets.map(() => false);
+  }
+  return targets.map(behind);
+}
+"""
+
+
 _SAME_ELEMENT_SCRIPT = (
     "({ target, marks }) => marks.flatMap((mark, index) =>"
     " mark === target ? [index] : [])"
@@ -3511,6 +3563,39 @@ class CamoufoxDriver:
                 error, page=page, failure_detail="the page's dialogs could not be read"
             )
         return _inertness(result, len(targets) if targets else None)
+
+    async def behind_dialog(
+        self, tab_id: str, dialog: object, targets: Sequence[object]
+    ) -> tuple[bool, ...]:
+        page = self._page(tab_id)
+        dialog_target = self._scoped_target(dialog)
+        scoped = tuple(self._scoped_target(target) for target in targets)
+        if dialog_target.scope not in (None, page):
+            return (False,) * len(scoped)
+        try:
+            result = await page.evaluate(
+                _BEHIND_DIALOG_SCRIPT,
+                {
+                    "dialog": dialog_target.element,
+                    "targets": [
+                        target.element if target.scope in (None, page) else None
+                        for target in scoped
+                    ],
+                },
+            )
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error, page=page, failure_detail="the page's dialogs could not be read"
+            )
+        if (
+            not isinstance(result, list)
+            or len(result) != len(scoped)
+            or not all(type(item) is bool for item in result)
+        ):
+            raise ProtocolError(
+                OBSERVATION_FAILED, "the browser returned invalid dialogs"
+            )
+        return tuple(result)
 
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]

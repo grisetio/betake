@@ -216,6 +216,79 @@ class ModalBrokerTests(unittest.TestCase):
             error["detail"],
         )
 
+    def listed_refs(self) -> tuple[str, str, object, object]:
+        home, add_widget = node("link", "Home"), node("button", "Add Widget")
+        self.driver.page_snapshot = snapshot(home, add_widget)
+        shown = result(self.root, "snapshot", "-i")
+        return (
+            ref_of(shown["content"], "Home"),
+            ref_of(shown["content"], "Add Widget"),
+            home.target,
+            add_widget.target,
+        )
+
+    def test_an_action_on_a_ref_behind_the_modal_fails_at_once(self) -> None:
+        self.open()
+        _, add, _, add_target = self.listed_refs()
+        covered(
+            self.driver,
+            node("heading", "Join the waitlist"),
+            node("textbox", "Email"),
+            node("button", "Close"),
+        )
+        self.driver.behind_modal.add(add_target)
+
+        failed = result(self.root, "click", add)
+        plain = run_cli(self.root, ("click", add))
+
+        error = failed["error"]
+        assert isinstance(error, dict)
+        self.assertEqual("covered_by_modal", error["code"])
+        self.assertRegex(
+            str(error["detail"]),
+            rf'^{add} is covered by the modal: dialog "Join the waitlist" is open '
+            r"and 2 controls behind it are inert; close it with: live-web click "
+            r"@e\d+$",
+        )
+        self.assertIn(f"covered_by_modal: {add} is covered by the modal", plain.stderr)
+        self.assertNotIn("click", [call[0] for call in self.driver.action_calls])
+
+    def test_a_drag_onto_a_ref_behind_the_modal_fails_at_once(self) -> None:
+        self.open()
+        home, add, _, add_target = self.listed_refs()
+        covered(
+            self.driver,
+            node("heading", "Join the waitlist"),
+            node("textbox", "Email"),
+            node("button", "Close"),
+        )
+        self.driver.behind_modal.add(add_target)
+
+        failed = result(self.root, "drag", home, add)
+
+        error = failed["error"]
+        assert isinstance(error, dict)
+        self.assertEqual("covered_by_modal", error["code"])
+        self.assertTrue(str(error["detail"]).startswith(f"{add} is covered"))
+        self.assertNotIn("drag", [call[0] for call in self.driver.action_calls])
+
+    def test_a_modal_without_a_close_control_still_lets_the_action_wait(
+        self,
+    ) -> None:
+        self.open()
+        _, add, _, add_target = self.listed_refs()
+        covered(
+            self.driver,
+            node("heading", "Saving your portfolio"),
+            node("textbox", "Email"),
+        )
+        self.driver.behind_modal.add(add_target)
+
+        clicked = result(self.root, "click", add)
+
+        self.assertNotIn("error", clicked)
+        self.assertIn(("click", "tab-1", add_target), self.driver.action_calls)
+
     def test_a_page_without_modals_reports_nothing(self) -> None:
         self.open()
         self.driver.page_snapshot = uncovered()

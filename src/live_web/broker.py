@@ -150,6 +150,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_STATE_CHANGED,
     BROWSER_UNAVAILABLE,
+    COVERED_BY_MODAL,
     INVALID_HANDSHAKE,
     INVALID_TARGET,
     JOURNAL_FAILED,
@@ -3643,6 +3644,8 @@ class Broker:
         arguments: Mapping[str, object],
         target: object | None,
         mark_visible_input: VisibleInputMarker,
+        *,
+        uncovered: Callable[[str, object], Awaitable[None]] | None = None,
     ) -> None:
         workspace_id, tab_id = key
         public_ref = cast("str | None", arguments.get("ref"))
@@ -3705,6 +3708,8 @@ class Broker:
                 return
 
             async def drop_on(destination: object) -> None:
+                if uncovered is not None:
+                    await uncovered(cast("str", destination_ref), destination)
                 await self._driver.drag(
                     tab_id,
                     source_point=source_point,
@@ -3828,6 +3833,14 @@ class Broker:
             raise
         except Exception:  # noqa: BLE001
             return None
+
+    async def _modal_hides(self, tab_id: str, modal: Modal, target: object) -> bool:
+        try:
+            return await self._modals.hides(tab_id, modal, target)
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return False
 
     async def _name_blocking_modal(
         self, workspace_id: str, error: ProtocolError
@@ -4602,9 +4615,23 @@ class Broker:
 
             public_ref = cast("str | None", arguments.get("ref"))
 
+            async def uncovered(ref: str, target: object) -> None:
+                if (
+                    modals.open is None
+                    or covering is None
+                    or "close" not in covering
+                    or not await self._modal_hides(tab_id, modals.open, target)
+                ):
+                    return
+                raise ProtocolError(
+                    COVERED_BY_MODAL,
+                    f"{ref} is covered by the modal: {modal_notice(covering)}",
+                )
+
             async def drive(target: object | None) -> None:
                 nonlocal baseline
                 if target is not None and public_ref is not None:
+                    await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
                         baseline, public_ref, target
                     )
@@ -4617,6 +4644,7 @@ class Broker:
                     arguments,
                     target,
                     visible_input.mark_started,
+                    uncovered=uncovered,
                 )
 
             workspace_id = workspace_action_target.key.workspace_id

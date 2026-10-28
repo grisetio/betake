@@ -191,6 +191,7 @@ class FakeDriver:
         self.checkbox_click: Callable[[str], Awaitable[bool]] | None = None
         self.modal: object | None = None
         self.modal_inert = 0
+        self.behind_modal: set[object] = set()
         self.scoped_snapshots: dict[object, DriverPageSnapshot] = {}
         self.dismissals: dict[object, DriverPageSnapshot] = {}
 
@@ -533,6 +534,13 @@ class FakeDriver:
             return DriverInertness(() if self.modal is None else (cover,), inert)
         return DriverInertness(
             tuple(cover if item is self.modal else None for item in dialogs), inert
+        )
+
+    async def behind_dialog(
+        self, tab_id: str, dialog: object, targets: Sequence[object]
+    ) -> tuple[bool, ...]:
+        return tuple(
+            dialog is self.modal and target in self.behind_modal for target in targets
         )
 
     async def find(

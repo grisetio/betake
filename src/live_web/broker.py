@@ -1827,6 +1827,26 @@ class Broker:
             f"run look {public_ref} first",
         )
 
+    def _offset_frame(
+        self, key: tuple[str, str], public_ref: str, target: object
+    ) -> _LookFrame:
+        frames = self._look_frames.get(key, {})
+        latest = next(
+            (
+                frame
+                for name, frame in reversed(frames.items())
+                if name == _PAGE_LOOK or (name == public_ref and frame.target is target)
+            ),
+            None,
+        )
+        if latest is None:
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"--by for {public_ref} is in pixels of the latest look of the page "
+                f"or {public_ref}; run look first",
+            )
+        return latest
+
     def _latest_look_scale(self, key: tuple[str, str]) -> float:
         frames = self._look_frames.get(key, {})
         return next(reversed(frames.values())).scale if frames else 1.0
@@ -3803,7 +3823,7 @@ class Broker:
             )
             destination_ref = cast("str | None", arguments.get("to_ref"))
             if destination_ref is None:
-                offset_frame = source_frame or self._look_frame(
+                offset_frame = source_frame or self._offset_frame(
                     key, public_ref, target
                 )
                 await self._driver.drag(

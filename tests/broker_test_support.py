@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Self
+from typing import Self, cast
 
 from live_web.broker import Broker
 from live_web.downloads import DownloadedFile
@@ -884,6 +884,14 @@ def receive_message(connection: socket.socket) -> dict[str, object]:
             raise RuntimeError("connection closed before the frame payload")
         payload.extend(chunk)
     return decode_payload(bytes(payload))
+
+
+def result_of(message: Mapping[str, object]) -> dict[str, object]:
+    return cast("dict[str, object]", message["result"])
+
+
+def error_of(message: Mapping[str, object]) -> dict[str, object]:
+    return cast("dict[str, object]", message["error"])
 
 
 def connect_command(

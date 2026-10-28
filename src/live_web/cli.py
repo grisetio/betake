@@ -337,7 +337,7 @@ def _warning_message(warning: Mapping[str, object]) -> str:
     code = warning.get("code")
     detail = warning.get("detail")
     if not isinstance(code, str) or not isinstance(detail, str):
-        raise RuntimeError("broker returned an invalid warning")
+        raise RuntimeError("broker returned an invalid warning")  # noqa: TRY004
     return format_warning(code, detail)
 
 
@@ -549,7 +549,7 @@ _SCROLL_EDGES: Final = MappingProxyType(
 
 def _scroll_outcome(scroll: object, reported: bool) -> str | None:
     if not isinstance(scroll, Mapping):
-        raise RuntimeError("broker returned an invalid action result")
+        raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
     direction, moved = scroll.get("direction"), scroll.get("moved")
     asked, stop = scroll.get("asked"), scroll.get("stop")
     if (
@@ -580,7 +580,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     areas = _mappings(result, "scrolled_within")
     for row in areas:
         if not isinstance(row.get("ref"), str):
-            raise RuntimeError("broker returned an invalid action result")
+            raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         out.write(
             f"scroll area holding {row['ref']} scrolled {_scroll_steps(row.get('by'))}\n"
         )
@@ -606,7 +606,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     for row in _mappings(result, "moved"):
         moved_ref = row.get("ref")
         if not isinstance(moved_ref, str):
-            raise RuntimeError("broker returned an invalid action result")
+            raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         shifts.setdefault(_integer_pair(row.get("by")), []).append(moved_ref)
     out.writelines(
         f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n"
@@ -617,7 +617,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(f"{more} more moved\n")
     for row in _mappings(result, "resized"):
         if not isinstance(row.get("ref"), str):
-            raise RuntimeError("broker returned an invalid action result")
+            raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         width, height = _integer_pair(row.get("from"))
         new_width, new_height = _integer_pair(row.get("to"))
         out.write(
@@ -696,7 +696,7 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
 def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
     for row in _mappings(result, "modal_dismissed"):
         if not isinstance(row.get("role"), str):
-            raise RuntimeError("broker returned an invalid modal notice")
+            raise RuntimeError("broker returned an invalid modal notice")  # noqa: TRY004
         out.write(dismissed_notice(row) + "\n")
     closed = result.get("modal_closed")
     if closed is not None:
@@ -723,7 +723,7 @@ def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
     if dialog is None:
         return
     if not isinstance(dialog, Mapping):
-        raise RuntimeError("broker returned an invalid action result")
+        raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
     kind, message = dialog.get("kind"), dialog.get("message")
     default = dialog.get("default")
     if (
@@ -731,7 +731,7 @@ def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
         or not isinstance(message, str)
         or not isinstance(default, (str, type(None)))
     ):
-        raise RuntimeError("broker returned an invalid action result")
+        raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
     shown_default = "" if default is None else f" default{_quoted(default)}"
     out.write(f"dialog open: {kind}{_quoted(message)}{shown_default}\n")
     accept = command_for_operation("dialog.accept")
@@ -759,7 +759,7 @@ def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
     for download in _mappings(result, "downloads"):
         name, kind = download.get("name"), download.get("type")
         if not isinstance(name, str) or not isinstance(kind, str):
-            raise RuntimeError("broker returned an invalid download result")
+            raise RuntimeError("broker returned an invalid download result")  # noqa: TRY004
         error = download.get("error")
         if error is not None:
             if error not in _DOWNLOAD_FAILURES:
@@ -776,7 +776,7 @@ def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
-        raise RuntimeError("broker returned an invalid action result")
+        raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
     _render_modals(result, out)
     if result.get("no_effect") is True:
         out.write("the gesture had no effect: nothing moved\n")
@@ -799,7 +799,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     for dialog in _mappings(result, "dialogs"):
         kind, message = dialog.get("kind"), dialog.get("message")
         if not isinstance(kind, str) or not isinstance(message, str):
-            raise RuntimeError("broker returned an invalid action result")
+            raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
     _render_open_dialog(result, out)
     _render_downloads(result, out)
@@ -810,7 +810,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             or not isinstance(url, str)
             or not isinstance(title, str)
         ):
-            raise RuntimeError("broker returned an invalid action result")
+            raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         out.write(f"new tab: {tab_id} {url}{_quoted(title or None)}\n")
     _render_geometry_changes(result, out)
     _render_element_changes(result, "appeared", "+", out)
@@ -826,12 +826,12 @@ def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
     skipped = _mappings(result, "skipped")
     results = _mappings(result, "results")
     if not isinstance(engine, str):
-        raise RuntimeError("broker returned an invalid search result")
+        raise RuntimeError("broker returned an invalid search result")  # noqa: TRY004
     reasons = []
     for item in skipped:
         name, reason = item.get("engine"), item.get("reason")
         if not isinstance(name, str) or not isinstance(reason, str):
-            raise RuntimeError("broker returned an invalid search result")
+            raise RuntimeError("broker returned an invalid search result")  # noqa: TRY004
         reasons.append(f"{name} {reason}")
     note = f" (skipped: {', '.join(reasons)})" if reasons else ""
     out.write(f"engine: {engine}{note}\n")
@@ -844,7 +844,7 @@ def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
             or not isinstance(url, str)
             or not isinstance(snippet, str)
         ):
-            raise RuntimeError("broker returned an invalid search result")
+            raise RuntimeError("broker returned an invalid search result")  # noqa: TRY004
         out.write(f"{index}. {title}\n   {url}\n")
         if snippet:
             out.write(f"   {snippet}\n")
@@ -862,7 +862,7 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
     for page in _mappings(result, "pages"):
         url = page.get("url")
         if not isinstance(url, str):
-            raise RuntimeError("broker returned an invalid fetch result")
+            raise RuntimeError("broker returned an invalid fetch result")  # noqa: TRY004
         error = page.get("error")
         if error is not None:
             if not isinstance(error, Mapping):
@@ -882,7 +882,7 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
             or not isinstance(start, int)
             or not isinstance(returned, int)
         ):
-            raise RuntimeError("broker returned an invalid fetch result")
+            raise RuntimeError("broker returned an invalid fetch result")  # noqa: TRY004
         matches = page.get("matches")
         if matches is not None and (
             isinstance(matches, bool) or not isinstance(matches, int)
@@ -1065,7 +1065,7 @@ def _render_success(
         out.write(f"tabs: {count}/{limit}\n")
         for tab in tabs:
             if not isinstance(tab, Mapping):
-                raise RuntimeError("broker returned an invalid tab list result")
+                raise RuntimeError("broker returned an invalid tab list result")  # noqa: TRY004
             tab_id = tab.get("tab_id")
             url = tab.get("url")
             title = tab.get("title")
@@ -1078,7 +1078,7 @@ def _render_success(
                 or not isinstance(current, bool)
                 or not isinstance(loaded, bool)
             ):
-                raise RuntimeError("broker returned an invalid tab list result")
+                raise RuntimeError("broker returned an invalid tab list result")  # noqa: TRY004
             marker = "* " if current else "  "
             suffix = f"\t{title}" if title else ""
             unloaded = "" if loaded else "\t(not loaded)"
@@ -1125,7 +1125,7 @@ def _launch_failure_lines(result: Mapping[str, object]) -> str:
         or not isinstance(failures, int)
         or isinstance(failures, bool)
     ):
-        raise RuntimeError("broker returned an invalid status result")
+        raise RuntimeError("broker returned an invalid status result")  # noqa: TRY004
     return (
         f"launch_failure_cause={cause}\n"
         f"launch_failed_at={failed_at}\n"

@@ -1102,6 +1102,67 @@ class CliContractTests(unittest.TestCase):
         )
         self.assertEqual("", stderr.getvalue())
 
+    def test_plain_administrator_status_appends_the_last_launch_failure(
+        self,
+    ) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        result = ClientResult(
+            "request-1",
+            {
+                "broker_state": "running",
+                "browser_state": "failed",
+                "launch_failure_cause": "read_only_filesystem",
+                "launch_failed_at": "2026-10-26T09:14:03Z",
+                "launch_failures": 4,
+            },
+        )
+
+        status = main(
+            ["admin", "status"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "broker_state=running\n"
+            "browser_state=failed\n"
+            "launch_failure_cause=read_only_filesystem\n"
+            "launch_failed_at=2026-10-26T09:14:03Z\n"
+            "launch_failures=4\n",
+            stdout.getvalue(),
+        )
+        self.assertEqual("", stderr.getvalue())
+
+    def test_plain_administrator_status_rejects_an_invalid_launch_failure(
+        self,
+    ) -> None:
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        result = ClientResult(
+            "request-1",
+            {
+                "broker_state": "running",
+                "browser_state": "failed",
+                "launch_failure_cause": "read_only_filesystem",
+                "launch_failed_at": "2026-10-26T09:14:03Z",
+                "launch_failures": True,
+            },
+        )
+
+        status = main(
+            ["admin", "status"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+        self.assertEqual(1, status)
+        self.assertEqual("", stdout.getvalue())
+        self.assertIn("invalid status result", stderr.getvalue())
+
     def test_plain_capture_status_shows_state_and_operation(self) -> None:
         for result, expected in (
             ({"active": False, "operation": None}, "inactive\n"),

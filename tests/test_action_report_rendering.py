@@ -90,24 +90,49 @@ class ActionReportRenderingTests(unittest.TestCase):
             result={
                 "changed": True,
                 "scrolled": [0, 330],
-                "moved": {"ref": "@e3", "by": [0, 205]},
-                "resized": {"ref": "@e3", "from": [300, 150], "to": [300, 300]},
+                "scrolled_within": [{"ref": "@e7", "by": [0, -90]}],
+                "moved": [
+                    {"ref": "@e3", "by": [0, 205]},
+                    {"ref": "@e4", "by": [0, -50]},
+                    {"ref": "@e5", "by": [0, -50]},
+                ],
+                "more_moved": 2,
+                "resized": [{"ref": "@e3", "from": [300, 150], "to": [300, 300]}],
+                "more_resized": 1,
             },
         )
 
         self.assertEqual((0, ""), (code, err))
         self.assertEqual(
             "page scrolled down 330 px\n"
+            "scroll area holding @e7 scrolled up 90 px\n"
+            "points from the previous page image no longer apply\n"
             "@e3 moved by +0,+205 px\n"
-            "@e3 resized from 300x150 to 300x300 px\n",
+            "@e4 @e5 moved by +0,-50 px\n"
+            "2 more moved\n"
+            "@e3 resized from 300x150 to 300x300 px\n"
+            "1 more resized\n",
             out,
         )
         self.assertEqual(
-            "page scrolled up 40 px and right 12 px\n",
+            "page scrolled up 40 px and right 12 px\n"
+            "points from the previous page image no longer apply\n",
             render(
                 "scroll", "up", "40", result={"changed": True, "scrolled": [12, -40]}
             )[1],
         )
+
+    def test_a_geometry_change_is_never_reported_as_no_change(self) -> None:
+        out = render(
+            "click",
+            "@e1",
+            result={
+                "changed": True,
+                "resized": [{"ref": "@e1", "from": [1, 1], "to": [9, 9]}],
+            },
+        )[1]
+
+        self.assertEqual("@e1 resized from 1x1 to 9x9 px\n", out)
 
     def test_an_unobserved_page_is_not_reported_as_unchanged(self) -> None:
         self.assertEqual(

@@ -8,8 +8,10 @@ from live_web.action_changes import ActionChangeReporter, diff_elements
 from live_web.driver import (
     DriverBox,
     DriverDialog,
+    DriverGeometry,
     DriverInertness,
     DriverModalCover,
+    DriverPlacement,
     DriverPoint,
     DriverTab,
     ObservationLookupKind,
@@ -44,6 +46,22 @@ def page(*parts: ObservationNode | ObservationFrame, url: str = "https://a.test/
     )
 
 
+def placed(
+    x: float,
+    y: float,
+    width: float = 100,
+    height: float = 40,
+    *,
+    view: tuple[float, float] | None = None,
+    within: tuple[float, float] = (0, 0),
+) -> DriverPlacement:
+    return DriverPlacement(
+        DriverBox(x, y, width, height),
+        DriverPoint(*(view or (x, y))),
+        DriverPoint(*within),
+    )
+
+
 def described(role: str, name: str | None) -> DescribedElement:
     return DescribedElement(
         ElementDescriptor(role, name, (), True), object(), reportable=True
@@ -59,7 +77,8 @@ class ScriptedDriver:
         self.settle_calls: list[tuple[str, int, int]] = []
         self.on_settle: list[object] = []
         self.scroll = DriverPoint(0, 0)
-        self.boxes: dict[object, DriverBox | None] = {}
+        self.placements: dict[object, DriverPlacement | None] = {}
+        self.measured: list[int] = []
         self.cover: object | None = None
         self.inert = 0
 
@@ -85,11 +104,11 @@ class ScriptedDriver:
             for target in found
         )
 
-    async def scroll_position(self, tab_id: str) -> DriverPoint:
-        return self.scroll
-
-    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None:
-        return self.boxes.get(target)
+    async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
+        self.measured.append(len(targets))
+        return DriverGeometry(
+            self.scroll, tuple(self.placements.get(target) for target in targets)
+        )
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         taken, self.dialogs = tuple(self.dialogs), []
@@ -150,7 +169,7 @@ class Fixture:
         *,
         subject: object | None = None,
         scroll: DriverPoint | None = None,
-        box: DriverBox | None = None,
+        placements: dict[object, DriverPlacement | None] | None = None,
         cover: object | None = None,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
@@ -162,8 +181,7 @@ class Fixture:
             self.driver.cover = cover
         if scroll is not None:
             self.driver.scroll = scroll
-        if subject is not None:
-            self.driver.boxes[subject] = box
+        self.driver.placements.update(placements or {})
         return await self.reporter.finish(baseline)
 
 
@@ -274,32 +292,150 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_acted_on_element_reports_moving_and_resizing(self) -> None:
         tile = object()
         fixture = Fixture(page(button("Save")))
-        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
+        fixture.driver.placements[tile] = placed(10, 20, 300, 150)
 
         self.assertEqual(
             {
                 "changed": True,
-                "moved": {"ref": "@e1", "by": [0, 205]},
-                "resized": {"ref": "@e1", "from": [300, 150], "to": [300, 300]},
+                "moved": [{"ref": "@e1", "by": [0, 205]}],
+                "resized": [{"ref": "@e1", "from": [300, 150], "to": [300, 300]}],
             },
-            await fixture.act(subject=tile, box=DriverBox(10.5, 225, 300, 300)),
+            await fixture.act(
+                subject=tile, placements={tile: placed(10.5, 225, 300, 300)}
+            ),
         )
 
     async def test_geometry_within_tolerance_or_lost_reports_nothing(self) -> None:
         tile = object()
         fixture = Fixture(page(button("Save")))
-        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
+        fixture.driver.placements[tile] = placed(10, 20, 300, 150)
 
         self.assertEqual(
             {"changed": False},
             await fixture.act(
                 subject=tile,
                 scroll=DriverPoint(1, 1),
-                box=DriverBox(11, 21, 301, 151),
+                placements={tile: placed(11, 21, 301, 151)},
             ),
         )
-        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
-        self.assertEqual({"changed": False}, await fixture.act(subject=tile, box=None))
+        fixture.driver.placements[tile] = placed(10, 20, 300, 150)
+        self.assertEqual(
+            {"changed": False},
+            await fixture.act(subject=tile, placements={tile: None}),
+        )
+
+    async def test_refs_of_the_latest_observation_report_moves_and_resizes(
+        self,
+    ) -> None:
+        tile, other, still = object(), object(), object()
+        fixture = Fixture(
+            page(button("Tile", tile), button("Other", other), button("Still", still))
+        )
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {tile: placed(0, 0, 200, 100), other: placed(0, 300), still: placed(0, 600)}
+        )
+
+        report = await fixture.act(
+            placements={tile: placed(0, 0, 400, 100), other: placed(0, 400)}
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "moved": [{"ref": "@e2", "by": [0, 100]}],
+                "resized": [{"ref": "@e1", "from": [200, 100], "to": [400, 100]}],
+            },
+            report,
+        )
+        self.assertEqual([3, 3], fixture.driver.measured)
+
+    async def test_an_already_tracked_subject_costs_no_extra_measurement(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Tile", tile)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[tile] = placed(0, 0)
+
+        report = await fixture.act(subject=tile, placements={tile: placed(30, 0)})
+
+        self.assertEqual(
+            {"changed": True, "moved": [{"ref": "@e1", "by": [30, 0]}]}, report
+        )
+        self.assertEqual([1, 1], fixture.driver.measured)
+
+    async def test_a_scrolled_area_is_reported_once_and_its_refs_did_not_move(
+        self,
+    ) -> None:
+        first, second = object(), object()
+        fixture = Fixture(page(button("First", first), button("Second", second)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {first: placed(0, 100), second: placed(0, 200)}
+        )
+
+        report = await fixture.act(
+            placements={
+                first: placed(0, 100, view=(0, -20), within=(0, 120)),
+                second: placed(0, 200, view=(0, 80), within=(0, 120)),
+            }
+        )
+
+        self.assertEqual(
+            {"changed": True, "scrolled_within": [{"ref": "@e1", "by": [0, 120]}]},
+            report,
+        )
+
+    async def test_a_ref_pinned_in_view_while_the_page_scrolls_did_not_move(
+        self,
+    ) -> None:
+        header, body = object(), object()
+        fixture = Fixture(page(button("Header", header), button("Body", body)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {header: placed(0, 0), body: placed(0, 500, view=(0, 500))}
+        )
+
+        report = await fixture.act(
+            scroll=DriverPoint(0, 330),
+            placements={
+                header: placed(0, 330, view=(0, 0)),
+                body: placed(0, 300, view=(0, -30)),
+            },
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "scrolled": [0, 330],
+                "moved": [{"ref": "@e2", "by": [0, -200]}],
+            },
+            report,
+        )
+
+    async def test_geometry_rows_and_tracked_refs_are_bounded(self) -> None:
+        rows = CHANGE_REPORT_LIMITS.max_geometry_rows
+        tracked = CHANGE_REPORT_LIMITS.max_tracked_refs
+        targets = [object() for _ in range(tracked + 5)]
+        fixture = Fixture(
+            page(*(button(f"Tile {index}", t) for index, t in enumerate(targets)))
+        )
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {target: placed(0, index * 50) for index, target in enumerate(targets)}
+        )
+
+        report = await fixture.act(
+            placements={
+                target: placed(0, index * 50 + 40)
+                for index, target in enumerate(targets)
+            }
+        )
+
+        self.assertEqual(rows, len(report["moved"]))  # type: ignore[arg-type]
+        self.assertEqual(tracked - rows, report["more_moved"])
+        self.assertEqual([tracked, tracked], fixture.driver.measured)
 
     async def test_refs_a_later_page_look_did_not_show_are_never_listed(
         self,
@@ -316,9 +452,12 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
             {0: "@e2"},
             supersede=True,
         )
+        fixture.driver.placements.update({hidden: placed(0, 0), shown: placed(0, 100)})
         kept = fixture.adapter.page.document.parts[0].children[1]
 
-        report = await fixture.act(page(kept))
+        report = await fixture.act(
+            page(kept), placements={hidden: placed(0, 50), shown: placed(0, 100)}
+        )
 
         self.assertEqual(
             {"changed": True, "disappeared": [{"role": "button", "name": "Hidden"}]},

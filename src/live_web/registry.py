@@ -1500,6 +1500,8 @@ class ChangeReportLimits:
     max_text_chars: int
     max_dialogs: int
     max_new_tabs: int
+    max_tracked_refs: int
+    max_geometry_rows: int
     quiet_ms: int
     settle_ms: int
     observe_ms: int
@@ -1510,6 +1512,8 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
     max_text_chars=120,
     max_dialogs=3,
     max_new_tabs=3,
+    max_tracked_refs=200,
+    max_geometry_rows=10,
     quiet_ms=150,
     settle_ms=2_000,
     observe_ms=3_000,

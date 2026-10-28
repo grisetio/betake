@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from live_web.authority import AdministratorCredential
@@ -12,7 +12,10 @@ from live_web.driver import (
     DriverAccessibilityNode,
     DriverBox,
     DriverDialog,
+    DriverGeometry,
     DriverPageSnapshot,
+    DriverPlacement,
+    DriverPoint,
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
@@ -207,10 +210,13 @@ class ActionReportTests(unittest.TestCase):
         class MeasuredDriver(ScriptedClickDriver):
             box = DriverBox(10, 10, 200, 100)
 
-            async def element_box(
-                self, tab_id: str, *, target: object
-            ) -> DriverBox | None:
-                return self.box
+            async def geometry(
+                self, tab_id: str, targets: Sequence[object]
+            ) -> DriverGeometry:
+                placement = DriverPlacement(
+                    self.box, DriverPoint(self.box.x, self.box.y), DriverPoint(0, 0)
+                )
+                return DriverGeometry(DriverPoint(0, 0), (placement,) * len(targets))
 
         driver = MeasuredDriver()
         driver.page_snapshot = snapshot(button("Grow", object()))
@@ -223,9 +229,9 @@ class ActionReportTests(unittest.TestCase):
         )
 
         result = json.loads(results[1][1])["result"]
-        self.assertEqual({"ref": "@e1", "by": [30, 0]}, result["moved"])
+        self.assertEqual([{"ref": "@e1", "by": [30, 0]}], result["moved"])
         self.assertEqual(
-            {"ref": "@e1", "from": [200, 100], "to": [400, 200]}, result["resized"]
+            [{"ref": "@e1", "from": [200, 100], "to": [400, 200]}], result["resized"]
         )
 
     def test_a_dialog_the_click_opened_stays_open_until_accepted(self) -> None:

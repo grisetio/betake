@@ -309,8 +309,8 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertEqual(
             {
                 "changed": True,
-                "moved": {"ref": "@e2", "by": [30, 0]},
-                "resized": {"ref": "@e2", "from": [200, 100], "to": [400, 200]},
+                "moved": [{"ref": "@e2", "by": [30, 0]}],
+                "resized": [{"ref": "@e2", "from": [200, 100], "to": [400, 200]}],
             },
             resized,
         )

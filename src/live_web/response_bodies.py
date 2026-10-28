@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
+import time
 from typing import Any
 
 from .driver import DriverJsonResponse
 from .page_data import (
     DATA_BODY_MAX_BYTES,
+    DATA_FRESH_DOCUMENT_SECONDS,
     DATA_LOADING_POLL_SECONDS,
     DATA_MAX_READING,
     DATA_REQUEST_TYPES,
@@ -26,11 +29,13 @@ class ResponseBodies:
         max_bytes: int = DATA_TAB_MAX_BYTES,
         max_entries: int = DATA_TAB_MAX_ENTRIES,
         max_reading: int = DATA_MAX_READING,
+        fresh_document_s: float = DATA_FRESH_DOCUMENT_SECONDS,
     ) -> None:
         self._max_body_bytes = max_body_bytes
         self._max_bytes = max_bytes
         self._max_entries = max_entries
         self._max_reading = max_reading
+        self._fresh_document_s = fresh_document_s
         self._next_sequence = 1
         self._kept: dict[object, dict[int, DriverJsonResponse]] = {}
         self._kept_bytes: dict[object, int] = {}
@@ -38,6 +43,7 @@ class ResponseBodies:
         self._navigations: dict[object, int] = {}
         self._reading: dict[object, set[asyncio.Task[None]]] = {}
         self._requested: dict[object, dict[object, int]] = {}
+        self._committed: dict[object, float] = {}
 
     def requested(self, page: object, request: Any) -> None:
         try:
@@ -82,6 +88,7 @@ class ResponseBodies:
         if sequence is None:
             return
         self._floors[page] = sequence
+        self._committed[page] = time.monotonic()
         kept = self._kept.get(page, {})
         for stale in [number for number in kept if number < sequence]:
             self._drop(page, stale)
@@ -95,9 +102,11 @@ class ResponseBodies:
     async def captured(
         self, page: object, timeout_s: float
     ) -> tuple[DriverJsonResponse, ...]:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout_s
-        while self.loading(page) and (remaining := deadline - loop.time()) > 0:
+        fresh_until = self._committed.get(page, -math.inf) + self._fresh_document_s
+        deadline = time.monotonic() + timeout_s
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not self.loading(page) and time.monotonic() >= fresh_until:
+                break
             pause = min(remaining, DATA_LOADING_POLL_SECONDS)
             reading = tuple(self._reading.get(page, ()))
             if reading:
@@ -116,6 +125,7 @@ class ResponseBodies:
         for task in self._reading.pop(page, ()):
             task.cancel()
         self._requested.pop(page, None)
+        self._committed.pop(page, None)
         self._kept.pop(page, None)
         self._kept_bytes.pop(page, None)
         self._floors.pop(page, None)
@@ -127,6 +137,7 @@ class ResponseBodies:
                 task.cancel()
         self._reading.clear()
         self._requested.clear()
+        self._committed.clear()
         self._kept.clear()
         self._kept_bytes.clear()
         self._floors.clear()

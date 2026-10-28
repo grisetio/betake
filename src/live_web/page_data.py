@@ -18,6 +18,7 @@ DATA_TAB_MAX_ENTRIES: Final[int] = 64
 DATA_MAX_READING: Final[int] = 8
 DATA_REQUEST_TYPES: Final[frozenset[str]] = frozenset({"fetch", "xhr"})
 DATA_LOADING_POLL_SECONDS: Final[float] = 0.05
+DATA_FRESH_DOCUMENT_SECONDS: Final[float] = 1.0
 DATA_EMBEDDED_MAX_SCRIPTS: Final[int] = 64
 DATA_MATCH_LIMIT: Final[int] = 40
 DATA_VALUE_CHARS: Final[int] = 120

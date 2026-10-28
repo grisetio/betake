@@ -39,9 +39,13 @@ class ActionReportRenderingTests(unittest.TestCase):
                 "appeared": [
                     {"ref": "@e9", "role": "button", "name": "Confirm"},
                     {"role": "dialog", "name": None},
+                    {"role": "button", "name": "Edit", "among": 3},
                 ],
                 "more_appeared": 4,
-                "disappeared": [{"ref": "@e2", "role": "link", "name": "Next"}],
+                "disappeared": [
+                    {"ref": "@e2", "role": "link", "name": "Next"},
+                    {"role": "button", "name": "Add", "among": 2},
+                ],
                 "more_disappeared": 1,
             },
         )
@@ -53,8 +57,10 @@ class ActionReportRenderingTests(unittest.TestCase):
             "new tab: tab-2 https://a.test/help\n"
             '+ @e9 button "Confirm"\n'
             "+ dialog\n"
+            '+ button "Edit" (cannot tell which of 3 is new)\n'
             "+ 4 more appeared\n"
             '- @e2 link "Next"\n'
+            '- button "Add" (cannot tell which of 2 is gone)\n'
             "- 1 more disappeared\n",
             out,
         )

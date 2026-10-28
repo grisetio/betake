@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shlex
 from collections.abc import Iterable, Mapping
 
@@ -135,3 +136,36 @@ def fetch_continuation(
     if full:
         parts.append(COMMON_ARGUMENTS[CommonOption.FULL].flags[0])
     return " ".join(parts)
+
+
+def modal_notice(row: Mapping[str, object]) -> str:
+    role, name, inert, close = (
+        row.get("role"),
+        row.get("name"),
+        row.get("inert"),
+        row.get("close"),
+    )
+    named = (
+        "" if not isinstance(name, str) else " " + json.dumps(name, ensure_ascii=False)
+    )
+    controls = (
+        "1 control behind it is" if inert == 1 else f"{inert} controls behind it are"
+    )
+    click = command_for_operation("page.click")
+    assert click is not None
+    dismissal = (
+        f"close it with: {' '.join(('live-web', *click.path, close))}"
+        if isinstance(close, str)
+        else "it has no close control"
+    )
+    return f"{role}{named} is open and {controls} inert; {dismissal}"
+
+
+def dismissed_notice(row: Mapping[str, object]) -> str:
+    role, name = row.get("role"), row.get("name")
+    named = (
+        "" if not isinstance(name, str) else " " + json.dumps(name, ensure_ascii=False)
+    )
+    return (
+        f"dismissed {role}{named}, which covered the page, before running the command"
+    )

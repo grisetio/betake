@@ -68,6 +68,17 @@ A first attempt gave the agent no Skill tool. Without it, the agent searched the
   - toolbar-lock: with tags, it viewed 5 icon crops. With a clean image it viewed 2.
 - Prompt tokens are not comparable with the Pi runs, because Claude Code's own system prompt is larger. Within Claude the arms differ by 3 percent overall, in both directions per task.
 
+## Final build
+
+Same date, tasks, and harnesses, at live-web `ea6a657`. Tags are gone, every look lists its refs, and an element keeps its ref across looks. There are no arms, because `look` has only one mode.
+
+| Model | Success | Tool calls | Prompt tokens | Wrong picks | Bypasses |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.1 Sol (Pi) | 7/7 | 47 | 192,478 | 0 | 0 |
+| Claude Opus 5.5 (Claude Code) | 7/7 | 38 | 512,848 | 0 | 0 |
+
+Both models matched or beat their best arm above on success and wrong picks. Claude used fewer tool calls than in either of its arms (38 against 40 and 42). GPT's totals are within one run's noise of its clean arm.
+
 ## Reading
 
 - With the listing printed in both modes, drawn tags added no success on any task for either model. For GPT-6.1 Sol they caused both failures, through covered targets and through the extra look they prompted. They cost 10,000 to 17,000 more prompt tokens on each small-target task.

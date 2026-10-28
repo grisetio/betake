@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -63,6 +64,7 @@ from .driver import (
     DriverPlacement,
     DriverPoint,
     DriverRenderedText,
+    DriverScroll,
     DriverTab,
     DriverTextChunk,
     DriverView,
@@ -79,6 +81,7 @@ from .driver import (
     PageOpenedHandler,
     SanitizedCause,
     ScrollDirection,
+    ScrollStop,
     VisibleInputMarker,
     invalid_target,
     navigation_failure,
@@ -190,6 +193,10 @@ class CamoufoxElement(Protocol):
     async def content_frame(self) -> CamoufoxFrame | None: ...
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
+
+    async def evaluate_handle(
+        self, expression: str, arg: object | None = None
+    ) -> CamoufoxHandle: ...
 
     async def query_selector_all(self, selector: str) -> list[CamoufoxElement]: ...
 
@@ -1800,27 +1807,6 @@ async def _append_text(element: CamoufoxElement, text: str) -> None:
     await element.type(text, timeout=engine_timeout_ms())
 
 
-def _scroll_delta(direction: ScrollDirection, pixels: int) -> tuple[int, int]:
-    if direction is ScrollDirection.UP:
-        return 0, -pixels
-    if direction is ScrollDirection.DOWN:
-        return 0, pixels
-    if direction is ScrollDirection.LEFT:
-        return -pixels, 0
-    return pixels, 0
-
-
-async def _wheel_over_element(
-    page: CamoufoxPage,
-    element: CamoufoxElement,
-    delta_x: int,
-    delta_y: int,
-) -> None:
-
-    await element.hover(timeout=engine_timeout_ms())
-    await page.mouse.wheel(delta_x, delta_y)
-
-
 _PAGE_SCROLL_POINT_SCRIPT = r"""
 ([deltaX, deltaY]) => {
   const documentScroller = document.scrollingElement;
@@ -1891,101 +1877,287 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
     for (let x = inset; x <= maxX; x += 24) add(x, y);
   }
 
-  const position = horizontal
-    ? documentScroller.scrollLeft : documentScroller.scrollTop;
-  const limit = horizontal
-    ? documentScroller.scrollWidth - documentScroller.clientWidth
-    : documentScroller.scrollHeight - documentScroller.clientHeight;
-  const delta = horizontal ? deltaX : deltaY;
-  const canMove = delta < 0 ? position > 0 : position < limit;
   for (const [x, y] of candidates) {
     const target = deepestElementFromPoint(x, y);
-    if (target && !routesToInnerScroller(target)) {
-      return [x, y, position, canMove];
-    }
+    if (target && !routesToInnerScroller(target)) return [x, y];
   }
   throw new Error('page has no visible point routed to the document scroller');
 }
 """
 
-_PAGE_SCROLL_RESULT_SCRIPT = r"""
-([horizontal, start, delta, settleMs]) => {
-  const documentScroller = document.scrollingElement;
-  if (!documentScroller) throw new Error('page lost its document scroller');
-  const position = () => horizontal
-    ? documentScroller.scrollLeft : documentScroller.scrollTop;
-  const moved = () => delta < 0 ? position() < start : position() > start;
-  if (moved()) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    let timer = null;
-    const finish = (result) => {
-      document.removeEventListener('scroll', onScroll);
-      if (timer !== null) clearTimeout(timer);
-      resolve(result);
-    };
-    const onScroll = () => {
-      if (moved()) finish(true);
-    };
-    document.addEventListener('scroll', onScroll);
-    timer = setTimeout(() => finish(moved()), settleMs);
-  });
-}
+
+async def _page_scroll_point(page: CamoufoxPage, horizontal: bool, sign: int) -> Point:
+    point = await page.evaluate(
+        _PAGE_SCROLL_POINT_SCRIPT,
+        [sign if horizontal else 0, 0 if horizontal else sign],
+    )
+    if (
+        not isinstance(point, Sequence)
+        or isinstance(point, (str, bytes))
+        or len(point) != 2
+        or not all(type(value) in (int, float) for value in point)
+    ):
+        raise RuntimeError("page scroll point probe returned an invalid plan")
+    return Point(float(point[0]), float(point[1]))
+
+
+_SCROLL_BUDGET_SECONDS: Final = 4.0
+_SCROLL_EVENTS_PER_BURST: Final = 24
+_SCROLL_STEP_PX: Final = 100.0
+_SCROLL_STEP_VIEW_SHARE: Final = 0.8
+_SCROLL_STEP_JITTER: Final = (0.75, 1.25)
+_SCROLL_EVENT_GAP_SECONDS: Final = (0.016, 0.045)
+_SCROLL_FLICK_EVENTS: Final = (5, 9)
+_SCROLL_FLICK_PAUSE_SECONDS: Final = (0.12, 0.26)
+_SCROLL_POLL_SECONDS: Final = 0.025
+_SCROLL_QUIET_SECONDS: Final = 0.12
+_SCROLL_PATIENCE_SECONDS: Final = 1.0
+_SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
+_SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
+_SCROLLER_SCAN_LIMIT: Final = 5000
+_PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
+_UNROUTED_SCROLL_DETAIL: Final = (
+    "the wheel reaches no visible point of the ref's scroll area"
+)
+
+
+def _scroll_sign(direction: ScrollDirection) -> int:
+    return -1 if direction in (ScrollDirection.UP, ScrollDirection.LEFT) else 1
+
+
+def _scroll_horizontal(direction: ScrollDirection) -> bool:
+    return direction in (ScrollDirection.LEFT, ScrollDirection.RIGHT)
+
+
+_SCROLLER_HELPERS = r"""
+  const root = document.scrollingElement || document.documentElement;
+  const scrollableOverflow = new Set(['auto', 'scroll', 'overlay']);
+  const lockedOverflow = new Set(['hidden', 'clip']);
+  const overflowOf = (node) => {
+    const style = getComputedStyle(node);
+    return horizontal ? style.overflowX : style.overflowY;
+  };
+  const room = (node) => horizontal
+    ? node.scrollWidth - node.clientWidth : node.scrollHeight - node.clientHeight;
+  const position = (node) => horizontal ? node.scrollLeft : node.scrollTop;
+  const htmlOverflow = overflowOf(document.documentElement);
+  const bodyPropagates = htmlOverflow === 'visible';
+  const viewportOverflow = bodyPropagates && document.body
+    ? overflowOf(document.body) : htmlOverflow;
+  const rootScrolls = room(root) >= 1 && !lockedOverflow.has(viewportOverflow);
+  const scrolls = (node) => {
+    if (node === root) return rootScrolls;
+    if (node === document.documentElement) return false;
+    if (node === document.body && bodyPropagates) return false;
+    return scrollableOverflow.has(overflowOf(node)) && room(node) >= 1;
+  };
+  const parentOf = (node) => {
+    if (node.assignedSlot) return node.assignedSlot;
+    if (node.parentElement) return node.parentElement;
+    const parent = node.parentNode;
+    return parent instanceof ShadowRoot ? parent.host : null;
+  };
 """
 
+_SCROLLER_SCRIPT = (
+    r"""
+(element, [horizontal, limit]) => {
+  if (!element.isConnected) throw new Error('detached');
+"""
+    + _SCROLLER_HELPERS
+    + r"""
+  const visibleArea = (node) => {
+    const rect = node.getBoundingClientRect();
+    const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
+    const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+    return width > 0 && height > 0 ? width * height : 0;
+  };
+  if (element === root || element === document.documentElement
+      || element === document.body) {
+    return rootScrolls ? root : null;
+  }
+  for (let node = element; node; node = parentOf(node)) {
+    if (node === root || node === document.documentElement) break;
+    if (scrolls(node)) return node;
+  }
+  const half = visibleArea(element) / 2;
+  let best = null;
+  let bestArea = 0;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
+  for (let node = walker.nextNode(), seen = 0; node && seen < limit;
+       node = walker.nextNode(), seen += 1) {
+    if (!scrolls(node)) continue;
+    const area = visibleArea(node);
+    if (area > bestArea && area >= half) {
+      best = node;
+      bestArea = area;
+    }
+  }
+  if (best) return best;
+  return rootScrolls ? root : null;
+}
+"""
+)
 
-PAGE_SCROLL_SETTLE_MS: Final[int] = 1000
+_SCROLL_ROUTE_SCRIPT = (
+    r"""
+(scroller, { ref, horizontal, sign }) => {
+"""
+    + _SCROLLER_HELPERS
+    + r"""
+  const holds = (outer, inner) => {
+    for (let node = inner; node; node = parentOf(node)) {
+      if (node === outer) return true;
+    }
+    return false;
+  };
+  const canMove = (node) => sign < 0 ? position(node) > 0
+    : position(node) < room(node) - 0.5;
+  const deepestElementFromPoint = (x, y) => {
+    let target = document.elementFromPoint(x, y);
+    while (target && target.shadowRoot) {
+      const innerTarget = target.shadowRoot.elementFromPoint(x, y);
+      if (!innerTarget || innerTarget === target) break;
+      target = innerTarget;
+    }
+    return target;
+  };
+  const routes = (target) => {
+    for (let node = target; node; node = parentOf(node)) {
+      if (node === scroller) return true;
+      if (node === root || node === document.documentElement) return false;
+      if (['iframe', 'frame', 'object', 'embed'].includes(node.localName)) {
+        return false;
+      }
+      if (scrolls(node) && canMove(node)) return false;
+    }
+    return scroller === root;
+  };
+  const clip = (area, rect) => ({
+    left: Math.max(area.left, rect.left),
+    top: Math.max(area.top, rect.top),
+    right: Math.min(area.right, rect.right),
+    bottom: Math.min(area.bottom, rect.bottom),
+  });
+  const inset = 2;
+  let area = {
+    left: inset,
+    top: inset,
+    right: document.documentElement.clientWidth - inset - 1,
+    bottom: document.documentElement.clientHeight - inset - 1,
+  };
+  if (scroller !== root) area = clip(area, scroller.getBoundingClientRect());
+  const refRect = ref.getBoundingClientRect();
+  if (holds(scroller, ref)) area = clip(area, refRect);
+  if (area.right < area.left || area.bottom < area.top) return null;
+  const candidates = [[(area.left + area.right) / 2, (area.top + area.bottom) / 2]];
+  for (let y = area.top; y <= area.bottom; y += 24) {
+    for (let x = area.left; x <= area.right; x += 24) candidates.push([x, y]);
+  }
+  for (const [x, y] of candidates) {
+    const target = deepestElementFromPoint(Math.floor(x), Math.floor(y));
+    if (target && routes(target)) {
+      return [Math.floor(x), Math.floor(y), refRect.left, refRect.top];
+    }
+  }
+  return null;
+}
+"""
+)
+
+_SCROLL_STATE_BODY = r"""
+  if (!scroller || !scroller.isConnected) throw new Error('the scroller is gone');
+  return horizontal
+    ? [scroller.scrollLeft, scroller.scrollWidth - scroller.clientWidth,
+       scroller.clientWidth]
+    : [scroller.scrollTop, scroller.scrollHeight - scroller.clientHeight,
+       scroller.clientHeight];
+"""
+_SCROLL_STATE_SCRIPT = "(scroller, horizontal) => {" + _SCROLL_STATE_BODY + "}"
+_PAGE_SCROLL_STATE_SCRIPT = (
+    "(horizontal) => { const scroller = document.scrollingElement;"
+    + _SCROLL_STATE_BODY
+    + "}"
+)
 
 
 @dataclass(frozen=True)
-class _PageScrollPlan:
-    x: float
-    y: float
-    start: float
-    can_move: bool
+class _ScrollState:
+    position: float
+    limit: float
+    size: float
 
 
-async def _page_scroll_plan(
-    page: CamoufoxPage, delta_x: int, delta_y: int
-) -> _PageScrollPlan:
+@dataclass(frozen=True)
+class _ScrollRoute:
+    handle: CamoufoxHandle
+    scroller: CamoufoxElement
+    point: Point
 
-    plan = await page.evaluate(
-        _PAGE_SCROLL_POINT_SCRIPT,
-        [delta_x, delta_y],
-    )
+
+def _scroll_state(value: object) -> _ScrollState:
     if (
-        not isinstance(plan, Sequence)
-        or isinstance(plan, (str, bytes))
-        or len(plan) != 4
-        or not all(type(value) in (int, float) for value in plan[:3])
-        or not isinstance(plan[3], bool)
+        not isinstance(value, list)
+        or len(value) != 3
+        or not all(type(item) in (int, float) and math.isfinite(item) for item in value)
     ):
-        raise RuntimeError("page scroll point probe returned an invalid plan")
-    values = cast(tuple[int | float, int | float, int | float, bool], tuple(plan))
-    return _PageScrollPlan(
-        x=float(values[0]),
-        y=float(values[1]),
-        start=float(values[2]),
-        can_move=values[3],
+        raise RuntimeError("the browser returned an invalid scroll state")
+    return _ScrollState(float(value[0]), max(0.0, float(value[1])), float(value[2]))
+
+
+async def _scroll_route(
+    element: CamoufoxElement, horizontal: bool, sign: int
+) -> _ScrollRoute | None:
+    handle = await element.evaluate_handle(
+        _SCROLLER_SCRIPT, [horizontal, _SCROLLER_SCAN_LIMIT]
     )
+    scroller = handle.as_element()
+    if scroller is None:
+        await handle.dispose()
+        return None
+    try:
+        found = await scroller.evaluate(
+            _SCROLL_ROUTE_SCRIPT,
+            {"ref": element, "horizontal": horizontal, "sign": sign},
+        )
+        if found is None:
+            raise invalid_target(_UNROUTED_SCROLL_DETAIL)
+        if (
+            not isinstance(found, list)
+            or len(found) != 4
+            or not all(type(item) in (int, float) for item in found)
+        ):
+            raise RuntimeError("the browser returned an invalid scroll point")
+        box = _driver_box(await element.bounding_box())
+        if box is None:
+            raise invalid_target("the element has no visible box")
+    except BaseException:
+        await handle.dispose()
+        raise
+    x, y, left, top = (float(item) for item in found)
+    return _ScrollRoute(handle, scroller, Point(box.x - left + x, box.y - top + y))
 
 
-async def _page_scroll_reached_document(
-    page: CamoufoxPage,
-    plan: _PageScrollPlan,
-    delta_x: int,
-    delta_y: int,
-) -> bool:
-
-    if not plan.can_move:
-        return True
-    delta = delta_x if delta_x != 0 else delta_y
-    result = await page.evaluate(
-        _PAGE_SCROLL_RESULT_SCRIPT,
-        [delta_x != 0, plan.start, delta, PAGE_SCROLL_SETTLE_MS],
-    )
-    if not isinstance(result, bool):
-        raise TypeError("page scroll result probe returned an invalid result")
-    return result
+async def _settled_scroll(
+    read: Callable[[], Awaitable[object]], origin: float, *, patient: bool
+) -> _ScrollState:
+    loop = asyncio.get_running_loop()
+    begun = loop.time()
+    changed = begun
+    state = _scroll_state(await read())
+    while True:
+        now = loop.time()
+        moved = abs(state.position - origin) >= _SCROLL_ROOM_TOLERANCE_PX
+        quiet = now - changed >= _SCROLL_QUIET_SECONDS
+        if now - begun >= _SCROLL_SETTLE_MAX_SECONDS or (
+            quiet and (moved or not patient or now - begun >= _SCROLL_PATIENCE_SECONDS)
+        ):
+            return state
+        await asyncio.sleep(_SCROLL_POLL_SECONDS)
+        current = _scroll_state(await read())
+        if current != state:
+            changed = loop.time()
+        state = current
 
 
 _INPUT_TYPE_SCRIPT = r"""
@@ -4214,24 +4386,149 @@ class CamoufoxDriver:
         *,
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> DriverScroll | None:
         page = self._page(tab_id)
-        delta_x, delta_y = _scroll_delta(direction, pixels)
+        horizontal, sign = _scroll_horizontal(direction), _scroll_sign(direction)
+        interrupted: list[bool] = []
         if target is None:
-            plan = await _page_scroll_plan(page, delta_x, delta_y)
+            point = await _page_scroll_point(page, horizontal, sign)
             mark_visible_input()
-            await page.mouse.move(plan.x, plan.y)
-            await page.mouse.wheel(delta_x, delta_y)
-            if not await _page_scroll_reached_document(page, plan, delta_x, delta_y):
-                raise RuntimeError("page wheel did not reach the document scroller")
-            return
-        await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES),
-            lambda element: _wheel_over_element(page, element, delta_x, delta_y),
+            await page.mouse.move(point.x, point.y)
+            scrolled = await self._dialogs.until_dialog(
+                tab_id,
+                self._wheel_scroll(
+                    page,
+                    lambda: page.evaluate(_PAGE_SCROLL_STATE_SCRIPT, horizontal),
+                    horizontal,
+                    sign,
+                    pixels,
+                    stopped=lambda: bool(interrupted),
+                    misrouted=_PAGE_WHEEL_MISROUTED,
+                ),
+            )
+            if scrolled is None:
+                interrupted.append(True)
+            return scrolled
+        routes: list[_ScrollRoute | None] = []
+        results: list[DriverScroll] = []
+
+        async def plan(element: CamoufoxElement) -> None:
+            await _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES)
+            await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+            routes.append(await _scroll_route(element, horizontal, sign))
+
+        async def wheel(_element: CamoufoxElement) -> None:
+            route = routes[-1]
+            if route is None:
+                results.append(DriverScroll(0, ScrollStop.UNSCROLLABLE))
+                return
+            await page.mouse.move(route.point.x, route.point.y)
+            results.append(
+                await self._wheel_scroll(
+                    page,
+                    lambda: route.scroller.evaluate(_SCROLL_STATE_SCRIPT, horizontal),
+                    horizontal,
+                    sign,
+                    pixels,
+                    stopped=lambda: bool(interrupted),
+                )
+            )
+
+        try:
+            await self._run_element_input(
+                tab_id, target, mark_visible_input, plan, wheel
+            )
+        finally:
+            if not results:
+                interrupted.append(True)
+            for route in routes:
+                if route is not None:
+                    with contextlib.suppress(Exception):
+                        await route.handle.dispose()
+        return results[-1] if results else None
+
+    async def _wheel_scroll(
+        self,
+        page: CamoufoxPage,
+        read: Callable[[], Awaitable[object]],
+        horizontal: bool,
+        sign: int,
+        pixels: int,
+        *,
+        stopped: Callable[[], bool],
+        misrouted: str | None = None,
+    ) -> DriverScroll:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + min(_SCROLL_BUDGET_SECONDS, engine_timeout_ms() / 2000)
+        state = _scroll_state(await read())
+        start = state.position
+        sent = False
+        while not stopped() and loop.time() < deadline:
+            remaining = pixels - sign * (state.position - start)
+            if remaining < _SCROLL_ROOM_TOLERANCE_PX:
+                break
+            room = state.limit - state.position if sign > 0 else state.position
+            distance = math.floor(min(remaining, room))
+            if distance < 1:
+                if sent or misrouted is None:
+                    break
+                distance = min(math.floor(remaining), round(_SCROLL_STEP_PX))
+            await self._wheel_burst(
+                page, horizontal, sign, distance, state.size, deadline, stopped
+            )
+            first, sent = not sent, True
+            before = state.position
+            state = await _settled_scroll(read, before, patient=room >= 1)
+            if abs(state.position - before) < _SCROLL_ROOM_TOLERANCE_PX:
+                if first and room >= 1 and misrouted is not None:
+                    raise RuntimeError(misrouted)
+                break
+        moved = max(0, round(sign * (state.position - start)))
+        if moved >= pixels - _SCROLL_ROOM_TOLERANCE_PX:
+            return DriverScroll(moved)
+        at_edge = (
+            state.limit - state.position < _SCROLL_ROOM_TOLERANCE_PX
+            if sign > 0
+            else state.position < _SCROLL_ROOM_TOLERANCE_PX
         )
+        return DriverScroll(moved, ScrollStop.EDGE if at_edge else ScrollStop.STALLED)
+
+    async def _wheel_burst(
+        self,
+        page: CamoufoxPage,
+        horizontal: bool,
+        sign: int,
+        distance: int,
+        view_size: float,
+        deadline: float,
+        stopped: Callable[[], bool],
+    ) -> None:
+        rng = self._pointer_rng
+        loop = asyncio.get_running_loop()
+        cap = max(1.0, view_size * _SCROLL_STEP_VIEW_SHARE)
+        mean = min(cap, max(_SCROLL_STEP_PX, distance / _SCROLL_EVENTS_PER_BURST))
+        flick = rng.randint(*_SCROLL_FLICK_EVENTS)
+        sent = 0
+        while sent < distance:
+            step = max(
+                1,
+                round(
+                    min(cap, distance - sent, mean * rng.uniform(*_SCROLL_STEP_JITTER))
+                ),
+            )
+            delta = sign * step
+            await page.mouse.wheel(
+                delta if horizontal else 0, 0 if horizontal else delta
+            )
+            sent += step
+            if sent >= distance or stopped() or loop.time() >= deadline:
+                return
+            flick -= 1
+            if flick == 0:
+                flick = rng.randint(*_SCROLL_FLICK_EVENTS)
+                await asyncio.sleep(rng.uniform(*_SCROLL_FLICK_PAUSE_SECONDS))
+            else:
+                await asyncio.sleep(rng.uniform(*_SCROLL_EVENT_GAP_SECONDS))
 
     @staticmethod
     def _input_type(result: object) -> str | None:

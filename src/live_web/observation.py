@@ -819,21 +819,6 @@ class ObservationEngine:
     ) -> ElementDescriptor | None:
         return self._descriptors.get((workspace_id, tab_id), {}).get(public_ref)
 
-    def current_refs_like(
-        self, workspace_id: str, tab_id: str, descriptor: ElementDescriptor
-    ) -> tuple[str, ...]:
-        key = (workspace_id, tab_id)
-        descriptors = self._descriptors.get(key, {})
-        return tuple(
-            public_ref
-            for public_ref in sorted(
-                self.current_refs(workspace_id, tab_id),
-                key=lambda ref: int(ref.removeprefix("@e")),
-            )
-            if public_ref in descriptors
-            and descriptors[public_ref].key == descriptor.key
-        )
-
     def current_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
         key = (workspace_id, tab_id)
         active = self._active.get(key, {})

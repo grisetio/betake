@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from collections import Counter
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Final, TypeVar
 
 from .deadlines import engine_timeout_ms
@@ -21,10 +22,19 @@ GEOMETRY_TOLERANCE_PX: Final[float] = 2.0
 _Result = TypeVar("_Result")
 
 
+type Identity = tuple[str, str | None]
+
+
+@dataclass(frozen=True)
+class Change:
+    element: DescribedElement
+    among: int = 1
+
+
 @dataclass(frozen=True)
 class ElementDiff:
-    appeared: tuple[DescribedElement, ...]
-    disappeared: tuple[DescribedElement, ...]
+    appeared: tuple[Change, ...]
+    disappeared: tuple[Change, ...]
 
 
 @dataclass(frozen=True)
@@ -53,36 +63,72 @@ class GeometryChanges:
     still: bool
 
 
-def diff_elements(
+def _identity(element: DescribedElement) -> Identity:
+    return (element.descriptor.role, element.descriptor.name)
+
+
+def changed_identities(
     before: Sequence[DescribedElement], after: Sequence[DescribedElement]
+) -> frozenset[Identity]:
+    before_counts = Counter(_identity(e) for e in before if e.reportable)
+    after_counts = Counter(_identity(e) for e in after if e.reportable)
+    return frozenset(
+        identity
+        for identity in before_counts | after_counts
+        if before_counts[identity] != after_counts[identity]
+    )
+
+
+def _continues(before: DescribedElement, after: DescribedElement) -> bool:
+    return _identity(before) == _identity(after)
+
+
+def diff_elements(
+    before: Sequence[DescribedElement],
+    after: Sequence[DescribedElement],
+    same: Mapping[int, int] = MappingProxyType({}),
 ) -> ElementDiff:
-    def identity(element: DescribedElement) -> tuple[str, str | None]:
-        return (element.descriptor.role, element.descriptor.name)
+    changed = changed_identities(before, after)
+    continued = {
+        index: match
+        for index, match in same.items()
+        if _continues(before[match], after[index])
+    }
+    kept = set(continued.values())
 
-    def occurrences(
-        elements: Sequence[DescribedElement],
-    ) -> tuple[list[tuple[int, DescribedElement]], Counter[tuple[str, str | None]]]:
-        counts: Counter[tuple[str, str | None]] = Counter()
-        numbered: list[tuple[int, DescribedElement]] = []
-        for element in elements:
-            if not element.reportable:
-                continue
-            numbered.append((counts[identity(element)], element))
-            counts[identity(element)] += 1
-        return numbered, counts
+    def unmatched(
+        elements: Sequence[DescribedElement], matched: Collection[int]
+    ) -> dict[Identity, list[int]]:
+        grouped: dict[Identity, list[int]] = {}
+        for index, element in enumerate(elements):
+            if (
+                element.reportable
+                and _identity(element) in changed
+                and index not in matched
+            ):
+                grouped.setdefault(_identity(element), []).append(index)
+        return grouped
 
-    before_numbered, before_counts = occurrences(before)
-    after_numbered, after_counts = occurrences(after)
+    arrived = unmatched(after, continued)
+    left = unmatched(before, kept)
+    appeared: dict[int, int] = {}
+    disappeared: dict[int, int] = {}
+    for identity in changed:
+        new, gone = arrived.get(identity, []), left.get(identity, [])
+        if not gone:
+            appeared.update(dict.fromkeys(new, 1))
+        elif not new:
+            disappeared.update(dict.fromkeys(gone, 1))
+        elif len(new) > len(gone):
+            appeared.update(dict.fromkeys(new[len(gone) :], len(new)))
+        elif len(gone) > len(new):
+            disappeared.update(dict.fromkeys(gone[len(new) :], len(gone)))
     return ElementDiff(
         appeared=tuple(
-            element
-            for ordinal, element in after_numbered
-            if ordinal >= before_counts[identity(element)]
+            Change(after[index], among) for index, among in sorted(appeared.items())
         ),
         disappeared=tuple(
-            element
-            for ordinal, element in before_numbered
-            if ordinal >= after_counts[identity(element)]
+            Change(before[index], among) for index, among in sorted(disappeared.items())
         ),
     )
 
@@ -310,7 +356,7 @@ class ActionChangeReporter:
             if after is not None and baseline.survey is not None:
                 observed = True
                 changes.update(
-                    self._element_changes(
+                    await self._element_changes(
                         baseline,
                         baseline.survey,
                         after,
@@ -402,7 +448,7 @@ class ActionChangeReporter:
                 changes[f"more_{key}"] = len(listed) - rows
         return GeometryChanges(changes, still=not changes and not vanished)
 
-    def _element_changes(
+    async def _element_changes(
         self,
         baseline: ActionBaseline,
         before: PageSurvey,
@@ -413,68 +459,130 @@ class ActionChangeReporter:
     ) -> dict[str, object]:
         limits = self._limits
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
-        diff = diff_elements(before.elements, after.elements)
+        diff = diff_elements(
+            before.elements,
+            after.elements,
+            await self._same_elements(tab_id, before.elements, after.elements),
+        )
         if churned:
             diff = ElementDiff(
                 appeared=tuple(
-                    element
-                    for element in diff.appeared
-                    if _named_or_addressable(element)
+                    change
+                    for change in diff.appeared
+                    if _named_or_addressable(change.element)
                 ),
                 disappeared=()
                 if covered
                 else tuple(
-                    element
-                    for element in diff.disappeared
-                    if _named_or_addressable(element)
+                    change
+                    for change in diff.disappeared
+                    if _named_or_addressable(change.element)
                 ),
             )
         changes: dict[str, object] = {}
         if diff.appeared:
             shown = diff.appeared[: limits.max_elements]
-            refs = self._observations.attach(workspace_id, tab_id, after.token, shown)
+            refs = self._observations.attach(
+                workspace_id,
+                tab_id,
+                after.token,
+                [
+                    change.element
+                    if change.among == 1
+                    else dataclasses.replace(change.element, target=None)
+                    for change in shown
+                ],
+            )
             changes["appeared"] = [
-                self._row(element, ref)
-                for element, ref in zip(shown, refs, strict=True)
+                self._row(change, ref) for change, ref in zip(shown, refs, strict=True)
             ]
             if len(diff.appeared) > len(shown):
                 changes["more_appeared"] = len(diff.appeared) - len(shown)
         if diff.disappeared:
-            remaining = Counter(
-                (element.descriptor.role, element.descriptor.name)
-                for element in after.elements
-                if element.reportable
+            claimed = await self._claim_refs(
+                workspace_id,
+                tab_id,
+                [change for change in diff.disappeared if change.among == 1],
             )
-            claimed: set[str] = set()
-            rows: list[dict[str, object]] = []
-            for element in diff.disappeared:
-                identity = (element.descriptor.role, element.descriptor.name)
-                ref = None
-                if remaining[identity] == 0:
-                    ref = next(
-                        (
-                            candidate
-                            for candidate in self._observations.current_refs_like(
-                                workspace_id, tab_id, element.descriptor
-                            )
-                            if candidate not in claimed
-                        ),
-                        None,
-                    )
-                if ref is not None:
-                    claimed.add(ref)
-                rows.append(self._row(element, ref))
-            for ref in claimed:
+            rows = [
+                self._row(change, claimed.get(id(change)))
+                for change in diff.disappeared
+            ]
+            for ref in claimed.values():
                 self._observations.expire_ref(workspace_id, tab_id, ref)
             changes["disappeared"] = rows[: limits.max_elements]
             if len(rows) > limits.max_elements:
                 changes["more_disappeared"] = len(rows) - limits.max_elements
         return changes
 
-    def _row(self, element: DescribedElement, ref: str | None) -> dict[str, object]:
+    async def _same_elements(
+        self,
+        tab_id: str,
+        before: Sequence[DescribedElement],
+        after: Sequence[DescribedElement],
+    ) -> dict[int, int]:
+        changed = changed_identities(before, after)
+
+        def compared(elements: Sequence[DescribedElement]) -> list[int]:
+            return [
+                index
+                for index, element in enumerate(elements)
+                if element.reportable
+                and element.target is not None
+                and _identity(element) in changed
+            ]
+
+        known, found = compared(before), compared(after)
+        if not known or not found:
+            return {}
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    tab_id,
+                    [before[index].target for index in known],
+                    [after[index].target for index in found],
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return {}
+        return {
+            found[position]: known[match]
+            for position, match in enumerate(matches)
+            if match is not None
+        }
+
+    async def _claim_refs(
+        self, workspace_id: str, tab_id: str, changes: Sequence[Change]
+    ) -> dict[int, str]:
+        current = self._observations.current_refs(workspace_id, tab_id)
+        listed = list(current)
+        gone = [change for change in changes if change.element.target is not None]
+        if not listed or not gone:
+            return {}
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    tab_id,
+                    [current[ref] for ref in listed],
+                    [change.element.target for change in gone],
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return {}
+        return {
+            id(change): listed[match]
+            for change, match in zip(gone, matches, strict=True)
+            if match is not None
+        }
+
+    def _row(self, change: Change, ref: str | None) -> dict[str, object]:
         row: dict[str, object] = {} if ref is None else {"ref": ref}
-        row["role"] = element.descriptor.role
-        row["name"] = self._name(element)
+        row["role"] = change.element.descriptor.role
+        row["name"] = self._name(change.element)
+        if change.among > 1:
+            row["among"] = change.among
         return row
 
     def _name(self, element: DescribedElement) -> str | None:

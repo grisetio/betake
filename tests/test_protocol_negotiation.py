@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import cast
 
 from live_web.protocol import (
     BROKER_PROTOCOL_RANGE,
@@ -85,7 +86,9 @@ class NegotiationTests(unittest.TestCase):
 
         message = caught.exception.to_message()
         self.assertEqual(message["type"], "error")
-        self.assertEqual(message["error"]["code"], "incompatible_protocol")  # type: ignore[index]
+        self.assertEqual(
+            cast("dict[str, object]", message["error"])["code"], "incompatible_protocol"
+        )
         self.assertTrue(caught.exception.detail)
 
 

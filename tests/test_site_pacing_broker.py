@@ -153,15 +153,16 @@ class SitePacingBrokerTests(unittest.TestCase):
         with RunningBroker(self.broker(driver)):
             self.challenge()
             tabs_before = driver.create_tab_calls
+            navigations: tuple[tuple[str, dict[str, object]], ...] = (
+                ("page.reload", {}),
+                ("page.back", {}),
+                ("page.forward", {}),
+                ("tab.new", {"url": CHALLENGED}),
+                ("page.open", {"url": CHALLENGED}),
+            )
             refused = {
                 operation: self.error_of(self.request(operation, arguments))["code"]
-                for operation, arguments in (
-                    ("page.reload", {}),
-                    ("page.back", {}),
-                    ("page.forward", {}),
-                    ("tab.new", {"url": CHALLENGED}),
-                    ("page.open", {"url": CHALLENGED}),
-                )
+                for operation, arguments in navigations
             }
             tabs = self.request("tab.list")
 

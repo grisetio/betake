@@ -10,6 +10,7 @@ from pathlib import Path
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
+from live_web.driver import SemanticDriver
 from live_web.installation import _serve_broker
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED
@@ -20,10 +21,10 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
 )
-from tests.test_driver_exit_confirmation import DriverFixture
+from tests.test_driver_exit_confirmation import DriverFixture, SpawningTransport
 
 
-def make_broker(root: Path, driver: object) -> Broker:
+def make_broker(root: Path, driver: SemanticDriver) -> Broker:
     return Broker(
         root / "broker.sock",
         administrator_credentials=(
@@ -31,7 +32,7 @@ def make_broker(root: Path, driver: object) -> Broker:
                 principal="administrator", credential=DEFAULT_ADMINISTRATOR_CREDENTIAL
             ),
         ),
-        driver=driver,  # type: ignore[arg-type]
+        driver=driver,
     )
 
 
@@ -116,10 +117,10 @@ class BrokerCloseTests(unittest.TestCase):
 
 class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def serve(
-        self, root: Path, driver: FakeDriver, **options: object
+        self, root: Path, driver: FakeDriver, **options: asyncio.Event
     ) -> tuple[Broker, asyncio.Task[int]]:
         broker = make_broker(root, driver)
-        task = asyncio.create_task(_serve_broker(broker, **options))  # type: ignore[arg-type]
+        task = asyncio.create_task(_serve_broker(broker, **options))
         deadline = time.monotonic() + 5
         while not (root / "broker.sock").exists():
             if task.done():
@@ -183,7 +184,7 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
-    def broker_over(self, root: Path) -> tuple[RunningBroker, object]:
+    def broker_over(self, root: Path) -> tuple[RunningBroker, SpawningTransport]:
         driver, transport = self.make(root)
         running = RunningBroker(make_broker(root, driver))
         return running, transport
@@ -195,7 +196,7 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             running, transport = self.broker_over(root)
-            transport.exit_delay_snapshots = 6  # type: ignore[attr-defined]
+            transport.exit_delay_snapshots = 6
             with running:
                 self.assertTrue(self.survivors())
                 self.close(running)
@@ -210,7 +211,7 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             running, transport = self.broker_over(root)
-            transport.closes = "hang"  # type: ignore[attr-defined]
+            transport.closes = "hang"
             with running:
                 started = time.monotonic()
                 self.close(running)
@@ -227,7 +228,7 @@ class SupervisedShutdownTests(DriverFixture, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             running, transport = self.broker_over(root)
-            transport.closes = "hang"  # type: ignore[attr-defined]
+            transport.closes = "hang"
             with running:
                 self.table.immune = {(300, signal.SIGTERM), (300, signal.SIGKILL)}
                 with self.assertRaises(ProtocolError) as caught:

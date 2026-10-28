@@ -48,7 +48,7 @@ def snapshot(*nodes: DriverAccessibilityNode, url: str = "https://example.test/a
 class ScriptedClickDriver(FakeDriver):
     def __init__(self) -> None:
         super().__init__()
-        self.on_click: Callable[[ScriptedClickDriver, object], None] | None = None
+        self.on_click: Callable[[ScriptedClickDriver, object], object] | None = None
         self.stale_targets: set[object] = set()
 
     async def click(
@@ -57,6 +57,7 @@ class ScriptedClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         self.action_calls.append(("click", tab_id, target))
         if target in self.stale_targets:
@@ -213,7 +214,7 @@ class ActionReportTests(unittest.TestCase):
             box = DriverBox(10, 10, 200, 100)
 
             async def geometry(
-                self, tab_id: str, targets: Sequence[object]
+                self, tab_id: str, targets: Sequence[object], *, shown: bool = False
             ) -> DriverGeometry:
                 placement = DriverPlacement(
                     self.box, DriverPoint(self.box.x, self.box.y), DriverPoint(0, 0)
@@ -424,6 +425,7 @@ class ActionReportTests(unittest.TestCase):
                 *,
                 target: object,
                 mark_visible_input: VisibleInputMarker,
+                point: DriverPoint | None = None,
             ) -> None:
                 await super().click(
                     tab_id, target=target, mark_visible_input=mark_visible_input
@@ -510,6 +512,7 @@ class ActionReportTests(unittest.TestCase):
                 *,
                 target: object,
                 mark_visible_input: VisibleInputMarker,
+                point: DriverPoint | None = None,
             ) -> None:
                 self.action_calls.append(("click", tab_id, target))
                 mark_visible_input()

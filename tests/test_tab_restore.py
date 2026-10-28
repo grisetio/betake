@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from live_web.driver import NavigationFailureReason, navigation_failure
-from tests.broker_test_support import FIRST_RESTART_ONLY, RunningBroker
+from tests.broker_test_support import FIRST_RESTART_ONLY, RunningBroker, result_of
 from tests.test_browser_supervision import (
     ADMINISTRATOR,
     FIRST_SESSION,
@@ -295,7 +295,7 @@ class TabRestoreTests(_SupervisionTestCase):
             [("tab-1", "about:blank")],
             [
                 (tab["tab_id"], tab["url"])
-                for tab in cast("list[dict[str, object]]", response["result"]["tabs"])  # type: ignore[index]
+                for tab in cast("list[dict[str, object]]", result_of(response)["tabs"])
             ],
         )
         self.assertEqual([], second_driver.navigation_calls)

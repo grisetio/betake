@@ -23,6 +23,7 @@ from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
+    error_of,
     open_command_request,
     receive_message,
     run_cli,
@@ -591,7 +592,7 @@ class SnapshotContractTests(unittest.TestCase):
 
         self.assertEqual("succeeded", first["status"])
         self.assertEqual("failed", failed["status"])
-        self.assertEqual("output_too_large", failed["error"]["code"])
+        self.assertEqual("output_too_large", error_of(failed)["code"])
         self.assertEqual(1, active_ref_count)
 
 

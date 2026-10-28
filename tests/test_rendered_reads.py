@@ -171,7 +171,9 @@ class RenderedReadContractTests(unittest.TestCase):
 
     def test_default_list_over_full_ceiling_still_truncates_successfully(self) -> None:
         class LargeTitleDriver(FakeDriver):
-            async def create_tab(self, url: str | None = None) -> DriverTab:
+            async def create_tab(
+                self, url: str | None = None, *, tab_id: str | None = None
+            ) -> DriverTab:
                 return self._new_tab("about:blank", "x" * 170_000)
 
         admin_credential = "large-default-list-admin"
@@ -216,7 +218,9 @@ class RenderedReadContractTests(unittest.TestCase):
         self,
     ) -> None:
         class OversizedTabDriver(FakeDriver):
-            async def create_tab(self, url: str | None = None) -> DriverTab:
+            async def create_tab(
+                self, url: str | None = None, *, tab_id: str | None = None
+            ) -> DriverTab:
                 return self._new_tab("x" * MAX_FRAME_BYTES, "")
 
         with tempfile.TemporaryDirectory() as directory:

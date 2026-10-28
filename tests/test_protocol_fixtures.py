@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from live_web import registry
 from live_web.protocol import (
@@ -128,8 +128,13 @@ class ProtocolFixtureTests(unittest.TestCase):
             with self.subTest(code=fixture["code"]):
                 message = decode_frame(bytes.fromhex(fixture["bytes_hex"]))
 
-                self.assertEqual(message["error"]["code"], fixture["code"])  # type: ignore[index]
-                self.assertEqual(message["error"]["detail"], fixture["detail"])  # type: ignore[index]
+                self.assertEqual(
+                    cast("dict[str, object]", message["error"])["code"], fixture["code"]
+                )
+                self.assertEqual(
+                    cast("dict[str, object]", message["error"])["detail"],
+                    fixture["detail"],
+                )
                 self.assertIn(fixture["code"], STABLE_ERROR_CODES)
                 seen.add(fixture["code"])
 
@@ -209,9 +214,9 @@ class ProtocolFixtureTests(unittest.TestCase):
                 self.assertEqual(response_fixture["message"], response_message)
                 self.assertEqual(response_frame, encode_frame(response_message))
                 self.assertEqual("error", response_message["type"])
-                error = response_message["error"]
-                self.assertEqual("protocol_violation", error["code"])  # type: ignore[index]
-                self.assertTrue(error["detail"].startswith("invalid_request: "))  # type: ignore[index]
+                error = cast("dict[str, str]", response_message["error"])
+                self.assertEqual("protocol_violation", error["code"])
+                self.assertTrue(error["detail"].startswith("invalid_request: "))
 
         self.assertEqual(2, seen)
 

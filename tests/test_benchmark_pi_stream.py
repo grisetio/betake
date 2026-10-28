@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from typing import cast
 
 from benchmark.pi_stream import classify_bypass, parse_events
 
@@ -148,7 +149,7 @@ class ParseEventsTests(unittest.TestCase):
         events = [
             assistant_end([{"type": "text", "text": "x"}], {}, "stop"),
         ]
-        events[0]["message"].pop("usage")  # type: ignore[union-attr]
+        cast("dict[str, object]", events[0]["message"]).pop("usage")
 
         run = self.parse(events)
 

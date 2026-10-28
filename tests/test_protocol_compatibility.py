@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import cast
 
 from live_web.protocol import (
     OPERATION_INTRODUCED_MINOR,
@@ -62,7 +63,9 @@ class CompatibilityTests(unittest.TestCase):
             ensure_operation_available("page.export_session", 0)
 
         message = caught.exception.to_message()
-        self.assertEqual(message["error"]["code"], "unsupported_operation")  # type: ignore[index]
+        self.assertEqual(
+            cast("dict[str, object]", message["error"])["code"], "unsupported_operation"
+        )
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -30,6 +31,7 @@ from tests.broker_test_support import (
     RunningBroker,
     open_command_request,
     receive_message,
+    result_of,
 )
 
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -56,7 +58,7 @@ class ChallengeDriver(FakeDriver):
         self.clicked: set[str] = set()
         self.current_signals = self.scripted
         self.page_signals = self.after_the_fact
-        self.checkbox_click = self.click
+        self.checkbox_click = self.click_checkbox
 
     async def after_the_fact(self, load: DriverPageLoad) -> PageSignals:
         return signals(load.url, "Home")
@@ -76,7 +78,7 @@ class ChallengeDriver(FakeDriver):
             return signals(url, "Security check", (HCAPTCHA_FRAME,))
         return signals(url, "Home")
 
-    async def click(self, tab_id: str) -> bool:
+    async def click_checkbox(self, tab_id: str) -> bool:
         self.clicked.add(tab_id)
         return True
 
@@ -178,7 +180,7 @@ class ChallengeBrokerTests(unittest.TestCase):
             again = self.open_page("clean")
 
         self.assertEqual("succeeded", terminal["status"])
-        self.assertEqual(f"{SITE}/auto-clears", terminal["result"]["final_url"])
+        self.assertEqual(f"{SITE}/auto-clears", result_of(terminal)["final_url"])
         self.assertEqual("succeeded", again["status"])
         self.assertEqual([], driver.checkbox_clicks)
         [event] = self.challenge_events()
@@ -262,7 +264,7 @@ class ChallengeBrokerTests(unittest.TestCase):
             tabs = self.request("tab.list")
 
         self.assertEqual("challenge_needs_human", error["code"])
-        listed = tabs["result"]["tabs"]
+        listed = cast("list[dict[str, object]]", result_of(tabs)["tabs"])
         self.assertIn(f"{SITE}/puzzle", [tab["url"] for tab in listed])
 
     def test_a_new_tab_that_clears_reports_the_cleared_page(self) -> None:
@@ -271,7 +273,7 @@ class ChallengeBrokerTests(unittest.TestCase):
             terminal = self.request("tab.new", {"url": f"{SITE}/auto-clears"})
 
         self.assertEqual("succeeded", terminal["status"])
-        self.assertEqual(f"{SITE}/auto-clears", terminal["result"]["url"])
+        self.assertEqual(f"{SITE}/auto-clears", result_of(terminal)["url"])
         [event] = self.challenge_events()
         self.assertIs(ChallengeOutcome.CLEARED_AUTOMATICALLY, event.challenge_outcome)
 

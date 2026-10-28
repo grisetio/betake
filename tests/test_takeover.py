@@ -10,6 +10,7 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverSnapshotDocument,
     LoadState,
     VisibleInputMarker,
@@ -47,6 +48,7 @@ class _BlockingFirstClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))

@@ -15,7 +15,6 @@ from live_web.driver import (
     DriverGeometry,
     DriverPlacement,
     DriverPoint,
-    SemanticDriver,
 )
 from live_web.told_apart import clip_words, page_look_scale, tell_apart
 from tests.broker_test_support import (
@@ -46,7 +45,9 @@ class RowDriver(FakeDriver):
         self.row_calls.append(len(targets))
         return tuple(self.rows.get(target) for target in targets)
 
-    async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
         return DriverGeometry(
             DriverPoint(0, 500),
             tuple(self.placements.get(target) for target in targets),
@@ -55,7 +56,7 @@ class RowDriver(FakeDriver):
 
 
 def rows(*names: str) -> tuple[list[dict[str, object]], dict[str, object]]:
-    matches = [
+    matches: list[dict[str, object]] = [
         {"ref": f"@e{index}", "role": "button", "name": name}
         for index, name in enumerate(names, start=1)
     ]
@@ -68,9 +69,7 @@ class TellApartTests(unittest.IsolatedAsyncioTestCase):
         matches, refs = rows("Edit", "Edit", "Add")
         driver.rows = {refs["@e1"]: "Designer  at\nAcme", refs["@e2"]: "Engineer"}
 
-        told = await tell_apart(
-            cast(SemanticDriver, driver), "tab-1", matches, refs, None
-        )
+        told = await tell_apart(driver, "tab-1", matches, refs, None)
 
         self.assertEqual(
             [
@@ -92,9 +91,7 @@ class TellApartTests(unittest.IsolatedAsyncioTestCase):
             refs["@e3"]: placed(211, 21, 31, 41),
         }
 
-        told = await tell_apart(
-            cast(SemanticDriver, driver), "tab-1", matches, refs, 2.0
-        )
+        told = await tell_apart(driver, "tab-1", matches, refs, 2.0)
 
         self.assertEqual(
             [[5, 10, 15, 20], [55, 10, 15, 20], [106, 10, 16, 20], None],
@@ -111,7 +108,7 @@ class TellApartTests(unittest.IsolatedAsyncioTestCase):
         ]
 
         told = await tell_apart(
-            cast(SemanticDriver, driver),
+            driver,
             "tab-1",
             matches,
             {str(row["ref"]): object() for row in matches},
@@ -126,9 +123,7 @@ class TellApartTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         matches, refs = rows("Edit", "Edit")
 
-        told = await tell_apart(
-            cast(SemanticDriver, FakeDriver()), "tab-1", matches, refs, None
-        )
+        told = await tell_apart(FakeDriver(), "tab-1", matches, refs, None)
 
         self.assertEqual(matches, list(told))
 

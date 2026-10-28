@@ -7,6 +7,7 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
@@ -113,8 +114,8 @@ class BrokerDownloadTests(unittest.TestCase):
             self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
             report = self.result("click", "@e1")
 
-        (download,) = report["downloads"]
-        path = Path(download.pop("path"))
+        (download,) = cast("list[dict[str, object]]", report["downloads"])
+        path = Path(cast("str", download.pop("path")))
         self.assertEqual({"name": NAME, "type": "text/csv", "size": 24}, download)
         self.assertEqual(True, report["changed"])
         self.assertEqual(self.root / "downloads", path.parent)
@@ -164,11 +165,13 @@ class BrokerDownloadTests(unittest.TestCase):
         ]
         with self.running():
             reads_before = len(self.driver.read_text_calls)
-            (page,) = self.result("fetch", FILE_URL)["pages"]
+            (page,) = cast(
+                "list[dict[str, object]]", self.result("fetch", FILE_URL)["pages"]
+            )
             shown = run_cli(self.root, ("fetch", FILE_URL))
 
-        (download,) = page.pop("downloads")
-        path = Path(download.pop("path"))
+        (download,) = cast("list[dict[str, object]]", page.pop("downloads"))
+        path = Path(cast("str", download.pop("path")))
         self.assertEqual({"url": FILE_URL}, page)
         self.assertEqual({"name": NAME, "type": "text/csv", "size": 24}, download)
         self.assertEqual(self.root / "downloads", path.parent)
@@ -209,12 +212,16 @@ class BrokerDownloadTests(unittest.TestCase):
             DownloadedFile(NAME, "text/csv", SENTINEL)
         ]
         with self.running():
-            (page,) = self.result("fetch", PAGE_URL)["pages"]
-            (reused,) = self.result("fetch", PAGE_URL)["pages"]
+            (page,) = cast(
+                "list[dict[str, object]]", self.result("fetch", PAGE_URL)["pages"]
+            )
+            (reused,) = cast(
+                "list[dict[str, object]]", self.result("fetch", PAGE_URL)["pages"]
+            )
 
         self.assertEqual("Statements", page["content"])
-        (download,) = page["downloads"]
-        self.assertEqual(SENTINEL, Path(download["path"]).read_bytes())
+        (download,) = cast("list[dict[str, object]]", page["downloads"])
+        self.assertEqual(SENTINEL, Path(cast("str", download["path"])).read_bytes())
         self.assertNotIn("downloads", reused)
         self.assertIn("loaded_seconds_ago", reused)
 
@@ -256,7 +263,7 @@ class BrokerDownloadTests(unittest.TestCase):
         with self.running():
             self.pending(DownloadedFile(NAME, "text/csv", SENTINEL))
             report = self.result("click", "@e1")
-            (download,) = report["downloads"]
+            (download,) = cast("list[dict[str, object]]", report["downloads"])
             refused = run_cli(self.root, ("upload", "@e1", str(download["path"])))
 
         self.assertEqual(1, refused.returncode)

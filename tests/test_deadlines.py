@@ -13,6 +13,7 @@ from live_web.deadlines import Deadline
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverSnapshotDocument,
     VisibleInputMarker,
 )
@@ -104,6 +105,7 @@ class _BlockingBeforeVisibleInputDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         self.actionability_wait_started.set()
         await self._release.wait()
@@ -133,6 +135,7 @@ class _BlockingFirstClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))

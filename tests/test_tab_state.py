@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from live_web.driver import DriverPageOpened
+from live_web.driver import DriverPageOpened, DriverTab
 from live_web.protocol import ProtocolError
 from live_web.tab_state import TabLoad, TabState
 from tests.broker_test_support import FakeDriver
@@ -86,6 +86,7 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         replacement_gate = driver.block_create_tab()
         pending = tabs.begin_external_page_closed("tab-1")
         self.assertIsNotNone(pending)
+        assert pending is not None
         await asyncio.sleep(0)
         self.assertTrue(await asyncio.to_thread(replacement_gate.entered.wait, 2))
 
@@ -215,16 +216,18 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         original_create = driver.create_tab
         closed = False
 
-        async def create_and_close(url: str | None = None):
+        async def create_and_close(
+            url: str | None = None, *, tab_id: str | None = None
+        ) -> DriverTab:
             nonlocal closed
-            tab = await original_create(url)
+            tab = await original_create(url, tab_id=tab_id)
             if not closed:
                 closed = True
                 driver.tabs.pop(tab.tab_id, None)
                 self.assertIsNone(tabs.begin_external_page_closed(tab.tab_id))
             return tab
 
-        driver.create_tab = create_and_close  # type: ignore[method-assign]
+        driver.create_tab = create_and_close
         tabs = TabState(
             driver,
             workspace_limit=2,

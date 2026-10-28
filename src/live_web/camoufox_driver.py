@@ -968,7 +968,7 @@ _GEOMETRY_SCRIPT = r"""
       rect.width, rect.height, rect.left, rect.top, within[0], within[1],
     ];
   });
-  return [scroll, placements];
+  return [scroll, placements, [window.innerWidth, window.innerHeight]];
 }
 """
 _SCROLL_TOLERANCE: Final = 1.0
@@ -3914,6 +3914,7 @@ class CamoufoxDriver:
             scope = page if target.scope is None else target.scope
             scopes.setdefault(id(scope), (scope, []))[1].append(index)
         scroll: DriverPoint | None = None
+        viewport: DriverPoint | None = None
         for scope, indices in scopes.values():
             framed = scope is not page
             try:
@@ -3936,7 +3937,7 @@ class CamoufoxDriver:
                 ) from None
             valid = (
                 isinstance(value, list)
-                and len(value) == 2
+                and len(value) == 3
                 and isinstance(value[1], list)
                 and len(value[1]) == len(indices)
             )
@@ -3948,11 +3949,12 @@ class CamoufoxDriver:
                 )
             if not framed:
                 scroll = _scroll_point(value[0])
+                viewport = _scroll_point(value[2])
             measured = value[1]
             for index, placement in zip(indices, measured, strict=True):
                 placements[index] = _placement(placement)
         assert scroll is not None
-        return DriverGeometry(scroll, tuple(placements))
+        return DriverGeometry(scroll, tuple(placements), viewport)
 
     async def click_at(
         self,

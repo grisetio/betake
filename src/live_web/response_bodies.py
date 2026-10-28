@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from typing import Any
+
+from .driver import DriverJsonResponse
+from .page_data import (
+    DATA_BODY_MAX_BYTES,
+    DATA_MAX_READING,
+    DATA_TAB_MAX_BYTES,
+    DATA_TAB_MAX_ENTRIES,
+    is_json_type,
+    redacted_json,
+    safe_url,
+)
+
+
+class ResponseBodies:
+    def __init__(
+        self,
+        *,
+        max_body_bytes: int = DATA_BODY_MAX_BYTES,
+        max_bytes: int = DATA_TAB_MAX_BYTES,
+        max_entries: int = DATA_TAB_MAX_ENTRIES,
+        max_reading: int = DATA_MAX_READING,
+    ) -> None:
+        self._max_body_bytes = max_body_bytes
+        self._max_bytes = max_bytes
+        self._max_entries = max_entries
+        self._max_reading = max_reading
+        self._next_sequence = 1
+        self._kept: dict[object, dict[int, DriverJsonResponse]] = {}
+        self._kept_bytes: dict[object, int] = {}
+        self._floors: dict[object, int] = {}
+        self._navigations: dict[object, int] = {}
+        self._reading: dict[object, set[asyncio.Task[None]]] = {}
+
+    def response(self, page: object, response: Any) -> None:
+        sequence = self._next_sequence
+        self._next_sequence += 1
+        try:
+            request = response.request
+            if request.is_navigation_request() and request.frame.parent_frame is None:
+                self._navigations[page] = sequence
+            headers = response.headers
+            declared = headers.get("content-type")
+            length = headers.get("content-length")
+            url = str(response.url)
+        except Exception:  # noqa: BLE001
+            return
+        if not is_json_type(declared) or _too_long(length, self._max_body_bytes):
+            return
+        reading = self._reading.setdefault(page, set())
+        if len(reading) >= self._max_reading:
+            return
+        task = asyncio.ensure_future(self._read(page, sequence, url, response))
+        reading.add(task)
+        task.add_done_callback(reading.discard)
+
+    def navigated(self, page: object) -> None:
+        sequence = self._navigations.pop(page, None)
+        if sequence is None:
+            return
+        self._floors[page] = sequence
+        kept = self._kept.get(page, {})
+        for stale in [number for number in kept if number < sequence]:
+            self._drop(page, stale)
+
+    async def captured(
+        self, page: object, timeout_s: float
+    ) -> tuple[DriverJsonResponse, ...]:
+        reading = tuple(self._reading.get(page, ()))
+        if reading:
+            await asyncio.wait(reading, timeout=max(0.0, timeout_s))
+        kept = self._kept.get(page, {})
+        return tuple(kept[number] for number in sorted(kept))
+
+    def kept_bytes(self, page: object) -> int:
+        return self._kept_bytes.get(page, 0)
+
+    def forget(self, page: object) -> None:
+        for task in self._reading.pop(page, ()):
+            task.cancel()
+        self._kept.pop(page, None)
+        self._kept_bytes.pop(page, None)
+        self._floors.pop(page, None)
+        self._navigations.pop(page, None)
+
+    def reset(self) -> None:
+        for reading in self._reading.values():
+            for task in reading:
+                task.cancel()
+        self._reading.clear()
+        self._kept.clear()
+        self._kept_bytes.clear()
+        self._floors.clear()
+        self._navigations.clear()
+
+    async def _read(self, page: object, sequence: int, url: str, response: Any) -> None:
+        try:
+            body = await response.body()
+        except Exception:  # noqa: BLE001
+            return
+        if not isinstance(body, bytes) or len(body) > self._max_body_bytes:
+            return
+        try:
+            content = await asyncio.to_thread(redacted_json, body)
+        except (ValueError, RecursionError):
+            return
+        if page not in self._reading or sequence < self._floors.get(page, 0):
+            return
+        self._keep(
+            page, DriverJsonResponse(sequence, safe_url(url), len(body), content)
+        )
+
+    def _keep(self, page: object, captured: DriverJsonResponse) -> None:
+        if len(captured.content) > self._max_bytes:
+            return
+        kept = self._kept.setdefault(page, {})
+        kept[captured.sequence] = captured
+        self._kept_bytes[page] = self.kept_bytes(page) + len(captured.content)
+        while len(kept) > self._max_entries or self.kept_bytes(page) > self._max_bytes:
+            self._drop(page, min(kept))
+
+    def _drop(self, page: object, sequence: int) -> None:
+        kept = self._kept.get(page)
+        if kept is None:
+            return
+        dropped = kept.pop(sequence, None)
+        if dropped is not None:
+            self._kept_bytes[page] = self.kept_bytes(page) - len(dropped.content)
+
+
+def _too_long(length: object, limit: int) -> bool:
+    with contextlib.suppress(TypeError, ValueError):
+        return int(str(length)) > limit
+    return False

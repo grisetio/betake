@@ -56,6 +56,7 @@ def dollars(amount: int) -> str:
 
 
 TARGET_TOTAL = configuration_total(TARGET_TRIM, TARGET_PAINT)
+EXTRA_PAINTS = tuple(paint for paint in PAINTS if paint.price)
 
 
 @dataclass(frozen=True)

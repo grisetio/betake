@@ -313,7 +313,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             session = self.opened("free.html", FREE)
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
-            x, y, width, height = next(
+            x, y, width, _height = next(
                 listed["box"]
                 for listed in looked["refs"]
                 if listed["role"] == "clickable"
@@ -340,7 +340,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             tile = next(
                 listed for listed in looked["refs"] if listed["role"] == "clickable"
             )
-            x, y, width, _height = tile["box"]
+            x, _y, width, _height = tile["box"]
             by_point = self.session_result(
                 session,
                 "drag",

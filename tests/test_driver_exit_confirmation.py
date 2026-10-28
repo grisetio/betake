@@ -337,7 +337,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
     async def test_start_does_not_touch_the_browsers_of_other_profiles(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            driver, transport = self.make(root)
+            driver, _transport = self.make(root)
             self.add_leftover(driver)
             for item in leftover_records(
                 root / "managed-profile",

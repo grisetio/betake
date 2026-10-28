@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+import asyncio
+import unittest
+from collections.abc import Sequence
+
+from live_web.driver import DriverInertness, DriverModalCover
+from live_web.modals import ModalGuard, describe_dismissed, describe_modal
+from live_web.observation import (
+    ObservationDocument,
+    ObservationEngine,
+    ObservationNode,
+    ObservationPage,
+)
+from live_web.reference import dismissed_notice, modal_notice
+
+WORKSPACE = "workspace"
+TAB = "tab-1"
+
+
+class Target:
+    def __init__(self, label: str) -> None:
+        self.label = label
+
+    def __repr__(self) -> str:
+        return f"Target({self.label})"
+
+
+def node(
+    role: str, name: str | None = None, *children: ObservationNode
+) -> ObservationNode:
+    return ObservationNode(
+        role,
+        name,
+        target=Target(f"{role}:{name}"),
+        interactive=role in {"button", "link", "textbox"},
+        children=children,
+    )
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def sleep_until(self, deadline: float) -> None:
+        self.now = max(self.now, deadline)
+
+
+class ModalPage:
+    def __init__(
+        self,
+        *contents: ObservationNode,
+        role: str = "dialog",
+        name: str | None = None,
+        escapable: bool = False,
+        inert: int = 4,
+        residue_polls: int = 0,
+        closes: bool = True,
+    ) -> None:
+        self.behind = node("button", "Add Widget")
+        self.dialog = node(role, name, *contents)
+        self.escapable = escapable
+        self.inert = inert
+        self.residue_polls = residue_polls
+        self.closes = closes
+        self.open = True
+        self.actions: list[tuple[str, object]] = []
+        self.inertness_calls = 0
+
+    def close(self) -> None:
+        if self.closes:
+            self.open = False
+
+    async def capture(
+        self, tab_id: str, *, target: object | None = None
+    ) -> ObservationPage:
+        if target is self.dialog.target:
+            return ObservationPage(
+                "https://example.test/", ObservationDocument((self.dialog,))
+            )
+        parts = (self.behind, self.dialog) if self.open else (self.behind,)
+        return ObservationPage("https://example.test/", ObservationDocument(parts))
+
+    async def find(self, *args: object, **kwargs: object) -> tuple[object, ...]:
+        return ()
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        self.inertness_calls += 1
+        cover = DriverModalCover(self.inert, self.escapable) if self.open else None
+        if not self.open and self.residue_polls > 0:
+            self.residue_polls -= 1
+            residue = self.inert
+        else:
+            residue = self.inert if self.open else 0
+        if not dialogs:
+            return DriverInertness(() if cover is None else (cover,), residue)
+        return DriverInertness(
+            tuple(cover if item is self.dialog.target else None for item in dialogs),
+            residue,
+        )
+
+    async def click(self, tab_id: str, *, target: object, mark_visible_input) -> None:
+        mark_visible_input()
+        self.actions.append(("click", target))
+        self.close()
+
+    async def press(
+        self, tab_id: str, key: str, *, target: object | None, mark_visible_input
+    ) -> None:
+        mark_visible_input()
+        self.actions.append(("press", key))
+        if key == "Escape" and self.escapable:
+            self.close()
+
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        return tuple(
+            next((index for index, item in enumerate(known) if item is target), None)
+            for target in found
+        )
+
+
+def guard(page: ModalPage) -> tuple[ModalGuard, ObservationEngine, FakeClock]:
+    clock = FakeClock()
+    engine = ObservationEngine(page)
+    return ModalGuard(page, engine, clock, release_ms=2000, poll_ms=100), engine, clock
+
+
+def promotion(**options: object) -> ModalPage:
+    return ModalPage(
+        node("heading", "Fastfolio has a Discord"),
+        node("link", "Join Discord"),
+        node("button", "×"),
+        **options,
+    )
+
+
+def waitlist() -> ModalPage:
+    return ModalPage(
+        node("heading", "Join the waitlist"),
+        node("textbox", "Email"),
+        node("button", "Join"),
+        node("button", "Close"),
+    )
+
+
+class ModalGuardTests(unittest.TestCase):
+    def test_a_promotion_is_dismissed_with_its_close_control(self) -> None:
+        page = promotion(residue_polls=3)
+        modals, _, clock = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual(
+            [{"role": "dialog", "name": "Fastfolio has a Discord"}],
+            [describe_dismissed(modal) for modal in check.dismissed],
+        )
+        self.assertEqual([("click", page.dialog.children[2].target)], page.actions)
+        self.assertEqual(0, page.residue_polls)
+        self.assertAlmostEqual(0.3, clock.now)
+
+    def test_a_modal_holding_form_fields_is_reported_and_left_open(self) -> None:
+        page = waitlist()
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertEqual((), check.dismissed)
+        self.assertEqual([], page.actions)
+        self.assertTrue(page.open)
+        self.assertEqual("Join the waitlist", check.open.name)
+        self.assertTrue(check.open.holds_fields)
+        self.assertIs(page.dialog.children[3].target, check.open.close.target)
+
+    def test_a_modal_without_an_unambiguous_dismissal_is_left_open(self) -> None:
+        page = ModalPage(node("heading", "Saving"), node("button", "Continue"))
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertIsNone(check.open.close)
+        self.assertEqual([], page.actions)
+
+    def test_a_consent_dialog_is_left_to_the_consent_handler(self) -> None:
+        page = ModalPage(
+            node("heading", "We value your privacy"),
+            node("button", "Accept all"),
+            node("button", "Close"),
+        )
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertTrue(check.open.consent)
+        self.assertEqual([], page.actions)
+
+    def test_a_native_modal_without_a_close_control_is_dismissed_with_escape(
+        self,
+    ) -> None:
+        page = ModalPage(node("heading", "Tip of the day"), escapable=True)
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertEqual(1, len(check.dismissed))
+        self.assertEqual([("press", "Escape")], page.actions)
+
+    def test_a_modal_the_agent_opened_is_kept(self) -> None:
+        page = promotion()
+        modals, _, _ = guard(page)
+        opened = asyncio.run(modals.inspect(WORKSPACE, TAB))
+        assert opened is not None
+
+        modals.keep(WORKSPACE, TAB, opened)
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNotNone(check.open)
+        self.assertEqual([], page.actions)
+
+    def test_a_dismissal_that_fails_is_not_retried(self) -> None:
+        page = promotion(closes=False)
+        modals, _, _ = guard(page)
+
+        first = asyncio.run(modals.before(WORKSPACE, TAB))
+        second = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertEqual((), first.dismissed)
+        self.assertIsNotNone(first.open)
+        self.assertIsNotNone(second.open)
+        self.assertEqual(1, len(page.actions))
+
+    def test_reporting_only_never_acts(self) -> None:
+        page = promotion()
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB, dismiss=False))
+
+        self.assertIsNotNone(check.open)
+        self.assertEqual([], page.actions)
+
+    def test_the_observation_after_a_modal_closes_waits_for_the_page_behind_it(
+        self,
+    ) -> None:
+        page = waitlist()
+        modals, _, clock = guard(page)
+        asyncio.run(modals.before(WORKSPACE, TAB))
+        page.open = False
+        page.residue_polls = 5
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual(0, page.residue_polls)
+        self.assertAlmostEqual(0.4, clock.now)
+
+    def test_the_wait_for_the_page_behind_is_bounded(self) -> None:
+        page = waitlist()
+        modals, _, clock = guard(page)
+        asyncio.run(modals.before(WORKSPACE, TAB))
+        page.open = False
+        page.residue_polls = 1000
+
+        asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertAlmostEqual(2.0, clock.now)
+
+    def test_a_page_without_modals_is_checked_with_one_probe(self) -> None:
+        page = promotion()
+        page.open = False
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        self.assertIsNone(check.open)
+        self.assertEqual(1, page.inertness_calls)
+
+    def test_the_close_control_gets_a_ref(self) -> None:
+        page = waitlist()
+        modals, engine, _ = guard(page)
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+        assert check.open is not None
+
+        close_ref = asyncio.run(modals.close_ref(WORKSPACE, TAB, check.open))
+        again = asyncio.run(modals.close_ref(WORKSPACE, TAB, check.open))
+
+        assert close_ref is not None
+        self.assertEqual(close_ref, again)
+        self.assertIs(
+            page.dialog.children[3].target,
+            engine.active_refs(WORKSPACE, TAB)[close_ref],
+        )
+        self.assertEqual(
+            {
+                "role": "dialog",
+                "name": "Join the waitlist",
+                "inert": 4,
+                "close": close_ref,
+            },
+            describe_modal(check.open, close_ref),
+        )
+
+
+class ModalNoticeTests(unittest.TestCase):
+    def test_an_open_modal_names_its_close_control(self) -> None:
+        self.assertEqual(
+            'dialog "Sign up" is open and 12 controls behind it are inert; '
+            "close it with: live-web click @e9",
+            modal_notice(
+                {"role": "dialog", "name": "Sign up", "inert": 12, "close": "@e9"}
+            ),
+        )
+
+    def test_a_modal_without_a_close_control_says_so(self) -> None:
+        self.assertEqual(
+            'alertdialog "Saving" is open and 1 control behind it is inert; '
+            "it has no close control",
+            modal_notice({"role": "alertdialog", "name": "Saving", "inert": 1}),
+        )
+
+    def test_a_dismissal_names_the_dialog(self) -> None:
+        self.assertEqual(
+            'dismissed dialog "Promo", which covered the page, before running the command',
+            dismissed_notice({"role": "dialog", "name": "Promo"}),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

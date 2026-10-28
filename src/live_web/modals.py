@@ -1,0 +1,303 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Final
+
+from .deadlines import DeadlineClock, engine_timeout_ms
+from .driver import DriverInertness, DriverModalCover, SemanticDriver
+from .observation import (
+    DIALOG_ROLES,
+    DescribedElement,
+    ObservationEngine,
+    ObservationEngineError,
+    PageSurvey,
+    PreparedFind,
+    PreparedSnapshot,
+)
+from .read_refs import FIELD_ROLES
+from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
+
+CLOSE_NAME: Final = re.compile(
+    r"(?:close|dismiss)\b.*|no,? thanks|not now|maybe later|[×✕✖✗xX]",
+    re.IGNORECASE,
+)
+CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)
+CLOSE_ROLES: Final = ("button", "link")
+RELEASE_RESERVE_MS: Final = 500
+
+type TabKey = tuple[str, str]
+type ModalIdentity = tuple[str, str | None]
+
+
+@dataclass(frozen=True)
+class Modal:
+    dialog: DescribedElement
+    name: str | None
+    inert_controls: int
+    close: DescribedElement | None
+    holds_fields: bool
+    escapable: bool
+    consent: bool
+    token: tuple[int, int, int]
+
+    @property
+    def identity(self) -> ModalIdentity:
+        return (self.dialog.descriptor.role, self.name)
+
+    @property
+    def dismissible(self) -> bool:
+        return (
+            not self.holds_fields
+            and not self.consent
+            and (self.close is not None or self.escapable)
+        )
+
+
+@dataclass(frozen=True)
+class ModalCheck:
+    open: Modal | None = None
+    dismissed: tuple[Modal, ...] = ()
+
+
+def describe_modal(modal: Modal, close_ref: str | None) -> dict[str, object]:
+    row: dict[str, object] = {
+        "role": modal.dialog.descriptor.role,
+        "name": modal.name,
+        "inert": modal.inert_controls,
+    }
+    if close_ref is not None:
+        row["close"] = close_ref
+    return row
+
+
+def describe_dismissed(modal: Modal) -> dict[str, object]:
+    return {"role": modal.dialog.descriptor.role, "name": modal.name}
+
+
+def _unmarked() -> None:
+    return None
+
+
+def _blocking(state: DriverInertness) -> bool:
+    return any(cover is not None for cover in state.dialogs)
+
+
+class ModalGuard:
+    def __init__(
+        self,
+        driver: SemanticDriver,
+        observations: ObservationEngine,
+        clock: DeadlineClock,
+        *,
+        release_ms: int = MODAL_RELEASE_MS,
+        poll_ms: int = MODAL_POLL_MS,
+    ) -> None:
+        self._driver = driver
+        self._observations = observations
+        self._clock = clock
+        self._release_ms = release_ms
+        self._poll_ms = poll_ms
+        self._covered: set[TabKey] = set()
+        self._kept: dict[TabKey, set[ModalIdentity]] = {}
+        self._checked: dict[str, tuple[str, Modal | None]] = {}
+
+    def keep(self, workspace_id: str, tab_id: str, modal: Modal) -> None:
+        self._kept.setdefault((workspace_id, tab_id), set()).add(modal.identity)
+
+    def checked(self, workspace_id: str) -> tuple[str, Modal | None] | None:
+        return self._checked.get(workspace_id)
+
+    def forget_tab(self, tab_id: str) -> None:
+        self._covered = {key for key in self._covered if key[1] != tab_id}
+        for key in [key for key in self._kept if key[1] == tab_id]:
+            del self._kept[key]
+        for workspace_id in [
+            workspace_id
+            for workspace_id, (known_tab, _) in self._checked.items()
+            if known_tab == tab_id
+        ]:
+            del self._checked[workspace_id]
+
+    def forget_workspace(self, workspace_id: str) -> None:
+        self._covered = {key for key in self._covered if key[0] != workspace_id}
+        for key in [key for key in self._kept if key[0] == workspace_id]:
+            del self._kept[key]
+        self._checked.pop(workspace_id, None)
+
+    async def before(
+        self, workspace_id: str, tab_id: str, *, dismiss: bool = True
+    ) -> ModalCheck:
+        key = (workspace_id, tab_id)
+        self._checked[workspace_id] = (tab_id, None)
+        modal = await self.inspect(workspace_id, tab_id)
+        if modal is None:
+            await self.release(workspace_id, tab_id)
+            return ModalCheck()
+        self._checked[workspace_id] = (tab_id, modal)
+        if (
+            not dismiss
+            or not modal.dismissible
+            or modal.identity in self._kept.get(key, set())
+        ):
+            return ModalCheck(open=modal)
+        self.keep(workspace_id, tab_id, modal)
+        if modal.close is not None:
+            await self._driver.click(
+                tab_id, target=modal.close.target, mark_visible_input=_unmarked
+            )
+        else:
+            await self._driver.press(
+                tab_id, "Escape", target=None, mark_visible_input=_unmarked
+            )
+        if not await self._released(tab_id, modal.dialog.target):
+            return ModalCheck(open=modal)
+        self._kept.get(key, set()).discard(modal.identity)
+        remaining = await self.inspect(workspace_id, tab_id)
+        self._checked[workspace_id] = (tab_id, remaining)
+        return ModalCheck(open=remaining, dismissed=(modal,))
+
+    async def close_ref(
+        self, workspace_id: str, tab_id: str, modal: Modal
+    ) -> str | None:
+        if modal.close is None:
+            return None
+        active = self._observations.active_refs(workspace_id, tab_id)
+        known = await self._listed_ref(tab_id, active, modal.close)
+        try:
+            return self._observations.attach(
+                workspace_id,
+                tab_id,
+                modal.token,
+                [modal.close],
+                None if known is None else {0: known},
+            )[0]
+        except ObservationEngineError:
+            return None
+
+    async def include_close[Prepared: (PreparedSnapshot, PreparedFind)](
+        self, prepared: Prepared, modal: Modal
+    ) -> tuple[Prepared, str | None]:
+        if modal.close is None:
+            return prepared, None
+        listed = await self._listed_ref(prepared.tab_id, prepared.refs, modal.close)
+        if listed is not None:
+            return prepared, listed
+        return self._observations.include(prepared, modal.close)
+
+    async def _listed_ref(
+        self, tab_id: str, refs: Mapping[str, object], element: DescribedElement
+    ) -> str | None:
+        listed = list(refs)
+        if not listed:
+            return None
+        matches = await self._driver.same_elements(
+            tab_id, [refs[ref] for ref in listed], [element.target]
+        )
+        index = matches[0] if matches else None
+        return None if index is None else listed[index]
+
+    async def inspect(self, workspace_id: str, tab_id: str) -> Modal | None:
+        key = (workspace_id, tab_id)
+        if not _blocking(await self._driver.inertness(tab_id)):
+            self._kept.pop(key, None)
+            return None
+        survey = await self._observations.survey(workspace_id, tab_id)
+        dialogs = [
+            element
+            for element in survey.elements
+            if element.descriptor.role in DIALOG_ROLES and element.target is not None
+        ]
+        if not dialogs:
+            return None
+        state = await self._driver.inertness(
+            tab_id, dialogs=[dialog.target for dialog in dialogs]
+        )
+        blocking = [
+            (dialog, cover)
+            for dialog, cover in zip(dialogs, state.dialogs, strict=True)
+            if cover is not None
+        ]
+        if not blocking:
+            self._kept.pop(key, None)
+            return None
+        dialog, cover = blocking[-1]
+        self._covered.add(key)
+        inside = await self._observations.survey(
+            workspace_id, tab_id, target=dialog.target
+        )
+        return _modal(dialog, cover, inside, survey)
+
+    async def release(self, workspace_id: str, tab_id: str) -> None:
+        key = (workspace_id, tab_id)
+        if key not in self._covered:
+            return
+        self._covered.discard(key)
+        await self._released(tab_id, None)
+
+    async def _released(self, tab_id: str, dialog: object | None) -> bool:
+        budget_ms = min(
+            self._release_ms, max(0, engine_timeout_ms() - RELEASE_RESERVE_MS)
+        )
+        give_up_at = self._clock.time() + budget_ms / 1000
+        while True:
+            state = await self._driver.inertness(
+                tab_id, dialogs=() if dialog is None else (dialog,)
+            )
+            gone = dialog is None or state.dialogs[0] is None
+            if gone and (
+                state.inert_controls == 0 or (dialog is None and _blocking(state))
+            ):
+                return True
+            now = self._clock.time()
+            if now >= give_up_at:
+                return gone
+            await self._clock.sleep_until(min(give_up_at, now + self._poll_ms / 1000))
+
+
+def _modal(
+    dialog: DescribedElement,
+    cover: DriverModalCover,
+    inside: PageSurvey,
+    survey: PageSurvey,
+) -> Modal:
+    controls = [
+        element
+        for element in inside.elements
+        if element.descriptor.role not in DIALOG_ROLES
+    ]
+    heading = next(
+        (
+            element.descriptor.name
+            for element in controls
+            if element.descriptor.role == "heading" and element.descriptor.name
+        ),
+        None,
+    )
+    name = dialog.descriptor.name or heading
+    close = min(
+        (
+            element
+            for element in controls
+            if element.target is not None
+            and element.descriptor.role in CLOSE_ROLES
+            and element.descriptor.name is not None
+            and CLOSE_NAME.fullmatch(element.descriptor.name.strip())
+        ),
+        key=lambda element: CLOSE_ROLES.index(element.descriptor.role),
+        default=None,
+    )
+    names = [name, *(element.descriptor.name for element in controls)]
+    return Modal(
+        dialog=dialog,
+        name=name,
+        inert_controls=cover.inert_controls,
+        close=close,
+        holds_fields=any(
+            element.descriptor.role in FIELD_ROLES for element in controls
+        ),
+        escapable=cover.escapable,
+        consent=any(text is not None and CONSENT_WORDS.search(text) for text in names),
+        token=survey.token,
+    )

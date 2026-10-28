@@ -42,6 +42,7 @@ class Modal:
     escapable: bool
     consent: bool
     token: tuple[int, int, int]
+    inside: tuple[DescribedElement, ...] = ()
 
     @property
     def identity(self) -> ModalIdentity:
@@ -311,4 +312,5 @@ def _modal(
         escapable=cover.escapable,
         consent=any(text is not None and CONSENT_WORDS.search(text) for text in names),
         token=survey.token,
+        inside=inside.elements,
     )

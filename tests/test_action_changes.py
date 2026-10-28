@@ -987,6 +987,64 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(check.open)
         self.assertEqual((), check.dismissed)
 
+    def sheet(self, name: str | None, *controls: ObservationNode) -> ObservationNode:
+        return ObservationNode("dialog", name, target=object(), children=controls)
+
+    async def check_sheet_over_sheet(self, *, rerendered: bool) -> None:
+        projects = self.sheet("Projects", button("Edit project"), button("Save"))
+        fixture = Fixture(page(projects))
+        fixture.driver.cover = projects.target
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        beneath = (
+            self.sheet("Projects", button("Edit project"), button("Save"))
+            if rerendered
+            else ObservationNode(
+                "dialog",
+                target=projects.target,
+                children=tuple(
+                    ObservationNode("button", target=child.target, interactive=True)
+                    for child in projects.children
+                    if isinstance(child, ObservationNode)
+                ),
+            )
+        )
+        save = button("Save")
+        project = self.sheet(
+            "Project",
+            ObservationNode("textbox", "Title", target=object(), interactive=True),
+            button("Cancel"),
+            save,
+        )
+
+        report = await fixture.act(page(beneath, project), cover=project.target)
+
+        appeared = report["appeared"]
+        assert isinstance(appeared, list)
+        self.assertEqual(
+            [
+                ("dialog", "Project"),
+                ("textbox", "Title"),
+                ("button", "Cancel"),
+                ("button", "Save"),
+            ],
+            [(row["role"], row["name"]) for row in appeared],
+        )
+        self.assertNotIn("disappeared", report)
+        self.assertTrue(all("among" not in row for row in appeared))
+        self.assertIs(
+            save.target, fixture.engine.resolve(WORKSPACE, TAB, appeared[3]["ref"])
+        )
+
+    async def test_a_sheet_over_a_rerendered_sheet_lists_its_own_controls(
+        self,
+    ) -> None:
+        await self.check_sheet_over_sheet(rerendered=True)
+
+    async def test_a_sheet_over_a_sheet_that_lost_its_names_lists_its_own_controls(
+        self,
+    ) -> None:
+        await self.check_sheet_over_sheet(rerendered=False)
+
     async def test_a_gesture_a_promotion_interrupts_says_it_had_no_effect(
         self,
     ) -> None:

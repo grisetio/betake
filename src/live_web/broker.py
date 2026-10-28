@@ -3533,7 +3533,12 @@ class Broker:
         try:
             target = self._observations.resolve(workspace_id, tab_id, public_ref)
         except ObservationEngineError as error:
-            raise self._protocol_error_for_observation(error) from None
+            superseded = (
+                await self._superseded_error(workspace_id, tab_id, public_ref)
+                if error.code is ObservationErrorCode.STALE_REF
+                else None
+            )
+            raise (superseded or self._protocol_error_for_observation(error)) from None
         try:
             try:
                 return await drive(target)
@@ -3561,6 +3566,49 @@ class Broker:
             if error.code == STALE_REF:
                 self._observations.expire_ref(workspace_id, tab_id, public_ref)
             raise
+
+    async def _superseded_error(
+        self, workspace_id: str, tab_id: str, public_ref: str
+    ) -> ProtocolError | None:
+        supersession = self._observations.superseded(workspace_id, tab_id, public_ref)
+        if supersession is None:
+            return None
+        detail = f"ref is stale: a later {supersession.observation} replaced it"
+        try:
+            current = await self._current_ref_of(
+                workspace_id, tab_id, supersession.target
+            )
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            current = None
+        if current is not None:
+            detail += f"; the same element is now {current}"
+        return ProtocolError(STALE_REF, detail)
+
+    async def _current_ref_of(
+        self, workspace_id: str, tab_id: str, target: object
+    ) -> str | None:
+        active = self._observations.active_refs(workspace_id, tab_id)
+        listed = list(active)
+        if listed:
+            matches = await self._driver.same_elements(
+                tab_id, [active[ref] for ref in listed], [target]
+            )
+            if matches and matches[0] is not None:
+                return listed[matches[0]]
+        survey = await self._observations.survey(workspace_id, tab_id)
+        present = [element for element in survey.elements if element.target is not None]
+        if not present:
+            return None
+        matches = await self._driver.same_elements(
+            tab_id, [element.target for element in present], [target]
+        )
+        if not matches or matches[0] is None:
+            return None
+        return self._observations.attach(
+            workspace_id, tab_id, survey.token, [present[matches[0]]]
+        )[0]
 
     async def _replacement_target(
         self, workspace_id: str, tab_id: str, public_ref: str, stale_target: object

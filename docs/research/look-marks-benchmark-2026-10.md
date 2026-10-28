@@ -77,6 +77,15 @@ Same date, tasks, and harnesses, at live-web `ea6a657`. Tags are gone, every loo
 | GPT-6.1 Sol (Pi) | 7/7 | 47 | 192,478 | 0 | 0 |
 | Claude Opus 5.5 (Claude Code) | 7/7 | 38 | 512,848 | 0 | 0 |
 
+"Prompt tokens" is the context each model call was sent, summed over all calls, and it includes tokens read from cache. Per-call usage from a raw Claude Code stream summed exactly to the reported total, so nothing is double-counted. The two harnesses start from very different sizes. Claude Code's own system prompt makes a first call of about 11,000 tokens, while Pi's first call is about 1,000. The totals above therefore measure the harness as much as the model:
+
+| Model | Prompt tokens | Read from cache | Sent uncached or written to cache | Model calls | Context per call |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.1 Sol (Pi) | 192,478 | 131,200 | 61,278 | 54 | 3,564 |
+| Claude Opus 5.5 (Claude Code) | 512,848 | 443,557 | 69,291 | 44 | 11,656 |
+
+Compare prompt tokens only within one harness.
+
 Both models matched or beat their best arm above on success and wrong picks. Claude used fewer tool calls than in either of its arms (38 against 40 and 42). GPT's totals are within one run's noise of its clean arm.
 
 ## Reading

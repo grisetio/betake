@@ -1011,8 +1011,10 @@ def _render_success(
         values = [response.result.get(field) for field in fields]
         if not all(isinstance(value, str) for value in values):
             raise RuntimeError("broker returned an invalid status result")
+        launch_failure = _launch_failure_lines(response.result)
         for field, value in zip(fields, values, strict=True):
             out.write(f"{field}={value}\n")
+        out.write(launch_failure)
         return
     field = parsed.command.plain_result_field
     if parsed.command.plain_result is PlainResult.FIELD and field is not None:
@@ -1021,6 +1023,26 @@ def _render_success(
             raise RuntimeError(f"broker returned an invalid {field.upper()} result")
         out.write(value + "\n")
     _render_downloads(response.result, out)
+
+
+def _launch_failure_lines(result: Mapping[str, object]) -> str:
+    if "launch_failure_cause" not in result:
+        return ""
+    cause = result.get("launch_failure_cause")
+    failed_at = result.get("launch_failed_at")
+    failures = result.get("launch_failures")
+    if (
+        not isinstance(cause, str)
+        or not isinstance(failed_at, str)
+        or not isinstance(failures, int)
+        or isinstance(failures, bool)
+    ):
+        raise RuntimeError("broker returned an invalid status result")
+    return (
+        f"launch_failure_cause={cause}\n"
+        f"launch_failed_at={failed_at}\n"
+        f"launch_failures={failures}\n"
+    )
 
 
 def _render_failure(

@@ -214,15 +214,16 @@ def find_source(sources: Sequence[DataSource], source_id: str) -> DataSource:
 def value_at(source: DataSource, steps: Sequence[str | int]) -> object:
     value = source.value
     for step in steps:
-        found = (
-            isinstance(step, int) and isinstance(value, list) and step < len(value)
-        ) or (isinstance(step, str) and isinstance(value, dict) and step in value)
-        if not found:
-            raise DataLookupError(
-                f"{source.id} has no value at {format_path(steps)}; "
-                f"search it with data {source.id} --find PATTERN"
-            )
-        value = value[step]  # type: ignore[index]
+        if isinstance(step, int) and isinstance(value, list) and step < len(value):
+            value = value[step]
+            continue
+        if isinstance(step, str) and isinstance(value, dict) and step in value:
+            value = value[step]
+            continue
+        raise DataLookupError(
+            f"{source.id} has no value at {format_path(steps)}; "
+            f"search it with data {source.id} --find PATTERN"
+        )
     return value
 
 

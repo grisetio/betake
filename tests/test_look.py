@@ -192,7 +192,18 @@ class LookContractTests(unittest.TestCase):
                 clicked = run_cli(root, ("click", "@e1", "--json"))
                 beyond = cli_json(root, "click", "@e2")
 
-        self.assertEqual({"path", "width", "height", "zoom"}, set(result))
+        self.assertEqual({"path", "width", "height", "zoom", "refs"}, set(result))
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e1",
+                    "role": "link",
+                    "name": "Next page",
+                    "box": [40, 60, 80, 20],
+                }
+            ],
+            result["refs"],
+        )
         self.assertEqual(1, result["zoom"])
         self.assertEqual((320, 200), (result["width"], result["height"]))
         self.assertEqual(MARK_TAG, pixels.getpixel((42, 50)))
@@ -332,7 +343,10 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(root / "looks", printed.parent)
         self.assertTrue(exists)
         self.assertEqual(
-            ["image 320x200 of the page; points without a ref use its pixels"],
+            [
+                "image 320x200 of the page; points without a ref use its pixels",
+                '@e1 link "Next page" at 40,60 size 80x20',
+            ],
             lines[1:],
         )
 

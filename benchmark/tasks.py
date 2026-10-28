@@ -26,6 +26,7 @@ from benchmark.fixtures import (
     SHIPPING_PATH,
     SHOP_B_NAME,
 )
+from benchmark.media_fixtures import LARGEST_PRESS_PHOTO, SWATCH_HEX
 from benchmark.pick_fixtures import (
     FORMAT_BAR_PATH,
     FORMAT_BAR_TARGET,
@@ -301,6 +302,23 @@ VISUAL_TASKS = (
         "Open {base}/chart. Which month had the most visitors, and how many "
         "visitors did it have?",
         (mentions(CHART_PEAK_MONTH, whole(CHART_PEAK_VISITORS)),),
+        visual=True,
+    ),
+    Task(
+        "press-photo",
+        "Open {base}/press. What are the pixel width and height of the largest "
+        "version of the harbor photo the site offers?",
+        (
+            mentions(
+                whole(LARGEST_PRESS_PHOTO.width), whole(LARGEST_PRESS_PHOTO.height)
+            ),
+        ),
+        visual=True,
+    ),
+    Task(
+        "swatch-hex",
+        "Open {base}/swatch. What is the exact hex colour of the paint sample?",
+        (mentions(whole(SWATCH_HEX.removeprefix("#"))),),
         visual=True,
     ),
     Task(

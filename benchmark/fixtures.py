@@ -7,6 +7,14 @@ from dataclasses import dataclass, field
 from html import escape
 from urllib.parse import parse_qs, urlsplit
 
+from benchmark.media_fixtures import (
+    PNG_CONTENT_TYPE,
+    PRESS_PATH,
+    PRESS_PHOTOS,
+    SWATCH_PATH,
+    press_page,
+    swatch_page,
+)
 from benchmark.pick_fixtures import (
     FORMAT_BAR_PATH,
     PALETTE_PATH,
@@ -187,7 +195,7 @@ SHIPPING_REQUIRED = ("first_name", "last_name", "street", "city", "postal_code")
 @dataclass(frozen=True)
 class Response:
     status: int
-    body: str
+    body: str | bytes
     content_type: str = "text/html; charset=utf-8"
     location: str | None = None
     disposition: str | None = None
@@ -726,6 +734,12 @@ class FixtureSite:
                 disposition=STATEMENT_DISPOSITION,
             ),
             INVOICE_PATH: Response(200, invoice_page()),
+            PRESS_PATH: Response(200, press_page()),
+            **{
+                photo.path: Response(200, photo.content, PNG_CONTENT_TYPE)
+                for photo in PRESS_PHOTOS
+            },
+            SWATCH_PATH: Response(200, swatch_page()),
         }
 
     def reset(self) -> None:

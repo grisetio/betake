@@ -67,6 +67,52 @@ MODAL = (
     "</script></body></html>"
 )
 
+LAYERED = (
+    "<html><head><title>Layered</title><style>body{margin:0}"
+    "#tile{position:absolute;left:20px;top:20px;width:300px;height:160px;"
+    "background:#9ad;cursor:grab}"
+    "#toolbar{position:absolute;left:220px;top:24px;display:flex;gap:4px}"
+    "#toolbar span{display:block;width:24px;height:24px;background:#333;"
+    "cursor:pointer}</style></head><body>"
+    '<div id="tile"></div><div id="toolbar"><span id="wide"></span>'
+    '<span id="tall"></span></div><p id="status" style="margin-top:200px">idle</p>'
+    "<script>"
+    "document.getElementById('tall').addEventListener('click',()=>{"
+    "document.getElementById('status').textContent='tall chosen';});"
+    "</script></body></html>"
+)
+
+SORTABLE = (
+    "<html><head><title>Sortable</title><style>body{margin:0;font-family:sans-serif}"
+    "#list{padding:20px}.item{width:240px;height:48px;margin:8px 0;background:#ddd;"
+    "cursor:grab;user-select:none;touch-action:none}"
+    '</style></head><body><div id="list">'
+    '<div class="item" data-id="one">One</div>'
+    '<div class="item" data-id="two">Two</div>'
+    '<div class="item" data-id="three">Three</div>'
+    '</div><p id="order">one,two,three</p>'
+    "<script>"
+    "const list=document.getElementById('list');let pending=null;let active=null;"
+    "list.addEventListener('pointerdown',(event)=>{"
+    "const item=event.target.closest('.item');if(!item)return;"
+    "const x=event.clientX,y=event.clientY;"
+    "pending={item,x,y,timer:setTimeout(()=>{active=item;"
+    "item.setPointerCapture(event.pointerId);pending=null;},250)};});"
+    "document.addEventListener('pointermove',(event)=>{"
+    "if(pending&&Math.hypot(event.clientX-pending.x,event.clientY-pending.y)>5){"
+    "clearTimeout(pending.timer);pending=null;}});"
+    "document.addEventListener('pointerup',(event)=>{"
+    "if(pending){clearTimeout(pending.timer);pending=null;}"
+    "if(!active)return;"
+    "const over=document.elementsFromPoint(event.clientX,event.clientY)"
+    ".map((node)=>node.closest&&node.closest('.item'))"
+    ".find((node)=>node&&node!==active);"
+    "if(over)list.insertBefore(active,over);active=null;"
+    "document.getElementById('order').textContent="
+    "[...list.children].map((node)=>node.dataset.id).join(',');});"
+    "</script></body></html>"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -133,3 +179,21 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "press", "Escape")
 
             self.session_result(session, "wait", "--text", "closed")
+
+    def test_a_point_click_presses_whatever_is_on_top_there(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("layered.html", LAYERED)
+            self.session_result(session, "look")
+
+            self.session_result(session, "click", "@e1", "--at", "240,16")
+
+            self.session_result(session, "wait", "--text", "tall chosen")
+
+    def test_a_drag_holds_long_enough_for_delay_activated_sorting(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("sortable.html", SORTABLE)
+            self.session_result(session, "look")
+
+            self.session_result(session, "drag", "@e3", "@e1")
+
+            self.session_result(session, "wait", "--text", "three,one,two")

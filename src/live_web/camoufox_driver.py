@@ -783,6 +783,44 @@ _UNCOVERED_SCRIPT = r"""
 
 _CLICKABLE_SCAN_BUDGET: Final = 20000
 _MIN_MARK_SIDE: Final = 4.0
+_DRAG_HOLD_SECONDS: Final = (0.55, 0.75)
+_DRAG_DROP_PAUSE_SECONDS: Final = (0.2, 0.35)
+_LOOK_SETTLE_MS: Final = 1500
+_LOOK_QUIET_MS: Final = 120
+_LOOK_SETTLE_SCRIPT = r"""
+({ quietMs, maxMs }) => new Promise((resolve) => {
+  const finite = (animation) => {
+    const timing = animation.effect && animation.effect.getComputedTiming();
+    return animation.playState === 'running' && timing
+      && Number.isFinite(timing.endTime);
+  };
+  let quietTimer = null;
+  const observer = new MutationObserver(() => arm());
+  const limitTimer = setTimeout(() => finish(), maxMs);
+  const finish = () => {
+    observer.disconnect();
+    clearTimeout(quietTimer);
+    clearTimeout(limitTimer);
+    resolve(null);
+  };
+  const arm = () => {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => {
+      const running = document.getAnimations().filter(finite);
+      if (running.length === 0) {
+        finish();
+        return;
+      }
+      Promise.all(running.map((animation) => animation.finished.catch(() => null)))
+        .then(() => arm());
+    }, quietMs);
+  };
+  observer.observe(document, {
+    subtree: true, childList: true, attributes: true, characterData: true,
+  });
+  arm();
+})
+"""
 _CLICKABLES_SCRIPT = r"""
 ({ marks, limit, budget }) => {
   const pointerCursors = new Set(['pointer', 'grab', 'move']);
@@ -2725,6 +2763,10 @@ class CamoufoxDriver:
         scoped_target = None if target is None else self._scoped_target(target)
         mark_targets = tuple(self._scoped_target(mark) for mark in marks)
         try:
+            await page.evaluate(
+                _LOOK_SETTLE_SCRIPT,
+                {"quietMs": _LOOK_QUIET_MS, "maxMs": _LOOK_SETTLE_MS},
+            )
             viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
             area = viewport
             target_box = viewport
@@ -3070,11 +3112,9 @@ class CamoufoxDriver:
 
         async def check_point(element: CamoufoxElement) -> None:
             await _point_in(page, element, point)
-            await element.click(
-                trial=True,
-                position={"x": point.x, "y": point.y},
-                timeout=engine_timeout_ms(),
-            )
+            await _wait_for_element_states(element, "visible")
+            await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+            await _require_in_viewport(page, await _point_in(page, element, point))
 
         async def press_at(element: CamoufoxElement) -> None:
             spot = await _point_in(page, element, point)
@@ -3124,10 +3164,12 @@ class CamoufoxDriver:
             start, end = planned[-1]
             await self._glide_to(tab_id, page, start)
             await page.mouse.down()
-            await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+            await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_HOLD_SECONDS))
             await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
+            await page.mouse.move(end.x + 1, end.y)
+            await page.mouse.move(end.x, end.y)
             self._pointers[tab_id] = end
-            await asyncio.sleep(self._pointer_rng.uniform(*SETTLE_DELAY_SECONDS))
+            await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
             await page.mouse.up()
 
         await self._run_element_input(

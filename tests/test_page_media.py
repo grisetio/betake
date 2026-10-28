@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from types import SimpleNamespace
 
 from live_web.downloads import DOWNLOAD_MAX_BYTES
 from live_web.driver import DriverMediaBody, MediaKind

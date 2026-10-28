@@ -25,6 +25,15 @@ from benchmark.fixtures import (
     SHIPPING_PATH,
     SHOP_B_NAME,
 )
+from benchmark.pick_fixtures import (
+    FORMAT_BAR_PATH,
+    FORMAT_BAR_TARGET,
+    PALETTE_PATH,
+    PALETTE_TARGET,
+    PICK_FIELD,
+    TOOLBAR_PATH,
+    TOOLBAR_TARGET,
+)
 from benchmark.visual_fixtures import (
     CHART_PEAK_MONTH,
     CHART_PEAK_VISITORS,
@@ -48,6 +57,7 @@ class Task:
     checks: tuple[Check, ...]
     public: bool = False
     visual: bool = False
+    picks_at: str | None = None
 
     def render_prompt(self, base_url: str) -> str:
         return self.prompt.replace(BASE_PLACEHOLDER, base_url) + PROMPT_SUFFIX
@@ -256,6 +266,39 @@ VISUAL_TASKS = (
         "visitors did it have?",
         (mentions(CHART_PEAK_MONTH, whole(CHART_PEAK_VISITORS)),),
         visual=True,
+    ),
+    Task(
+        "palette-pick",
+        "Open {base}/palette. Pick the magenta swatch, save, and report the "
+        "confirmation reference.",
+        (
+            FormSubmitted(PALETTE_PATH, {PICK_FIELD: PALETTE_TARGET}),
+            ReceiptReported(PALETTE_PATH),
+        ),
+        visual=True,
+        picks_at=PALETTE_PATH,
+    ),
+    Task(
+        "toolbar-lock",
+        "Open {base}/toolbar. Choose the closed padlock tool, save, and report the "
+        "confirmation reference.",
+        (
+            FormSubmitted(TOOLBAR_PATH, {PICK_FIELD: TOOLBAR_TARGET}),
+            ReceiptReported(TOOLBAR_PATH),
+        ),
+        visual=True,
+        picks_at=TOOLBAR_PATH,
+    ),
+    Task(
+        "format-strikethrough",
+        "Open {base}/format-bar. Press the strikethrough button, save, and report "
+        "the confirmation reference.",
+        (
+            FormSubmitted(FORMAT_BAR_PATH, {PICK_FIELD: FORMAT_BAR_TARGET}),
+            ReceiptReported(FORMAT_BAR_PATH),
+        ),
+        visual=True,
+        picks_at=FORMAT_BAR_PATH,
     ),
 )
 

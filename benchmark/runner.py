@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -12,7 +13,9 @@ from pathlib import Path
 
 from benchmark.broker import IsolatedBroker
 from benchmark.checks import Evidence, judge_all
+from benchmark.fixtures import Submission
 from benchmark.pi_stream import PiRun, parse_events
+from benchmark.pick_fixtures import PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
 from benchmark.tasks import Task
 
@@ -36,6 +39,46 @@ class RunConfig:
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     include_public: bool = False
     include_visual: bool = False
+    marked_looks: bool = True
+
+
+def clean_look_shim(directory: Path, executable_dir: Path) -> Path:
+    shim = directory / "live-web"
+    real = executable_dir / "live-web"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = look ]; then\n'
+        '  for argument in "$@"; do\n'
+        f'    [ "$argument" = --no-marks ] && exec "{real}" "$@"\n'
+        "  done\n"
+        f'  exec "{real}" "$@" --no-marks\n'
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    return directory
+
+
+def agent_environment(
+    broker: IsolatedBroker, config: RunConfig, shim_root: Path
+) -> dict[str, str]:
+    environment = broker.agent_environment()
+    if not config.marked_looks:
+        shim_dir = clean_look_shim(shim_root, config.executable_dir)
+        environment["PATH"] = str(shim_dir) + os.pathsep + environment["PATH"]
+    return environment
+
+
+def counted_wrong_picks(task: Task, submissions: Sequence[Submission]) -> int | None:
+    if task.picks_at is None:
+        return None
+    picks = [
+        submission.fields.get(PICKS_FIELD, "")
+        for submission in submissions
+        if submission.path == task.picks_at
+    ]
+    return wrong_picks(task.picks_at, ",".join(picks)) if picks else None
 
 
 def pi_command(
@@ -109,11 +152,14 @@ def run_pi(
 
 def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, object]:
     server.site.reset()
-    with IsolatedBroker(
-        browser_dir=config.browser_dir,
-        addon_path=config.addon_path,
-        executable_dir=config.executable_dir,
-    ) as broker:
+    with (
+        IsolatedBroker(
+            browser_dir=config.browser_dir,
+            addon_path=config.addon_path,
+            executable_dir=config.executable_dir,
+        ) as broker,
+        tempfile.TemporaryDirectory(prefix="lwb-shim-") as shim_root,
+    ):
         command = pi_command(
             config.model,
             config.skill_dir,
@@ -121,7 +167,10 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
             config.pi_executable,
         )
         run, elapsed, exit_code, timed_out = run_pi(
-            command, broker.agent_environment(), broker.work_dir, config.timeout_seconds
+            command,
+            agent_environment(broker, config, Path(shim_root)),
+            broker.work_dir,
+            config.timeout_seconds,
         )
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
@@ -140,6 +189,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         "wall_seconds": round(elapsed, 1),
         "pi_exit_code": exit_code,
         "timed_out": timed_out,
+        "wrong_picks": counted_wrong_picks(task, submissions),
         "pi": run.to_json(),
     }
 
@@ -159,10 +209,13 @@ def run_suite(
         },
         "public": config.include_public,
         "visual": config.include_visual,
+        "looks": "marked" if config.marked_looks else "clean",
         "results": [],
     }
     config.results_dir.mkdir(parents=True, exist_ok=True)
-    slug = config.model.replace("/", "_").replace(":", "_")
+    slug = config.model.replace("/", "_").replace(":", "_") + (
+        "" if config.marked_looks else "-clean-looks"
+    )
     path = config.results_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{slug}.json"
     results: list[dict[str, object]] = []
     document["results"] = results

@@ -167,6 +167,8 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         executable_dir=config.executable_dir,
     ) as broker:
         prompt = task.render_prompt(server.base_url)
+        for name, content in task.files:
+            (broker.work_dir / name).write_bytes(content)
         environment = broker.agent_environment()
         if config.agent == "claude":
             install_project_skill(config.skill_dir, broker.work_dir)

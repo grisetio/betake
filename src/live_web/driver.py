@@ -8,6 +8,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
 
 from .diagnostics import DiagnosticStage, SanitizedCause
+from .downloads import DownloadedFile
 from .protocol.errors import (
     BROWSER_CRASHED,
     INVALID_TARGET,
@@ -362,6 +363,10 @@ class SemanticDriver(Protocol):
     async def answer_dialog(
         self, tab_id: str, *, accept: bool, text: str | None = None
     ) -> None: ...
+
+    async def take_downloads(
+        self, tab_id: str, *, timeout_ms: int
+    ) -> tuple[DownloadedFile, ...]: ...
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None: ...
 

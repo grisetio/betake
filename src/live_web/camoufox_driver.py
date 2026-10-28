@@ -33,6 +33,7 @@ from .device_identity import (
     IDENTITY_VERSION,
     new_identity,
 )
+from .downloads import DownloadedFile
 from .driver import (
     PAGE_ORIGIN,
     BrowserMode,
@@ -93,6 +94,7 @@ from .observation import (
 from .output_bounds import normalize_rendered_text, render_page_text
 from .page_activity import PageActivityTracker
 from .page_classifier import PageSignals
+from .page_downloads import PageDownloads
 from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .profile_lock import ProfileLock
 from .protected_fs import (
@@ -1866,6 +1868,7 @@ _SETTLE_SCRIPT = r"""
 """
 
 _WAIT_POLL_SECONDS = 0.1
+_DOWNLOAD_START_GRACE_MS = 2_000
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
@@ -2573,6 +2576,7 @@ class CamoufoxDriver:
         self._page_loads = PageLoadTracker()
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
+        self._downloads = PageDownloads()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -2718,6 +2722,11 @@ class CamoufoxDriver:
             await handle.accept(dialog.default_value if text is None else text)
         else:
             await handle.accept()
+
+    async def take_downloads(
+        self, tab_id: str, *, timeout_ms: int
+    ) -> tuple[DownloadedFile, ...]:
+        return await self._downloads.take(tab_id, timeout_ms / 1000)
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         page = self._page(tab_id)
@@ -3991,7 +4000,8 @@ class CamoufoxDriver:
                 cast("CamoufoxPage", closed_page), context
             ),
         )
-        page.on("response", lambda response: self._page_loads.response(page, response))
+        page.on("response", lambda response: self._on_page_response(page, response))
+        page.on("download", lambda download: self._on_download(page, download))
         page.on(
             "framenavigated",
             lambda frame: self._on_page_frame_navigated(
@@ -4009,6 +4019,17 @@ class CamoufoxDriver:
             self._activity.request_started(page, request)
         else:
             self._activity.request_ended(page, request)
+
+    def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
+        self._downloads.response(page, response)
+        self._page_loads.response(page, response)
+
+    def _on_download(self, page: CamoufoxPage, download: Any) -> None:
+        tab_id = self._tab_ids.get(page)
+        if tab_id is None:
+            self._downloads.discard(download)
+            return
+        self._downloads.started(tab_id, page, download)
 
     async def _answer_dialog(self, dialog: Any) -> None:
         tab_id = self._tab_ids.get(dialog.page)
@@ -4047,6 +4068,7 @@ class CamoufoxDriver:
         tab_id = self._tab_ids.pop(page, None)
         self._page_loads.forget(page, tab_id)
         self._activity.forget(page, tab_id)
+        self._downloads.forget(page, tab_id)
         if tab_id is None:
             return
         self._dialogs.forget(tab_id)
@@ -4254,6 +4276,17 @@ class CamoufoxDriver:
         try:
             await page.goto(url, wait_until=state, timeout=engine_timeout_ms())
         except Exception as error:  # noqa: BLE001
+            tab_id = self._tab_ids.get(page)
+            if (
+                tab_id is not None
+                and _is_page_level_error(error)
+                and classify_navigation_failure(error)
+                is NavigationFailureReason.DOWNLOAD_STARTED
+                and await self._downloads.wait_started(
+                    tab_id, engine_timeout_ms(_DOWNLOAD_START_GRACE_MS) / 1000
+                )
+            ):
+                return
             self._raise_navigation_error(error, page)
 
     def _raise_navigation_error(self, error: Exception, page: CamoufoxPage) -> NoReturn:
@@ -4322,6 +4355,7 @@ class CamoufoxDriver:
     def _reset_pages(self) -> None:
         self._page_loads.reset()
         self._activity.reset()
+        self._downloads.reset()
         self._dialogs.reset()
         self._pages.clear()
         self._tab_ids.clear()

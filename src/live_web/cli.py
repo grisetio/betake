@@ -19,6 +19,7 @@ from .reference import (
     format_recovery,
     format_warning,
     modal_notice,
+    unanswered_dialog_notice,
 )
 from .registry import (
     COMMON_ARGUMENTS,
@@ -705,7 +706,27 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         )
 
 
+_MODAL_NOTICE_RESULTS: Final = frozenset(
+    {
+        PlainResult.CONTENT,
+        PlainResult.ACTION_CHANGES,
+        PlainResult.IMAGE,
+        PlainResult.MATCH_LIST,
+    }
+)
+
+
+def _render_dismissed_dialogs(result: Mapping[str, object], out: TextIO) -> None:
+    for dialog in _mappings(result, "dialogs_dismissed"):
+        if not isinstance(dialog.get("kind"), str) or not isinstance(
+            dialog.get("message"), str
+        ):
+            raise RuntimeError("broker returned an invalid dialog notice")  # noqa: TRY004
+        out.write(unanswered_dialog_notice(dialog) + "\n")
+
+
 def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
+    _render_dismissed_dialogs(result, out)
     for row in _mappings(result, "modal_dismissed"):
         if not isinstance(row.get("role"), str):
             raise RuntimeError("broker returned an invalid modal notice")  # noqa: TRY004
@@ -968,6 +989,8 @@ def _render_success(
     _render_truncation(response.result, err)
     if parsed.debug and response.debug is not None:
         _render_debug(response.debug, err)
+    if parsed.command.plain_result not in _MODAL_NOTICE_RESULTS:
+        _render_dismissed_dialogs(response.result, err)
     if parsed.command.plain_result is PlainResult.CONTENT:
         field = parsed.command.plain_result_field
         content = response.result.get(field) if field is not None else None

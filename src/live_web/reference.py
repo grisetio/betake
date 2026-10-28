@@ -193,3 +193,11 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
     return (
         f"dismissed {role}{named}, which covered the page, before running the command"
     )
+
+
+def unanswered_dialog_notice(dialog: Mapping[str, object]) -> str:
+    kind, message = dialog.get("kind"), dialog.get("message")
+    return (
+        f"dismissed {kind} {json.dumps(message, ensure_ascii=False)}, "
+        "which was left unanswered, before running the command"
+    )

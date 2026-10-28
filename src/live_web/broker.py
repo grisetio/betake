@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, TypedDict, TypeVar, cast
 from urllib.parse import urlsplit
 
-from .action_changes import ActionBaseline, ActionChangeReporter
+from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
@@ -188,7 +188,12 @@ from .protocol.warning_codes import (
     TABS_RECLAIMED,
 )
 from .read_refs import read_text
-from .reference import bounded_output_recovery, modal_notice, no_matches_notice
+from .reference import (
+    bounded_output_recovery,
+    modal_notice,
+    no_matches_notice,
+    unanswered_dialog_notice,
+)
 from .registry import (
     BROWSER_IDLE_STOP_SECONDS,
     CHALLENGE_WAIT_SECONDS,
@@ -351,6 +356,7 @@ class _VisibleInputCall(TypedDict):
 class _RequestProgress:
     takeover_epoch: int | None = None
     browser_generation: int | None = None
+    dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
 
 
 @dataclass
@@ -2698,6 +2704,7 @@ class Broker:
                     arguments,
                     visible_input=visible_input,
                     event_context=event_context,
+                    progress=progress,
                 )
 
     async def _acquire_before_deadline(
@@ -3127,6 +3134,11 @@ class Broker:
                         "the browser stopped or restarted during the request; "
                         "re-observe before acting",
                     )
+            if progress.dialogs_dismissed:
+                result = {
+                    "dialogs_dismissed": list(progress.dialogs_dismissed),
+                    **result,
+                }
         except DeadlineExpired:
             operation_error = self._deadline_error(
                 request.operation, command, visible_input
@@ -3218,6 +3230,16 @@ class Broker:
         ):
             operation_error = await self._name_blocking_modal(
                 caller.workspace_id, operation_error
+            )
+        if operation_error is not None and progress.dialogs_dismissed:
+            operation_error = ProtocolError(
+                operation_error.code,
+                "; ".join(
+                    (
+                        operation_error.detail,
+                        *map(unanswered_dialog_notice, progress.dialogs_dismissed),
+                    )
+                ),
             )
         if (
             journal_request is not None
@@ -4203,15 +4225,28 @@ class Broker:
             lambda: baseline,
         )
 
-    async def _dismiss_open_dialogs(self, workspace_id: str) -> None:
+    async def _dismiss_open_dialogs(
+        self, workspace_id: str
+    ) -> tuple[Mapping[str, object], ...]:
+        dismissed: list[Mapping[str, object]] = []
         for tab_id in await self._tabs.workspace_tab_ids(workspace_id):
             self._dialog_baselines.pop((workspace_id, tab_id), None)
-            if self._driver.open_dialog(tab_id) is None:
+            dialog = self._driver.open_dialog(tab_id)
+            if dialog is None:
                 continue
             try:
                 await self._driver.answer_dialog(tab_id, accept=False)
-            except Exception:  # noqa: BLE001, S110
-                pass
+            except Exception:  # noqa: BLE001, S112
+                continue
+            dismissed.append(
+                {
+                    "kind": dialog.kind,
+                    "message": clip_text(
+                        dialog.message, CHANGE_REPORT_LIMITS.max_text_chars
+                    ),
+                }
+            )
+        return tuple(dismissed)
 
     @staticmethod
     def _output_too_large() -> ProtocolError:
@@ -4591,6 +4626,7 @@ class Broker:
         *,
         visible_input: _VisibleInputState | None = None,
         event_context: EventContext | None = None,
+        progress: _RequestProgress | None = None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         command = command_for_operation(operation)
         if command is None or command.authority is not self._authority(caller):
@@ -4607,7 +4643,9 @@ class Broker:
             and Gate.BROWSER_RUNNING in command.gates
             and operation not in _DIALOG_OPERATIONS
         ):
-            await self._dismiss_open_dialogs(caller.workspace_id)
+            dismissed = await self._dismiss_open_dialogs(caller.workspace_id)
+            if progress is not None:
+                progress.dialogs_dismissed = dismissed
         if command.input_lane is InputLane.REQUIRED and isinstance(
             caller, SessionIdentity
         ):

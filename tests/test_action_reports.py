@@ -339,6 +339,55 @@ class ActionReportTests(unittest.TestCase):
         self.assertEqual([0, 0, 0, 1], [returncode for returncode, _, _ in results])
         self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
         self.assertIn("not_found", results[3][2])
+        self.assertEqual(
+            (
+                'dismissed confirm "Delete everything?", which was left unanswered, '
+                "before running the command\n"
+            ),
+            results[2][2],
+        )
+        self.assertEqual("about:blank\n", results[2][1])
+
+    def test_a_failing_command_still_says_it_dismissed_a_dialog(self) -> None:
+        delete, stale = object(), object()
+        driver = DialogDriver(DriverDialog("prompt", "New name", "Untitled"))
+        driver.page_snapshot = snapshot(button("Rename", delete), button("Old", stale))
+        driver.stale_targets.add(stale)
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1"), ("click", "@e2"))
+        )
+
+        self.assertEqual(1, results[2][0])
+        self.assertIn("stale_ref", results[2][2])
+        self.assertIn(
+            '; dismissed prompt "New name", which was left unanswered, '
+            "before running the command\n",
+            results[2][2],
+        )
+        self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
+
+    def test_a_dismissed_dialog_is_listed_in_the_json_result(self) -> None:
+        driver = DialogDriver(DriverDialog("confirm", "Delete everything?"))
+        driver.page_snapshot = snapshot(button("Delete", object()))
+
+        results = self.run_commands(
+            driver,
+            (("snapshot", "-i"), ("click", "@e1"), ("get", "url", "--json")),
+        )
+
+        self.assertEqual(
+            [{"kind": "confirm", "message": "Delete everything?"}],
+            json.loads(results[2][1])["result"]["dialogs_dismissed"],
+        )
+
+    def test_a_command_with_no_dialog_to_dismiss_reports_none(self) -> None:
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", object()))
+
+        results = self.run_commands(driver, (("get", "url", "--json"),))
+
+        self.assertNotIn("dialogs_dismissed", json.loads(results[0][1])["result"])
 
     def test_only_a_prompt_takes_text(self) -> None:
         driver = DialogDriver(DriverDialog("confirm", "Delete everything?"))

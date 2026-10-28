@@ -11,6 +11,7 @@ import random
 import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -73,6 +74,7 @@ from .driver import (
     navigation_failure,
     parse_observation_lookup_kind,
 )
+from .held_dialogs import HeldDialogs
 from .observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -2479,6 +2481,7 @@ class CamoufoxDriver:
         self._next_tab_number = 1
         self._page_loads = PageLoadTracker()
         self._activity = PageActivityTracker()
+        self._dialogs = HeldDialogs()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
 
@@ -2600,6 +2603,31 @@ class CamoufoxDriver:
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return self._activity.take_dialogs(tab_id)
 
+    def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
+        return self._dialogs.holding(tab_id)
+
+    def open_dialog(self, tab_id: str) -> DriverDialog | None:
+        return self._dialogs.open(tab_id)
+
+    async def answer_dialog(
+        self, tab_id: str, *, accept: bool, text: str | None = None
+    ) -> None:
+        self._page(tab_id)
+        dialog = self._dialogs.open(tab_id)
+        if dialog is None:
+            raise ProtocolError(NOT_FOUND, "no dialog is open")
+        if text is not None and dialog.kind != "prompt":
+            raise invalid_target("only a prompt dialog takes text")
+        held = self._dialogs.release(tab_id)
+        assert held is not None
+        handle = cast("Any", held.handle)
+        if not accept:
+            await handle.dismiss()
+        elif dialog.kind == "prompt":
+            await handle.accept(dialog.default_value if text is None else text)
+        else:
+            await handle.accept()
+
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         page = self._page(tab_id)
         loop = asyncio.get_running_loop()
@@ -2615,13 +2643,21 @@ class CamoufoxDriver:
             if busy():
                 await asyncio.sleep(_WAIT_POLL_SECONDS)
                 continue
+            if self._dialogs.open(tab_id) is not None:
+                return
             try:
-                await asyncio.wait_for(
-                    page.evaluate(
-                        _SETTLE_SCRIPT,
-                        {"quietMs": min(quiet_ms, remaining_ms), "maxMs": remaining_ms},
+                await self._dialogs.until_dialog(
+                    tab_id,
+                    asyncio.wait_for(
+                        page.evaluate(
+                            _SETTLE_SCRIPT,
+                            {
+                                "quietMs": min(quiet_ms, remaining_ms),
+                                "maxMs": remaining_ms,
+                            },
+                        ),
+                        remaining_ms / 1000 + 0.5,
                     ),
-                    remaining_ms / 1000 + 0.5,
                 )
             except Exception:  # noqa: BLE001
                 await asyncio.sleep(_WAIT_POLL_SECONDS)
@@ -3295,7 +3331,7 @@ class CamoufoxDriver:
             )
         mark_visible_input()
         try:
-            await send(scoped_target.element)
+            await self._dialogs.until_dialog(tab_id, send(scoped_target.element))
         except Exception as error:  # noqa: BLE001
             await _raise_input_error(
                 error,
@@ -3442,7 +3478,7 @@ class CamoufoxDriver:
         await self._glide_to(tab_id, page, Point(point.x, point.y))
         await page.mouse.down()
         await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
-        await page.mouse.up()
+        await self._dialogs.until_dialog(tab_id, page.mouse.up())
 
     async def drag_at(
         self,
@@ -3456,8 +3492,11 @@ class CamoufoxDriver:
         page = self._page(tab_id)
         await _require_page_look_view(page, scroll, (start, end))
         mark_visible_input()
-        await self._drag_between(
-            tab_id, page, Point(start.x, start.y), Point(end.x, end.y)
+        await self._dialogs.until_dialog(
+            tab_id,
+            self._drag_between(
+                tab_id, page, Point(start.x, start.y), Point(end.x, end.y)
+            ),
         )
 
     async def drag(
@@ -3608,7 +3647,7 @@ class CamoufoxDriver:
         if target is None:
             page = self._page(tab_id)
             mark_visible_input()
-            await page.keyboard.press(key)
+            await self._dialogs.until_dialog(tab_id, page.keyboard.press(key))
             return
         await self._run_element_input(
             tab_id,
@@ -3806,7 +3845,12 @@ class CamoufoxDriver:
     async def _answer_dialog(self, dialog: Any) -> None:
         tab_id = self._tab_ids.get(dialog.page)
         if tab_id is not None:
-            self._activity.dialog_opened(tab_id, str(dialog.type), str(dialog.message))
+            described = DriverDialog(
+                str(dialog.type), str(dialog.message), str(dialog.default_value)
+            )
+            if self._dialogs.hold(tab_id, dialog, described):
+                return
+            self._activity.dialog_opened(tab_id, described.kind, described.message)
         try:
             await dialog.dismiss()
         except Exception:  # noqa: BLE001, S110
@@ -3837,6 +3881,7 @@ class CamoufoxDriver:
         self._activity.forget(page, tab_id)
         if tab_id is None:
             return
+        self._dialogs.forget(tab_id)
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
         if (
@@ -4109,6 +4154,7 @@ class CamoufoxDriver:
     def _reset_pages(self) -> None:
         self._page_loads.reset()
         self._activity.reset()
+        self._dialogs.reset()
         self._pages.clear()
         self._tab_ids.clear()
         self._startup_pages.clear()

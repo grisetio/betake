@@ -102,6 +102,7 @@ class ElementActionContractTests(unittest.TestCase):
                         command.operation
                         for command in REGISTRY
                         if command.input_lane is InputLane.REQUIRED
+                        and command.operation.startswith("page.")
                     },
                     {f"page.{arguments[0]}" for arguments, _ in cases},
                 )

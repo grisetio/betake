@@ -151,15 +151,46 @@ class ActionChangeReporter:
             return baseline
         return dataclasses.replace(baseline, subject=ActionSubject(ref, target, box))
 
+    async def resume(self, workspace_id: str, tab_id: str) -> ActionBaseline:
+        tab_ids: frozenset[str] = frozenset()
+        try:
+            tab_ids = await self._workspace_tab_ids(workspace_id)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return ActionBaseline(
+            workspace_id,
+            tab_id,
+            self._observations.generation(workspace_id, tab_id),
+            tab_ids,
+            None,
+        )
+
     async def finish(self, baseline: ActionBaseline) -> dict[str, object]:
         try:
             await self._settle(baseline.tab_id)
         except Exception:  # noqa: BLE001, S110
             pass
+        held = self._open_dialog(baseline.tab_id)
+        if held is not None:
+            return held
         try:
-            return await self._report(baseline)
+            report = await self._report(baseline)
         except Exception:  # noqa: BLE001
-            return {"changed": False, "observed": False}
+            report = {"changed": False, "observed": False}
+        return self._open_dialog(baseline.tab_id) or report
+
+    def _open_dialog(self, tab_id: str) -> dict[str, object] | None:
+        dialog = self._driver.open_dialog(tab_id)
+        if dialog is None:
+            return None
+        limit = self._limits.max_text_chars
+        shown: dict[str, object] = {
+            "kind": dialog.kind,
+            "message": clip_text(dialog.message, limit),
+        }
+        if dialog.kind == "prompt":
+            shown["default"] = clip_text(dialog.default_value, limit)
+        return {"changed": True, "dialog": shown}
 
     async def _report(self, baseline: ActionBaseline) -> dict[str, object]:
         limits = self._limits

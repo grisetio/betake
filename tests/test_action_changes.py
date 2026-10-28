@@ -53,6 +53,7 @@ def described(role: str, name: str | None) -> DescribedElement:
 class ScriptedDriver:
     def __init__(self) -> None:
         self.dialogs: list[DriverDialog] = []
+        self.held: DriverDialog | None = None
         self.url = "https://a.test/"
         self.title = "Title"
         self.settle_calls: list[tuple[str, int, int]] = []
@@ -93,6 +94,9 @@ class ScriptedDriver:
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         taken, self.dialogs = tuple(self.dialogs), []
         return taken
+
+    def open_dialog(self, tab_id: str) -> DriverDialog | None:
+        return self.held
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))

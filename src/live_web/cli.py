@@ -27,6 +27,7 @@ from .registry import (
     Audience,
     Command,
     PlainResult,
+    command_for_operation,
 )
 
 
@@ -593,6 +594,31 @@ def _render_modals(
     out.write(("no matches: " if empty else "") + modal_notice(modal) + "\n")
 
 
+def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
+    dialog = result.get("dialog")
+    if dialog is None:
+        return
+    if not isinstance(dialog, Mapping):
+        raise RuntimeError("broker returned an invalid action result")
+    kind, message = dialog.get("kind"), dialog.get("message")
+    default = dialog.get("default")
+    if (
+        not isinstance(kind, str)
+        or not isinstance(message, str)
+        or not isinstance(default, (str, type(None)))
+    ):
+        raise RuntimeError("broker returned an invalid action result")
+    shown_default = "" if default is None else f" default{_quoted(default)}"
+    out.write(f"dialog open: {kind}{_quoted(message)}{shown_default}\n")
+    accept = command_for_operation("dialog.accept")
+    dismiss = command_for_operation("dialog.dismiss")
+    assert accept is not None and dismiss is not None
+    accept_usage = (
+        accept.syntax if default is not None else "live-web " + " ".join(accept.path)
+    )
+    out.write(f"answer with {accept_usage} or {dismiss.syntax}\n")
+
+
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
@@ -611,6 +637,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         if not isinstance(kind, str) or not isinstance(message, str):
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
+    _render_open_dialog(result, out)
     for tab in _mappings(result, "new_tabs"):
         tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")
         if (

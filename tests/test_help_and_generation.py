@@ -164,6 +164,19 @@ class RecoveryContractTests(unittest.TestCase):
             text,
         )
 
+    def test_a_refused_drag_points_at_a_fresh_look(self) -> None:
+        text = format_recovery(
+            "invalid_target",
+            "the drop point is outside the viewport; run look again",
+            "page.drag",
+        )
+        self.assertEqual(
+            "invalid_target: the drop point is outside the viewport; run look again\n"
+            "Try:\n"
+            "  live-web look\n",
+            text,
+        )
+
     def test_typed_failures_have_registry_valid_continuations(self) -> None:
         expected = {
             "navigation_failed": ("live-web get url",),

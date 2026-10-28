@@ -894,6 +894,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(REF(False),),
         plain_result=PlainResult.IMAGE,
+        recovery_tags=frozenset({"fresh_look"}),
     ),
     _session(
         ("save",),
@@ -1478,6 +1479,7 @@ def command_for_operation(operation: str) -> Command | None:
 
 RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "confirm_url": frozenset(),
+    "fresh_look": frozenset(),
     "fresh_snapshot": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
     "request_status": frozenset(),
@@ -1497,6 +1499,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("browser_state_changed", None): ("confirm_url", "fresh_snapshot"),
     ("stale_ref", None): ("fresh_snapshot", "semantic_lookup"),
     ("navigation_failed", None): ("confirm_url",),
+    ("invalid_target", "page.drag"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),

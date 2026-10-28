@@ -17,10 +17,13 @@ class SupervisionPolicy:
     backoff_cap: float = 60.0
     stable_after: float = 60.0
     restart_hint: float = 5.0
+    launch_failure_limit: int = 3
 
     def __post_init__(self) -> None:
         if self.probe_attempts < 1:
             raise ValueError("probe_attempts must be at least 1")
+        if self.launch_failure_limit < 1:
+            raise ValueError("launch_failure_limit must be at least 1")
         if self.backoff_factor < 1.0:
             raise ValueError("backoff_factor must be at least 1")
         for name in (
@@ -50,3 +53,6 @@ class SupervisionPolicy:
 
     def retry_hint_seconds(self, wait: float) -> int:
         return max(1, math.ceil(wait + self.restart_hint))
+
+    def needs_operator(self, consecutive_launch_failures: int) -> bool:
+        return consecutive_launch_failures >= self.launch_failure_limit

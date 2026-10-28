@@ -101,6 +101,7 @@ from .journal import (
     project_record,
     project_report,
 )
+from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
 from .look_image import LookImage
 from .modals import (
@@ -147,6 +148,7 @@ from .protocol import (
 )
 from .protocol.errors import (
     AUTHENTICATION_FAILED,
+    BROWSER_CANNOT_START,
     BROWSER_CRASHED,
     BROWSER_STATE_CHANGED,
     BROWSER_UNAVAILABLE,
@@ -563,6 +565,7 @@ class Broker:
         self._on_demand_start: asyncio.Task[None] | None = None
         self._driver_possibly_open = False
         self._failure_streak = 0
+        self._launch_failure: LaunchFailure | None = None
         self._running_since: float | None = None
         self._next_restart_at = 0.0
         self._restart_attempt_done = asyncio.Event()
@@ -763,6 +766,7 @@ class Broker:
                 raise
             self._browser_state = completed_state
             if completed_state is BrowserState.RUNNING:
+                self._launch_failure = None
                 self._running_since = self._clock.time()
                 self._last_session_activity = self._running_since
             self._record_browser_transition(
@@ -896,8 +900,9 @@ class Broker:
                 completed_phase=BrowserPhase.STARTED,
                 failure_from=StateValue.STARTING,
             )
-        except BaseException:
+        except BaseException as error:
             if attempted and self._browser_state is BrowserState.FAILED:
+                self._note_launch_failed(error)
                 self._note_restart_failed()
             raise
 
@@ -994,8 +999,9 @@ class Broker:
                 completed_phase=BrowserPhase.RECOVERED,
                 failure_from=StateValue.RECOVERING,
             )
-        except BaseException:
+        except BaseException as error:
             if attempted and self._browser_state is BrowserState.FAILED:
+                self._note_launch_failed(error)
                 self._note_restart_failed()
             raise
         if propagate_page_close_error and page_close_error is not None:
@@ -1012,6 +1018,30 @@ class Broker:
         )
         self._restart_attempt_done = asyncio.Event()
         self._supervisor_wake.set()
+
+    def _note_launch_failed(self, error: BaseException) -> None:
+        if not isinstance(error, Exception):
+            return
+        previous = self._launch_failure
+        self._launch_failure = LaunchFailure(
+            cause=classify_launch_failure(error),
+            failed_at=self._wall_clock(),
+            consecutive_failures=(
+                1 if previous is None else previous.consecutive_failures + 1
+            ),
+        )
+
+    def _launch_failure_status(self) -> dict[str, object]:
+        failure = self._launch_failure
+        if failure is None:
+            return {}
+        return {
+            "launch_failure_cause": failure.cause.value,
+            "launch_failed_at": failure.failed_at.astimezone(UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "launch_failures": failure.consecutive_failures,
+        }
 
     def _note_restart_failed(self) -> None:
         self._failure_streak = max(self._failure_streak + 1, 2)
@@ -1070,6 +1100,16 @@ class Broker:
             self._browser_state in {BrowserState.FAILED, BrowserState.RECOVERING}
             and self._desired_running
         ):
+            failure = self._launch_failure
+            if failure is not None and self._supervision.needs_operator(
+                failure.consecutive_failures
+            ):
+                return ProtocolError(
+                    BROWSER_CANNOT_START,
+                    f"the browser cannot start ({failure.cause}, "
+                    f"{failure.consecutive_failures} failed launches); "
+                    "ask the administrator to fix it",
+                )
             return ProtocolError(BROWSER_UNAVAILABLE, self._restart_guidance())
         return ProtocolError(
             NOT_RUNNING,
@@ -4986,6 +5026,7 @@ class Broker:
                     "journal_failed" if self._journal_failed else "running"
                 ),
                 "browser_state": self._browser_status(),
+                **self._launch_failure_status(),
             }
         if operation == "admin.broker.shutdown":
             self._shutdown_requested.set()

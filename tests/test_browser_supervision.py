@@ -175,6 +175,16 @@ class SupervisionPolicyTests(unittest.TestCase):
         self.assertEqual(8, policy.retry_hint_seconds(2.1))
         self.assertEqual(1, SupervisionPolicy(restart_hint=0.0).retry_hint_seconds(0.0))
 
+    def test_the_operator_is_needed_once_launch_failures_reach_the_limit(
+        self,
+    ) -> None:
+        policy = SupervisionPolicy(launch_failure_limit=3)
+
+        self.assertEqual(
+            [False, False, True, True],
+            [policy.needs_operator(failures) for failures in range(1, 5)],
+        )
+
     def test_invalid_policies_are_rejected(self) -> None:
         for invalid in (
             {"probe_attempts": 0},
@@ -182,6 +192,7 @@ class SupervisionPolicyTests(unittest.TestCase):
             {"backoff_cap": -1.0},
             {"probe_timeout": float("inf")},
             {"watchdog_interval": float("nan")},
+            {"launch_failure_limit": 0},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 SupervisionPolicy(**invalid)  # type: ignore[arg-type]

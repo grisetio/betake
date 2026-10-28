@@ -4228,6 +4228,7 @@ class Broker:
                         workspace_id,
                         tab.tab_id,
                         target=target,
+                        target_ref=cast("str", public_ref),
                         draw_marks=draw_marks,
                     )
                     self._remember_look_frame(

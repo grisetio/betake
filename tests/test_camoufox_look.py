@@ -108,6 +108,22 @@ COMPONENTS = (
     "</script></body></html>"
 )
 
+TILE_TOOLS = (
+    "<html><head><title>Tile tools</title><style>"
+    "body{margin:0;font-family:sans-serif}#grid{display:flex;gap:4px;padding:20px}"
+    ".tile{width:300px;height:120px;background:#9ad;cursor:grab}"
+    ".tool{display:inline-block;margin:8px;padding:6px;background:#fff}"
+    '</style></head><body><div id="grid">'
+    '<div class="tile" aria-label="Experiments tile">'
+    '<div class="tool" onclick="choose(\'pinned\')">Pin</div>'
+    '<div class="tool" onclick="choose(\'hidden\')">Hide</div></div>'
+    '<div class="tile" aria-label="Contact tile"></div>'
+    '</div><p id="status">idle</p>'
+    "<script>const choose=(word)=>{"
+    "document.getElementById('status').textContent=word;};</script>"
+    "</body></html>"
+)
+
 FADING = (
     "<html><head><title>Fading</title><style>body{margin:0}"
     "#panel{position:absolute;left:0;top:60px;width:100vw;height:300px;"
@@ -235,6 +251,40 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "not_found", self.session_error(session, "click", "@e4")["code"]
             )
+
+    def test_a_refs_look_keeps_its_ref_and_lists_only_controls_inside_it(
+        self,
+    ) -> None:
+        url = self.fixture_url("tile-tools.html", TILE_TOOLS)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            page = self.session_result(session, "look", "--no-marks")
+            assert isinstance(page, dict)
+            tile = next(
+                str(listed["ref"])
+                for listed in page["refs"]
+                if listed["name"] == "Experiments tile"
+            )
+
+            scoped = self.session_result(session, "look", tile, "--no-marks")
+            assert isinstance(scoped, dict)
+            listed = {str(entry["name"]): entry for entry in scoped["refs"]}
+            self.session_result(session, "click", str(listed["Hide"]["ref"]))
+            self.session_result(session, "wait", "--text", "hidden")
+
+        self.assertEqual(
+            {"Experiments tile", "Pin", "Hide"},
+            set(listed),
+        )
+        self.assertEqual(
+            {"ref": tile, "box": [0, 0, scoped["width"], scoped["height"]]},
+            {key: listed["Experiments tile"][key] for key in ("ref", "box")},
+        )
 
     def test_look_waits_for_a_closing_panel_to_finish(self) -> None:
         from PIL import Image

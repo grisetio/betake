@@ -244,6 +244,20 @@ class DiffTests(unittest.TestCase):
             self.shown(diff_elements(after, before).disappeared),
         )
 
+    def test_an_element_that_loses_or_regains_its_name_is_still_itself(
+        self,
+    ) -> None:
+        named = described("textbox", "Title")
+        hidden = described("textbox", None)
+
+        lost = diff_elements([named], [hidden], {0: 0})
+        regained = diff_elements([hidden], [named], {0: 0})
+
+        self.assertEqual(((), ()), (lost.appeared, lost.disappeared))
+        self.assertEqual([named], [change.element for change in regained.appeared])
+        self.assertTrue(regained.appeared[0].restored)
+        self.assertEqual((), regained.disappeared)
+
     def test_unreportable_elements_never_appear_in_a_diff(self) -> None:
         quiet = replace(described("heading", "Title"), reportable=False)
 
@@ -835,6 +849,133 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [("dialog", None), ("button", "Close")],
             [(row["role"], row.get("name")) for row in report["disappeared"]],  # type: ignore[attr-defined]
+        )
+
+
+class HiddenControlTests(unittest.IsolatedAsyncioTestCase):
+    def editor(
+        self, dialog: object, controls: dict[str, object], *, hidden: bool = False
+    ) -> ObservationNode:
+        return ObservationNode(
+            "dialog",
+            target=dialog,
+            children=(
+                ObservationNode("heading", "Experience", target=object()),
+                *(
+                    ObservationNode(
+                        "textbox" if name != "Save" else "button",
+                        None if hidden else name,
+                        target=target,
+                        interactive=True,
+                    )
+                    for name, target in controls.items()
+                ),
+            ),
+        )
+
+    def listbox(self) -> ObservationNode:
+        return ObservationNode(
+            "listbox",
+            target=object(),
+            interactive=True,
+            children=(button("Full-time"), button("Freelance")),
+        )
+
+    async def test_a_popup_inside_a_dialog_keeps_the_dialog_and_its_refs(
+        self,
+    ) -> None:
+        dialog = object()
+        controls = {"Title": object(), "Company": object(), "Save": object()}
+        fixture = Fixture(page(self.editor(dialog, controls)))
+        fixture.driver.cover = dialog
+        fixture.driver.inert = 2
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        refs = dict(fixture.engine.current_refs(WORKSPACE, TAB))
+        listbox = self.listbox()
+
+        opened = await fixture.act(
+            page(self.editor(dialog, controls, hidden=True), listbox)
+        )
+        fixture.driver.cover = dialog
+        chosen = await fixture.act(page(self.editor(dialog, controls)), cover=dialog)
+
+        self.assertEqual(
+            [("listbox", None), ("button", "Full-time"), ("button", "Freelance")],
+            [(row["role"], row["name"]) for row in opened["appeared"]],  # type: ignore[attr-defined]
+        )
+        self.assertNotIn("disappeared", opened)
+        self.assertNotIn("modal_closed", opened)
+        self.assertNotIn("appeared", chosen)
+        self.assertNotIn("modal_closed", chosen)
+        self.assertEqual(
+            [("listbox", None), ("button", "Full-time"), ("button", "Freelance")],
+            [(row["role"], row["name"]) for row in chosen["disappeared"]],  # type: ignore[attr-defined]
+        )
+        for ref, target in refs.items():
+            self.assertIs(target, fixture.engine.resolve(WORKSPACE, TAB, ref))
+
+    async def test_a_restored_control_without_a_ref_is_listed_with_one(
+        self,
+    ) -> None:
+        save = object()
+        fixture = Fixture(
+            page(button("Open"), self.editor(object(), {"Save": save}, hidden=True))
+        )
+
+        report = await fixture.act(
+            page(button("Open"), self.editor(object(), {"Save": save}))
+        )
+
+        self.assertEqual(
+            [{"ref": "@e1", "role": "button", "name": "Save"}], report["appeared"]
+        )
+        self.assertIs(save, fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+
+    async def test_a_renamed_control_keeps_its_ref_under_the_new_name(self) -> None:
+        follow = object()
+        fixture = Fixture(page(button("Follow", follow)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+
+        report = await fixture.act(page(button("Following", follow)))
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e1", "role": "button", "name": "Following"}],
+                "disappeared": [{"role": "button", "name": "Follow"}],
+            },
+            report,
+        )
+        self.assertIs(follow, fixture.engine.resolve(WORKSPACE, TAB, "@e1"))
+
+    async def test_controls_a_closed_modal_covered_return_with_their_refs(
+        self,
+    ) -> None:
+        home, add = object(), object()
+        fixture = Fixture(page(button("Home", home), button("Add Widget", add)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.inert = 2
+        dialog = ObservationNode(
+            "dialog",
+            target=object(),
+            children=(
+                ObservationNode("heading", "Join", target=object()),
+                button("Close"),
+            ),
+        )
+        await fixture.act(page(dialog), cover=dialog.target)
+
+        report = await fixture.act(
+            page(button("Home", home), button("Add Widget", add))
+        )
+
+        self.assertEqual({"role": "dialog", "name": "Join"}, report["modal_closed"])
+        self.assertEqual(
+            [
+                {"ref": "@e1", "role": "button", "name": "Home"},
+                {"ref": "@e2", "role": "button", "name": "Add Widget"},
+            ],
+            report["appeared"],
         )
 
 

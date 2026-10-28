@@ -236,12 +236,16 @@ class ModalGuard:
         )
         return _modal(dialog, cover, inside, survey)
 
-    async def release(self, workspace_id: str, tab_id: str) -> None:
+    async def release(self, workspace_id: str, tab_id: str) -> bool:
         key = (workspace_id, tab_id)
         if key not in self._covered:
-            return
+            return False
         self._covered.discard(key)
         await self._released(tab_id, None)
+        return True
+
+    def set_aside(self, workspace_id: str, tab_id: str) -> None:
+        self._covered.discard((workspace_id, tab_id))
 
     async def _released(self, tab_id: str, dialog: object | None) -> bool:
         budget_ms = min(

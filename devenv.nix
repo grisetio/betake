@@ -35,6 +35,8 @@
   enterTest = ''
     uv lock --check
     ruff format --check src tests
+    lint
+    typecheck
     uv run python -c "import live_web"
     uv run python -m unittest discover -s tests -v
     python --version

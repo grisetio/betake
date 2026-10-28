@@ -266,6 +266,24 @@ class ActionReportRenderingTests(unittest.TestCase):
             out,
         )
 
+    def test_a_sheet_closing_onto_the_sheet_beneath_names_both(self) -> None:
+        out = render(
+            "click",
+            "@e8",
+            result={
+                "changed": True,
+                "modal_closed": {
+                    "role": "dialog",
+                    "name": "Project",
+                    "onto": {"role": "dialog", "name": "Projects"},
+                },
+            },
+        )[1]
+
+        self.assertEqual(
+            'dialog "Project" closed; dialog "Projects" is active again\n', out
+        )
+
     def test_an_unobserved_page_is_not_reported_as_unchanged(self) -> None:
         self.assertEqual(
             (0, "page changes not observed\n", ""),

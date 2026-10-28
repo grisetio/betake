@@ -162,6 +162,7 @@ class DriverPlacement:
 class DriverGeometry:
     scroll: DriverPoint
     placements: tuple[DriverPlacement | None, ...]
+    viewport: DriverPoint | None = None
 
 
 @dataclass(frozen=True)

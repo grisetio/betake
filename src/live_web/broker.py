@@ -25,7 +25,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TypedDict, TypeVar, cast
 
-from .action_changes import ActionChangeReporter
+from .action_changes import ActionBaseline, ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
@@ -210,6 +210,7 @@ _TAB_LOAD_BY_OPERATION = {
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 _PAGE_LOOK = ""
+_DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
@@ -514,6 +515,7 @@ class Broker:
         self._action_changes = ActionChangeReporter(
             driver, self._observations, self._tabs, modals=self._modals
         )
+        self._dialog_baselines: dict[tuple[str, str], ActionBaseline] = {}
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._restart_pending = False
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
@@ -603,6 +605,7 @@ class Broker:
         self._observations.invalidate_tab_id(tab_id)
         self._forget_look_frames(tab_id)
         self._modals.forget_tab(tab_id)
+        self._forget_dialog_baselines(lambda key: key[1] == tab_id)
         self._page_close_tasks.add(task)
         task.add_done_callback(self._page_close_task_done)
 
@@ -765,8 +768,15 @@ class Broker:
         self._page_loads.launch_config = configuration.config_id
         self._record_event(event)
 
+    def _forget_dialog_baselines(
+        self, matches: Callable[[tuple[str, str]], bool]
+    ) -> None:
+        for key in [key for key in self._dialog_baselines if matches(key)]:
+            del self._dialog_baselines[key]
+
     def _clear_browser_tab_state(self) -> None:
         self._observations.invalidate_all()
+        self._dialog_baselines.clear()
         self._takeover_tabs_requiring_observation.clear()
         self._page_close_failures.clear()
 
@@ -1321,6 +1331,7 @@ class Broker:
 
     def _drop_session_state(self, session_id: str) -> None:
         self._workspace_warnings.pop(session_id, None)
+        self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
         self._modals.forget_workspace(session_id)
         self._takeover_tabs_requiring_observation = {
@@ -3803,6 +3814,60 @@ class Broker:
             return prepared
         return dataclasses.replace(prepared, extra=extra)
 
+    async def _report_holding_dialogs(
+        self,
+        action_target: _WorkspaceActionTarget,
+        act: Callable[[], Awaitable[object]],
+        measured: Callable[[], ActionBaseline],
+    ) -> Mapping[str, object]:
+        key = (action_target.key.workspace_id, action_target.tab.tab_id)
+        with self._driver.holding_dialogs(action_target.tab.tab_id):
+            await act()
+            baseline = measured()
+            report = await self._action_changes.finish(baseline)
+        if "dialog" in report:
+            self._dialog_baselines[key] = baseline
+        return report
+
+    async def _answer_dialog(
+        self,
+        action_target: _WorkspaceActionTarget,
+        accept: bool,
+        text: str | None,
+        visible_input: _VisibleInputState,
+    ) -> Mapping[str, object]:
+        workspace_id, tab_id = action_target.key.workspace_id, action_target.tab.tab_id
+        key = (workspace_id, tab_id)
+        dialog = self._driver.open_dialog(tab_id)
+        if dialog is None:
+            self._dialog_baselines.pop(key, None)
+            raise ProtocolError(NOT_FOUND, "no dialog is open")
+        if text is not None and dialog.kind != "prompt":
+            raise ProtocolError(INVALID_TARGET, "only a prompt dialog takes text")
+        baseline = self._dialog_baselines.pop(
+            key, None
+        ) or await self._action_changes.resume(workspace_id, tab_id)
+
+        async def answer(_target: object | None) -> None:
+            visible_input.mark_started()
+            await self._driver.answer_dialog(tab_id, accept=accept, text=text)
+
+        return await self._report_holding_dialogs(
+            action_target,
+            lambda: self._run_action(action_target, None, answer, visible_input),
+            lambda: baseline,
+        )
+
+    async def _dismiss_open_dialogs(self, workspace_id: str) -> None:
+        for tab_id in await self._tabs.workspace_tab_ids(workspace_id):
+            self._dialog_baselines.pop((workspace_id, tab_id), None)
+            if self._driver.open_dialog(tab_id) is None:
+                continue
+            try:
+                await self._driver.answer_dialog(tab_id, accept=False)
+            except Exception:  # noqa: BLE001, S110
+                pass
+
     @staticmethod
     def _output_too_large() -> ProtocolError:
         return ProtocolError(
@@ -4192,6 +4257,12 @@ class Broker:
             and self._browser_state is not BrowserState.RUNNING
         ):
             raise self._browser_gate_error()
+        if (
+            isinstance(caller, SessionIdentity)
+            and Gate.BROWSER_RUNNING in command.gates
+            and operation not in _DIALOG_OPERATIONS
+        ):
+            await self._dismiss_open_dialogs(caller.workspace_id)
         if command.input_lane is InputLane.REQUIRED and isinstance(
             caller, SessionIdentity
         ):
@@ -4394,6 +4465,13 @@ class Broker:
             if visible_input is None:
                 raise RuntimeError("input command has no visible-input state")
             assert workspace_action_target is not None
+            if operation in _DIALOG_OPERATIONS:
+                return await self._answer_dialog(
+                    workspace_action_target,
+                    operation == "dialog.accept",
+                    cast("str | None", arguments.get("text")),
+                    visible_input,
+                )
 
             public_ref = cast("str | None", arguments.get("ref"))
 
@@ -4423,13 +4501,13 @@ class Broker:
                 workspace_action_target.tab.tab_id,
                 modal=modals.open,
             )
-            await self._run_action(
+            report = await self._report_holding_dialogs(
                 workspace_action_target,
-                public_ref,
-                drive,
-                visible_input,
+                lambda: self._run_action(
+                    workspace_action_target, public_ref, drive, visible_input
+                ),
+                lambda: baseline,
             )
-            report = await self._action_changes.finish(baseline)
             if not modals.dismissed:
                 return report
             return {

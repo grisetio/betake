@@ -59,7 +59,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.stop_browser(admin_path)
 
-    def test_a_click_that_opens_a_dialog_reports_and_dismisses_it(self) -> None:
+    def test_a_click_that_opens_a_dialog_reports_it_open(self) -> None:
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
         )
@@ -71,10 +71,11 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 {
                     "changed": True,
-                    "dialogs": [{"kind": "confirm", "message": "Delete everything?"}],
+                    "dialog": {"kind": "confirm", "message": "Delete everything?"},
                 },
                 result,
             )
+            self.session_result(session, "dialog", "dismiss")
             self.session_result(session, "wait", "--text", "kept")
             self.stop_browser(admin_path)
 

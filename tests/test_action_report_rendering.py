@@ -59,6 +59,28 @@ class ActionReportRenderingTests(unittest.TestCase):
             out,
         )
 
+    def test_an_open_prompt_shows_its_default_and_how_to_answer(self) -> None:
+        self.assertEqual(
+            (
+                0,
+                'dialog open: prompt "New name" default "Untitled"\n'
+                "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n",
+                "",
+            ),
+            render(
+                "click",
+                "@e1",
+                result={
+                    "changed": True,
+                    "dialog": {
+                        "kind": "prompt",
+                        "message": "New name",
+                        "default": "Untitled",
+                    },
+                },
+            ),
+        )
+
     def test_scrolls_moves_and_resizes_read_as_one_line_each(self) -> None:
         code, out, err = render(
             "drag",

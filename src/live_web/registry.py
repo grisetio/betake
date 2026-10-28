@@ -1029,6 +1029,26 @@ REGISTRY: Final[tuple[Command, ...]] = (
         timeout_default_ms=10_000,
     ),
     _session(
+        ("dialog", "accept"),
+        "dialog.accept",
+        "Accept the dialog an action left open; TEXT answers a prompt in place "
+        "of its default.",
+        ACT,
+        arguments=(TEXT("text", "TEXT", required=False),),
+        input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
+        timeout_default_ms=10_000,
+    ),
+    _session(
+        ("dialog", "dismiss"),
+        "dialog.dismiss",
+        "Dismiss the dialog an action left open.",
+        ACT,
+        input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
+        timeout_default_ms=10_000,
+    ),
+    _session(
         ("wait",),
         "page.wait_ref",
         "Wait until a ref is visible or hidden.",

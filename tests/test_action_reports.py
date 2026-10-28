@@ -10,6 +10,7 @@ from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
+    DriverBox,
     DriverDialog,
     DriverPageSnapshot,
     DriverSnapshotDocument,
@@ -58,6 +59,24 @@ class ScriptedClickDriver(FakeDriver):
         mark_visible_input()
         if self.on_click is not None:
             self.on_click(self, target)
+
+
+class DialogDriver(ScriptedClickDriver):
+    def __init__(self, dialog: DriverDialog) -> None:
+        super().__init__()
+        self.on_answer: Callable[[DialogDriver], None] | None = None
+        self.on_click = lambda d, _target: (
+            d.open_dialogs.setdefault("tab-1", dialog)
+            if d.dialog_holds["tab-1"]
+            else None
+        )
+
+    async def answer_dialog(
+        self, tab_id: str, *, accept: bool, text: str | None = None
+    ) -> None:
+        await super().answer_dialog(tab_id, accept=accept, text=text)
+        if self.on_answer is not None:
+            self.on_answer(self)
 
 
 class ActionReportTests(unittest.TestCase):
@@ -183,6 +202,123 @@ class ActionReportTests(unittest.TestCase):
         self.assertEqual(
             'dialog: confirm "Delete everything?" (dismissed)\n', results[1][1]
         )
+
+    def test_a_click_reports_its_ref_moving_and_resizing(self) -> None:
+        class MeasuredDriver(ScriptedClickDriver):
+            box = DriverBox(10, 10, 200, 100)
+
+            async def element_box(
+                self, tab_id: str, *, target: object
+            ) -> DriverBox | None:
+                return self.box
+
+        driver = MeasuredDriver()
+        driver.page_snapshot = snapshot(button("Grow", object()))
+        driver.on_click = lambda d, _target: setattr(
+            d, "box", DriverBox(40, 10, 400, 200)
+        )
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1", "--json"))
+        )
+
+        result = json.loads(results[1][1])["result"]
+        self.assertEqual({"ref": "@e1", "by": [30, 0]}, result["moved"])
+        self.assertEqual(
+            {"ref": "@e1", "from": [200, 100], "to": [400, 200]}, result["resized"]
+        )
+
+    def test_a_dialog_the_click_opened_stays_open_until_accepted(self) -> None:
+        delete = object()
+        driver = DialogDriver(DriverDialog("confirm", "Delete everything?"))
+        driver.page_snapshot = snapshot(button("Delete", delete))
+        driver.on_answer = lambda d: setattr(d, "page_snapshot", snapshot())
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1"), ("dialog", "accept"))
+        )
+
+        self.assertEqual([0, 0, 0], [returncode for returncode, _, _ in results])
+        self.assertEqual(
+            'dialog open: confirm "Delete everything?"\n'
+            "answer with live-web dialog accept or live-web dialog dismiss\n",
+            results[1][1],
+        )
+        self.assertEqual('- @e1 button "Delete"\n', results[2][1])
+        self.assertEqual([("tab-1", True, None)], driver.dialog_answers)
+
+    def test_a_prompt_is_answered_with_the_given_text(self) -> None:
+        driver = DialogDriver(DriverDialog("prompt", "New name", "Untitled"))
+        driver.page_snapshot = snapshot(button("Rename", object()))
+
+        results = self.run_commands(
+            driver,
+            (("snapshot", "-i"), ("click", "@e1"), ("dialog", "accept", "Atlas")),
+        )
+
+        self.assertEqual(
+            'dialog open: prompt "New name" default "Untitled"\n'
+            "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n",
+            results[1][1],
+        )
+        self.assertEqual((0, "no interactive changes\n"), results[2][:2])
+        self.assertEqual([("tab-1", True, "Atlas")], driver.dialog_answers)
+
+    def test_a_dialog_can_be_dismissed(self) -> None:
+        driver = DialogDriver(DriverDialog("confirm", "Leave?"))
+        driver.page_snapshot = snapshot(button("Leave", object()))
+
+        results = self.run_commands(
+            driver, (("snapshot", "-i"), ("click", "@e1"), ("dialog", "dismiss"))
+        )
+
+        self.assertEqual(0, results[2][0])
+        self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
+
+    def test_an_unanswered_dialog_is_dismissed_by_the_next_command(self) -> None:
+        driver = DialogDriver(DriverDialog("confirm", "Delete everything?"))
+        driver.page_snapshot = snapshot(button("Delete", object()))
+
+        results = self.run_commands(
+            driver,
+            (
+                ("snapshot", "-i"),
+                ("click", "@e1"),
+                ("get", "url"),
+                ("dialog", "accept"),
+            ),
+        )
+
+        self.assertEqual([0, 0, 0, 1], [returncode for returncode, _, _ in results])
+        self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
+        self.assertIn("not_found", results[3][2])
+
+    def test_only_a_prompt_takes_text(self) -> None:
+        driver = DialogDriver(DriverDialog("confirm", "Delete everything?"))
+        driver.page_snapshot = snapshot(button("Delete", object()))
+
+        results = self.run_commands(
+            driver,
+            (
+                ("snapshot", "-i"),
+                ("click", "@e1"),
+                ("dialog", "accept", "yes"),
+                ("dialog", "accept"),
+            ),
+        )
+
+        self.assertEqual([0, 0, 1, 0], [returncode for returncode, _, _ in results])
+        self.assertIn("invalid_target", results[2][2])
+        self.assertEqual([("tab-1", True, None)], driver.dialog_answers)
+
+    def test_answering_without_an_open_dialog_is_not_found(self) -> None:
+        driver = ScriptedClickDriver()
+        driver.page_snapshot = snapshot(button("Save", object()))
+
+        results = self.run_commands(driver, (("dialog", "dismiss"),))
+
+        self.assertEqual(1, results[0][0])
+        self.assertIn("not_found", results[0][2])
 
     def test_a_popup_the_click_opened_is_reported_as_a_new_tab(self) -> None:
         class PopupDriver(ScriptedClickDriver):

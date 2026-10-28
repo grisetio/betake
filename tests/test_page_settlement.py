@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import DriverDialog
 from live_web.page_activity import MAX_PENDING_DIALOGS_PER_TAB, PageActivityTracker
+from live_web.protocol import ProtocolError
+from live_web.protocol.errors import INVALID_TARGET, NOT_FOUND
 from tests.test_camoufox_driver import (
     FakeContext,
     FakePage,
@@ -33,14 +35,21 @@ class ScriptedPage(FakePage):
 
 
 class ScriptedDialog:
-    def __init__(self, page: object, kind: str, message: str) -> None:
+    def __init__(
+        self, page: object, kind: str, message: str, default_value: str = ""
+    ) -> None:
         self.page = page
         self.type = kind
         self.message = message
+        self.default_value = default_value
         self.dismissed = 0
+        self.accepted: list[str | None] = []
 
     async def dismiss(self) -> None:
         self.dismissed += 1
+
+    async def accept(self, prompt_text: str | None = None) -> None:
+        self.accepted.append(prompt_text)
 
 
 class ScriptedRequest:
@@ -124,6 +133,92 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
                 driver.take_dialogs(tab_id),
             )
             self.assertEqual((), driver.take_dialogs(tab_id))
+
+    async def test_a_dialog_opened_while_held_stays_open_until_answered(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, page, tab_id, context = await self.scripted(Path(directory))
+            confirm = ScriptedDialog(page, "confirm", "Delete everything?")
+
+            with driver.holding_dialogs(tab_id):
+                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+
+            self.assertEqual(0, confirm.dismissed)
+            self.assertEqual(
+                DriverDialog("confirm", "Delete everything?"),
+                driver.open_dialog(tab_id),
+            )
+            self.assertEqual((), driver.take_dialogs(tab_id))
+            await driver.answer_dialog(tab_id, accept=True)
+            self.assertEqual([None], confirm.accepted)
+            self.assertIsNone(driver.open_dialog(tab_id))
+
+    async def test_a_prompt_takes_its_default_unless_given_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, page, tab_id, context = await self.scripted(Path(directory))
+            handler = context.event_handlers["dialog"][0]
+            first = ScriptedDialog(page, "prompt", "Name", "Untitled")
+            second = ScriptedDialog(page, "prompt", "Name", "Untitled")
+
+            with driver.holding_dialogs(tab_id):
+                await handler(first)  # type: ignore[operator]
+                await driver.answer_dialog(tab_id, accept=True)
+                await handler(second)  # type: ignore[operator]
+                await driver.answer_dialog(tab_id, accept=True, text="Atlas")
+
+            self.assertEqual(["Untitled"], first.accepted)
+            self.assertEqual(["Atlas"], second.accepted)
+
+    async def test_text_is_refused_for_a_dialog_that_is_not_a_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, page, tab_id, context = await self.scripted(Path(directory))
+            confirm = ScriptedDialog(page, "confirm", "Sure?")
+            with driver.holding_dialogs(tab_id):
+                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+
+            with self.assertRaises(ProtocolError) as raised:
+                await driver.answer_dialog(tab_id, accept=True, text="yes")
+
+            self.assertEqual(INVALID_TARGET, raised.exception.code)
+            self.assertIsNotNone(driver.open_dialog(tab_id))
+            await driver.answer_dialog(tab_id, accept=False)
+            self.assertEqual(1, confirm.dismissed)
+            with self.assertRaises(ProtocolError) as missing:
+                await driver.answer_dialog(tab_id, accept=False)
+            self.assertEqual(NOT_FOUND, missing.exception.code)
+
+    async def test_alerts_are_dismissed_even_while_held(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, page, tab_id, context = await self.scripted(Path(directory))
+            alert = ScriptedDialog(page, "alert", "Saved")
+
+            with driver.holding_dialogs(tab_id):
+                await context.event_handlers["dialog"][0](alert)  # type: ignore[operator]
+
+            self.assertEqual(1, alert.dismissed)
+            self.assertIsNone(driver.open_dialog(tab_id))
+            self.assertEqual(
+                (DriverDialog("alert", "Saved"),), driver.take_dialogs(tab_id)
+            )
+
+    async def test_settle_returns_while_a_held_dialog_blocks_the_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            driver, page, tab_id, context = await self.scripted(Path(directory))
+            confirm = ScriptedDialog(page, "confirm", "Sure?")
+            blocked = asyncio.get_running_loop().create_future()
+
+            async def evaluate(expression: str, arg: object | None = None) -> object:
+                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+                return await blocked
+
+            page.evaluate = evaluate  # type: ignore[method-assign]
+            with driver.holding_dialogs(tab_id):
+                await asyncio.wait_for(
+                    driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000), 2
+                )
+
+            self.assertIsNotNone(driver.open_dialog(tab_id))
 
     async def test_settle_waits_for_pending_requests_before_watching_the_dom(
         self,

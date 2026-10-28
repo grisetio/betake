@@ -7,7 +7,9 @@ import socket
 import struct
 import subprocess
 import threading
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self
@@ -48,7 +50,7 @@ from live_web.observation import ObservationAdapterError, ObservationAdapterFail
 from live_web.output_bounds import normalize_rendered_text, render_page_text
 from live_web.page_classifier import PageSignals
 from live_web.protocol import ProtocolError, decode_payload, encode_frame
-from live_web.protocol.errors import BROWSER_STATE_CHANGED, WAIT_TIMEOUT
+from live_web.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from live_web.session import session_identity
 from live_web.supervision import SupervisionPolicy
 
@@ -169,6 +171,9 @@ class FakeDriver:
         self.launch: LaunchConfiguration | None = None
         self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
         self.pending_dialogs: dict[str, list[DriverDialog]] = {}
+        self.open_dialogs: dict[str, DriverDialog] = {}
+        self.dialog_holds: Counter[str] = Counter()
+        self.dialog_answers: list[tuple[str, bool, str | None]] = []
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.script_results: (
@@ -201,6 +206,24 @@ class FakeDriver:
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return tuple(self.pending_dialogs.pop(tab_id, ()))
+
+    @contextmanager
+    def holding_dialogs(self, tab_id: str) -> Iterator[None]:
+        self.dialog_holds[tab_id] += 1
+        try:
+            yield
+        finally:
+            self.dialog_holds[tab_id] -= 1
+
+    def open_dialog(self, tab_id: str) -> DriverDialog | None:
+        return self.open_dialogs.get(tab_id)
+
+    async def answer_dialog(
+        self, tab_id: str, *, accept: bool, text: str | None = None
+    ) -> None:
+        if self.open_dialogs.pop(tab_id, None) is None:
+            raise ProtocolError(NOT_FOUND, "no dialog is open")
+        self.dialog_answers.append((tab_id, accept, text))
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         self.settle_calls.append((tab_id, quiet_ms, timeout_ms))

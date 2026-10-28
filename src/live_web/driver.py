@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
@@ -105,6 +106,7 @@ class DriverPageLoad:
 class DriverDialog:
     kind: str
     message: str
+    default_value: str = ""
 
 
 @dataclass(frozen=True)
@@ -338,6 +340,14 @@ class SemanticDriver(Protocol):
     async def click_challenge_checkbox(self, tab_id: str) -> bool: ...
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]: ...
+
+    def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]: ...
+
+    def open_dialog(self, tab_id: str) -> DriverDialog | None: ...
+
+    async def answer_dialog(
+        self, tab_id: str, *, accept: bool, text: str | None = None
+    ) -> None: ...
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None: ...
 

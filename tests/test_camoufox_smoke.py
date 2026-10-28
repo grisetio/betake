@@ -351,10 +351,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 [{"ref": "@e38", "role": "heading", "name": "Marker Check"}],
                 by_role["matches"],
             )
-            absent = self.session_result(
+            absent = self.session_error(
                 session, "find", "text", "absent-text", "--json"
             )
-            self.assertEqual([], absent["matches"])
+            self.assertEqual({"code": "not_found", "detail": "no matches"}, absent)
             self.assertEqual(before, self.session_result(session, "read", "--json"))
 
             self.assertNotIn(

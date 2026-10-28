@@ -605,9 +605,7 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         )
 
 
-def _render_modals(
-    result: Mapping[str, object], out: TextIO, *, empty: bool = False
-) -> None:
+def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
     for row in _mappings(result, "modal_dismissed"):
         if not isinstance(row.get("role"), str):
             raise RuntimeError("broker returned an invalid modal notice")
@@ -629,7 +627,7 @@ def _render_modals(
         or type(modal.get("inert")) is not int
     ):
         raise RuntimeError("broker returned an invalid modal notice")
-    out.write(("no matches: " if empty else "") + modal_notice(modal) + "\n")
+    out.write(modal_notice(modal) + "\n")
 
 
 def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
@@ -881,7 +879,7 @@ def _render_success(
         has_more = response.result.get("has_more", False)
         if not isinstance(matches, list) or not isinstance(has_more, bool):
             raise RuntimeError("broker returned an invalid match list result")
-        _render_modals(response.result, err, empty=not matches)
+        _render_modals(response.result, err)
         with_url = parsed.arguments.get("with_url") is True
         with_text = parsed.operation == "page.find_text"
         for match in matches:

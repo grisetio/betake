@@ -410,7 +410,7 @@ class SemanticFindContractTests(unittest.TestCase):
             self.assertNotIn("tab-1", detail)
             self.assertNotIn("@e2", detail)
 
-    def test_failed_lookup_preserves_refs_and_empty_success_replaces_them(self) -> None:
+    def test_failed_and_empty_lookups_preserve_refs(self) -> None:
         target = object()
 
         driver = FakeDriver()
@@ -437,7 +437,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     root,
                     ("find", "text", "Missing", "--json"),
                 )
-                replaced = run_cli(
+                kept = run_cli(
                     root,
                     ("read", "@e1", "--json"),
                 )
@@ -447,9 +447,10 @@ class SemanticFindContractTests(unittest.TestCase):
             "observation_failed", json.loads(failed.stdout)["error"]["code"]
         )
         self.assertEqual(0, preserved.returncode)
-        self.assertEqual([], json.loads(empty.stdout)["result"]["matches"])
-        self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])
-        self.assertIs(target, driver.read_targets[0])
+        self.assertEqual(1, empty.returncode)
+        self.assertEqual("not_found", json.loads(empty.stdout)["error"]["code"])
+        self.assertEqual(0, kept.returncode, kept.stdout)
+        self.assertEqual([target, target], driver.read_targets)
 
     def test_all_lookup_forms_return_every_match_in_document_order(self) -> None:
         targets = [object() for _ in range(4)]
@@ -502,19 +503,86 @@ class SemanticFindContractTests(unittest.TestCase):
             driver.find_calls,
         )
 
-    def test_role_lookup_returns_an_empty_match_list(self) -> None:
+    def test_empty_role_lookup_fails_and_names_the_closest_buttons(self) -> None:
+        target = object()
         driver = FakeDriver()
+        driver.role_matches = (DriverElementMatch("button", "Publish", target),)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, driver)):
+                observed = run_cli(root, ("find", "role", "button", "--json"))
+                driver.role_matches = tuple(
+                    DriverElementMatch("button", name, name_mismatch=True)
+                    for name in (
+                        "Publish",
+                        "Theme Custom",
+                        "Them",
+                        "Custom theme",
+                        "Theme 2",
+                        "Themes",
+                        "Theme Dark",
+                        "Theme Light",
+                    )
+                )
+                plain = run_cli(root, ("find", "role", "button", "--name", "Theme"))
                 completed = run_cli(
                     root,
-                    ("find", "role", "button", "--name", "Save", "--json"),
+                    ("find", "role", "button", "--name", "Theme", "--json"),
                 )
+                clicked = run_cli(root, ("click", "@e1"))
 
-        self.assertEqual(0, completed.returncode)
-        self.assertEqual([], json.loads(completed.stdout)["result"]["matches"])
-        self.assertEqual([("role", "tab-1", "button", "Save", 101)], driver.find_calls)
+        self.assertEqual(0, observed.returncode)
+        self.assertEqual(1, plain.returncode)
+        self.assertEqual("", plain.stdout)
+        self.assertEqual(
+            "not_found: no matches: --name must match the whole name, ignoring "
+            'case; closest names: "Themes", "Theme 2", "Theme Dark", '
+            '"Theme Light", "Theme Custom"\n'
+            "Try:\n"
+            "  live-web snapshot -i\n",
+            plain.stderr,
+        )
+        self.assertEqual(1, completed.returncode)
+        error = json.loads(completed.stdout)["error"]
+        self.assertEqual("not_found", error["code"])
+        self.assertEqual(plain.stderr.splitlines()[0], f"not_found: {error['detail']}")
+        self.assertEqual(0, clicked.returncode, clicked.stderr)
+        self.assertIn(("click", "tab-1", target), driver.action_calls)
+
+    def test_empty_lookups_without_a_close_name_only_say_so(self) -> None:
+        driver = FakeDriver()
+        driver.role_matches = (
+            DriverElementMatch("button", "Publish", name_mismatch=True),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver)):
+                role = run_cli(root, ("find", "role", "button", "--name", "Theme"))
+                text = run_cli(root, ("find", "text", "Theme"))
+                label = run_cli(root, ("find", "label", "Theme", "--full"))
+
+        self.assertEqual(
+            (
+                1,
+                "not_found: no matches: --name must match the whole name, "
+                "ignoring case\n",
+            ),
+            (role.returncode, role.stderr.split("Try:")[0]),
+        )
+        for completed in (text, label):
+            self.assertEqual(1, completed.returncode)
+            self.assertEqual(
+                "not_found: no matches\nTry:\n  live-web snapshot -i\n",
+                completed.stderr,
+            )
+        self.assertEqual(
+            [
+                ("role", "tab-1", "button", "Theme", 101),
+                ("text", "tab-1", "Theme", None, 101),
+                ("label", "tab-1", "Theme", None, None),
+            ],
+            driver.find_calls,
+        )
 
 
 if __name__ == "__main__":

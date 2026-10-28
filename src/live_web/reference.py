@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 
 from .registry import (
     COMMON_ARGUMENTS,
@@ -159,6 +159,30 @@ def modal_notice(row: Mapping[str, object]) -> str:
         else "it has no close control"
     )
     return f"{role}{named} is open and {controls} inert; {dismissal}"
+
+
+def no_matches_notice(
+    named: bool, near_names: Sequence[str], modal: Mapping[str, object] | None
+) -> str:
+    notes = []
+    if named:
+        find_role = command_for_operation("page.find_role")
+        assert find_role is not None
+        flag = next(
+            argument.flags[0]
+            for argument in find_role.arguments
+            if argument.name == "name"
+        )
+        exact = f"{flag} must match the whole name, ignoring case"
+        if near_names:
+            closest = ", ".join(
+                json.dumps(name, ensure_ascii=False) for name in near_names
+            )
+            exact += f"; closest names: {closest}"
+        notes.append(exact)
+    if modal is not None:
+        notes.append(modal_notice(modal))
+    return ": ".join(("no matches", "; ".join(notes))) if notes else "no matches"
 
 
 def dismissed_notice(row: Mapping[str, object]) -> str:

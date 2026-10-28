@@ -174,7 +174,7 @@ from .protocol.warning_codes import (
     TABS_RECLAIMED,
 )
 from .read_refs import read_text
-from .reference import bounded_output_recovery, modal_notice
+from .reference import bounded_output_recovery, modal_notice, no_matches_notice
 from .registry import (
     BROWSER_IDLE_STOP_SECONDS,
     CHALLENGE_WAIT_SECONDS,
@@ -4723,6 +4723,21 @@ class Broker:
                 full=full,
                 with_url=arguments.get("with_url") is True,
             )
+            if not found.matches:
+                modal = (
+                    None
+                    if modals.open is None
+                    else describe_modal(
+                        modals.open,
+                        await self._modal_close_ref(
+                            workspace_id, tab.tab_id, modals.open
+                        ),
+                    )
+                )
+                raise ProtocolError(
+                    NOT_FOUND,
+                    no_matches_notice(name is not None, found.near_names, modal),
+                )
             return await self._with_modal_notice(found, modals)
         if operation == "page.wait_ref":
             workspace_id, tab = await self._workspace_tab(

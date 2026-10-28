@@ -156,7 +156,7 @@ class ModalBrokerTests(unittest.TestCase):
 
     def test_find_during_a_form_modal_explains_the_empty_result(self) -> None:
         self.open()
-        covered(
+        close = covered(
             self.driver,
             node("heading", "Join the waitlist"),
             node("textbox", "Email"),
@@ -166,18 +166,23 @@ class ModalBrokerTests(unittest.TestCase):
         found = result(self.root, "find", "role", "button", "--name", "Add Widget")
         plain = run_cli(self.root, ("find", "role", "button", "--name", "Add Widget"))
 
-        self.assertEqual([], found["matches"])
-        self.assertEqual(
-            {"role": "dialog", "name": "Join the waitlist", "inert": 2, "close": "@e1"},
-            found["modal"],
-        )
+        error = found["error"]
+        assert isinstance(error, dict)
+        self.assertEqual("not_found", error["code"])
+        self.assertEqual(1, plain.returncode)
         self.assertEqual("", plain.stdout)
         self.assertRegex(
             plain.stderr,
-            r'^no matches: dialog "Join the waitlist" is open and 2 controls behind '
-            r"it are inert; close it with: live-web click @e\d+\n$",
+            r"^not_found: no matches: --name must match the whole name, ignoring "
+            r'case; dialog "Join the waitlist" is open and 2 controls behind it '
+            r"are inert; close it with: live-web click (@e\d+)\n",
         )
         self.assertNotIn("click", [call[0] for call in self.driver.action_calls])
+        close_ref = re.search(r"click (@e\d+)", plain.stderr)
+        assert close_ref is not None
+
+        self.assertEqual(0, run_cli(self.root, ("click", close_ref[1])).returncode)
+        self.assertIn(("click", "tab-1", close), self.driver.action_calls)
 
     def test_a_promotion_is_dismissed_before_the_snapshot_and_reported(self) -> None:
         self.open()

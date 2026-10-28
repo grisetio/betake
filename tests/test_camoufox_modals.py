@@ -219,19 +219,17 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 "waitlist.html", editor(WAITLIST, 300), "Join the waitlist"
             )
 
-            found = self.session_result(
+            missed = self.session_error(
                 session, "find", "role", "button", "--name", "Add Widget"
             )
             plain = self.cli(session, "find", "role", "button", "--name", "Add Widget")
             snapshot = self.session_result(session, "snapshot", "-i")
 
-            self.assertEqual([], found["matches"])
-            modal = cast("dict[str, object]", found["modal"])
-            self.assertEqual(
-                ("dialog", "Join the waitlist"), (modal["role"], modal["name"])
+            self.assertEqual("not_found", missed["code"])
+            self.assertIn(
+                'dialog "Join the waitlist" is open and', str(missed["detail"])
             )
-            self.assertGreaterEqual(cast("int", modal["inert"]), len(COVERED))
-            self.assertNotIn("modal_dismissed", found)
+            self.assertEqual(1, plain.returncode)
             content = cast("str", snapshot["content"])
             self.assertIn('textbox "Email"', content)
             snapshot_modal = cast("dict[str, object]", snapshot["modal"])
@@ -240,7 +238,9 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual("", plain.stdout)
             self.assertIn(
-                'no matches: dialog "Join the waitlist" is open', plain.stderr
+                "no matches: --name must match the whole name, ignoring case; "
+                'dialog "Join the waitlist" is open',
+                plain.stderr,
             )
             self.assertIn("close it with: live-web click @e", plain.stderr)
 

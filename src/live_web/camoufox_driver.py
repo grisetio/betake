@@ -4462,21 +4462,27 @@ class CamoufoxDriver:
         deadline = loop.time() + min(_SCROLL_BUDGET_SECONDS, engine_timeout_ms() / 2000)
         state = _scroll_state(await read())
         start = state.position
-        sent = False
+        sent = 0
+        rechecked = False
         while not stopped() and loop.time() < deadline:
             remaining = pixels - sign * (state.position - start)
             if remaining < _SCROLL_ROOM_TOLERANCE_PX:
                 break
             room = state.limit - state.position if sign > 0 else state.position
-            distance = math.floor(min(remaining, room))
+            distance = math.floor(min(pixels - sent, room))
             if distance < 1:
+                if sent >= pixels and not rechecked:
+                    rechecked = True
+                    state = await _settled_scroll(read, state.position, patient=True)
+                    continue
                 if sent or misrouted is None:
                     break
                 distance = min(math.floor(remaining), round(_SCROLL_STEP_PX))
             await self._wheel_burst(
                 page, horizontal, sign, distance, state.size, deadline, stopped
             )
-            first, sent = not sent, True
+            first = sent == 0
+            sent += distance
             before = state.position
             state = await _settled_scroll(read, before, patient=room >= 1)
             if abs(state.position - before) < _SCROLL_ROOM_TOLERANCE_PX:

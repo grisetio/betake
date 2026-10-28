@@ -47,6 +47,22 @@ class Scroller:
         return [self.position, self.limit, self.size]
 
 
+class LaggingScroller(Scroller):
+    def __init__(self, lag: float, frozen_reads: int, **options: float) -> None:
+        super().__init__(**options)
+        self.lag = lag
+        self.frozen_reads = frozen_reads
+        self.reads = 0
+
+    def state(self) -> list[float]:
+        shown = self.position
+        if self.moved:
+            self.reads += 1
+            if self.reads <= self.frozen_reads:
+                shown -= self.lag
+        return [shown, self.limit, self.size]
+
+
 class FakeMouse:
     def __init__(self, events: list[tuple[object, ...]], scroller: Scroller) -> None:
         self.events = events
@@ -204,6 +220,16 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(-3000, sum(steps))
         self.assertGreater(len(steps), 10)
         self.assertTrue(all(-640 <= step < 0 for step in steps), steps)
+
+    async def test_a_scroll_still_landing_is_awaited_and_never_sent_twice(
+        self,
+    ) -> None:
+        scroller = LaggingScroller(45, 12, position=0)
+
+        result, events = await self.scroll_page(ScrollDirection.DOWN, 3000, scroller)
+
+        self.assertEqual(DriverScroll(3000), result)
+        self.assertEqual(3000, sum(dy for _dx, dy in self.wheels(events)))
 
     async def test_every_direction_wheels_along_its_own_axis(self) -> None:
         cases = (

@@ -44,9 +44,11 @@ class ManagedRootTests(unittest.TestCase):
             root = Path(directory) / "managed"
             root.mkdir()
             for candidate in (root, root / "profile", root / "a" / "b"):
-                with self.subTest(candidate=candidate):
-                    with self.assertRaises(IsolationError):
-                        refuse_managed_paths({"x": candidate}, (root,))
+                with (
+                    self.subTest(candidate=candidate),
+                    self.assertRaises(IsolationError),
+                ):
+                    refuse_managed_paths({"x": candidate}, (root,))
 
     def test_refuses_symlinks_that_resolve_into_a_managed_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -146,11 +148,13 @@ class PiExecutableTests(unittest.TestCase):
             '#!/bin/bash\nexec pi --extension /x.ts "$@"\n',
             '#!/bin/bash\nexec pi --skill /x "$@"\n',
         ):
-            with self.subTest(text=text):
-                with tempfile.TemporaryDirectory() as directory:
-                    path = self.script(directory, text)
-                    with self.assertRaises(IsolationError):
-                        resolve_pi_executable(path)
+            with (
+                self.subTest(text=text),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                path = self.script(directory, text)
+                with self.assertRaises(IsolationError):
+                    resolve_pi_executable(path)
 
     def test_refuses_a_missing_executable(self) -> None:
         with self.assertRaises(IsolationError):
@@ -185,9 +189,9 @@ class IsolatedBrokerTests(unittest.TestCase):
                 mock.patch(
                     "benchmark.isolation.managed_roots", return_value=(managed,)
                 ),
+                self.assertRaises(IsolationError),
             ):
-                with self.assertRaises(IsolationError):
-                    self.build(Path(directory))
+                self.build(Path(directory))
 
             self.assertEqual([], list(managed.iterdir()))
 
@@ -195,11 +199,13 @@ class IsolatedBrokerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             managed = Path(directory) / "managed"
             managed.mkdir()
-            with mock.patch(
-                "benchmark.isolation.managed_roots", return_value=(managed,)
+            with (
+                mock.patch(
+                    "benchmark.isolation.managed_roots", return_value=(managed,)
+                ),
+                self.assertRaises(IsolationError),
             ):
-                with self.assertRaises(IsolationError):
-                    self.build(managed / "browser")
+                self.build(managed / "browser")
 
 
 if __name__ == "__main__":

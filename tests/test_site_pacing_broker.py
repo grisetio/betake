@@ -233,18 +233,17 @@ class SitePacingBrokerTests(unittest.TestCase):
     def test_pacing_is_shared_across_sessions(self) -> None:
         driver = SiteDriver()
         driver.navigation_delay = 0.05
-        with RunningBroker(self.broker(driver)):
-            with ThreadPoolExecutor(2) as pool:
-                futures = [
-                    pool.submit(
-                        self.request,
-                        "page.open",
-                        {"url": CLEAN},
-                        session,
-                    )
-                    for session in SESSIONS
-                ]
-                statuses = [future.result()["status"] for future in futures]
+        with RunningBroker(self.broker(driver)), ThreadPoolExecutor(2) as pool:
+            futures = [
+                pool.submit(
+                    self.request,
+                    "page.open",
+                    {"url": CLEAN},
+                    session,
+                )
+                for session in SESSIONS
+            ]
+            statuses = [future.result()["status"] for future in futures]
 
         self.assertEqual(["succeeded", "succeeded"], statuses)
         self.assertEqual(2, len(driver.navigation_calls))

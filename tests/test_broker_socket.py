@@ -45,15 +45,17 @@ class BrokerSocketTests(unittest.TestCase):
             path = Path(directory) / "broker.sock"
             leave_dead_socket(path)
 
-            with RunningBroker(broker_at(path), start_browser=False):
-                with open_command_request(
+            with (
+                RunningBroker(broker_at(path), start_browser=False),
+                open_command_request(
                     path,
                     DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     request_id="status-after-dead-socket",
                     operation="admin.status",
                     arguments={},
-                ) as connection:
-                    accepted = receive_message(connection)
+                ) as connection,
+            ):
+                accepted = receive_message(connection)
 
         self.assertEqual("accepted", accepted["type"])
 

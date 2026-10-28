@@ -27,3 +27,13 @@ live-web-broker = "live_web.installation:serve_installation_from_environment"
 [build-system]
 requires = ["uv_build==0.12.5"]
 build-backend = "uv_build"
+
+[tool.ruff]
+required-version = "~=0.16.3"
+
+[tool.basedpyright]
+include = ["src"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+reportIgnoreCommentWithoutRule = "error"
+reportUnnecessaryTypeIgnoreComment = "error"

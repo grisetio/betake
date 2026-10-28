@@ -1,7 +1,8 @@
-{ pkgs, ... }:
+{ pkgs, config, ... }:
 
 {
   packages = [
+    pkgs.basedpyright
     pkgs.openssl
     pkgs.ruff
   ];
@@ -20,6 +21,16 @@
   };
 
   env.UV_PYTHON_DOWNLOADS = "never";
+
+  scripts.lint.exec = ''
+    ruff check src tests "$@"
+  '';
+
+  scripts.typecheck.exec = ''
+    export UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv
+    uv sync --frozen --exact --extra camoufox --quiet
+    basedpyright --pythonpath "$UV_PROJECT_ENVIRONMENT/bin/python" "$@"
+  '';
 
   enterTest = ''
     uv lock --check

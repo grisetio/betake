@@ -74,6 +74,41 @@ PORTFOLIO_PAGES = {
     "height:120px;background-image:url('{storage}/cover.png')\"></div>"
     "</body></html>",
 }
+HARBOR_SMALL = png_image(40, 30, (20, 120, 140))
+HARBOR_LARGE = png_image(80, 60, (20, 120, 140))
+WATCHED_PAGE = b"""<!doctype html><html><head><title>Watched</title></head><body>
+<img src="/harbor-40.png" srcset="/harbor-40.png 40w, /harbor-80.png 80w" sizes="40px"
+ alt="Harbor" width="40" height="30">
+<button type="button" onclick="navigator.sendBeacon('/report', 'timeline ' +
+ performance.getEntriesByType('resource').map((entry) => entry.name).join(' '))">Report</button>
+<script>
+navigator.serviceWorker.addEventListener('controllerchange', () => {
+  document.title = 'Watched controlled';
+});
+navigator.serviceWorker.register('/watch.js');
+</script></body></html>
+"""
+WATCHING_WORKER = b"""self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (event) => {
+  if (event.request.url.endsWith('/report')) return;
+  event.waitUntil(fetch('/report', {method: 'POST', body: 'worker ' + event.request.url}));
+});
+"""
+WATCHED_SITE = {
+    "/watched": WATCHED_PAGE,
+    "/watch.js": WATCHING_WORKER,
+    "/harbor-40.png": HARBOR_SMALL,
+    "/harbor-80.png": HARBOR_LARGE,
+}
+
+
+def content_type(path: str) -> str:
+    if path.endswith(".png"):
+        return "image/png"
+    if path.endswith(".js"):
+        return "text/javascript"
+    return "text/html"
 
 
 @dataclass(frozen=True)
@@ -86,11 +121,18 @@ class StoredRequest:
 class CachingSite:
     def __init__(self, host: str, routes: dict[str, bytes], cache_control: str) -> None:
         self.requests: list[StoredRequest] = []
+        self.reports: list[str] = []
         site = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: object) -> None:
                 pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                site.reports.append(self.rfile.read(length).decode())
+                self.send_response(204)
+                self.end_headers()
 
             def do_GET(self) -> None:
                 tag = self.headers.get("If-None-Match")
@@ -109,10 +151,7 @@ class CachingSite:
                 if tag == STORED_TAG:
                     self.end_headers()
                     return
-                self.send_header(
-                    "Content-Type",
-                    "text/html" if body.startswith(b"<!doctype") else "image/png",
-                )
+                self.send_header("Content-Type", content_type(self.path))
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 _ = self.wfile.write(body)
@@ -127,6 +166,19 @@ class CachingSite:
 
     def fetched(self, path: str) -> list[StoredRequest]:
         return [request for request in self.requests if request.path == path]
+
+    def reported(self, kind: str) -> list[str]:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            found = [
+                report.removeprefix(kind + " ")
+                for report in self.reports
+                if report.startswith(kind + " ")
+            ]
+            if found:
+                return found
+            time.sleep(0.05)
+        raise AssertionError(f"the page reported no {kind}: {self.reports}")
 
     def __enter__(self) -> Self:
         self._thread.start()
@@ -177,6 +229,14 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
     def ref(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "snapshot")["content"])
         return "@" + snapshot_ref(content, name)
+
+    def await_title(self, session: str, title: str) -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if self.session_result(session, "get", "title")["title"] == title:
+                return
+            time.sleep(0.1)
+        self.fail(f"the page never showed the title {title!r}")
 
     def opened_tab(self, session: str, url: str) -> str:
         deadline = time.monotonic() + 5
@@ -458,6 +518,35 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
                 (result["kind"], result["type"], result["loaded"]),
             )
         self.assertEqual(1, len(storage.fetched("/cover.png")), storage.requests)
+
+    def test_an_image_save_loads_shows_the_page_only_the_address_the_page_wrote(
+        self,
+    ) -> None:
+        with (
+            CachingSite("127.0.0.1", WATCHED_SITE, FRESH_FOR_AN_HOUR) as site,
+            self.browsing() as (_, session),
+        ):
+            self.session_result(session, "tab", "new", site.base_url + "/watched")
+            self.await_title(session, "Watched controlled")
+            saved = self.session_result(
+                session, "save", self.ref(session, 'img "Harbor"')
+            )
+            worker = site.reported("worker")
+            self.session_result(session, "click", self.ref(session, 'button "Report"'))
+            timeline = site.reported("timeline")[0].split()
+
+        self.assertEqual(HARBOR_LARGE, Path(str(saved["path"])).read_bytes())
+        self.assertEqual(
+            (site.base_url + "/harbor-80.png", True),
+            (saved["source"], saved["loaded"]),
+        )
+        self.assertEqual([site.base_url + "/harbor-80.png"], worker)
+        self.assertIn(site.base_url + "/harbor-40.png", timeline)
+        self.assertEqual([], [name for name in timeline if "harbor-80" in name])
+        self.assertEqual(
+            [StoredRequest("/harbor-80.png", False, "image")],
+            site.fetched("/harbor-80.png"),
+        )
 
 
 if __name__ == "__main__":

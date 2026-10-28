@@ -154,7 +154,10 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="element", direction=direction):
                     self.assertEqual(
-                        {"changed": False},
+                        {
+                            "changed": True,
+                            "scroll": {"direction": direction, "moved": 80},
+                        },
                         self.session_result(
                             session,
                             "scroll",
@@ -172,7 +175,11 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
-                        {"changed": True, "scrolled": PAGE_SCROLLS[direction]},
+                        {
+                            "changed": True,
+                            "scrolled": PAGE_SCROLLS[direction],
+                            "scroll": {"direction": direction, "moved": 120},
+                        },
                         self.session_result(session, "scroll", direction, "120"),
                     )
                     self.session_result(session, "wait", "--text", f"page-{direction}")
@@ -188,7 +195,11 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page-shadow", direction=direction):
                     self.assertEqual(
-                        {"changed": True, "scrolled": PAGE_SCROLLS[direction]},
+                        {
+                            "changed": True,
+                            "scrolled": PAGE_SCROLLS[direction],
+                            "scroll": {"direction": direction, "moved": 120},
+                        },
                         self.session_result(session, "scroll", direction, "120"),
                     )
                     self.session_result(session, "wait", "--text", f"page-{direction}")

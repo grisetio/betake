@@ -15,6 +15,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    result_of,
 )
 from tests.test_browser_supervision import (
     ADMINISTRATOR,
@@ -251,8 +252,9 @@ class IdleStopTests(_SupervisionTestCase):
                 for tab_id, url, _ in driver.navigation_calls[len(opened) :]
             ],
         )
-        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in tabs["result"]["tabs"]])
-        self.assertNotIn("loaded", tabs["result"]["tabs"][0])
+        listed = cast("list[dict[str, object]]", result_of(tabs)["tabs"])
+        self.assertEqual(["tab-1"], [tab["tab_id"] for tab in listed])
+        self.assertNotIn("loaded", listed[0])
 
     def test_an_operator_stop_after_an_idle_stop_still_holds(self) -> None:
         driver = FakeDriver("https://example.test/")

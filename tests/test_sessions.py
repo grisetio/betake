@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import socket
+import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from live_web.authority import AdministratorCredential
@@ -13,7 +15,7 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from live_web.journal import SQLiteJournal
+from live_web.journal import OperationalJournal, SQLiteJournal
 from live_web.protocol import encode_frame
 from live_web.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
 from tests.broker_test_support import (
@@ -64,7 +66,12 @@ def button_snapshot() -> DriverPageSnapshot:
 
 
 class SessionContractTests(unittest.TestCase):
-    def broker(self, root: Path, driver: FakeDriver, **keywords: object) -> Broker:
+    def broker(
+        self,
+        root: Path,
+        driver: FakeDriver,
+        journal_factory: Callable[[], OperationalJournal] | None = None,
+    ) -> Broker:
         return Broker(
             root / "broker.sock",
             driver=driver,
@@ -74,7 +81,7 @@ class SessionContractTests(unittest.TestCase):
                     credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
                 ),
             ),
-            **keywords,  # type: ignore[arg-type]
+            journal_factory=journal_factory,
         )
 
     def tab_ids(self, root: Path, session: str | None) -> list[str]:
@@ -82,8 +89,10 @@ class SessionContractTests(unittest.TestCase):
         self.assertEqual(0, listed.returncode, listed.stderr)
         return [tab["tab_id"] for tab in json.loads(listed.stdout)["result"]["tabs"]]
 
-    def error_of(self, completed: object) -> dict[str, object]:
-        response = json.loads(completed.stdout)  # type: ignore[attr-defined]
+    def error_of(
+        self, completed: subprocess.CompletedProcess[str]
+    ) -> dict[str, object]:
+        response = json.loads(completed.stdout)
         self.assertEqual("failed", response["status"])
         return response["error"]
 

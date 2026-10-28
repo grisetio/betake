@@ -5,6 +5,8 @@ from collections.abc import Iterable
 
 from benchmark.pi_stream import READ_PREFIX, BashCall, PiRun, classify_bypass
 
+SKILL_PREFIX = "skill "
+
 
 def parse_claude_events(lines: Iterable[str]) -> PiRun:
     run = PiRun()
@@ -66,6 +68,9 @@ def _record_assistant(
         elif block.get("name") == "Read":
             path = arguments.get("file_path")
             commands[call_id] = READ_PREFIX + (path if isinstance(path, str) else "")
+        elif block.get("name") == "Skill":
+            skill = arguments.get("skill")
+            commands[call_id] = SKILL_PREFIX + (skill if isinstance(skill, str) else "")
         else:
             continue
         order.append(call_id)

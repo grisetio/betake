@@ -119,7 +119,7 @@ def claude_command(model: str, prompt: str, executable: str) -> list[str]:
         "--setting-sources",
         "project",
         "--tools",
-        "Bash,Read",
+        "Bash,Read,Skill",
         "--dangerously-skip-permissions",
         "--model",
         model,

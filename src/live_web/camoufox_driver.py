@@ -3361,14 +3361,18 @@ class CamoufoxDriver:
 
         entry_matches: Callable[[_AriaEntry], bool]
         locators: Callable[[_AriaRefScope], tuple[CamoufoxLocator, ...]]
+        mismatched: list[_AriaEntry] = []
         if kind is ObservationLookupKind.ROLE:
 
             def role_matches(entry: _AriaEntry) -> bool:
                 if entry.role != wanted_role:
                     return False
-                return wanted_name is None or (
+                if wanted_name is None or (
                     entry.name is not None and entry.name.lower() == wanted_name
-                )
+                ):
+                    return True
+                mismatched.append(entry)
+                return False
 
             def role_locators(
                 scope: _AriaRefScope,
@@ -3466,6 +3470,11 @@ class CamoufoxDriver:
                     )
                 ):
                     found.append(ObservationMatch(entry.role, entry.name, None))
+            if not any(match.addressable for match in found):
+                found.extend(
+                    ObservationMatch(entry.role, entry.name, name_mismatch=True)
+                    for entry in mismatched
+                )
             return collect_find_matches(found, limit)
         except _ObservationFailure as error:
             raise ObservationAdapterError(error.failure) from None

@@ -3,8 +3,9 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from enum import StrEnum
 from typing import Final, NoReturn, Protocol, cast
 
@@ -28,6 +29,9 @@ from .protocol.errors import (
 )
 
 PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
+
+NEAR_NAME_LIMIT: Final[int] = 5
+NEAR_NAME_RATIO: Final[float] = 0.6
 
 NAMED_REF_ROLES: Final[frozenset[str]] = frozenset(
     {
@@ -125,6 +129,7 @@ class ObservationMatch:
     name: str | None
     target: object | None = None
     text: str | None = None
+    name_mismatch: bool = False
 
     @property
     def addressable(self) -> bool:
@@ -241,6 +246,7 @@ class PreparedFind:
     _lifecycle_token: tuple[int, int, int]
     descriptors: Mapping[str, ElementDescriptor] = field(default_factory=dict)
     extra: Mapping[str, object] = field(default_factory=dict)
+    near_names: tuple[str, ...] = ()
 
 
 class ObservationAdapterFailure(StrEnum):
@@ -414,16 +420,24 @@ class InMemoryObservationAdapter:
             raise ObservationAdapterError(ObservationAdapterFailure.TRANSPORT)
         try:
             results: list[ObservationMatch] = []
+            mismatched: list[ObservationMatch] = []
             for node in _nodes_in_order(page.document):
                 if kind is ObservationLookupKind.ROLE:
                     matched = node.role == query
                 else:
                     matched = node.name is not None and query in node.name
-                if not matched or (name is not None and node.name != name):
+                if not matched:
+                    continue
+                if name is not None and node.name != name:
+                    mismatched.append(
+                        ObservationMatch(node.role, node.name, name_mismatch=True)
+                    )
                     continue
                 results.append(
                     ObservationMatch(node.role, node.name, node.target, node.name)
                 )
+            if not any(match.addressable for match in results):
+                results.extend(mismatched)
             return collect_find_matches(results, limit)
         except ObservationAdapterError:
             raise
@@ -583,7 +597,7 @@ class ObservationEngine:
             candidate_refs: dict[str, object] = {}
             candidates: list[tuple[dict[str, object], object]] = []
             for match in matches:
-                if match.target is None:
+                if match.target is None or match.name_mismatch:
                     continue
                 public_ref = self._reserve_ref(
                     workspace_id, match.target, candidate_refs
@@ -603,6 +617,18 @@ class ObservationEngine:
                     )
                 candidates.append((row, match.target))
 
+            near = (
+                near_names(
+                    name,
+                    (
+                        _replace_surrogates(match.name)
+                        for match in matches
+                        if match.name_mismatch and match.name is not None
+                    ),
+                )
+                if name is not None and not candidates
+                else ()
+            )
             returned_candidates = candidates if full else candidates[:selected_limit]
             if with_url:
                 for row, target in returned_candidates:
@@ -631,6 +657,7 @@ class ObservationEngine:
                 refs=returned_refs,
                 has_more=has_more,
                 _lifecycle_token=lifecycle_token,
+                near_names=near,
                 descriptors={
                     str(row["ref"]): ElementDescriptor(
                         str(row["role"]),
@@ -1051,6 +1078,8 @@ class ObservationEngine:
                 self._malformed_matches()
             if match.text is not None and not isinstance(match.text, str):
                 self._malformed_matches()
+            if type(match.name_mismatch) is not bool:
+                self._malformed_matches()
 
     def _mark_seen(self, value: object, seen: set[int]) -> None:
         identity = id(value)
@@ -1231,6 +1260,25 @@ def _nodes_in_order(document: ObservationDocument) -> list[ObservationNode]:
         else:
             raise TypeError("observation data contains an unknown part")
     return nodes
+
+
+def near_names(
+    wanted: str, names: Iterable[str], limit: int = NEAR_NAME_LIMIT
+) -> tuple[str, ...]:
+    folded = " ".join(wanted.split()).casefold()
+    if not folded:
+        return ()
+    ranked: dict[str, tuple[bool, float]] = {}
+    for name in names:
+        candidate = " ".join(name.split()).casefold()
+        if not candidate or name in ranked:
+            continue
+        contained = folded in candidate or f" {candidate} " in f" {folded} "
+        ratio = SequenceMatcher(None, folded, candidate).ratio()
+        if contained or ratio >= NEAR_NAME_RATIO:
+            ranked[name] = (contained, ratio)
+    ordered = sorted(ranked, key=lambda name: (not ranked[name][0], -ranked[name][1]))
+    return tuple(ordered[:limit])
 
 
 def collect_find_matches(

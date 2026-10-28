@@ -26,6 +26,7 @@ from live_web.observation import (
     ObservationMatch,
     ObservationNode,
     ObservationPage,
+    near_names,
 )
 from live_web.output_bounds import FIND_TEXT_CONTEXT_CHARS, HARD_OUTPUT_BYTES
 from live_web.protocol import ProtocolError
@@ -514,6 +515,76 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             next_result.matches,
         )
         self.assertEqual({"@e4": next_target}, next_result.refs)
+
+    async def test_empty_named_find_lists_close_names_of_the_same_role(
+        self,
+    ) -> None:
+        adapter = InMemoryObservationAdapter(
+            ObservationPage(
+                "https://example.test/",
+                ObservationDocument(
+                    (
+                        ObservationNode("button", "Theme Custom", target=object()),
+                        ObservationNode("button", "Publish", target=object()),
+                        ObservationNode("link", "Theme", target=object()),
+                        ObservationNode("button", "Themes"),
+                    )
+                ),
+            )
+        )
+        engine = ObservationEngine(adapter)
+
+        missing = await engine.prepare_find(
+            "workspace-1", "tab-1", "role", "button", name="Theme"
+        )
+        found = await engine.prepare_find(
+            "workspace-1", "tab-1", "role", "button", name="Publish"
+        )
+
+        self.assertEqual((), missing.matches)
+        self.assertEqual({}, missing.refs)
+        self.assertEqual(("Themes", "Theme Custom"), missing.near_names)
+        self.assertEqual((), found.near_names)
+        self.assertEqual(["@e1"], list(found.refs))
+
+    async def test_name_mismatch_rows_never_receive_refs(self) -> None:
+        adapter = InMemoryObservationAdapter()
+        adapter.find_results[("role", "button", "Theme")] = (
+            ObservationMatch("button", "Theme Custom", object(), name_mismatch=True),
+        )
+        engine = ObservationEngine(adapter)
+
+        result = await engine.prepare_find(
+            "workspace-1", "tab-1", "role", "button", name="Theme"
+        )
+
+        self.assertEqual((), result.matches)
+        self.assertEqual({}, result.refs)
+        self.assertEqual(("Theme Custom",), result.near_names)
+
+    def test_near_names_rank_containing_names_first_and_stop_at_five(self) -> None:
+        names = (
+            "Save",
+            "Thyme",
+            "Custom  THEME",
+            "Theme Custom",
+            "Theme Custom",
+            "Theme 1",
+            "Theme 22",
+            "Theme 333",
+            "Theme 4444",
+        )
+
+        self.assertEqual(
+            ("Theme 1", "Theme 22", "Theme 333", "Theme 4444", "Custom  THEME"),
+            near_names("theme", names),
+        )
+        self.assertEqual(("Thyme",), near_names("theme", ("Save", "Thyme")))
+        self.assertEqual(
+            ("Theme Custom",), near_names("theme", ("Theme Custom", "Theme Custom"))
+        )
+        self.assertEqual(("Theme",), near_names("Theme Custom", ("Theme", "Them")))
+        self.assertEqual((), near_names("  ", names))
 
     async def test_replacement_and_detachment_keep_exact_ref_identity(self) -> None:
         old = object()

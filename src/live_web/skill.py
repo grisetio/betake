@@ -18,7 +18,7 @@ GUIDANCE: Final[str] = (
     "what they changed, so read again only for content you have not seen.\n\n"
     "When meaning is visual, such as canvases, charts, colours, layout, or "
     "controls without names, run look first and view the image it saves; the "
-    "refs it marks and lists work like read's.\n\n"
+    "refs it lists work like read's.\n\n"
     "live-web dismisses cookie banners and clears routine bot checks itself. "
     "Each page load can still trip them, so get what you need from a page you "
     "already fetched, with another --find, before loading more from that site. "

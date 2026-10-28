@@ -198,7 +198,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("tiles.html", TILES)
-            looked = self.session_result(session, "look", "--no-marks")
+            looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             centers = {
                 str(listed["name"]): (

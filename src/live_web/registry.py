@@ -870,10 +870,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("look",),
         "page.look",
         "Save an image of the page, or of a ref enlarged when small, print its "
-        "path, and list its visible refs, also marked on the image unless "
-        "--no-marks.",
+        "path, and list its visible refs with their boxes in the image's pixels.",
         OBS,
-        arguments=(REF(False), FLAG("no_marks", "--no-marks")),
+        arguments=(REF(False),),
         plain_result=PlainResult.IMAGE,
     ),
     _session(

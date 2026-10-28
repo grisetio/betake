@@ -28,7 +28,7 @@ from .action_changes import ActionChangeReporter
 from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
 from .look import look_at
-from .look_image import MarkedImage
+from .look_image import LookImage
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
 from .deadlines import (
     Deadline,
@@ -1642,7 +1642,7 @@ class Broker:
         key: tuple[str, str],
         public_ref: str,
         target: object | None,
-        image: MarkedImage,
+        image: LookImage,
     ) -> None:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
@@ -1689,7 +1689,7 @@ class Broker:
         )
 
     def _store_look(
-        self, image: MarkedImage, public_ref: str | None
+        self, image: LookImage, public_ref: str | None
     ) -> dict[str, object]:
         store = self._look_store
         if store is None:
@@ -4206,21 +4206,19 @@ class Broker:
                 caller, arguments.get("tab_id")
             )
             public_ref = arguments.get("ref")
-            draw_marks = arguments.get("no_marks") is not True
             if public_ref is None:
                 image = await look_at(
                     self._driver,
                     self._observations,
                     workspace_id,
                     tab.tab_id,
-                    draw_marks=draw_marks,
                 )
                 self._remember_look_frame(
                     (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
                 )
             else:
 
-                async def look_at_ref(target: object) -> MarkedImage:
+                async def look_at_ref(target: object) -> LookImage:
                     image = await look_at(
                         self._driver,
                         self._observations,
@@ -4228,7 +4226,6 @@ class Broker:
                         tab.tab_id,
                         target=target,
                         target_ref=cast("str", public_ref),
-                        draw_marks=draw_marks,
                     )
                     self._remember_look_frame(
                         (workspace_id, tab.tab_id),

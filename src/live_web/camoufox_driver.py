@@ -268,6 +268,10 @@ class CamoufoxLocator(Protocol):
         self, *, timeout: float | None = None
     ) -> CamoufoxElement: ...
 
+    async def aria_snapshot(
+        self, *, timeout: float | None = None, depth: int | None = None
+    ) -> str: ...
+
 
 class CamoufoxSemanticLocators(Protocol):
     def get_by_role(self, role: str, *, name: str | None = None) -> CamoufoxLocator: ...
@@ -285,6 +289,8 @@ class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
     def parent_frame(self) -> CamoufoxFrame | None: ...
 
     def locator(self, selector: str) -> CamoufoxLocator: ...
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
 
 
 class CamoufoxMouse(Protocol):
@@ -2253,6 +2259,32 @@ _MEDIA_RESPONSE_WAIT_SECONDS = 2.0
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
+_NAME_SNAPSHOT_DEPTH: Final = 1
+_ELEMENT_PATHS_SCRIPT = r"""
+(elements) => elements.map((element) => {
+  const document = element.ownerDocument;
+  if (!element.isConnected || element.getRootNode() !== document) return null;
+  const steps = [];
+  for (let node = element; node !== document.documentElement;) {
+    const parent = node.parentElement;
+    if (parent === null) return null;
+    steps.push(`*[${Array.prototype.indexOf.call(parent.children, node) + 1}]`);
+    node = parent;
+  }
+  return ['/*', ...steps.reverse()].join('/');
+})
+"""
+
+_ELEMENTS_AT_PATHS_SCRIPT = r"""
+({ elements, paths }) => elements.map((element, index) => {
+  const path = paths[index];
+  if (typeof path !== 'string' || !element.isConnected) return false;
+  const document = element.ownerDocument;
+  return document.evaluate(
+    path, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null,
+  ).singleNodeValue === element;
+})
+"""
 
 
 class _ObservationFailure(Exception):
@@ -2261,6 +2293,156 @@ class _ObservationFailure(Exception):
     def __init__(self, failure: ObservationAdapterFailure) -> None:
         self.failure = ObservationAdapterFailure(failure)
         super().__init__()
+
+
+@dataclasses.dataclass
+class _ScopeEntries:
+    scope: _AriaRefScope
+    entries: list[_AriaEntry] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class _Resolution:
+    groups: list[_ScopeEntries]
+    ordered: list[tuple[_AriaRefScope, _AriaEntry]] = dataclasses.field(
+        default_factory=list
+    )
+    targets: dict[int, _CamoufoxTarget] = dataclasses.field(default_factory=dict)
+    frames: dict[int, tuple[_CamoufoxTarget, CamoufoxFrame] | None] = dataclasses.field(
+        default_factory=dict
+    )
+
+
+async def _resolve_entries(
+    roots: list[_AriaEntry],
+    scope: _AriaRefScope,
+    wanted: Callable[[_AriaEntry], bool],
+    *,
+    resolved: Callable[[_AriaEntry], bool] | None = None,
+) -> _Resolution:
+    top = _ScopeEntries(scope)
+    resolution = _Resolution([top])
+    work: list[tuple[_AriaEntry, _AriaRefScope, _ScopeEntries]] = [
+        (entry, scope, top) for entry in reversed(roots)
+    ]
+    while work:
+        entry, entry_scope, group = work.pop()
+        if entry.role == "iframe":
+            resolution.frames[id(entry)] = None
+            if entry.ref is None:
+                continue
+            target, frame = await _resolve_observation_frame(entry_scope, entry.ref)
+            if frame is None or target is None:
+                continue
+            resolution.frames[id(entry)] = (target, frame)
+            children = _unwrap_anonymous_generic(entry.children)
+            framed = _ScopeEntries(frame)
+            resolution.groups.append(framed)
+            work.extend((child, frame, framed) for child in reversed(children))
+            continue
+        if entry.role != "text" and wanted(entry):
+            group.entries.append(entry)
+            resolution.ordered.append((entry_scope, entry))
+            if entry.ref is not None and (resolved is None or resolved(entry)):
+                element = await _resolve_observation_ref(entry_scope, entry.ref)
+                if element is not None:
+                    resolution.targets[id(entry)] = _CamoufoxTarget(
+                        element, entry.ref, entry_scope
+                    )
+        work.extend((child, entry_scope, group) for child in reversed(entry.children))
+    return resolution
+
+
+def _has_referenced_descendant(entry: _AriaEntry) -> bool:
+    stack = list(entry.children)
+    while stack:
+        child = stack.pop()
+        if child.ref is not None:
+            return True
+        stack.extend(child.children)
+    return False
+
+
+def _content_named(entry: _AriaEntry) -> bool:
+    return (
+        entry.name is None
+        and entry.ref is not None
+        and is_interactive_role(entry.role)
+        and _has_referenced_descendant(entry)
+    )
+
+
+async def _element_snapshot(scope: _AriaRefScope, path: object) -> str | None:
+    if not isinstance(path, str):
+        return None
+    timeout = engine_timeout_ms(_REF_RESOLVE_TIMEOUT_MS)
+    try:
+        text = await scope.locator(f"xpath={path}").aria_snapshot(
+            timeout=timeout, depth=_NAME_SNAPSHOT_DEPTH
+        )
+    except Exception as error:  # noqa: BLE001
+        if (
+            isinstance(error, TimeoutError)
+            or _is_playwright_timeout(error)
+            or _is_page_level_error(error)
+        ):
+            return None
+        raise _observation_failure(error) from None
+    return text if isinstance(text, str) else None
+
+
+def _snapshot_name(text: str | None, role: str) -> str | None:
+    if text is None:
+        return None
+    try:
+        roots = _parse_ai_snapshot(text)
+    except Exception:  # noqa: BLE001
+        return None
+    if len(roots) != 1 or roots[0].role != role:
+        return None
+    return roots[0].name
+
+
+async def _name_entries(
+    scope: _AriaRefScope, unnamed: Sequence[tuple[_AriaEntry, CamoufoxElement]]
+) -> None:
+    if not unnamed:
+        return
+    elements = [element for _, element in unnamed]
+    try:
+        paths = await scope.evaluate(_ELEMENT_PATHS_SCRIPT, elements)
+    except Exception as error:  # noqa: BLE001
+        raise _observation_failure(error) from None
+    if not isinstance(paths, list) or len(paths) != len(unnamed):
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    texts = await asyncio.gather(*(_element_snapshot(scope, path) for path in paths))
+    try:
+        unchanged = await scope.evaluate(
+            _ELEMENTS_AT_PATHS_SCRIPT, {"elements": elements, "paths": paths}
+        )
+    except Exception as error:  # noqa: BLE001
+        raise _observation_failure(error) from None
+    if not isinstance(unchanged, list) or len(unchanged) != len(unnamed):
+        raise _ObservationFailure(ObservationAdapterFailure.MALFORMED_CAPTURE)
+    for (entry, _), text, same in zip(unnamed, texts, unchanged, strict=True):
+        if same is True:
+            entry.name = _snapshot_name(text, entry.role)
+
+
+async def _name_resolved(
+    resolution: _Resolution, include: Callable[[_AriaEntry], bool]
+) -> None:
+    for group in resolution.groups:
+        await _name_entries(
+            group.scope,
+            [
+                (entry, target.element)
+                for entry in group.entries
+                if include(entry)
+                and _content_named(entry)
+                and (target := resolution.targets.get(id(entry))) is not None
+            ],
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2272,7 +2454,6 @@ class _ConvertEntry:
 @dataclasses.dataclass(frozen=True)
 class _FinishNode:
     entry: _AriaEntry
-    scope: _AriaRefScope
     start: int
 
 
@@ -2294,6 +2475,8 @@ class _ObservationConverter:
         roots: list[_AriaEntry],
         scope: _AriaRefScope,
     ) -> tuple[ObservationNode | ObservationFrame, ...]:
+        resolution = await _resolve_entries(roots, scope, self._needs_target)
+        await _name_resolved(resolution, self._needs_target)
         parts: list[ObservationNode | ObservationFrame] = []
         work: list[_ConversionWork] = [
             _ConvertEntry(entry, scope) for entry in reversed(roots)
@@ -2303,24 +2486,18 @@ class _ObservationConverter:
             if isinstance(operation, _ConvertEntry):
                 entry = operation.entry
                 if entry.role == "iframe":
-                    if entry.ref is None:
+                    resolved = resolution.frames.get(id(entry))
+                    if resolved is None:
                         parts.append(ObservationFrame(None))
                         continue
-                    target, frame = await _resolve_observation_frame(
-                        operation.scope, entry.ref
-                    )
-                    if frame is None or target is None:
-                        parts.append(ObservationFrame(None))
-                        continue
-                    start = len(parts)
-                    work.append(_FinishFrame(target, start))
+                    frame_target, frame = resolved
+                    work.append(_FinishFrame(frame_target, len(parts)))
                     children = _unwrap_anonymous_generic(entry.children)
                     work.extend(
                         _ConvertEntry(child, frame) for child in reversed(children)
                     )
                     continue
-                start = len(parts)
-                work.append(_FinishNode(entry, operation.scope, start))
+                work.append(_FinishNode(entry, len(parts)))
                 work.extend(
                     _ConvertEntry(child, operation.scope)
                     for child in reversed(entry.children)
@@ -2341,11 +2518,6 @@ class _ObservationConverter:
                     ObservationNode(role="text", name=entry.value, children=children)
                 )
                 continue
-            target: _CamoufoxTarget | None = None
-            if self._needs_target(entry) and entry.ref is not None:
-                element = await _resolve_observation_ref(operation.scope, entry.ref)
-                if element is not None:
-                    target = _CamoufoxTarget(element, entry.ref, operation.scope)
             node_children = list(children)
             if entry.value is not None:
                 node_children.append(ObservationNode(role="text", name=entry.value))
@@ -2354,7 +2526,7 @@ class _ObservationConverter:
                     role=entry.role,
                     name=entry.name,
                     states=entry.states,
-                    target=target,
+                    target=resolution.targets.get(id(entry)),
                     interactive=is_interactive_role(entry.role),
                     children=tuple(node_children),
                 )
@@ -2861,47 +3033,6 @@ def _observation_entry_text(entry: _AriaEntry) -> str | None:
     if parts:
         return " ".join(parts)
     return entry.name
-
-
-async def _collect_observation_entries(
-    roots: list[_AriaEntry],
-    scope: _AriaRefScope,
-    matches: Callable[[_AriaEntry], bool],
-) -> tuple[
-    list[tuple[_AriaRefScope, list[_AriaEntry]]],
-    list[tuple[_AriaRefScope, _AriaEntry]],
-]:
-    grouped: list[tuple[_AriaRefScope, list[_AriaEntry]]] = []
-    ordered: list[tuple[_AriaRefScope, _AriaEntry]] = []
-
-    def group_for(entry_scope: _AriaRefScope) -> list[_AriaEntry]:
-        for known_scope, entries in grouped:
-            if known_scope is entry_scope:
-                return entries
-        entries = []
-        grouped.append((entry_scope, entries))
-        return entries
-
-    work: list[tuple[_AriaEntry, _AriaRefScope]] = [
-        (entry, scope) for entry in reversed(roots)
-    ]
-    while work:
-        entry, entry_scope = work.pop()
-        if entry.role == "iframe":
-            if entry.ref is None:
-                continue
-            _, frame = await _resolve_observation_frame(entry_scope, entry.ref)
-            if frame is not None:
-                work.extend(
-                    (child, frame)
-                    for child in reversed(_unwrap_anonymous_generic(entry.children))
-                )
-            continue
-        if entry.role != "text" and matches(entry):
-            group_for(entry_scope).append(entry)
-            ordered.append((entry_scope, entry))
-        work.extend((child, entry_scope) for child in reversed(entry.children))
-    return grouped, ordered
 
 
 def _addon_identifier(addon_path: Path) -> str:
@@ -3761,14 +3892,24 @@ class CamoufoxDriver:
         if kind is ObservationLookupKind.ROLE and wanted_role not in _ARIA_ROLES:
             return ()
 
+        candidate: Callable[[_AriaEntry], bool]
+        resolved: Callable[[_AriaEntry], bool] | None = None
         entry_matches: Callable[[_AriaEntry], bool]
         locators: Callable[[_AriaRefScope], tuple[CamoufoxLocator, ...]]
         mismatched: list[_AriaEntry] = []
         if kind is ObservationLookupKind.ROLE:
 
+            def role_candidate(entry: _AriaEntry) -> bool:
+                return entry.role == wanted_role
+
+            def role_resolved(entry: _AriaEntry) -> bool:
+                return (
+                    wanted_name is None
+                    or entry.name is None
+                    or entry.name.lower() == wanted_name
+                )
+
             def role_matches(entry: _AriaEntry) -> bool:
-                if entry.role != wanted_role:
-                    return False
                 if wanted_name is None or (
                     entry.name is not None and entry.name.lower() == wanted_name
                 ):
@@ -3783,11 +3924,13 @@ class CamoufoxDriver:
                     return (scope.get_by_role(wanted_role),)
                 return (scope.get_by_role(wanted_role, name=wanted_name),)
 
+            candidate = role_candidate
+            resolved = role_resolved
             entry_matches = role_matches
             locators = role_locators
         elif kind is ObservationLookupKind.LABEL:
 
-            def label_matches(entry: _AriaEntry) -> bool:
+            def label_candidate(entry: _AriaEntry) -> bool:
                 return entry.role in _LABEL_CONTROL_ROLES
 
             def label_locators(
@@ -3795,7 +3938,8 @@ class CamoufoxDriver:
             ) -> tuple[CamoufoxLocator, ...]:
                 return (scope.get_by_label(query),)
 
-            entry_matches = label_matches
+            candidate = label_candidate
+            entry_matches = label_candidate
             locators = label_locators
         else:
             pattern = re.compile(re.escape(query))
@@ -3808,28 +3952,35 @@ class CamoufoxDriver:
             ) -> tuple[CamoufoxLocator, ...]:
                 return (scope.get_by_text(pattern),)
 
+            candidate = text_matches
             entry_matches = text_matches
             locators = text_locators
 
         try:
             page = self._page(tab_id)
             roots = await _observation_roots(page)
-            grouped, ordered = await _collect_observation_entries(
-                roots, page, entry_matches
+            resolution = await _resolve_entries(
+                roots, page, candidate, resolved=resolved
             )
+            if kind is ObservationLookupKind.ROLE:
+                await _name_resolved(resolution, candidate)
+            matched = {
+                id(entry) for _, entry in resolution.ordered if entry_matches(entry)
+            }
             targets: dict[int, _CamoufoxTarget] = {}
-            for scope, entries in grouped:
-                entry_pairs: list[tuple[_AriaEntry, CamoufoxElement]] = []
-                for entry in entries:
-                    if entry.ref is None:
-                        continue
-                    handle = await _resolve_observation_ref(scope, entry.ref)
-                    if handle is not None:
-                        entry_pairs.append((entry, handle))
-                candidates = await _observation_locator_candidates(locators(scope))
+            for group in resolution.groups:
+                entry_pairs = [
+                    (entry, target)
+                    for entry in group.entries
+                    if id(entry) in matched
+                    and (target := resolution.targets.get(id(entry))) is not None
+                ]
+                candidates = await _observation_locator_candidates(
+                    locators(group.scope)
+                )
                 if not entry_pairs or not candidates:
                     continue
-                handles = [handle for _, handle in entry_pairs]
+                handles = [target.element for _, target in entry_pairs]
                 matrix = await handles[0].evaluate(
                     "(probe, both) => both.entries.map("
                     "(entry) => both.candidates.map((candidate) => candidate === entry))",
@@ -3840,17 +3991,29 @@ class CamoufoxDriver:
                         ObservationAdapterFailure.MALFORMED_CAPTURE
                     )
                 rows = cast("list[list[bool]]", matrix)
-                for (entry, _), row in zip(entry_pairs, rows):
-                    for equal, candidate in zip(row, candidates):
+                for (entry, target), row in zip(entry_pairs, rows):
+                    for equal, element in zip(row, candidates):
                         if equal:
-                            assert entry.ref is not None
                             targets[id(entry)] = _CamoufoxTarget(
-                                candidate, entry.ref, scope
+                                element, target.ref, group.scope
                             )
                             break
+            if kind is not ObservationLookupKind.ROLE:
+                for group in resolution.groups:
+                    await _name_entries(
+                        group.scope,
+                        [
+                            (entry, target.element)
+                            for entry in group.entries
+                            if _content_named(entry)
+                            and (target := targets.get(id(entry))) is not None
+                        ],
+                    )
 
             found: list[ObservationMatch] = []
-            for _, entry in ordered:
+            for _, entry in resolution.ordered:
+                if id(entry) not in matched:
+                    continue
                 target_value = targets.get(id(entry))
                 if target_value is not None:
                     found.append(

@@ -1553,6 +1553,8 @@ class ChangeReportLimits:
     quiet_ms: int
     settle_ms: int
     observe_ms: int
+    near_px: int
+    animation_ms: int
 
 
 CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
@@ -1565,6 +1567,8 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
     quiet_ms=150,
     settle_ms=2_000,
     observe_ms=3_000,
+    near_px=48,
+    animation_ms=1_000,
 )
 
 

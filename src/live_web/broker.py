@@ -4931,6 +4931,7 @@ class Broker:
                 modal=modals.open,
                 gesture=operation in _GESTURE_OPERATIONS,
                 drag=operation == "page.drag",
+                hover=operation == "page.hover",
             )
             report = await self._report_holding_dialogs(
                 workspace_action_target,

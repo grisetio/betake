@@ -83,6 +83,8 @@ class ScriptedDriver:
         self.cover: object | None = None
         self.inert = 0
         self.clicked: list[object] = []
+        self.animated = True
+        self.awaited: list[object] = []
 
     async def inertness(
         self, tab_id: str, *, dialogs: Sequence[object] = ()
@@ -106,7 +108,9 @@ class ScriptedDriver:
             for target in found
         )
 
-    async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
         self.measured.append(len(targets))
         return DriverGeometry(
             self.scroll,
@@ -119,6 +123,12 @@ class ScriptedDriver:
     ) -> None:
         self.clicked.append(target)
         self.cover = None
+
+    async def finish_animations(
+        self, tab_id: str, around: object, *, margin_px: int, timeout_ms: int
+    ) -> bool:
+        self.awaited.append(around)
+        return self.animated
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         taken, self.dialogs = tuple(self.dialogs), []
@@ -183,12 +193,13 @@ class Fixture:
         cover: object | None = None,
         gesture: bool = False,
         drag: bool = False,
+        hover: bool = False,
         start: DriverPoint | None = None,
         scale: float = 1.0,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
         baseline = await self.reporter.begin(
-            WORKSPACE, TAB, modal=modal, gesture=gesture or drag, drag=drag
+            WORKSPACE, TAB, modal=modal, gesture=gesture or drag, drag=drag, hover=hover
         )
         baseline = replace(baseline, scale=scale, start=start)
         if subject is not None:
@@ -759,6 +770,179 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         roles = [(row["role"], row.get("ref")) for row in report["appeared"]]  # type: ignore[attr-defined]
         self.assertEqual([("dialog", None), ("button", "@e1")], roles)
+
+
+def hidden(placement: DriverPlacement) -> DriverPlacement:
+    return replace(placement, shown=False)
+
+
+class HoverSurroundingsTests(unittest.IsolatedAsyncioTestCase):
+    def tiles(
+        self, *toolbar: ObservationNode, elsewhere: tuple[ObservationNode, ...] = ()
+    ) -> ObservationPage:
+        return page(
+            ObservationNode("article", "Quote", target=self.tile),
+            *toolbar,
+            *elsewhere,
+        )
+
+    async def hover(
+        self,
+        before: ObservationPage,
+        after: ObservationPage,
+        placements: dict[object, DriverPlacement | None],
+        moved: dict[object, DriverPlacement | None] | None = None,
+    ) -> tuple[Fixture, dict[str, object]]:
+        fixture = Fixture(before)
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update({self.tile: placed(0, 200, 300, 80)})
+        fixture.driver.placements.update(placements)
+        report = await fixture.act(
+            after, subject=self.tile, hover=True, placements=moved
+        )
+        return fixture, report
+
+    def setUp(self) -> None:
+        self.tile = object()
+
+    async def test_controls_revealed_over_the_hovered_element_get_refs(
+        self,
+    ) -> None:
+        delete, edit = object(), object()
+        toolbar = (button("Delete", delete), button("Edit widget", edit))
+        fixture, report = await self.hover(
+            self.tiles(*toolbar),
+            self.tiles(*toolbar),
+            {delete: hidden(placed(0, 170)), edit: hidden(placed(100, 170))},
+            {delete: placed(0, 170), edit: placed(100, 170)},
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [
+                    {"ref": "@e2", "role": "button", "name": "Delete"},
+                    {"ref": "@e3", "role": "button", "name": "Edit widget"},
+                ],
+            },
+            report,
+        )
+        self.assertEqual([self.tile], fixture.driver.awaited)
+
+    async def test_a_toolbar_remounted_onto_the_hovered_element_appears(
+        self,
+    ) -> None:
+        old, new = object(), object()
+        fixture, report = await self.hover(
+            self.tiles(elsewhere=(button("Edit widget", old),)),
+            self.tiles(button("Edit widget", new)),
+            {old: placed(0, 20), new: placed(0, 170)},
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e3", "role": "button", "name": "Edit widget"}],
+            },
+            report,
+        )
+        self.assertIs(new, fixture.engine.resolve(WORKSPACE, TAB, "@e3"))
+
+    async def test_a_control_rerendered_in_place_is_not_reported(self) -> None:
+        old, new = object(), object()
+        _, report = await self.hover(
+            self.tiles(button("Edit widget", old)),
+            self.tiles(button("Edit widget", new)),
+            {old: placed(0, 170), new: placed(0, 170)},
+        )
+
+        self.assertEqual({"changed": False}, report)
+
+    async def test_controls_moved_onto_the_hovered_element_are_named(self) -> None:
+        delete, edit = object(), object()
+        toolbar = (button("Delete", delete), button("Edit widget", edit))
+        _, report = await self.hover(
+            self.tiles(*toolbar),
+            self.tiles(*toolbar),
+            {delete: placed(0, 20), edit: placed(100, 20)},
+            {delete: placed(0, 170), edit: placed(100, 170)},
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "moved": [
+                    {
+                        "ref": "@e2",
+                        "by": [0, 150],
+                        "role": "button",
+                        "name": "Delete",
+                        "onto": "@e1",
+                    },
+                    {
+                        "ref": "@e3",
+                        "by": [0, 150],
+                        "role": "button",
+                        "name": "Edit widget",
+                        "onto": "@e1",
+                    },
+                ],
+            },
+            report,
+        )
+
+    async def test_a_new_control_is_told_apart_from_same_named_ones_by_place(
+        self,
+    ) -> None:
+        edit = object()
+        unaddressed = ObservationNode("button", "Edit widget", interactive=True)
+        _, report = await self.hover(
+            self.tiles(elsewhere=(unaddressed,)),
+            self.tiles(button("Edit widget", edit), elsewhere=(unaddressed,)),
+            {edit: placed(0, 170)},
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "appeared": [{"ref": "@e2", "role": "button", "name": "Edit widget"}],
+            },
+            report,
+        )
+
+    async def test_controls_already_shown_around_it_or_far_away_are_quiet(
+        self,
+    ) -> None:
+        near, far = object(), object()
+        controls = (button("Edit widget", near), button("Far", far))
+        _, report = await self.hover(
+            self.tiles(*controls),
+            self.tiles(*controls),
+            {near: placed(0, 170), far: hidden(placed(0, 600))},
+            {far: placed(0, 600)},
+        )
+
+        self.assertEqual({"changed": False}, report)
+
+    async def test_a_hover_whose_surroundings_kept_animating_says_so(self) -> None:
+        fixture = Fixture(self.tiles())
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[self.tile] = placed(0, 200, 300, 80)
+        fixture.driver.animated = False
+
+        self.assertEqual(
+            {"changed": False, "unobserved_near": "@e1"},
+            await fixture.act(subject=self.tile, hover=True),
+        )
+
+    async def test_other_actions_neither_wait_nor_look_around(self) -> None:
+        fixture = Fixture(self.tiles())
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[self.tile] = placed(0, 200, 300, 80)
+
+        self.assertEqual({"changed": False}, await fixture.act(subject=self.tile))
+        self.assertEqual([], fixture.driver.awaited)
+        self.assertEqual([1, 1], fixture.driver.measured)
 
 
 class ModalReportTests(unittest.IsolatedAsyncioTestCase):

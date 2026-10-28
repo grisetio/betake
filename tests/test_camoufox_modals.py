@@ -115,7 +115,21 @@ TIMED = (
 )
 
 
-def invite(block: str, *, backdrop: bool = True) -> str:
+CLOSE_BUTTON = '<button id="promo-close" type="button">Close</button>'
+SHEET_BUTTONS = (
+    '<label>Role <input type="text" value="Designer"></label> '
+    '<button id="promo-close" type="button">Cancel</button> '
+    '<button type="button">Save</button>'
+)
+
+
+def invite(
+    block: str,
+    *,
+    backdrop: bool = True,
+    title: str = "Join our community",
+    controls: str = CLOSE_BUTTON,
+) -> str:
     placed = "inset:0;background:rgba(0,0,0,.4)" if backdrop else "right:0;bottom:0"
     return (
         "<html><head><title>Invite</title><style>"
@@ -126,8 +140,8 @@ def invite(block: str, *, backdrop: bool = True) -> str:
         '<button type="button" id="add">Add Widget</button>'
         '<p id="status">editor ready</p></div>'
         '<div id="promo" hidden><div role="dialog" aria-modal="true" '
-        'aria-labelledby="promo-title"><h2 id="promo-title">Join our community</h2>'
-        '<button id="promo-close" type="button">Close</button></div></div>'
+        f'aria-labelledby="promo-title"><h2 id="promo-title">{title}</h2>'
+        f"{controls}</div></div>"
         "<script>"
         "const shell=document.getElementById('shell');"
         "const promo=document.getElementById('promo');"
@@ -286,16 +300,27 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertIn(name, listed)
             self.stop_browser(admin_path)
 
-    def test_a_timed_out_click_names_the_modal_covering_the_page(self) -> None:
+    def test_a_native_modal_is_named_by_a_timed_out_wait_and_a_covered_click(
+        self,
+    ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             admin_path, session = self.open_tab("native.html", NATIVE, "Add Widget")
             add = f"@{snapshot_ref(cast('str', self.session_result(session, 'snapshot', '-i')['content']), 'Add Widget')}"
             self.session_result(session, "wait", "--text", "Sign up")
 
-            error = self.session_error(session, "click", add, "--timeout", "3s")
+            timed_out = self.session_error(
+                session, "wait", "--text", "widget added", "--timeout", "3s"
+            )
+            covered = self.session_error(session, "click", add, "--timeout", "20s")
 
-            self.assertEqual("wait_timeout", error["code"])
-            self.assertIn('dialog "Sign up" is open', str(error["detail"]))
+            self.assertEqual("wait_timeout", timed_out["code"])
+            self.assertIn('dialog "Sign up" is open', str(timed_out["detail"]))
+            self.assertEqual("covered_by_modal", covered["code"])
+            self.assertEqual(
+                f'{add} is covered by the modal: dialog "Sign up" is open and '
+                "1 control behind it is inert; it has no close control",
+                covered["detail"],
+            )
             self.stop_browser(admin_path)
 
     def test_a_click_behind_a_kept_modal_fails_at_once_and_leaves_it_open(
@@ -340,6 +365,40 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                     self.assertNotIn(
                         "widget added", str(self.session_result(session, "read"))
                     )
+            self.stop_browser(admin_path)
+
+    def test_a_click_behind_a_sheet_without_a_close_control_fails_at_once(
+        self,
+    ) -> None:
+        sheet = invite("shell.inert=true;", title="Experience", controls=SHEET_BUTTONS)
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab("sheet.html", sheet, "editor ready")
+            listed = self.listed(self.session_result(session, "look"))
+            opened = self.session_result(session, "click", listed["Invite"])
+            modal = cast("dict[str, object]", opened["modal"])
+            self.assertEqual("Experience", modal["name"])
+            self.assertNotIn("close", modal)
+
+            started = time.monotonic()
+            error = self.session_error(
+                session, "click", listed["Add Widget"], "--timeout", "20s"
+            )
+            elapsed = time.monotonic() - started
+
+            self.assertEqual("covered_by_modal", error["code"])
+            self.assertLess(elapsed, 5.0)
+            self.assertRegex(
+                str(error["detail"]),
+                rf"^{listed['Add Widget']} is covered by the modal: dialog "
+                r'"Experience" is open and \d+ controls behind it are inert; '
+                r"it has no close control$",
+            )
+            look = self.session_result(session, "look")
+            self.assertNotIn("modal_dismissed", look)
+            self.assertEqual(
+                "Experience", cast("dict[str, object]", look["modal"])["name"]
+            )
+            self.assertNotIn("widget added", str(self.session_result(session, "read")))
             self.stop_browser(admin_path)
 
     def test_a_declared_modal_without_a_backdrop_lets_a_visible_click_through(

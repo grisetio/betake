@@ -28,6 +28,7 @@ from live_web.camoufox_driver import (
 )
 from live_web.driver import (
     BrowserMode,
+    DriverMediaBody,
     DriverPageOpened,
     HistoryDirection,
     LoadState,
@@ -36,9 +37,14 @@ from live_web.look_image import PINNED_PILLOW_VERSION
 from live_web.protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
+    NOT_FOUND,
     PROFILE_IN_USE,
+    ProtocolError,
 )
 from live_web.tab_state import TabState
+from tests.test_page_media import FakeResponse
+
+AVATAR_URL = "https://storage.test/avatar.png"
 
 
 class FakeFrame:
@@ -63,6 +69,8 @@ class FakePage:
         self.navigation_failure: Exception | None = None
         self.title_failure: Exception | None = None
         self.timeouts: dict[str, float | None] = {}
+        self.image_drawn = False
+        self.image_responses: list[object] = []
 
     def is_closed(self) -> bool:
         return self.closed
@@ -117,6 +125,12 @@ class FakePage:
             self.close_handlers.append(handler)
         else:
             self.event_handlers.setdefault(event, []).append(handler)
+
+    async def evaluate(self, script: str, argument: object = None) -> object:
+        self.calls.append(("evaluate", argument))
+        for response in self.image_responses:
+            self.emit("response", response)
+        return self.image_drawn
 
     def emit(self, event: str, value: object) -> None:
         for handler in self.event_handlers.get(event, ()):
@@ -2309,6 +2323,68 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
     def test_driver_source_never_calls_bring_to_front(self) -> None:
         source = Path(camoufox_driver.__file__).read_text(encoding="utf-8")
         self.assertNotIn(".bring_to_front(", source)
+
+    async def requested_media(
+        self, drawn: bool, responses: list[object]
+    ) -> tuple[FakePage, DriverMediaBody | ProtocolError]:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(camoufox_driver, "_MEDIA_RESPONSE_WAIT_SECONDS", 0.05),
+        ):
+            driver = self.driver(Path(directory), FakeTransport())
+            await driver.start()
+            tab = await driver.create_tab()
+            page = self._page_for(driver, tab.tab_id)
+            page.image_drawn = drawn
+            page.image_responses = responses
+            try:
+                return page, await driver.request_media(tab.tab_id, AVATAR_URL)
+            except ProtocolError as error:
+                return page, error
+            finally:
+                await driver.stop()
+
+    async def test_media_is_loaded_in_the_page_at_the_address_the_page_wrote(
+        self,
+    ) -> None:
+        page, body = await self.requested_media(True, [FakeResponse(AVATAR_URL)])
+
+        self.assertEqual(DriverMediaBody(b"\x89PNG", "image/png"), body)
+        self.assertEqual(
+            [("evaluate", AVATAR_URL)],
+            [call for call in page.calls if call[0] == "evaluate"],
+        )
+
+    async def test_media_drawn_without_a_response_is_refused_as_drawn_from_memory(
+        self,
+    ) -> None:
+        _, refused = await self.requested_media(True, [])
+
+        assert isinstance(refused, ProtocolError)
+        self.assertEqual(NOT_FOUND, refused.code)
+        self.assertIn("from its memory cache", refused.detail)
+
+    async def test_media_the_site_only_confirmed_unchanged_is_refused_with_the_reason(
+        self,
+    ) -> None:
+        _, refused = await self.requested_media(
+            True, [FakeResponse(AVATAR_URL, b"", status=304)]
+        )
+
+        assert isinstance(refused, ProtocolError)
+        self.assertEqual(NOT_FOUND, refused.code)
+        self.assertIn("confirmed it unchanged", refused.detail)
+
+    async def test_media_the_page_could_not_draw_is_refused_as_not_loaded(
+        self,
+    ) -> None:
+        _, refused = await self.requested_media(False, [])
+
+        assert isinstance(refused, ProtocolError)
+        self.assertEqual(
+            (NOT_FOUND, "the browser could not load the media"),
+            (refused.code, refused.detail),
+        )
 
     @staticmethod
     def _page_for(driver: CamoufoxDriver, tab_id: str) -> FakePage:

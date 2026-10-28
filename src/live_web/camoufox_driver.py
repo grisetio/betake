@@ -10,7 +10,6 @@ import json
 import math
 import random
 import re
-import secrets
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -18,7 +17,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import urljoin
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .challenge_input import (
@@ -4028,12 +4027,14 @@ class CamoufoxDriver:
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         page = self._page(tab_id)
-        uncached_url = f"{urldefrag(url).url}#{secrets.token_hex(8)}"
-        arrived = self._media.expect(page, uncached_url)
+        arrived = self._media.expect(page, url)
+        drawn = False
         try:
-            await asyncio.wait_for(
-                page.evaluate(_LOAD_MEDIA_SCRIPT, uncached_url),
-                engine_timeout_ms() / 1000,
+            drawn = (
+                await asyncio.wait_for(
+                    page.evaluate(_LOAD_MEDIA_SCRIPT, url), engine_timeout_ms() / 1000
+                )
+                is True
             )
             response = await asyncio.wait_for(arrived, _MEDIA_RESPONSE_WAIT_SECONDS)
         except TimeoutError:
@@ -4043,7 +4044,13 @@ class CamoufoxDriver:
                 error, page=page, failure_detail="the media could not be loaded"
             )
         finally:
-            self._media.unexpect(page, uncached_url)
+            self._media.unexpect(page, url)
+        if response is None and drawn:
+            raise ProtocolError(
+                NOT_FOUND,
+                "the browser drew the image from its memory cache, and those bytes "
+                "cannot be read without a request the page would not make",
+            )
         if response is not None and response.status == _NOT_MODIFIED:
             raise ProtocolError(
                 NOT_FOUND,

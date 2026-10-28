@@ -149,6 +149,19 @@ PAGE_ORIGIN: Final = DriverPoint(0.0, 0.0)
 
 
 @dataclass(frozen=True)
+class DriverPlacement:
+    box: DriverBox
+    view: DriverPoint
+    scrolled_within: DriverPoint
+
+
+@dataclass(frozen=True)
+class DriverGeometry:
+    scroll: DriverPoint
+    placements: tuple[DriverPlacement | None, ...]
+
+
+@dataclass(frozen=True)
 class DriverClickable:
     target: object
     box: DriverBox
@@ -428,8 +441,6 @@ class SemanticDriver(Protocol):
         attribute_name: str | None = None,
     ) -> DriverElementInspection: ...
 
-    async def scroll_position(self, tab_id: str) -> DriverPoint: ...
-
     async def inertness(
         self, tab_id: str, *, dialogs: Sequence[object] = ()
     ) -> DriverInertness: ...
@@ -438,7 +449,9 @@ class SemanticDriver(Protocol):
         self, tab_id: str, known: Sequence[object], found: Sequence[object]
     ) -> tuple[int | None, ...]: ...
 
-    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None: ...
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object]
+    ) -> DriverGeometry: ...
 
     async def click(
         self,

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Final, TypeVar
 
 from .deadlines import engine_timeout_ms
-from .driver import DriverBox, DriverPoint, SemanticDriver
+from .driver import DriverPlacement, DriverPoint, SemanticDriver
 from .modals import Modal, ModalGuard, describe_modal
 from .observation import DescribedElement, ObservationEngine, PageSurvey
 from .registry import CHANGE_REPORT_LIMITS, ChangeReportLimits
@@ -28,10 +28,10 @@ class ElementDiff:
 
 
 @dataclass(frozen=True)
-class ActionSubject:
+class TrackedRef:
     ref: str
     target: object
-    box: DriverBox
+    placement: DriverPlacement
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class ActionBaseline:
     tab_ids: frozenset[str]
     survey: PageSurvey | None
     scroll: DriverPoint | None = None
-    subject: ActionSubject | None = None
+    tracked: tuple[TrackedRef, ...] = ()
     modal: Modal | None = None
 
 
@@ -87,6 +87,18 @@ def _moved(before: DriverPoint, after: DriverPoint) -> bool:
     )
 
 
+def _shift(before: DriverPoint, after: DriverPoint) -> list[int]:
+    return [round(after.x - before.x), round(after.y - before.y)]
+
+
+def _origin(placement: DriverPlacement) -> DriverPoint:
+    return DriverPoint(placement.box.x, placement.box.y)
+
+
+def _size(placement: DriverPlacement) -> DriverPoint:
+    return DriverPoint(placement.box.width, placement.box.height)
+
+
 def _named_or_addressable(element: DescribedElement) -> bool:
     return element.descriptor.name is not None or element.target is not None
 
@@ -124,8 +136,23 @@ class ActionChangeReporter:
         except Exception:  # noqa: BLE001, S110
             pass
         scroll: DriverPoint | None = None
+        tracked: tuple[TrackedRef, ...] = ()
         try:
-            scroll = await self._bounded(self._driver.scroll_position(tab_id), share=8)
+            current = tuple(
+                self._observations.current_refs(workspace_id, tab_id).items()
+            )[: self._limits.max_tracked_refs]
+            geometry = await self._bounded(
+                self._driver.geometry(tab_id, [target for _, target in current]),
+                share=8,
+            )
+            scroll = geometry.scroll
+            tracked = tuple(
+                TrackedRef(ref, target, placement)
+                for (ref, target), placement in zip(
+                    current, geometry.placements, strict=True
+                )
+                if placement is not None
+            )
         except Exception:  # noqa: BLE001, S110
             pass
         return ActionBaseline(
@@ -135,21 +162,34 @@ class ActionChangeReporter:
             tab_ids,
             survey,
             scroll,
+            tracked,
             modal=modal,
         )
 
     async def measure(
         self, baseline: ActionBaseline, ref: str, target: object
     ) -> ActionBaseline:
-        try:
-            box = await self._bounded(
-                self._driver.element_box(baseline.tab_id, target=target), share=8
-            )
-        except Exception:  # noqa: BLE001
-            return baseline
-        if box is None:
-            return baseline
-        return dataclasses.replace(baseline, subject=ActionSubject(ref, target, box))
+        others = tuple(tracked for tracked in baseline.tracked if tracked.ref != ref)
+        subject = next(
+            (
+                tracked
+                for tracked in baseline.tracked
+                if tracked.ref == ref and tracked.target is target
+            ),
+            None,
+        )
+        if subject is None:
+            try:
+                geometry = await self._bounded(
+                    self._driver.geometry(baseline.tab_id, [target]), share=8
+                )
+            except Exception:  # noqa: BLE001
+                return dataclasses.replace(baseline, tracked=others)
+            placement = geometry.placements[0] if geometry.placements else None
+            if placement is None:
+                return dataclasses.replace(baseline, tracked=others)
+            subject = TrackedRef(ref, target, placement)
+        return dataclasses.replace(baseline, tracked=(subject, *others))
 
     async def resume(self, workspace_id: str, tab_id: str) -> ActionBaseline:
         tab_ids: frozenset[str] = frozenset()
@@ -281,45 +321,57 @@ class ActionChangeReporter:
         return modal
 
     async def _geometry_changes(self, baseline: ActionBaseline) -> dict[str, object]:
-        changes: dict[str, object] = {}
-        if baseline.scroll is not None:
-            try:
-                scroll = await self._bounded(
-                    self._driver.scroll_position(baseline.tab_id), share=8
-                )
-            except Exception:  # noqa: BLE001
-                scroll = None
-            if scroll is not None and _moved(baseline.scroll, scroll):
-                changes["scrolled"] = [
-                    round(scroll.x - baseline.scroll.x),
-                    round(scroll.y - baseline.scroll.y),
-                ]
-        subject = baseline.subject
-        if subject is None:
-            return changes
+        if baseline.scroll is None:
+            return {}
         try:
-            box = await self._bounded(
-                self._driver.element_box(baseline.tab_id, target=subject.target),
+            geometry = await self._bounded(
+                self._driver.geometry(
+                    baseline.tab_id, [tracked.target for tracked in baseline.tracked]
+                ),
                 share=8,
             )
         except Exception:  # noqa: BLE001
-            box = None
-        if box is None:
-            return changes
-        before = subject.box
-        if _moved(DriverPoint(before.x, before.y), DriverPoint(box.x, box.y)):
-            changes["moved"] = {
-                "ref": subject.ref,
-                "by": [round(box.x - before.x), round(box.y - before.y)],
-            }
-        if _moved(
-            DriverPoint(before.width, before.height), DriverPoint(box.width, box.height)
-        ):
-            changes["resized"] = {
-                "ref": subject.ref,
-                "from": [round(before.width), round(before.height)],
-                "to": [round(box.width), round(box.height)],
-            }
+            return {}
+        rows = self._limits.max_geometry_rows
+        changes: dict[str, object] = {}
+        page_scrolled = _moved(baseline.scroll, geometry.scroll)
+        if page_scrolled:
+            changes["scrolled"] = _shift(baseline.scroll, geometry.scroll)
+        areas: dict[tuple[int, int], str] = {}
+        moved: list[dict[str, object]] = []
+        resized: list[dict[str, object]] = []
+        for tracked, after in zip(baseline.tracked, geometry.placements, strict=True):
+            if after is None:
+                continue
+            before = tracked.placement
+            area_scrolled = _moved(before.scrolled_within, after.scrolled_within)
+            if area_scrolled:
+                by = _shift(before.scrolled_within, after.scrolled_within)
+                areas.setdefault((by[0], by[1]), tracked.ref)
+            pinned = (page_scrolled or area_scrolled) and not _moved(
+                before.view, after.view
+            )
+            if not pinned and _moved(_origin(before), _origin(after)):
+                moved.append(
+                    {"ref": tracked.ref, "by": _shift(_origin(before), _origin(after))}
+                )
+            if _moved(_size(before), _size(after)):
+                resized.append(
+                    {
+                        "ref": tracked.ref,
+                        "from": [round(before.box.width), round(before.box.height)],
+                        "to": [round(after.box.width), round(after.box.height)],
+                    }
+                )
+        if areas:
+            changes["scrolled_within"] = [
+                {"ref": ref, "by": list(by)} for by, ref in list(areas.items())[:rows]
+            ]
+        for key, listed in (("moved", moved), ("resized", resized)):
+            if listed:
+                changes[key] = listed[:rows]
+            if len(listed) > rows:
+                changes[f"more_{key}"] = len(listed) - rows
         return changes
 
     def _element_changes(

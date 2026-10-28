@@ -49,10 +49,12 @@ from .driver import (
     DriverElementTextInspection,
     DriverElementValueInspection,
     DriverFailureError,
+    DriverGeometry,
     DriverInertness,
     DriverModalCover,
     DriverPageLoad,
     DriverPageOpened,
+    DriverPlacement,
     DriverPoint,
     DriverRenderedText,
     DriverTab,
@@ -781,12 +783,32 @@ _SAME_ELEMENTS_SCRIPT = (
     "({ known, found }) => found.map((element) => known.indexOf(element))"
 )
 
-_DOCUMENT_BOX_SCRIPT = r"""
-(element) => {
-  if (!element.isConnected || element.getClientRects().length === 0) return null;
-  const rect = element.getBoundingClientRect();
-  const view = element.ownerDocument.defaultView;
-  return [rect.left + view.scrollX, rect.top + view.scrollY, rect.width, rect.height];
+_GEOMETRY_SCRIPT = r"""
+({ elements, framed }) => {
+  const scroll = [window.scrollX, window.scrollY];
+  const root = document.scrollingElement;
+  const parentOf = (node) => {
+    if (node.assignedSlot) return node.assignedSlot;
+    if (node.parentElement) return node.parentElement;
+    const parent = node.parentNode;
+    return parent instanceof ShadowRoot ? parent.host : null;
+  };
+  const placements = elements.map((element) => {
+    if (!element.isConnected || element.getClientRects().length === 0) return null;
+    const rect = element.getBoundingClientRect();
+    const within = framed ? [scroll[0], scroll[1]] : [0, 0];
+    for (let node = parentOf(element); node; node = parentOf(node)) {
+      if (node === root) continue;
+      within[0] += node.scrollLeft;
+      within[1] += node.scrollTop;
+    }
+    const page = framed ? [0, 0] : scroll;
+    return [
+      rect.left + page[0] + within[0], rect.top + page[1] + within[1],
+      rect.width, rect.height, rect.left, rect.top, within[0], within[1],
+    ];
+  });
+  return [scroll, placements];
 }
 """
 _SCROLL_TOLERANCE: Final = 1.0
@@ -2156,6 +2178,23 @@ def _scroll_point(value: object) -> DriverPoint:
     return DriverPoint(float(value[0]), float(value[1]))
 
 
+def _placement(value: object) -> DriverPlacement | None:
+    if (
+        not isinstance(value, list)
+        or len(value) != 8
+        or not all(type(item) in (int, float) and math.isfinite(item) for item in value)
+    ):
+        return None
+    x, y, width, height, view_x, view_y, within_x, within_y = (
+        float(item) for item in value
+    )
+    return DriverPlacement(
+        DriverBox(x, y, width, height),
+        DriverPoint(view_x, view_y),
+        DriverPoint(within_x, within_y),
+    )
+
+
 def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
     if value is None:
         return None
@@ -3396,9 +3435,6 @@ class CamoufoxDriver:
             press_at,
         )
 
-    async def scroll_position(self, tab_id: str) -> DriverPoint:
-        return _scroll_point(await self._page(tab_id).evaluate(_SCROLL_SCRIPT))
-
     async def inertness(
         self, tab_id: str, *, dialogs: Sequence[object] = ()
     ) -> DriverInertness:
@@ -3461,24 +3497,55 @@ class CamoufoxDriver:
                     matches[index] = known_indices[position]
         return tuple(matches)
 
-    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None:
-        self._page(tab_id)
-        try:
-            value = await self._scoped_target(target).element.evaluate(
-                _DOCUMENT_BOX_SCRIPT
+    async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
+        page = self._page(tab_id)
+        placements: list[DriverPlacement | None] = [None] * len(targets)
+        scopes: dict[int, tuple[_AriaRefScope, list[int]]] = {id(page): (page, [])}
+        for index, target in enumerate(targets):
+            if not isinstance(target, _CamoufoxTarget):
+                continue
+            scope = page if target.scope is None else target.scope
+            scopes.setdefault(id(scope), (scope, []))[1].append(index)
+        scroll: DriverPoint | None = None
+        for scope, indices in scopes.values():
+            framed = scope is not page
+            try:
+                value = await scope.evaluate(
+                    _GEOMETRY_SCRIPT,
+                    {
+                        "elements": [
+                            cast("_CamoufoxTarget", targets[index]).element
+                            for index in indices
+                        ],
+                        "framed": framed,
+                    },
+                )
+            except Exception as error:  # noqa: BLE001
+                _raise_if_timeout(error)
+                if framed:
+                    continue
+                raise ProtocolError(
+                    OBSERVATION_FAILED, "the page's geometry could not be read"
+                ) from None
+            valid = (
+                isinstance(value, list)
+                and len(value) == 2
+                and isinstance(value[1], list)
+                and len(value[1]) == len(indices)
             )
-        except Exception as error:  # noqa: BLE001
-            _raise_if_timeout(error)
-            return None
-        if (
-            not isinstance(value, list)
-            or len(value) != 4
-            or not all(
-                type(item) in (int, float) and math.isfinite(item) for item in value
-            )
-        ):
-            return None
-        return DriverBox(*(float(item) for item in value))
+            if framed and not valid:
+                continue
+            if not valid:
+                raise ProtocolError(
+                    OBSERVATION_FAILED, "the browser returned invalid geometry"
+                )
+            if not framed:
+                scroll = _scroll_point(value[0])
+            measured = value[1]
+            for index, placement in zip(indices, measured, strict=True):
+                placements[index] = _placement(placement)
+        assert scroll is not None
+        return DriverGeometry(scroll, tuple(placements))
 
     async def click_at(
         self,

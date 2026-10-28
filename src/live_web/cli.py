@@ -502,35 +502,61 @@ def _integer_pair(value: object) -> tuple[int, int]:
     return value[0], value[1]
 
 
+def _scroll_steps(value: object) -> str:
+    dx, dy = _integer_pair(value)
+    return " and ".join(
+        f"{direction} {abs(distance)} px"
+        for distance, direction in (
+            (dy, "down" if dy > 0 else "up"),
+            (dx, "right" if dx > 0 else "left"),
+        )
+        if distance
+    )
+
+
+def _more(result: Mapping[str, object], key: str) -> int | None:
+    more = result.get(f"more_{key}")
+    if more is not None and (not isinstance(more, int) or isinstance(more, bool)):
+        raise RuntimeError("broker returned an invalid action result")
+    return more
+
+
 def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     scrolled = result.get("scrolled")
     if scrolled is not None:
-        dx, dy = _integer_pair(scrolled)
-        steps = [
-            f"{direction} {abs(distance)} px"
-            for distance, direction in (
-                (dy, "down" if dy > 0 else "up"),
-                (dx, "right" if dx > 0 else "left"),
-            )
-            if distance
-        ]
-        out.write(f"page scrolled {' and '.join(steps)}\n")
-    for key in ("moved", "resized"):
-        row = result.get(key)
-        if row is None:
-            continue
-        if not isinstance(row, Mapping) or not isinstance(row.get("ref"), str):
+        out.write(f"page scrolled {_scroll_steps(scrolled)}\n")
+    areas = _mappings(result, "scrolled_within")
+    for row in areas:
+        if not isinstance(row.get("ref"), str):
             raise RuntimeError("broker returned an invalid action result")
-        if key == "moved":
-            dx, dy = _integer_pair(row.get("by"))
-            out.write(f"{row['ref']} moved by {dx:+},{dy:+} px\n")
-        else:
-            width, height = _integer_pair(row.get("from"))
-            new_width, new_height = _integer_pair(row.get("to"))
-            out.write(
-                f"{row['ref']} resized from {width}x{height} "
-                f"to {new_width}x{new_height} px\n"
-            )
+        out.write(
+            f"scroll area holding {row['ref']} scrolled {_scroll_steps(row.get('by'))}\n"
+        )
+    if scrolled is not None or areas:
+        out.write("points from the previous page image no longer apply\n")
+    shifts: dict[tuple[int, int], list[str]] = {}
+    for row in _mappings(result, "moved"):
+        moved_ref = row.get("ref")
+        if not isinstance(moved_ref, str):
+            raise RuntimeError("broker returned an invalid action result")
+        shifts.setdefault(_integer_pair(row.get("by")), []).append(moved_ref)
+    for (dx, dy), refs in shifts.items():
+        out.write(f"{' '.join(refs)} moved by {dx:+},{dy:+} px\n")
+    more = _more(result, "moved")
+    if more is not None:
+        out.write(f"{more} more moved\n")
+    for row in _mappings(result, "resized"):
+        if not isinstance(row.get("ref"), str):
+            raise RuntimeError("broker returned an invalid action result")
+        width, height = _integer_pair(row.get("from"))
+        new_width, new_height = _integer_pair(row.get("to"))
+        out.write(
+            f"{row['ref']} resized from {width}x{height} "
+            f"to {new_width}x{new_height} px\n"
+        )
+    more = _more(result, "resized")
+    if more is not None:
+        out.write(f"{more} more resized\n")
 
 
 def _render_image(result: Mapping[str, object], out: TextIO) -> None:

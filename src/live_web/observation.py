@@ -30,6 +30,7 @@ from .protocol.errors import (
 
 PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
 SUPERSEDED_REFS_KEPT: Final[int] = 2_000
+ACTIVE_REFS_KEPT: Final[int] = 1_000
 
 NEAR_NAME_LIMIT: Final[int] = 5
 NEAR_NAME_RATIO: Final[float] = 0.6
@@ -309,6 +310,10 @@ class ObservationAdapter(Protocol):
 
     async def resolve_url(self, tab_id: str, *, target: object) -> str | None: ...
 
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]: ...
+
 
 class InMemoryObservationAdapter:
     def __init__(
@@ -461,6 +466,14 @@ class InMemoryObservationAdapter:
             raise ObservationAdapterError(self.resolve_url_failure)
         return self.url_results.get(target)
 
+    async def same_elements(
+        self, tab_id: str, known: Sequence[object], found: Sequence[object]
+    ) -> tuple[int | None, ...]:
+        return tuple(
+            next((index for index, item in enumerate(known) if item is target), None)
+            for target in found
+        )
+
     def detach(self, target: object) -> None:
         self._pages = {
             tab_id: ObservationPage(
@@ -485,6 +498,7 @@ class ObservationEngine:
         *,
         snapshot_bytes: int | None = None,
         find_limit: int | None = None,
+        kept_refs: int = ACTIVE_REFS_KEPT,
     ) -> None:
         selected_snapshot_bytes = (
             DEFAULT_CONTENT_BYTES if snapshot_bytes is None else snapshot_bytes
@@ -494,6 +508,9 @@ class ObservationEngine:
             raise ValueError("snapshot byte limit must be positive")
         if selected_find_limit <= 0:
             raise ValueError("find limit must be positive")
+        if kept_refs <= 0:
+            raise ValueError("kept ref limit must be positive")
+        self._kept_refs = kept_refs
         snapshot_bytes = selected_snapshot_bytes
         find_limit = selected_find_limit
         self._adapter = adapter
@@ -523,6 +540,12 @@ class ObservationEngine:
         page = await self._capture(tab_id, target)
         try:
             self._validate_page(page)
+            listed = [
+                node.target
+                for node in _nodes_in_order(page.document)
+                if node.target is not None and _ref_eligible(node)
+            ]
+            held = await self.held_refs(workspace_id, tab_id, listed)
             candidate_refs: dict[str, object] = {}
             lines = self._render_snapshot(
                 workspace_id,
@@ -530,6 +553,7 @@ class ObservationEngine:
                 page,
                 interactive_only=interactive_only,
                 refs=candidate_refs,
+                held={id(listed[index]): ref for index, ref in held.items()},
             )
             content = "\n".join(line.content for line in lines)
             limit = HARD_OUTPUT_BYTES if full else self._snapshot_bytes
@@ -604,14 +628,24 @@ class ObservationEngine:
         )
         try:
             self._validate_matches(matches)
+            listed = [
+                match.target
+                for match in matches
+                if match.target is not None and not match.name_mismatch
+            ]
+            held = await self.held_refs(workspace_id, tab_id, listed)
             candidate_refs: dict[str, object] = {}
             candidates: list[tuple[dict[str, object], object]] = []
             for match in matches:
                 if match.target is None or match.name_mismatch:
                     continue
-                public_ref = self._reserve_ref(
-                    workspace_id, match.target, candidate_refs
-                )
+                public_ref = held.get(len(candidates))
+                if public_ref is None:
+                    public_ref = self._reserve_ref(
+                        workspace_id, match.target, candidate_refs
+                    )
+                else:
+                    candidate_refs[public_ref] = match.target
                 row: dict[str, object] = {
                     "ref": public_ref,
                     "role": _replace_surrogates(match.role),
@@ -740,22 +774,55 @@ class ObservationEngine:
                 ObservationErrorCode.BROWSER_STATE_CHANGED,
                 "browser state changed during observation",
             )
-        previous = self._active.get(key, {})
-        if previous:
-            self._stale.setdefault(key, set()).update(previous)
-            observation = (
-                "snapshot" if isinstance(prepared, PreparedSnapshot) else "find"
-            )
-            superseded = self._superseded.setdefault(key, {})
-            superseded.update(
-                (public_ref, Supersession(observation, target))
-                for public_ref, target in previous.items()
-            )
-            for public_ref in list(superseded)[:-SUPERSEDED_REFS_KEPT]:
-                del superseded[public_ref]
-        self._active[key] = dict(prepared.refs)
-        self._descriptors[key] = dict(prepared.descriptors)
+        observation = "snapshot" if isinstance(prepared, PreparedSnapshot) else "find"
+        self._descriptors.setdefault(key, {}).update(prepared.descriptors)
+        self._keep(key, prepared.refs, observation)
         self._current[key] = dict.fromkeys(prepared.refs)
+
+    async def held_refs(
+        self, workspace_id: str, tab_id: str, targets: Sequence[object]
+    ) -> dict[int, str]:
+        active = self._active.get((workspace_id, tab_id), {})
+        held = list(active)
+        if not held or not targets:
+            return {}
+        try:
+            matches = await self._adapter.same_elements(
+                tab_id, [active[ref] for ref in held], targets
+            )
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return {}
+        found: dict[int, str] = {}
+        claimed: set[int] = set()
+        for index, match in enumerate(matches[: len(targets)]):
+            if type(match) is int and 0 <= match < len(held) and match not in claimed:
+                claimed.add(match)
+                found[index] = held[match]
+        return found
+
+    def _keep(
+        self, key: tuple[str, str], refs: Mapping[str, object], observation: str
+    ) -> None:
+        active = self._active.setdefault(key, {})
+        stale = self._stale.setdefault(key, set())
+        superseded = self._superseded.setdefault(key, {})
+        for public_ref, target in refs.items():
+            active.pop(public_ref, None)
+            active[public_ref] = target
+            stale.discard(public_ref)
+            superseded.pop(public_ref, None)
+        evicted = list(active)[: max(0, len(active) - max(self._kept_refs, len(refs)))]
+        descriptors = self._descriptors.get(key, {})
+        current = self._current.get(key, {})
+        for public_ref in evicted:
+            superseded[public_ref] = Supersession(observation, active.pop(public_ref))
+            stale.add(public_ref)
+            descriptors.pop(public_ref, None)
+            current.pop(public_ref, None)
+        for public_ref in list(superseded)[:-SUPERSEDED_REFS_KEPT]:
+            del superseded[public_ref]
 
     def include[Prepared: (PreparedSnapshot, PreparedFind)](
         self, prepared: Prepared, element: DescribedElement
@@ -819,24 +886,26 @@ class ObservationEngine:
     ) -> tuple[str | None, ...]:
         key = (workspace_id, tab_id)
         self._require_token(key, token)
-        active = self._active.setdefault(key, {})
+        active = self._active.get(key, {})
         descriptors = self._descriptors.setdefault(key, {})
         if supersede:
             self._current[key] = {}
         current = self._current.setdefault(key, {})
+        attached: dict[str, object] = {}
         refs: list[str | None] = []
         for index, element in enumerate(elements):
             if element.target is None:
                 refs.append(None)
                 continue
             public_ref = (known or {}).get(index)
-            if public_ref is None or public_ref not in active or public_ref in refs:
-                public_ref = self._reserve_ref(workspace_id, element.target, active)
+            if public_ref is None or public_ref not in active or public_ref in attached:
+                public_ref = self._reserve_ref(workspace_id, element.target, attached)
             else:
-                active[public_ref] = element.target
+                attached[public_ref] = element.target
             descriptors[public_ref] = element.descriptor
             current[public_ref] = None
             refs.append(public_ref)
+        self._keep(key, attached, "observation")
         return tuple(refs)
 
     def descriptor_of(
@@ -902,7 +971,15 @@ class ObservationEngine:
                 ]
                 area = narrowed or area
         shown = area[:listing_limit]
-        refs = self.attach(workspace_id, tab_id, survey.token, shown)
+        refs = self.attach(
+            workspace_id,
+            tab_id,
+            survey.token,
+            shown,
+            await self.held_refs(
+                workspace_id, tab_id, [element.target for element in shown]
+            ),
+        )
         return Replacement(None, tuple(zip(refs, shown, strict=True)))
 
     def expire_target(self, workspace_id: str, tab_id: str, target: object) -> None:
@@ -1119,6 +1196,7 @@ class ObservationEngine:
         *,
         interactive_only: bool,
         refs: dict[str, object],
+        held: Mapping[int, str],
     ) -> list[_SnapshotLine]:
         lines = [_SnapshotLine(f"[tab={tab_id} url={_json_string(page.url)}]")]
         frames = FrameMarkers()
@@ -1145,9 +1223,13 @@ class ObservationEngine:
                     metadata: list[str] = []
                     if _ref_eligible(value):
                         if value.target is not None:
-                            public_ref = self._reserve_ref(
-                                workspace_id, value.target, refs
-                            )
+                            public_ref = held.get(id(value.target))
+                            if public_ref is None or public_ref in refs:
+                                public_ref = self._reserve_ref(
+                                    workspace_id, value.target, refs
+                                )
+                            else:
+                                refs[public_ref] = value.target
                             metadata.append(f"ref={public_ref.removeprefix('@')}")
                         elif value.interactive:
                             metadata.append("no-ref")

@@ -40,6 +40,7 @@ def mark_view(
     *,
     max_edge: int,
     max_zoom: float = 1.0,
+    zoom_edge: int | None = None,
     draw_marks: bool = True,
 ) -> MarkedImage:
     from PIL import Image, ImageDraw, ImageFont
@@ -47,7 +48,9 @@ def mark_view(
     if len(labels) != len(view.marks):
         raise ValueError("every mark needs a label slot")
     image = Image.open(BytesIO(view.png)).convert("RGB")
-    scale = min(max_zoom, max_edge / max(image.width, image.height))
+    long_edge = max(image.width, image.height)
+    enlarged = min(max_zoom, (max_edge if zoom_edge is None else zoom_edge) / long_edge)
+    scale = min(max_edge / long_edge, max(1.0, enlarged))
     if scale != 1.0:
         image = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),

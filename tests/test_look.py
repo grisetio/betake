@@ -112,11 +112,21 @@ class MarkViewTests(unittest.TestCase):
             DriverView(blank_png(640, 40), 640, 40, ()), [], max_edge=1280, max_zoom=4.0
         )
         unzoomed = mark_view(view, ["@e1"], max_edge=1280)
+        capped = mark_view(view, ["@e1"], max_edge=1280, max_zoom=4.0, zoom_edge=640)
+        kept = mark_view(
+            DriverView(blank_png(800, 300), 800, 300, ()),
+            [],
+            max_edge=1280,
+            max_zoom=4.0,
+            zoom_edge=640,
+        )
 
         self.assertEqual((400, 160), (zoomed.width, zoomed.height))
         self.assertEqual(0.25, zoomed.page_pixels_per_pixel)
         self.assertEqual((1280, 80), (wide.width, wide.height))
         self.assertEqual((100, 40), (unzoomed.width, unzoomed.height))
+        self.assertEqual((400, 160), (capped.width, capped.height))
+        self.assertEqual((800, 300), (kept.width, kept.height))
 
     def test_neighbouring_tags_do_not_cover_each_other(self) -> None:
         boxes = tuple(DriverBox(10 + index * 4, 40, 30, 30) for index in range(3))
@@ -342,6 +352,7 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(
             [
                 "image 640x400 of @e1 at 4x; points and offsets for @e1 use its pixels",
+                '@e1 link "Next page" at 0,0 size 640x400',
                 '@e3 link "Next page" at 160,240 size 320x80',
             ],
             completed.stdout.splitlines()[1:],

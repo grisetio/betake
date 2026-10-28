@@ -846,7 +846,7 @@ _COMPOSED_TREE_HELPERS = r"""
 
 _CLICKABLES_SCRIPT = (
     r"""
-({ marks, limit, budget }) => {
+({ marks, limit, budget, root }) => {
 """
     + _COMPOSED_TREE_HELPERS
     + r"""
@@ -883,7 +883,7 @@ _CLICKABLES_SCRIPT = (
     }
     return false;
   };
-  const pending = [document.body || document.documentElement];
+  const pending = [root || document.body || document.documentElement];
   let visited = 0;
   while (pending.length > 0 && found.length < limit && visited < budget) {
     const element = pending.pop();
@@ -896,7 +896,8 @@ _CLICKABLES_SCRIPT = (
         pending.push(shadow[index]);
       }
     }
-    if (element === document.body || element === document.documentElement) continue;
+    if (element === root || element === document.body
+      || element === document.documentElement) continue;
     const style = getComputedStyle(element);
     const clickable = (pointer(element) && !pointer(parentOf(element)))
       || element.hasAttribute('onclick')
@@ -923,6 +924,11 @@ _CLICKABLES_SCRIPT = (
   return found;
 }
 """
+)
+
+_SAME_ELEMENT_SCRIPT = (
+    "({ target, marks }) => marks.flatMap((mark, index) =>"
+    " mark === target ? [index] : [])"
 )
 
 _CLICKABLE_DETAILS_SCRIPT = (
@@ -2101,7 +2107,10 @@ async def _require_page_look_view(
 
 
 async def _unreferenced_clickables(
-    page: CamoufoxPage, area: DriverBox, marks: Sequence[CamoufoxElement]
+    page: CamoufoxPage,
+    area: DriverBox,
+    marks: Sequence[CamoufoxElement],
+    root: CamoufoxElement | None,
 ) -> tuple[tuple[DriverClickable, ...], frozenset[int]]:
     found = await page.evaluate_handle(
         _CLICKABLES_SCRIPT,
@@ -2109,6 +2118,7 @@ async def _unreferenced_clickables(
             "marks": list(marks),
             "limit": LOOK_CLICKABLE_LIMIT,
             "budget": _CLICKABLE_SCAN_BUDGET,
+            "root": root,
         },
     )
     try:
@@ -2876,11 +2886,32 @@ class CamoufoxDriver:
                 )
                 if box is not None and mark.scope in (None, page)
             ]
+            root = (
+                scoped_target.element
+                if scoped_target is not None and scoped_target.scope in (None, page)
+                else None
+            )
+            same: object = []
+            if root is not None:
+                same = await page.evaluate(
+                    _SAME_ELEMENT_SCRIPT,
+                    {
+                        "target": root,
+                        "marks": [mark_targets[index].element for index in candidates],
+                    },
+                )
+            itself = [
+                index
+                for index in (same if isinstance(same, list) else ())
+                if type(index) is int
+            ]
             clickables, absorbed = await _unreferenced_clickables(
-                page, area, [mark_targets[index].element for index in candidates]
+                page, area, [mark_targets[index].element for index in candidates], root
             )
             hidden = {
-                candidates[index] for index in absorbed if index < len(candidates)
+                candidates[index]
+                for index in (*absorbed, *itself)
+                if index < len(candidates)
             }
             boxes = [
                 None if index in hidden else box for index, box in enumerate(boxes)

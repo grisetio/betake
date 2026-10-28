@@ -4,7 +4,7 @@ import asyncio
 import dataclasses
 import functools
 
-from .driver import SemanticDriver
+from .driver import DriverBox, SemanticDriver
 from .look_image import ImageRef, MarkedImage, mark_view
 from .observation import (
     DescribedElement,
@@ -13,7 +13,7 @@ from .observation import (
     ObservationEngineError,
     is_interactive_role,
 )
-from .registry import LOOK_MAX_EDGE, LOOK_MAX_ZOOM
+from .registry import LOOK_MAX_EDGE, LOOK_MAX_ZOOM, LOOK_ZOOM_EDGE
 
 VISUAL_REF_ROLE = "clickable"
 
@@ -25,6 +25,7 @@ async def look_at(
     tab_id: str,
     *,
     target: object | None = None,
+    target_ref: str | None = None,
     draw_marks: bool = True,
 ) -> MarkedImage:
     try:
@@ -78,6 +79,7 @@ async def look_at(
             mark_view,
             max_edge=LOOK_MAX_EDGE,
             max_zoom=1.0 if target is None else LOOK_MAX_ZOOM,
+            zoom_edge=LOOK_ZOOM_EDGE,
             draw_marks=draw_marks,
         ),
         marked,
@@ -87,13 +89,33 @@ async def look_at(
         *(element.descriptor for element in elements),
         *(element.descriptor for element in clickables),
     ]
+    requested = (
+        None
+        if target is None or target_ref is None
+        else observations.descriptor_of(workspace_id, tab_id, target_ref)
+    )
+    itself = (
+        ()
+        if requested is None or target_ref is None
+        else (
+            ImageRef(
+                target_ref,
+                requested.role,
+                requested.name,
+                DriverBox(0, 0, image.width, image.height),
+            ),
+        )
+    )
     return dataclasses.replace(
         image,
-        refs=tuple(
-            ImageRef(label, descriptor.role, descriptor.name, box)
-            for label, descriptor, box in zip(
-                all_labels, descriptors, image.boxes, strict=True
-            )
-            if label is not None and box is not None
+        refs=(
+            *itself,
+            *(
+                ImageRef(label, descriptor.role, descriptor.name, box)
+                for label, descriptor, box in zip(
+                    all_labels, descriptors, image.boxes, strict=True
+                )
+                if label is not None and box is not None
+            ),
         ),
     )

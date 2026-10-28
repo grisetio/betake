@@ -750,6 +750,11 @@ class ObservationEngine:
             refs.append(public_ref)
         return tuple(refs)
 
+    def descriptor_of(
+        self, workspace_id: str, tab_id: str, public_ref: str
+    ) -> ElementDescriptor | None:
+        return self._descriptors.get((workspace_id, tab_id), {}).get(public_ref)
+
     def active_refs_like(
         self, workspace_id: str, tab_id: str, descriptor: ElementDescriptor
     ) -> tuple[str, ...]:

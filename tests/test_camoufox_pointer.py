@@ -173,15 +173,15 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "look")
             scoped = self.session_result(session, "look", "@e1")
             assert isinstance(scoped, dict)
-            self.assertEqual((1280, 640), (scoped["width"], scoped["height"]))
+            self.assertEqual((640, 320), (scoped["width"], scoped["height"]))
 
-            self.session_result(session, "click", "@e1", "--at", "960,320")
+            self.session_result(session, "click", "@e1", "--at", "480,160")
             self.session_result(session, "wait", "--text", "right side")
-            self.session_result(session, "click", "@e1", "--at", "128,320")
+            self.session_result(session, "click", "@e1", "--at", "64,160")
             self.session_result(session, "wait", "--text", "left side")
             self.assertEqual(
                 "invalid_target",
-                self.session_error(session, "click", "@e1", "--at", "1300,10")["code"],
+                self.session_error(session, "click", "@e1", "--at", "700,10")["code"],
             )
 
     def test_a_drag_onto_another_tile_reorders_the_grid(self) -> None:

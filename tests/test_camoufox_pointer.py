@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
@@ -187,6 +188,13 @@ PARTLY = FREE.replace("top:200px", "top:760px").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
 
+CENTRE_IN_VIEW = FREE.replace(
+    "top:200px;width:160px;height:90px",
+    "top:calc(100vh - 100px);width:160px;height:160px",
+).replace("body{margin:0}", "body{margin:0;height:2400px}")
+
+CENTRE_BELOW_VIEW = CENTRE_IN_VIEW.replace("100vh - 100px", "100vh - 40px")
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -368,6 +376,54 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertNotIn("no_effect", by_ref)
         self.assertEqual([ref], [row["ref"] for row in by_ref["moved"]])
         self.assertAlmostEqual(-200, by_ref["moved"][0]["by"][1], delta=1)
+
+    def test_a_ref_drag_with_both_ends_in_view_moves_a_partly_visible_tile_in_place(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("centre-in-view.html", CENTRE_IN_VIEW)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed for listed in looked["refs"] if listed["role"] == "clickable"
+            )
+            _x, y, width, height = tile["box"]
+            self.assertEqual(looked["height"], y + height)
+            self.assertLess(height, width)
+
+            dragged = self.session_result(
+                session, "drag", str(tile["ref"]), "--by", "0,-300"
+            )
+            self.session_result(session, "click", "--at", "4,4")
+
+        self.assertNotIn("scrolled", dragged)
+        self.assertEqual([tile["ref"]], [row["ref"] for row in dragged["moved"]])
+        self.assertAlmostEqual(-300, dragged["moved"][0]["by"][1], delta=1)
+
+    def test_a_drag_refused_after_scrolling_its_ref_into_view_says_so(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("centre-below-view.html", CENTRE_BELOW_VIEW)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed for listed in looked["refs"] if listed["role"] == "clickable"
+            )
+
+            refused = self.session_error(
+                session, "drag", str(tile["ref"]), "--by", f"0,-{looked['height']}"
+            )
+            stale_point = self.session_error(session, "click", "--at", "4,4")
+
+        self.assertEqual("invalid_target", refused["code"])
+        scrolled = re.search(r"the page scrolled down (\d+) px", str(refused["detail"]))
+        assert scrolled is not None, refused
+        self.assertGreater(int(scrolled.group(1)), 0)
+        self.assertIn(
+            "points from the previous page image no longer apply", refused["detail"]
+        )
+        self.assertIn("run look again", stale_point["detail"])
 
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

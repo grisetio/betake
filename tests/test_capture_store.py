@@ -51,6 +51,50 @@ class CaptureStoreTests(unittest.TestCase):
             self.assertFalse(artifact.exists())
             self.assertTrue(foreign.exists())
 
+    def test_named_store_keeps_a_safe_name_after_the_opaque_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "downloads"
+            now = [_NOW]
+            store = CaptureStore.open(path, wall_clock=lambda: now[0], named=True)
+            artifact_id = store.write(b"date,amount\n", name="statement-2026-03.csv")
+            foreign = path / ("0" * 32)
+            foreign.write_bytes(b"other")
+            os.chmod(foreign, 0o644)
+
+            artifact = store.path_of(artifact_id, "statement-2026-03.csv")
+            self.assertRegex(artifact_id, re.compile(r"\A[0-9a-f]{32}\Z"))
+            self.assertEqual(path / f"{artifact_id}-statement-2026-03.csv", artifact)
+            self.assertEqual(b"date,amount\n", artifact.read_bytes())
+            self.assertEqual(0o600, stat.S_IMODE(artifact.lstat().st_mode))
+            self.assertEqual(1, store.purge())
+            self.assertFalse(artifact.exists())
+            self.assertTrue(foreign.exists())
+
+            kept = store.path_of(store.write(b"x", name="a.txt"), "a.txt")
+            now[0] += timedelta(days=2)
+            self.assertEqual(1, store.expire())
+            self.assertFalse(kept.exists())
+
+    def test_named_store_refuses_unsafe_or_missing_names(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            named = CaptureStore.open(
+                Path(directory) / "downloads", wall_clock=lambda: _NOW, named=True
+            )
+            plain = CaptureStore.open(
+                Path(directory) / "captures", wall_clock=lambda: _NOW
+            )
+
+            for name in ("", ".profile", "a/b", "..", "x" * 101, "report.", "é.txt"):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    named.write(b"x", name=name)
+            with self.assertRaises(ValueError):
+                named.write(b"x")
+            with self.assertRaises(ValueError):
+                plain.write(b"x", name="a.txt")
+            with self.assertRaises(ValueError):
+                named.path_of("0" * 32)
+            self.assertEqual([], list((Path(directory) / "downloads").iterdir()))
+
     def test_open_expires_only_artifacts_at_least_24_hours_old(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "captures"

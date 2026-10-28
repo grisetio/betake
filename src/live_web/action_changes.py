@@ -582,6 +582,7 @@ class ActionChangeReporter:
                         covered=opened,
                         churned=opened or closed,
                         revealed=surroundings,
+                        opened=modal if opened else None,
                     )
                 )
                 if surroundings is not None and surroundings.arrived:
@@ -755,14 +756,31 @@ class ActionChangeReporter:
         covered: bool = False,
         churned: bool = False,
         revealed: Surroundings | None = None,
+        opened: Modal | None = None,
     ) -> dict[str, object]:
         limits = self._limits
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+        inside = set() if opened is None else await self._inside(tab_id, opened, after)
+        outside = [
+            element
+            for index, element in enumerate(after.elements)
+            if index not in inside
+        ]
         diff = diff_elements(
             before.elements,
-            after.elements,
-            await self._same_elements(tab_id, before.elements, after.elements),
+            outside,
+            await self._same_elements(tab_id, before.elements, outside),
         )
+        if inside:
+            fresh = await self._fresh(
+                tab_id,
+                before.elements,
+                [after.elements[index] for index in sorted(inside)],
+            )
+            diff = ElementDiff(
+                appeared=(*(Change(element) for element in fresh), *diff.appeared),
+                disappeared=diff.disappeared,
+            )
         if churned:
             diff = ElementDiff(
                 appeared=tuple(
@@ -837,6 +855,63 @@ class ActionChangeReporter:
             if len(rows) > limits.max_elements:
                 changes["more_disappeared"] = len(rows) - limits.max_elements
         return changes
+
+    async def _inside(self, tab_id: str, modal: Modal, after: PageSurvey) -> set[int]:
+        held = [
+            element.target
+            for element in (modal.dialog, *modal.inside)
+            if element.target is not None
+        ]
+        targeted = [
+            index
+            for index, element in enumerate(after.elements)
+            if element.target is not None
+        ]
+        if not held or not targeted:
+            return set()
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    tab_id,
+                    held,
+                    [after.elements[index].target for index in targeted],
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return set()
+        return {
+            index
+            for index, match in zip(targeted, matches, strict=False)
+            if match is not None
+        }
+
+    async def _fresh(
+        self,
+        tab_id: str,
+        before: Sequence[DescribedElement],
+        inside: Sequence[DescribedElement],
+    ) -> list[DescribedElement]:
+        shown = [element for element in inside if element.reportable]
+        known = [element.target for element in before if element.target is not None]
+        if not known:
+            return shown
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    tab_id, known, [element.target for element in shown]
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return shown
+        if len(matches) != len(shown):
+            return shown
+        return [
+            element
+            for element, match in zip(shown, matches, strict=True)
+            if match is None
+        ]
 
     async def _surroundings(
         self, baseline: ActionBaseline, after: PageSurvey

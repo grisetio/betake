@@ -176,6 +176,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "find", "text", "child clicked"
             )["matches"]
             self.assertEqual(1, len(clicked_matches))
+            self.assertEqual("child clicked", clicked_matches[0]["text"])
             self.assertEqual(
                 {"content": "child clicked"},
                 self.session_result(session, "read", str(clicked_matches[0]["ref"])),

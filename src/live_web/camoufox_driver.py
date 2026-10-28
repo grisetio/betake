@@ -2451,6 +2451,24 @@ def _observation_entry_contains_text(entry: _AriaEntry, query: str) -> bool:
     )
 
 
+def _observation_entry_text(entry: _AriaEntry) -> str | None:
+    parts: list[str] = []
+
+    def visit(item: _AriaEntry) -> None:
+        if item.value is not None:
+            parts.append(item.value)
+        for child in item.children:
+            if child.role != "text" and child.name is not None:
+                parts.append(child.name)
+            else:
+                visit(child)
+
+    visit(entry)
+    if parts:
+        return " ".join(parts)
+    return entry.name
+
+
 async def _collect_observation_entries(
     roots: list[_AriaEntry],
     scope: _AriaRefScope,
@@ -3329,7 +3347,16 @@ class CamoufoxDriver:
             for _, entry in ordered:
                 target_value = targets.get(id(entry))
                 if target_value is not None:
-                    found.append(ObservationMatch(entry.role, entry.name, target_value))
+                    found.append(
+                        ObservationMatch(
+                            entry.role,
+                            entry.name,
+                            target_value,
+                            _observation_entry_text(entry)
+                            if kind is ObservationLookupKind.TEXT
+                            else None,
+                        )
+                    )
                 elif (
                     kind is ObservationLookupKind.ROLE
                     or (kind is ObservationLookupKind.LABEL and entry.name == query)

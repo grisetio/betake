@@ -249,7 +249,14 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             items = self.session_result(session, "find", "text", "first item", "--json")
             self.assertEqual(
-                [{"ref": "@e27", "role": "listitem", "name": None}],
+                [
+                    {
+                        "ref": "@e27",
+                        "role": "listitem",
+                        "name": None,
+                        "text": "first item",
+                    }
+                ],
                 items["matches"],
             )
             self.assertEqual(
@@ -332,7 +339,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             found = self.session_result(session, "find", "text", "stable", "--json")
             self.assertEqual(
-                [{"ref": "@e37", "role": "listitem", "name": None}],
+                [{"ref": "@e37", "role": "listitem", "name": None, "text": "stable"}],
                 found["matches"],
             )
             by_role = self.session_result(

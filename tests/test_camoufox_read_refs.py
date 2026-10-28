@@ -56,6 +56,16 @@ HELD_BLOCKS = (
     "</body></html>"
 )
 
+FIND_TEXT = (
+    "<html><head><title>Find text</title></head><body>"
+    "<ul><li>Delivery in two days</li></ul>"
+    "<p>"
+    + " ".join(f"lead{index}" for index in range(30))
+    + ' Refunds within <a href="plain.html">30 days</a> of delivery. '
+    + " ".join(f"tail{index}" for index in range(30))
+    + "</p></body></html>"
+)
+
 
 def marker_ref(content: str, label: str) -> str:
     match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
@@ -225,6 +235,40 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 {"content": "Top\nBefore\nInside block\nAfter"},
                 self.session_result(session, "read"),
+            )
+
+    def test_find_text_lists_the_text_around_each_match(self) -> None:
+        find_url = self.fixture_url("find.html", FIND_TEXT)
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", find_url)
+
+            delivery = self.session_result(session, "find", "text", "two days")
+            refunds = self.session_result(session, "find", "text", "Refunds within")
+
+            self.assertEqual(
+                [("listitem", None, "Delivery in two days")],
+                [
+                    (match["role"], match["name"], match["text"])
+                    for match in delivery["matches"]
+                ],
+            )
+            (paragraph,) = refunds["matches"]
+            self.assertEqual("paragraph", paragraph["role"])
+            self.assertRegex(
+                str(paragraph["text"]),
+                r"^…lead2\d( lead2\d)* lead29 Refunds within 30 days of delivery\. "
+                r"tail0( tail\d)*…$",
+            )
+            plain = self.cli(session, "find", "text", "two days")
+            self.assertEqual(0, plain.returncode, plain.stderr)
+            self.assertRegex(
+                plain.stdout, r'^@e\d+\tlistitem\tnull\t"Delivery in two days"\n$'
             )
 
     def test_inline_refs_are_bounded_and_announce_the_rest_once(self) -> None:

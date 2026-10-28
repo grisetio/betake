@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -74,6 +75,48 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
     def ref(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "snapshot")["content"])
         return "@" + snapshot_ref(content, name)
+
+    def marked(self, session: str, name: str) -> str:
+        content = str(self.session_result(session, "read")["content"])
+        found = re.search(rf"^{re.escape(name)} \[(@e\d+)\]$", content, re.MULTILINE)
+        assert found is not None, content
+        return found[1]
+
+    def listed(self, session: str) -> dict[str, tuple[str, str, list[int]]]:
+        refs = self.session_result(session, "look")["refs"]
+        assert isinstance(refs, list)
+        return {
+            str(item["name"]): (item["ref"], item["role"], item["box"]) for item in refs
+        }
+
+    def test_read_marks_the_press_photo_with_a_ref_that_saves_its_largest_source(
+        self,
+    ) -> None:
+        with self.browsing() as (server, session):
+            self.session_result(session, "tab", "new", server.base_url + PRESS_PATH)
+            photo = self.marked(session, "Harbor at dawn")
+            saved = self.session_result(session, "save", photo)
+            listed = self.listed(session)
+
+        self.assertEqual(
+            LARGEST_PRESS_PHOTO.content, Path(str(saved["path"])).read_bytes()
+        )
+        self.assertEqual(server.base_url + LARGEST_PRESS_PHOTO.path, saved["source"])
+        ref, role, box = listed["Harbor at dawn"]
+        self.assertEqual((photo, "img"), (ref, role))
+        self.assertAlmostEqual(320 / 200, box[2] / box[3], delta=0.02)
+
+    def test_read_marks_the_swatch_figure_with_a_ref_that_saves_its_canvas(
+        self,
+    ) -> None:
+        with self.browsing() as (server, session):
+            self.session_result(session, "tab", "new", server.base_url + SWATCH_PATH)
+            figure = self.marked(session, "Harbor green")
+            saved = self.session_result(session, "save", figure)
+            listed = self.listed(session)
+
+        self.assertEqual(("canvas", "image/png"), (saved["kind"], saved["type"]))
+        self.assertEqual((figure, "figure"), listed["Harbor green"][:2])
 
     def test_an_image_is_saved_at_its_largest_source(self) -> None:
         with self.browsing() as (server, session):
@@ -161,6 +204,40 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
         with Image.open(Path(str(saved["Signature"]["path"]))) as opened:
             image = opened.convert("RGB")
         self.assertEqual((0x7A, 0x1F, 0x9C), image.getpixel((image.width // 2, 2)))
+
+    def test_read_and_look_mark_each_kind_of_media_without_the_page_noticing(
+        self,
+    ) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "media.html").write_text(MEDIA_PAGE, encoding="utf-8")
+        (pages / "hero.png").write_bytes(HERO)
+        (pages / "poster.png").write_bytes(POSTER)
+        url = self.pages.index_url.rsplit("/", 1)[0] + "/media.html"
+        names = ("Logo mark", "Hero banner", "Launch film", "Signature")
+        with self.browsing() as (_, session):
+            self.session_result(session, "tab", "new", url)
+            content = str(self.session_result(session, "read")["content"])
+            listed = self.listed(session)
+            saved = {
+                name: self.session_result(session, "save", listed[name][0])["kind"]
+                for name in names
+            }
+            title = self.session_result(session, "get", "title")["title"]
+
+        self.assertRegex(
+            content,
+            r"^Media\nLogo mark \[@e1\]\nHero banner \[@e2\]\n"
+            r"Launch film \[@e3\]\nSignature \[@e4\]$",
+        )
+        self.assertEqual(
+            {name: f"@e{index}" for index, name in enumerate(names, 1)},
+            {name: listed[name][0] for name in names},
+        )
+        self.assertEqual(
+            dict(zip(names, ("svg", "background", "poster", "canvas"), strict=True)),
+            saved,
+        )
+        self.assertEqual("Media", title)
 
 
 if __name__ == "__main__":

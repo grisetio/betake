@@ -315,6 +315,7 @@ class _LookFrame:
     origin: DriverPoint
     scale: float
     scroll: DriverPoint
+    scrolled: bool = False
 
 
 class _VisibleInputCall(TypedDict):
@@ -1688,6 +1689,12 @@ class Broker:
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
 
+    def _page_look_scrolled(self, key: tuple[str, str]) -> None:
+        frames = self._look_frames.get(key, {})
+        frame = frames.get(_PAGE_LOOK)
+        if frame is not None:
+            frames[_PAGE_LOOK] = dataclasses.replace(frame, scrolled=True)
+
     def _page_point(
         self,
         key: tuple[str, str],
@@ -1712,6 +1719,10 @@ class Broker:
     ) -> _LookFrame:
         frame = self._look_frames.get(key, {}).get(public_ref or _PAGE_LOOK)
         if frame is not None and frame.target is target:
+            if frame.scrolled:
+                raise ProtocolError(
+                    INVALID_TARGET, "the page scrolled since look; run look again"
+                )
             return frame
         if public_ref is None:
             raise ProtocolError(
@@ -3858,6 +3869,8 @@ class Broker:
             report = await self._action_changes.finish(baseline)
         if "dialog" in report:
             self._dialog_baselines[key] = baseline
+        if "scrolled" in report or "scrolled_within" in report:
+            self._page_look_scrolled(key)
         return report
 
     async def _answer_dialog(

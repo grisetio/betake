@@ -853,9 +853,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             start_gate = driver.block_start()
-            with RunningBroker(  # noqa: SIM117
-                self.broker(root, driver), start_browser=False
-            ):
+            with RunningBroker(self.broker(root, driver), start_browser=False):
                 with open_as(
                     root / "broker.sock",
                     self.administrator_credential,

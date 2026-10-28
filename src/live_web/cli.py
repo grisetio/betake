@@ -753,10 +753,7 @@ def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
     if closed is not None:
         if not isinstance(closed, Mapping) or not isinstance(closed.get("role"), str):
             raise RuntimeError("broker returned an invalid modal notice")
-        name = closed.get("name")
-        out.write(
-            f"{closed['role']}{_quoted(name if isinstance(name, str) else None)} closed\n"
-        )
+        out.write(f"{_dialog_label(closed)} closed{_active_again(closed)}\n")
     modal = result.get("modal")
     if modal is None:
         return
@@ -767,6 +764,20 @@ def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
     ):
         raise RuntimeError("broker returned an invalid modal notice")
     out.write(modal_notice(modal) + "\n")
+
+
+def _dialog_label(row: Mapping[str, object]) -> str:
+    name = row.get("name")
+    return f"{row['role']}{_quoted(name if isinstance(name, str) else None)}"
+
+
+def _active_again(closed: Mapping[str, object]) -> str:
+    onto = closed.get("onto")
+    if onto is None:
+        return ""
+    if not isinstance(onto, Mapping) or not isinstance(onto.get("role"), str):
+        raise RuntimeError("broker returned an invalid modal notice")  # noqa: TRY004
+    return f"; {_dialog_label(onto)} is active again"
 
 
 def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:

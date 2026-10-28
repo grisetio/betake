@@ -80,6 +80,25 @@ class RenderedControlMarkTests(unittest.TestCase):
 
         self.assertEqual("Go to next [@e1] page.\n[@e2]\nEmail ", rendered)
 
+    def test_words_after_a_marker_are_separated_from_it(self) -> None:
+        first, second, third = object(), object(), object()
+        document = DriverRenderedText(
+            (
+                DriverTextChunk("One"),
+                DriverControlMark(first),
+                DriverTextChunk("Two"),
+                DriverControlMark(second),
+                DriverTextChunk("Close"),
+                DriverControlMark(third),
+                DriverTextChunk("."),
+            )
+        )
+        markers = {id(first): "[@e1]", id(second): "[@e2]", id(third): "[@e3]"}
+
+        rendered = render_page_text(document, lambda target: markers.get(id(target)))
+
+        self.assertEqual("One [@e1] Two [@e2] Close [@e3].", rendered)
+
     def test_marks_are_ignored_without_a_marker_source(self) -> None:
         document = DriverRenderedText(
             (DriverTextChunk("Save"), DriverControlMark(object()))

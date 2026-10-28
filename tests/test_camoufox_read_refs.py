@@ -56,6 +56,13 @@ HELD_BLOCKS = (
     "</body></html>"
 )
 
+ADJACENT_CONTROLS = (
+    "<html><head><title>Adjacent controls</title></head><body>"
+    '<p><button type="button">One</button><button type="button">Two</button>'
+    '<a href="plain.html">Three</a>after</p>'
+    "</body></html>"
+)
+
 FIND_TEXT = (
     "<html><head><title>Find text</title></head><body>"
     "<ul><li>Delivery in two days</li></ul>"
@@ -235,6 +242,22 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 {"content": "Top\nBefore\nInside block\nAfter"},
                 self.session_result(session, "read"),
+            )
+
+    def test_text_after_an_inline_ref_is_separated_from_it(self) -> None:
+        adjacent_url = self.fixture_url("adjacent.html", ADJACENT_CONTROLS)
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", adjacent_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(
+                content, r"^One \[@e\d+\] Two \[@e\d+\] Three \[@e\d+\] after$"
             )
 
     def test_find_text_lists_the_text_around_each_match(self) -> None:

@@ -66,9 +66,13 @@ def render_page_text(
     frames = FrameMarkers()
     at_line_start = True
     after_space = True
+    after_marker = False
 
     def append_text(text: str) -> None:
-        nonlocal at_line_start, after_space
+        nonlocal at_line_start, after_space, after_marker
+        if after_marker and text[:1].isalnum():
+            text = f" {text}"
+        after_marker = False
         pieces.append(text)
         normalized = normalize_rendered_text(text)
         if normalized:
@@ -76,10 +80,12 @@ def render_page_text(
             after_space = normalized[-1].isspace()
 
     def append_control(target: object) -> None:
+        nonlocal after_marker
         marker = None if mark is None else mark(target)
         if marker is None:
             return
         append_text(marker if after_space else f" {marker}")
+        after_marker = True
 
     def append_marker(marker: str) -> None:
         if not at_line_start:

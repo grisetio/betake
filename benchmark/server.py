@@ -26,7 +26,11 @@ class FixtureServer:
 
             def _respond(self, body: bytes) -> None:
                 response = site.handle(self.command, self.path, body)
-                payload = response.body.encode("utf-8")
+                payload = (
+                    response.body
+                    if isinstance(response.body, bytes)
+                    else response.body.encode("utf-8")
+                )
                 self.send_response(response.status)
                 self.send_header("Content-Type", response.content_type)
                 if response.disposition is not None:

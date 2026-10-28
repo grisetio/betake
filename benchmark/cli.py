@@ -45,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="include tasks that need visual observation or pointer input",
     )
+    run.add_argument(
+        "--looks",
+        choices=("marked", "clean"),
+        default="marked",
+        help="clean makes every look run with --no-marks",
+    )
     run.add_argument("--task", action="append", default=[], help="task id")
     run.add_argument("--pi", default="pi", help="Pi executable, not a wrapper")
     run.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
@@ -102,6 +108,7 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
         include_visual=arguments.visual,
+        marked_looks=arguments.looks == "marked",
     )
     try:
         with FixtureServer() as server:

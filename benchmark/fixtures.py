@@ -7,6 +7,14 @@ from dataclasses import dataclass, field
 from html import escape
 from urllib.parse import parse_qs, urlsplit
 
+from benchmark.pick_fixtures import (
+    FORMAT_BAR_PATH,
+    PALETTE_PATH,
+    TOOLBAR_PATH,
+    format_bar_page,
+    palette_page,
+    toolbar_page,
+)
 from benchmark.visual_fixtures import (
     CHART_DATA_PATH,
     CHART_PATH,
@@ -144,7 +152,15 @@ KETTLES = (
 
 REGISTER_PATH = "/form/register"
 SHIPPING_PATH = "/form/shipping"
-FORM_PATHS = (REGISTER_PATH, SHIPPING_PATH, CONFIGURATOR_PATH, EDITOR_PATH)
+FORM_PATHS = (
+    REGISTER_PATH,
+    SHIPPING_PATH,
+    CONFIGURATOR_PATH,
+    EDITOR_PATH,
+    PALETTE_PATH,
+    TOOLBAR_PATH,
+    FORMAT_BAR_PATH,
+)
 SHIPPING_REQUIRED = ("first_name", "last_name", "street", "city", "postal_code")
 
 
@@ -674,6 +690,9 @@ class FixtureSite:
             EDITOR_PATH: Response(200, editor_page()),
             CHART_PATH: Response(200, chart_page()),
             CHART_DATA_PATH: Response(200, chart_data(), JSON_CONTENT_TYPE),
+            PALETTE_PATH: Response(200, palette_page()),
+            TOOLBAR_PATH: Response(200, toolbar_page()),
+            FORMAT_BAR_PATH: Response(200, format_bar_page()),
         }
 
     def reset(self) -> None:

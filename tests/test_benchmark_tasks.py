@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.fixtures import LISTING_TOOLS_COUNT, FixtureSite
+from benchmark.pick_fixtures import FORMAT_BAR_TARGET, PALETTE_TARGET, TOOLBAR_TARGET
 from benchmark.tasks import (
     ALL_TASKS,
     KNOWN_TASKS,
@@ -112,6 +113,21 @@ SCENARIOS = {
         posts=(("/editor", EDITOR_LAYOUT),),
     ),
     "chart-peak": Scenario("April, with 873 visitors.", "April, with 538 visitors."),
+    "palette-pick": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/palette", {"pick": PALETTE_TARGET}),),
+    ),
+    "toolbar-lock": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/toolbar", {"pick": TOOLBAR_TARGET}),),
+    ),
+    "format-strikethrough": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/format-bar", {"pick": FORMAT_BAR_TARGET}),),
+    ),
 }
 
 

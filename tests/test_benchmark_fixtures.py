@@ -18,6 +18,13 @@ from benchmark.fixtures import (
     money,
     receipt_for,
 )
+from benchmark.pick_fixtures import (
+    FORMATS,
+    ICONS,
+    PALETTE_TARGET,
+    SWATCHES,
+    wrong_picks,
+)
 from benchmark.server import FixtureServer
 from benchmark.visual_fixtures import (
     CHART_MONTHS,
@@ -181,6 +188,42 @@ class VisualFixtureTests(unittest.TestCase):
             ["/configurator", "/editor"], [item.path for item in submissions]
         )
         self.assertEqual("contact,about", submissions[1].fields["order"])
+
+
+class PickFixtureTests(unittest.TestCase):
+    def test_unnamed_choices_are_identified_only_by_appearance(self) -> None:
+        site = FixtureSite()
+        for path, choices in (("/palette", SWATCHES), ("/toolbar", ICONS)):
+            page = site.handle("GET", path).body.lower()
+            with self.subTest(path=path):
+                for choice in choices:
+                    self.assertNotIn(f'"{choice.name}"', page)
+                    self.assertNotIn(f">{choice.name}<", page)
+                    self.assertNotIn(choice.name, choice.id)
+
+    def test_the_format_bar_names_its_buttons(self) -> None:
+        page = FixtureSite().handle("GET", "/format-bar").body
+
+        for choice in FORMATS:
+            self.assertIn(f'aria-label="{choice.name}"', page)
+
+    def test_wrong_picks_count_choices_other_than_the_target(self) -> None:
+        self.assertEqual(
+            2, wrong_picks("/palette", f"s99,{PALETTE_TARGET},s98,{PALETTE_TARGET}")
+        )
+        self.assertEqual(0, wrong_picks("/palette", ""))
+
+    def test_pick_pages_record_their_submissions(self) -> None:
+        site = FixtureSite()
+
+        for path in ("/palette", "/toolbar", "/format-bar"):
+            site.handle("POST", path, b"pick=x01&picks=x02%2Cx01")
+
+        submissions, _ = site.snapshot()
+        self.assertEqual(
+            ["/palette", "/toolbar", "/format-bar"],
+            [item.path for item in submissions],
+        )
 
 
 class SubmissionTests(unittest.TestCase):

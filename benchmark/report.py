@@ -11,6 +11,7 @@ COLUMNS = (
     "Output tokens",
     "Time (s)",
     "Bypasses",
+    "Wrong picks",
 )
 
 
@@ -18,6 +19,17 @@ def _pi(result: Mapping[str, object]) -> Mapping[str, int]:
     value = result["pi"]
     assert isinstance(value, dict)
     return value
+
+
+def _picks(value: object) -> str:
+    return "-" if value is None else str(value)
+
+
+def _total_picks(results: Sequence[Mapping[str, object]]) -> int | None:
+    counted = [
+        value for result in results if type(value := result.get("wrong_picks")) is int
+    ]
+    return sum(counted) if counted else None
 
 
 def summary_rows(results: Sequence[Mapping[str, object]]) -> list[list[str]]:
@@ -31,6 +43,7 @@ def summary_rows(results: Sequence[Mapping[str, object]]) -> list[list[str]]:
             str(_pi(result)["output_tokens"]),
             f"{float(str(result['wall_seconds'])):.1f}",
             str(_pi(result)["bypass_count"]),
+            _picks(result.get("wrong_picks")),
         ]
         for result in results
     ]
@@ -45,6 +58,7 @@ def summary_rows(results: Sequence[Mapping[str, object]]) -> list[list[str]]:
             str(sum(_pi(result)["output_tokens"] for result in results)),
             f"{sum(float(str(result['wall_seconds'])) for result in results):.1f}",
             str(sum(_pi(result)["bypass_count"] for result in results)),
+            _picks(_total_picks(results)),
         ]
     )
     return rows
@@ -66,6 +80,7 @@ def render_summary(document: Mapping[str, object]) -> str:
     assert isinstance(results, list)
     header = (
         f"Model: {document['model']}\n"
+        f"Looks: {document.get('looks', 'marked')}\n"
         f"Skill: {skill['path']} ({skill['revision']})\n"
         f"Started: {document['started_at']}\n"
     )

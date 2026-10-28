@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from benchmark.report import markdown_table, render_summary
 from benchmark.cli import write_generated_skill
-from benchmark.runner import pi_command, skill_revision
+from benchmark.runner import clean_look_shim, pi_command, skill_revision
 from live_web.skill import render_skill
 
 
@@ -33,10 +34,25 @@ class ReportTests(unittest.TestCase):
         lines = markdown_table(RESULTS).splitlines()
 
         self.assertEqual(5, len(lines))
-        self.assertIn("| alpha | yes | 3 | 4 | 3000 | 30 | 12.3 | 0 |", lines[2])
-        self.assertIn("| beta | no | 5 | 6 | 5000 | 50 | 20.0 | 1 |", lines[3])
+        self.assertIn("| alpha | yes | 3 | 4 | 3000 | 30 | 12.3 | 0 | - |", lines[2])
+        self.assertIn("| beta | no | 5 | 6 | 5000 | 50 | 20.0 | 1 | - |", lines[3])
         self.assertEqual(
-            "| total (1/2 succeeded) | 1/2 | 8 | 10 | 8000 | 80 | 32.3 | 1 |", lines[4]
+            "| total (1/2 succeeded) | 1/2 | 8 | 10 | 8000 | 80 | 32.3 | 1 | - |",
+            lines[4],
+        )
+
+    def test_wrong_picks_are_shown_and_summed_where_counted(self) -> None:
+        counted = [
+            {**RESULTS[0], "wrong_picks": 2},
+            {**RESULTS[1], "wrong_picks": None},
+            {**RESULTS[0], "wrong_picks": 1},
+        ]
+
+        lines = markdown_table(counted).splitlines()
+
+        self.assertEqual(
+            ["2", "-", "1", "3"],
+            [line.rstrip(" |").rsplit("| ", 1)[1] for line in lines[2:]],
         )
 
     def test_summary_header_names_model_and_skill(self) -> None:
@@ -75,6 +91,30 @@ class PiCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CleanLookShimTests(unittest.TestCase):
+    def test_only_look_gains_no_marks_and_only_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            real_dir = root / "real"
+            real_dir.mkdir()
+            real = real_dir / "live-web"
+            real.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+            real.chmod(0o755)
+            shim_dir = root / "shim"
+            shim_dir.mkdir()
+            shim = clean_look_shim(shim_dir, real_dir) / "live-web"
+
+            def run(*arguments: str) -> list[str]:
+                completed = subprocess.run(
+                    [str(shim), *arguments], capture_output=True, text=True, check=True
+                )
+                return completed.stdout.splitlines()
+
+            self.assertEqual(["look", "@e1", "--no-marks"], run("look", "@e1"))
+            self.assertEqual(["look", "--no-marks"], run("look", "--no-marks"))
+            self.assertEqual(["find", "text", "look"], run("find", "text", "look"))
 
 
 class SkillRevisionTests(unittest.TestCase):

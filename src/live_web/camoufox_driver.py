@@ -665,6 +665,10 @@ _RENDERED_PARTS_SCRIPT = r"""
     const display = getComputedStyle(element).display;
     return display !== 'inline' && display !== 'contents';
   };
+  const holdsBlock = (element) => Array.from(element.children).some((child) => {
+    const display = getComputedStyle(child).display;
+    return !display.startsWith('inline') && display !== 'contents' && display !== 'none';
+  });
   const visible = (element) => {
     const style = getComputedStyle(element);
     return style.display !== 'none' && style.visibility !== 'hidden';
@@ -737,6 +741,10 @@ _RENDERED_PARTS_SCRIPT = r"""
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const element = node;
     if (!visible(element)) return;
+    if (element.tagName === 'BR') {
+      breakLine();
+      return;
+    }
     if (element.matches('iframe, frame')) {
       flush();
       output.push({ frame: frames.indexOf(element) });
@@ -751,7 +759,7 @@ _RENDERED_PARTS_SCRIPT = r"""
       return;
     }
     if (!hasFrame && !containing.has(element)) {
-      append(element.innerText, isBlock(element));
+      append(element.innerText, isBlock(element) || holdsBlock(element));
       return;
     }
     const block = isBlock(element);

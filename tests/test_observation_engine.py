@@ -35,10 +35,10 @@ from live_web.protocol import ProtocolError
 
 
 class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
-    async def test_published_refs_record_what_superseded_the_ones_before(
+    async def test_later_observations_keep_unlisted_refs_and_relist_held_ones(
         self,
     ) -> None:
-        save = object()
+        save, cancel, sheet = object(), object(), object()
         engine = ObservationEngine(
             InMemoryObservationAdapter(
                 ObservationPage(
@@ -46,7 +46,20 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
                     ObservationDocument(
                         (
                             ObservationNode(
-                                "button", "Save", target=save, interactive=True
+                                "dialog",
+                                "Edit",
+                                target=sheet,
+                                children=(
+                                    ObservationNode(
+                                        "button", "Save", target=save, interactive=True
+                                    ),
+                                    ObservationNode(
+                                        "button",
+                                        "Cancel",
+                                        target=cancel,
+                                        interactive=True,
+                                    ),
+                                ),
                             ),
                         )
                     ),
@@ -54,18 +67,65 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        await engine.snapshot("workspace-1", "tab-1")
-        await engine.find("workspace-1", "tab-1", ObservationLookupKind.ROLE, "button")
+        saves = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", name="Save"
+        )
+        dialogs = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "dialog"
+        )
+        snapshot = await engine.snapshot("workspace-1", "tab-1")
+        again = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "dialog"
+        )
+
+        self.assertEqual({"@e1": save}, saves.refs)
+        self.assertEqual({"@e2": sheet}, dialogs.refs)
+        self.assertIs(save, engine.resolve("workspace-1", "tab-1", "@e1"))
+        self.assertEqual({"@e2": sheet, "@e1": save, "@e3": cancel}, snapshot.refs)
+        self.assertEqual({"@e2": sheet}, again.refs)
+        self.assertEqual({"@e2": sheet}, engine.current_refs("workspace-1", "tab-1"))
+        self.assertIs(cancel, engine.resolve("workspace-1", "tab-1", "@e3"))
+        self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e1"))
+
+    async def test_refs_beyond_the_kept_limit_record_what_superseded_them(
+        self,
+    ) -> None:
+        buttons = {name: object() for name in ("One", "Two", "Three")}
+        engine = ObservationEngine(
+            InMemoryObservationAdapter(
+                ObservationPage(
+                    "https://example.test/",
+                    ObservationDocument(
+                        tuple(
+                            ObservationNode(
+                                "button", name, target=target, interactive=True
+                            )
+                            for name, target in buttons.items()
+                        )
+                    ),
+                )
+            ),
+            kept_refs=2,
+        )
+
+        for name in buttons:
+            await engine.find(
+                "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", name=name
+            )
 
         self.assertEqual(
-            Supersession("find", save),
+            Supersession("find", buttons["One"]),
             engine.superseded("workspace-1", "tab-1", "@e1"),
         )
+        with self.assertRaises(ObservationEngineError) as caught:
+            engine.resolve("workspace-1", "tab-1", "@e1")
+        self.assertEqual("stale_ref", caught.exception.code)
         self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e2"))
+        self.assertIs(buttons["Two"], engine.resolve("workspace-1", "tab-1", "@e2"))
         engine.invalidate_tab("workspace-1", "tab-1")
         self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e1"))
 
-    async def test_only_the_latest_superseded_refs_are_kept(self) -> None:
+    async def test_a_listing_beyond_the_kept_limit_keeps_all_it_lists(self) -> None:
         engine = ObservationEngine(
             InMemoryObservationAdapter(
                 ObservationPage(
@@ -75,16 +135,43 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
                             ObservationNode(
                                 "button", str(index), target=object(), interactive=True
                             )
-                            for index in range(SUPERSEDED_REFS_KEPT)
+                            for index in range(3)
                         )
                     ),
                 )
             ),
-            snapshot_bytes=HARD_OUTPUT_BYTES,
+            kept_refs=2,
+        )
+
+        snapshot = await engine.snapshot("workspace-1", "tab-1")
+
+        self.assertEqual(
+            dict(snapshot.refs), engine.active_refs("workspace-1", "tab-1")
+        )
+        self.assertEqual(3, len(snapshot.refs))
+
+    async def test_only_the_latest_superseded_refs_are_kept(self) -> None:
+        def page() -> ObservationPage:
+            return ObservationPage(
+                "https://example.test/",
+                ObservationDocument(
+                    tuple(
+                        ObservationNode(
+                            "button", str(index), target=object(), interactive=True
+                        )
+                        for index in range(SUPERSEDED_REFS_KEPT)
+                    )
+                ),
+            )
+
+        adapter = InMemoryObservationAdapter(page())
+        engine = ObservationEngine(
+            adapter, snapshot_bytes=HARD_OUTPUT_BYTES, kept_refs=1
         )
 
         for _ in range(3):
             await engine.snapshot("workspace-1", "tab-1")
+            adapter.page = page()
 
         last = 2 * SUPERSEDED_REFS_KEPT
         self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e1"))
@@ -228,11 +315,11 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             "[no-ref]", full.content.split('- heading "Observed title"', 1)[0]
         )
         self.assertNotIn('heading "Observed title"', interactive.content)
-        self.assertIn('- button "Child" [ref=e2]', interactive.content)
+        self.assertIn('- button "Child" [ref=e1]', interactive.content)
         self.assertIn('- button "Missing" [no-ref]', interactive.content)
         self.assertIn("[frame 1 unavailable]", interactive.content)
         self.assertNotIn('heading "After frame"', interactive.content)
-        self.assertEqual({"@e2": child_target}, interactive.refs)
+        self.assertEqual({"@e1": child_target}, interactive.refs)
 
     async def test_bounds_publish_only_visible_refs_and_reserve_hidden_numbers(
         self,
@@ -258,11 +345,12 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({"@e1": first}, bounded.refs)
         self.assertTrue(bounded.truncated)
         self.assertNotIn('button "ref=e2"', bounded.content)
-        self.assertEqual({"@e3": first}, next_observation.refs)
-        self.assertEqual(first, engine.resolve("workspace-1", "tab-1", "@e3"))
-        with self.assertRaises(ObservationEngineError) as caught:
-            engine.resolve("workspace-1", "tab-1", "@e2")
-        self.assertEqual("not_found", caught.exception.code)
+        self.assertEqual({"@e1": first}, next_observation.refs)
+        self.assertEqual(first, engine.resolve("workspace-1", "tab-1", "@e1"))
+        for hidden in ("@e2", "@e3"):
+            with self.assertRaises(ObservationEngineError) as caught:
+                engine.resolve("workspace-1", "tab-1", hidden)
+            self.assertEqual("not_found", caught.exception.code)
 
     async def test_snapshot_uses_shared_line_and_utf8_output_bound(self) -> None:
         page = ObservationPage(
@@ -663,15 +751,14 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(replacement, replaced.refs["@e2"])
         self.assertIs(replacement, engine.resolve("workspace-1", "tab-1", "@e2"))
-        with self.assertRaises(ObservationEngineError) as caught:
-            engine.resolve("workspace-1", "tab-1", "@e1")
-        self.assertEqual("stale_ref", caught.exception.code)
-        engine.expire_target("workspace-1", "tab-1", replacement)
-        with self.assertRaises(ObservationEngineError) as caught:
-            engine.resolve("workspace-1", "tab-1", "@e2")
-        self.assertEqual("stale_ref", caught.exception.code)
+        self.assertIs(old, engine.resolve("workspace-1", "tab-1", "@e1"))
+        for target, public_ref in ((old, "@e1"), (replacement, "@e2")):
+            engine.expire_target("workspace-1", "tab-1", target)
+            with self.assertRaises(ObservationEngineError) as caught:
+                engine.resolve("workspace-1", "tab-1", public_ref)
+            self.assertEqual("stale_ref", caught.exception.code)
 
-    async def test_failed_find_preserves_refs_and_successful_empty_find_replaces_them(
+    async def test_failed_and_empty_finds_preserve_refs(
         self,
     ) -> None:
         target = object()
@@ -691,9 +778,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         adapter.find_failure = None
         adapter.find_results[("text", "missing", None)] = ()
         await engine.find("workspace-1", "tab-1", "text", "missing")
-        with self.assertRaises(ObservationEngineError) as caught:
-            engine.resolve("workspace-1", "tab-1", "@e1")
-        self.assertEqual("stale_ref", caught.exception.code)
+        self.assertIs(target, engine.resolve("workspace-1", "tab-1", "@e1"))
 
     async def test_malformed_capture_is_sanitized_and_preserves_prior_refs(
         self,

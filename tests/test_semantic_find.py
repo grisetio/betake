@@ -305,7 +305,11 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertEqual(101, len(full_result["matches"]))
         self.assertNotIn("truncated", full_result)
         self.assertEqual(
-            {f"@e{number}" for number in range(102, 203)},
+            [f"@e{number}" for number in (*range(1, 101), 102)],
+            [match["ref"] for match in full_result["matches"]],
+        )
+        self.assertEqual(
+            {f"@e{number}" for number in (*range(1, 101), 102)},
             full_active,
         )
 
@@ -328,7 +332,7 @@ class SemanticFindContractTests(unittest.TestCase):
                     root,
                     ("find", "text", "Broken", "--json"),
                 )
-                invalidated = run_cli(
+                kept = run_cli(
                     root,
                     ("read", "@e1", "--json"),
                 )
@@ -346,7 +350,7 @@ class SemanticFindContractTests(unittest.TestCase):
             [{"ref": "@e2", "role": "button", "name": "Minted", "text": None}],
             failed_result["matches"],
         )
-        self.assertEqual("stale_ref", json.loads(invalidated.stdout)["error"]["code"])
+        self.assertEqual(0, kept.returncode, kept.stdout)
         self.assertEqual([], driver.recover_calls)
         self.assertEqual(
             "@e3",

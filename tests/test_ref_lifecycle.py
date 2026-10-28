@@ -164,7 +164,7 @@ class RefLifecycleContractTests(unittest.TestCase):
         )
         self.assertIs(scope_target, driver.capture_calls[-1][1])
 
-    def test_replaced_ref_returns_stale_ref(self) -> None:
+    def test_a_snapshot_keeps_refs_it_does_not_list(self) -> None:
         driver = FakeDriver()
         driver.page_snapshot = DriverPageSnapshot(
             "https://example.test/",
@@ -191,14 +191,14 @@ class RefLifecycleContractTests(unittest.TestCase):
                         )
                     ),
                 )
-                run_cli(root, ("snapshot",))
+                second = run_cli(root, ("snapshot",))
                 completed = run_cli(
                     root,
                     ("read", "@e1", "--json"),
                 )
 
-        self.assertEqual(1, completed.returncode)
-        self.assertEqual("stale_ref", json.loads(completed.stdout)["error"]["code"])
+        self.assertIn('button "Second" [ref=e2]', second.stdout)
+        self.assertEqual(0, completed.returncode, completed.stdout)
 
     def test_a_superseded_ref_names_its_observation_and_the_new_ref(self) -> None:
         driver = FakeDriver()
@@ -218,27 +218,22 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with RunningBroker(self.broker(root, driver)):
+            observations = ObservationEngine(driver, kept_refs=1)
+            with RunningBroker(self.broker(root, driver, observations=observations)):
                 run_cli(root, ("snapshot",))
-                run_cli(root, ("snapshot",))
-                after_snapshot = run_cli(root, ("hover", "@e2", "--json"))
-                run_cli(root, ("find", "role", "heading"))
-                after_find = run_cli(root, ("click", "@e4", "--json"))
-                followed = run_cli(root, ("click", "@e6", "--json"))
+                found = run_cli(root, ("find", "role", "heading", "--json"))
+                after_find = run_cli(root, ("click", "@e2", "--json"))
+                followed = run_cli(root, ("click", "@e3", "--json"))
 
         self.assertEqual(
-            {
-                "code": "stale_ref",
-                "detail": "ref is stale: a later snapshot replaced it; "
-                "the same element is now @e4",
-            },
-            json.loads(after_snapshot.stdout)["error"],
+            ["@e1"],
+            [match["ref"] for match in json.loads(found.stdout)["result"]["matches"]],
         )
         self.assertEqual(
             {
                 "code": "stale_ref",
                 "detail": "ref is stale: a later find replaced it; "
-                "the same element is now @e6",
+                "the same element is now @e3",
             },
             json.loads(after_find.stdout)["error"],
         )
@@ -579,7 +574,7 @@ class RefLifecycleContractTests(unittest.TestCase):
             self.assertNotIn("tab-1", detail)
             self.assertNotIn("@e2", detail)
 
-    def test_scoped_snapshot_replaces_only_its_tab_and_failure_preserves_refs(
+    def test_scoped_snapshot_keeps_unlisted_refs_and_failure_expires_its_ref(
         self,
     ) -> None:
         class FailingScopedCaptureDriver(FakeDriver):
@@ -625,11 +620,11 @@ class RefLifecycleContractTests(unittest.TestCase):
                     root,
                     ("snapshot", "@e3", "--tab", "tab-1", "--json"),
                 )
-                replaced = run_cli(
+                kept = run_cli(
                     root,
                     ("read", "@e1", "--tab", "tab-1", "--json"),
                 )
-                preserved = run_cli(
+                expired = run_cli(
                     root,
                     ("read", "@e3", "--tab", "tab-1", "--json"),
                 )
@@ -641,8 +636,8 @@ class RefLifecycleContractTests(unittest.TestCase):
         self.assertEqual(0, replacement.returncode)
         self.assertIn("[ref=e3]", json.loads(replacement.stdout)["result"]["content"])
         self.assertEqual("stale_ref", json.loads(failed.stdout)["error"]["code"])
-        self.assertEqual("stale_ref", json.loads(replaced.stdout)["error"]["code"])
-        self.assertEqual("stale_ref", json.loads(preserved.stdout)["error"]["code"])
+        self.assertEqual(0, kept.returncode, kept.stdout)
+        self.assertEqual("stale_ref", json.loads(expired.stdout)["error"]["code"])
         self.assertEqual(0, other_tab.returncode)
 
     def test_targetless_snapshot_nodes_burn_no_public_ref_numbers(self) -> None:
@@ -679,13 +674,13 @@ class RefLifecycleContractTests(unittest.TestCase):
                     ),
                 )
                 failed = run_cli(root, ("snapshot", "--json"))
-                invalidated = run_cli(root, ("read", "@e1", "--json"))
+                kept = run_cli(root, ("read", "@e1", "--json"))
                 driver.page_snapshot = observed("After failure")
                 after_failure = run_cli(root, ("snapshot", "--json"))
 
         self.assertEqual(0, failed.returncode)
         self.assertIn("[ref=e2]", json.loads(failed.stdout)["result"]["content"])
-        self.assertEqual("stale_ref", json.loads(invalidated.stdout)["error"]["code"])
+        self.assertEqual(0, kept.returncode, kept.stdout)
         self.assertIn("[ref=e3]", json.loads(after_failure.stdout)["result"]["content"])
         self.assertEqual([], driver.recover_calls)
 

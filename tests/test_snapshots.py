@@ -137,12 +137,12 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "content": '[tab=tab-1 url="https://example.test/path?query=one"]\n'
-                '- heading "Welcome" [ref=e6] [level=1]\n'
-                '- button "Search" [ref=e7] [disabled]\n'
-                '- navigation "Primary" [ref=e8]\n'
-                '  - link "Docs" [ref=e9]\n'
+                '- heading "Welcome" [ref=e1] [level=1]\n'
+                '- button "Search" [ref=e2] [disabled]\n'
+                '- navigation "Primary" [ref=e3]\n'
+                '  - link "Docs" [ref=e4]\n'
                 "[frame 1]\n"
-                '  - link "Child link" [ref=e10]\n'
+                '  - link "Child link" [ref=e5]\n'
                 "[/frame 1]\n"
                 "[frame 2 unavailable]"
             },

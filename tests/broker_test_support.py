@@ -26,6 +26,7 @@ from live_web.driver import (
     DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverGeometry,
     DriverInertness,
     DriverMedia,
     DriverMediaBody,
@@ -140,7 +141,7 @@ class FakeDriver:
             tuple[str, object, ElementInspectionKind, str | None]
         ] = []
         self.view_png: bytes | None = None
-        self.view_size = (0, 0)
+        self.view_size: tuple[int, int] = (0, 0)
         self.mark_boxes: dict[object, DriverBox] = {}
         self.view_clickables: tuple[DriverClickable, ...] = ()
         self.view_origin = DriverPoint(0.0, 0.0)
@@ -657,6 +658,21 @@ class FakeDriver:
             next((index for index, item in enumerate(known) if item is target), None)
             for target in found
         )
+
+    async def row_texts(
+        self, tab_id: str, targets: Sequence[object]
+    ) -> tuple[str | None, ...]:
+        raise NotImplementedError
+
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
+        raise NotImplementedError
+
+    async def finish_animations(
+        self, tab_id: str, around: object, *, margin_px: int, timeout_ms: int
+    ) -> bool:
+        raise NotImplementedError
 
     async def drag_at(
         self,

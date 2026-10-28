@@ -564,8 +564,10 @@ class SemanticFindContractTests(unittest.TestCase):
         self.assertEqual(
             (
                 1,
-                "not_found: no matches: --name must match the whole name, "
-                "ignoring case\n",
+                (
+                    "not_found: no matches: --name must match the whole name, "
+                    "ignoring case\n"
+                ),
             ),
             (role.returncode, role.stderr.split("Try:")[0]),
         )

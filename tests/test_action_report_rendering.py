@@ -69,8 +69,10 @@ class ActionReportRenderingTests(unittest.TestCase):
         self.assertEqual(
             (
                 0,
-                'dialog open: prompt "New name" default "Untitled"\n'
-                "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n",
+                (
+                    'dialog open: prompt "New name" default "Untitled"\n'
+                    "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n"
+                ),
                 "",
             ),
             render(

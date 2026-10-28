@@ -1802,6 +1802,33 @@ _NATIVE_SELECT_SCRIPT = r"""
 _EDITABLE_INPUT_STATES = ("visible", "enabled", "editable")
 _ENABLED_INPUT_STATES = ("visible", "enabled")
 _ELEMENT_SCROLL_STATES = ("visible", "stable")
+_UNCHANGED_CHOICE_DETAIL = "pressing Space did not change the control's state"
+
+_HIDDEN_CHOICE_SCRIPT = r"""
+(element) => {
+  if (element.localName !== 'input'
+    || element.namespaceURI !== 'http://www.w3.org/1999/xhtml'
+    || (element.type !== 'checkbox' && element.type !== 'radio')) return null;
+  const style = getComputedStyle(element);
+  const box = element.getBoundingClientRect();
+  const hidden = style.opacity === '0' || style.pointerEvents === 'none'
+    || box.width < 2 || box.height < 2;
+  return hidden ? element.type : null;
+}
+"""
+
+
+async def _hidden_choice(element: CamoufoxElement) -> str | None:
+    kind = await element.evaluate(_HIDDEN_CHOICE_SCRIPT)
+    return kind if kind in _UNREFERENCED_CHOICE_ROLES else None
+
+
+async def _press_choice(element: CamoufoxElement, checked: bool | None) -> None:
+    if checked is not None and await element.evaluate("e => e.checked") is checked:
+        return
+    await element.press("Space", timeout=engine_timeout_ms())
+    if checked is not None and await element.evaluate("e => e.checked") is not checked:
+        raise invalid_target(_UNCHANGED_CHOICE_DETAIL)
 
 
 async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> None:
@@ -4212,13 +4239,7 @@ class CamoufoxDriver:
         point: DriverPoint | None = None,
     ) -> None:
         if point is None:
-            await self._run_element_input(
-                tab_id,
-                target,
-                mark_visible_input,
-                lambda element: element.click(trial=True, timeout=engine_timeout_ms()),
-                lambda element: element.click(timeout=engine_timeout_ms()),
-            )
+            await self._choose(tab_id, target, mark_visible_input, None)
             return
         page = self._page(tab_id)
 
@@ -4505,14 +4526,7 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: element.check(trial=True, timeout=engine_timeout_ms()),
-            lambda element: element.check(timeout=engine_timeout_ms()),
-            invalid_detail=_INVALID_CHECK_TARGET_DETAIL,
-        )
+        await self._choose(tab_id, target, mark_visible_input, True)
 
     async def uncheck(
         self,
@@ -4521,13 +4535,57 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
+        await self._choose(tab_id, target, mark_visible_input, False)
+
+    async def _choose(
+        self,
+        tab_id: str,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        checked: bool | None,
+    ) -> None:
+        hidden: str | None = None
+
+        async def act(element: CamoufoxElement, *, trial: bool) -> None:
+            method = (
+                element.click
+                if checked is None
+                else element.check
+                if checked
+                else element.uncheck
+            )
+            if trial:
+                await method(trial=True, timeout=engine_timeout_ms())
+            else:
+                await method(timeout=engine_timeout_ms())
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal hidden
+            hidden = await _hidden_choice(element)
+            if hidden is None:
+                await act(element, trial=True)
+                return
+            if hidden == "radio" and checked is False:
+                raise invalid_target(_INVALID_CHECK_TARGET_DETAIL)
+            await _wait_for_element_states(element, "enabled")
+
+        async def send(element: CamoufoxElement) -> None:
+            if hidden is None:
+                await act(element, trial=False)
+                return
+            await _press_choice(element, checked)
+
         await self._run_element_input(
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.uncheck(trial=True, timeout=engine_timeout_ms()),
-            lambda element: element.uncheck(timeout=engine_timeout_ms()),
-            invalid_detail=_INVALID_CHECK_TARGET_DETAIL,
+            prepare,
+            send,
+            invalid_detail=(
+                _INVALID_INPUT_TARGET_DETAIL
+                if checked is None
+                else _INVALID_CHECK_TARGET_DETAIL
+            ),
         )
 
     async def fill(

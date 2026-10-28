@@ -50,8 +50,16 @@ class FakePage:
 class FakeElement:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.events = events
+        self.choice: str | None = None
+        self.checked = False
+        self.toggles = True
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
+            self.events.append(("choice",))
+            return self.choice
+        if expression == "e => e.checked":
+            return self.checked
         self.events.append(("evaluate",))
         return True
 
@@ -88,6 +96,8 @@ class FakeElement:
 
     async def press(self, key: str, *, timeout: float | None = None) -> None:
         self.events.append(("press", key))
+        if key == "Space" and self.toggles:
+            self.checked = self.choice == "radio" or not self.checked
 
     async def select_option(
         self, value: str, *, timeout: float | None = None
@@ -131,7 +141,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         )
 
         self.assertEqual(
-            [("click", True), ("mark",), ("click", None)],
+            [("choice",), ("click", True), ("mark",), ("click", None)],
             events,
         )
 
@@ -166,9 +176,99 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 )
 
                 self.assertEqual(
-                    [(method_name, True), ("mark",), (method_name, None)],
+                    [("choice",), (method_name, True), ("mark",), (method_name, None)],
                     events,
                 )
+
+    async def test_hidden_native_choices_toggle_with_space_on_the_control(
+        self,
+    ) -> None:
+        for choice, method_name, checked in (
+            ("checkbox", "check", False),
+            ("checkbox", "uncheck", True),
+            ("radio", "check", False),
+            ("radio", "click", False),
+            ("checkbox", "click", True),
+        ):
+            with self.subTest(choice=choice, method=method_name, checked=checked):
+                events: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                element.choice = choice
+                element.checked = checked
+                driver, tab_id, target = self.driver_with_target(element)
+
+                await getattr(driver, method_name)(
+                    tab_id,
+                    target=target,
+                    mark_visible_input=lambda events=events: events.append(("mark",)),
+                )
+
+                self.assertEqual(
+                    [("choice",), ("wait", "enabled"), ("mark",), ("press", "Space")],
+                    events,
+                )
+                self.assertIs(choice == "radio" or not checked, element.checked)
+
+    async def test_hidden_choice_already_in_the_wanted_state_is_left_alone(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.choice = "radio"
+        element.checked = True
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.check(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual([("choice",), ("wait", "enabled"), ("mark",)], events)
+
+    async def test_hidden_radio_cannot_be_unchecked(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.choice = "radio"
+        element.checked = True
+        driver, tab_id, target = self.driver_with_target(element)
+
+        with self.assertRaises(DriverFailureError) as caught:
+            await driver.uncheck(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual("invalid_target", caught.exception.code)
+        self.assertEqual(
+            camoufox_driver._INVALID_CHECK_TARGET_DETAIL, caught.exception.detail
+        )
+        self.assertEqual([("choice",)], events)
+
+    async def test_hidden_choice_that_ignores_space_reports_the_unchanged_state(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.choice = "checkbox"
+        element.toggles = False
+        driver, tab_id, target = self.driver_with_target(element)
+
+        with self.assertRaises(DriverFailureError) as caught:
+            await driver.check(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertEqual("invalid_target", caught.exception.code)
+        self.assertEqual(
+            camoufox_driver._UNCHANGED_CHOICE_DETAIL, caught.exception.detail
+        )
+        self.assertEqual(
+            [("choice",), ("wait", "enabled"), ("mark",), ("press", "Space")], events
+        )
 
     async def test_fill_waits_until_editable_before_replacing_the_value(self) -> None:
         events: list[tuple[object, ...]] = []
@@ -276,6 +376,8 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             async def evaluate(
                 self, expression: str, arg: object | None = None
             ) -> object:
+                if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
+                    return None
                 self.events.append(("connected",))
                 return False
 
@@ -315,7 +417,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             )
 
         self.assertEqual(
-            [("click", True), ("mark",), ("click", None), ("evaluate",)],
+            [("choice",), ("click", True), ("mark",), ("click", None), ("evaluate",)],
             events,
         )
 

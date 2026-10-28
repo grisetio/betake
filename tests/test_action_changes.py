@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import cast
 
 from live_web.action_changes import ActionChangeReporter, Change, diff_elements
 from live_web.driver import (
@@ -15,6 +16,8 @@ from live_web.driver import (
     DriverPoint,
     DriverTab,
     ObservationLookupKind,
+    SemanticDriver,
+    VisibleInputMarker,
 )
 from live_web.modals import ModalGuard
 from live_web.observation import (
@@ -31,6 +34,8 @@ from live_web.observation import (
     describe_page,
 )
 from live_web.registry import CHANGE_REPORT_LIMITS
+from live_web.tab_state import TabState
+from tests.broker_test_support import FakeDriver
 
 WORKSPACE = "workspace-1"
 TAB = "tab-1"
@@ -68,15 +73,24 @@ def described(role: str, name: str | None) -> DescribedElement:
     )
 
 
-class ScriptedDriver:
+def report_rows(report: dict[str, object], key: str) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", report[key])
+
+
+def page_children(fixture: Fixture) -> tuple[ObservationNode | ObservationFrame, ...]:
+    return cast("ObservationNode", fixture.adapter.page.document.parts[0]).children
+
+
+class ScriptedDriver(FakeDriver):
     def __init__(self) -> None:
+        super().__init__()
         self.dialogs: list[DriverDialog] = []
         self.held: DriverDialog | None = None
         self.url = "https://a.test/"
         self.title = "Title"
         self.settle_calls: list[tuple[str, int, int]] = []
         self.on_settle: list[object] = []
-        self.scroll = DriverPoint(0, 0)
+        self.page_scroll = DriverPoint(0, 0)
         self.viewport = DriverPoint(1280, 720)
         self.placements: dict[object, DriverPlacement | None] = {}
         self.measured: list[int] = []
@@ -113,13 +127,18 @@ class ScriptedDriver:
     ) -> DriverGeometry:
         self.measured.append(len(targets))
         return DriverGeometry(
-            self.scroll,
+            self.page_scroll,
             tuple(self.placements.get(target) for target in targets),
             self.viewport,
         )
 
     async def click(
-        self, tab_id: str, *, target: object, mark_visible_input: object
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         self.clicked.append(target)
         self.cover = None
@@ -147,8 +166,11 @@ class ScriptedDriver:
         return self.title
 
 
-class ScriptedTabs:
-    def __init__(self) -> None:
+class ScriptedTabs(TabState):
+    def __init__(self, driver: SemanticDriver) -> None:
+        super().__init__(
+            driver, workspace_limit=1, on_tab_invalidated=lambda _owner, _tab: None
+        )
         self.tabs = [DriverTab(TAB, "https://a.test/", "A")]
 
     async def list_workspace(
@@ -170,16 +192,16 @@ class Fixture:
         self.adapter = InMemoryObservationAdapter(initial, tab_id=TAB)
         self.engine = ObservationEngine(self.adapter)
         self.driver = ScriptedDriver()
-        self.tabs = ScriptedTabs()
+        self.tabs = ScriptedTabs(self.driver)
         self.modals = ModalGuard(
-            self.driver,  # type: ignore[arg-type]
+            self.driver,
             self.engine,
             FixedClock(),
         )
         self.reporter = ActionChangeReporter(
-            self.driver,  # type: ignore[arg-type]
+            self.driver,
             self.engine,
-            self.tabs,  # type: ignore[arg-type]
+            self.tabs,
             modals=self.modals,
         )
 
@@ -208,7 +230,7 @@ class Fixture:
             self.adapter.set_page(TAB, after)
             self.driver.cover = cover
         if scroll is not None:
-            self.driver.scroll = scroll
+            self.driver.page_scroll = scroll
         self.driver.placements.update(placements or {})
         return await self.reporter.finish(baseline)
 
@@ -347,7 +369,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_page_scrolled_by_the_action_is_reported(self) -> None:
         fixture = Fixture(page(button("Save")))
-        fixture.driver.scroll = DriverPoint(0, 100)
+        fixture.driver.page_scroll = DriverPoint(0, 100)
 
         self.assertEqual(
             {"changed": True, "scrolled": [0, 330]},
@@ -520,7 +542,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         await fixture.engine.snapshot(WORKSPACE, TAB)
         fixture.driver.placements[tile] = placed(0, 0)
         baseline = await fixture.reporter.begin(WORKSPACE, TAB)
-        fixture.driver.scroll = DriverPoint(0, 200)
+        fixture.driver.page_scroll = DriverPoint(0, 200)
         fixture.driver.placements[tile] = placed(30, 0, view=(30, -200))
         fixture.driver.held = DriverDialog("confirm", "Keep the move?")
 
@@ -563,7 +585,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        self.assertEqual(rows, len(report["moved"]))  # type: ignore[arg-type]
+        self.assertEqual(rows, len(report_rows(report, "moved")))
         self.assertEqual(tracked - rows, report["more_moved"])
         self.assertEqual([tracked, tracked], fixture.driver.measured)
 
@@ -583,7 +605,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
             supersede=True,
         )
         fixture.driver.placements.update({hidden: placed(0, 0), shown: placed(0, 100)})
-        kept = fixture.adapter.page.document.parts[0].children[1]
+        kept = page_children(fixture)[1]
 
         report = await fixture.act(
             page(kept), placements={hidden: placed(0, 50), shown: placed(0, 100)}
@@ -615,7 +637,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
     async def test_removed_controls_report_their_old_refs_and_expire_them(self) -> None:
         fixture = Fixture(page(button("Next"), button("Save")))
         await fixture.engine.snapshot(WORKSPACE, TAB)
-        kept = fixture.adapter.page.document.parts[0].children[1]
+        kept = page_children(fixture)[1]
 
         report = await fixture.act(page(kept))
 
@@ -634,7 +656,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_removed_duplicate_claims_only_its_own_ref(self) -> None:
         fixture = Fixture(page(button("Add"), button("Add")))
         await fixture.engine.snapshot(WORKSPACE, TAB)
-        second = fixture.adapter.page.document.parts[0].children[1]
+        second = page_children(fixture)[1]
 
         report = await fixture.act(page(second))
 
@@ -654,7 +676,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         fixture = Fixture(page(button("Edit"), button("Edit")))
         await fixture.engine.snapshot(WORKSPACE, TAB)
-        existing = fixture.adapter.page.document.parts[0].children
+        existing = page_children(fixture)
         inserted = object()
 
         report = await fixture.act(page(button("Edit", inserted), *existing))
@@ -691,7 +713,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         report = await fixture.act(page(button("Open"), *extra))
 
-        self.assertEqual(limit, len(report["appeared"]))  # type: ignore[arg-type]
+        self.assertEqual(limit, len(report_rows(report, "appeared")))
         self.assertEqual(5, report["more_appeared"])
         self.assertEqual(limit, len(fixture.engine.active_refs(WORKSPACE, TAB)))
 
@@ -700,7 +722,7 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         report = await fixture.act(page(button("Open"), button("x" * 500)))
 
-        name = report["appeared"][0]["name"]  # type: ignore[index]
+        name = cast("str", report_rows(report, "appeared")[0]["name"])
         self.assertEqual(CHANGE_REPORT_LIMITS.max_text_chars, len(name))
 
     async def test_a_new_document_reports_the_navigation_instead_of_a_diff(
@@ -768,7 +790,9 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         report = await fixture.act(page(button("Open"), modal))
 
-        roles = [(row["role"], row.get("ref")) for row in report["appeared"]]  # type: ignore[attr-defined]
+        roles = [
+            (row["role"], row.get("ref")) for row in report_rows(report, "appeared")
+        ]
         self.assertEqual([("dialog", None), ("button", "@e1")], roles)
 
 
@@ -1059,7 +1083,9 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIs(True, report["no_effect"])
-        self.assertEqual("Join our Discord", report["modal"]["name"])  # type: ignore[index]
+        self.assertEqual(
+            "Join our Discord", cast("dict[str, object]", report["modal"])["name"]
+        )
         check = await fixture.modals.before(WORKSPACE, TAB)
         self.assertEqual(
             ["Join our Discord"], [modal.name for modal in check.dismissed]
@@ -1187,11 +1213,14 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("modal", report)
         self.assertEqual(
             [("button", "Home"), ("button", "Add Widget")],
-            [(row["role"], row["name"]) for row in report["appeared"]],  # type: ignore[attr-defined]
+            [(row["role"], row["name"]) for row in report_rows(report, "appeared")],
         )
         self.assertEqual(
             [("dialog", None), ("button", "Close")],
-            [(row["role"], row.get("name")) for row in report["disappeared"]],  # type: ignore[attr-defined]
+            [
+                (row["role"], row.get("name"))
+                for row in report_rows(report, "disappeared")
+            ],
         )
 
 
@@ -1244,7 +1273,7 @@ class HiddenControlTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [("listbox", None), ("button", "Full-time"), ("button", "Freelance")],
-            [(row["role"], row["name"]) for row in opened["appeared"]],  # type: ignore[attr-defined]
+            [(row["role"], row["name"]) for row in report_rows(opened, "appeared")],
         )
         self.assertNotIn("disappeared", opened)
         self.assertNotIn("modal_closed", opened)
@@ -1252,7 +1281,7 @@ class HiddenControlTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("modal_closed", chosen)
         self.assertEqual(
             [("listbox", None), ("button", "Full-time"), ("button", "Freelance")],
-            [(row["role"], row["name"]) for row in chosen["disappeared"]],  # type: ignore[attr-defined]
+            [(row["role"], row["name"]) for row in report_rows(chosen, "disappeared")],
         )
         for ref, target in refs.items():
             self.assertIs(target, fixture.engine.resolve(WORKSPACE, TAB, ref))

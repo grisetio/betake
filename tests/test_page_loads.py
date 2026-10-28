@@ -529,11 +529,12 @@ class BrokerPageLoadTests(unittest.TestCase):
             directory = root / "journal"
             outputs: list[str] = []
             with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
-                for operation, arguments in (
+                calls: tuple[tuple[str, dict[str, object]], ...] = (
                     ("page.open", {"url": SECRET_URL}),
                     ("logs.list", {}),
                     ("logs.export", {}),
-                ):
+                )
+                for operation, arguments in calls:
                     outputs.append(
                         json.dumps(self.request(root, None, operation, arguments))
                     )

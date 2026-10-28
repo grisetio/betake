@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from uuid import UUID
 
 from live_web.driver import BrowserMode, LaunchConfiguration
@@ -227,7 +228,7 @@ class PageLoadJournalTests(unittest.TestCase):
                 self.subTest(arguments=arguments),
                 self.assertRaises(JournalValidationError),
             ):
-                PageLoadEvent(CONTEXT, page_class=PageClass.OK, **arguments)
+                PageLoadEvent(CONTEXT, page_class=PageClass.OK, **arguments)  # pyright: ignore[reportArgumentType]
 
     def test_exported_records_omit_the_domain(self) -> None:
         journal = self.open()
@@ -432,9 +433,10 @@ class PageLoadJournalTests(unittest.TestCase):
             reversed(migrated.query(QueryScope.administrator(), JournalQuery()).records)
         )
         self.assertEqual(old, retained[0])
-        self.assertIsNone(retained[0].event.challenge_outcome)
+        self.assertIsNone(cast("PageLoadEvent", retained[0].event).challenge_outcome)
         self.assertEqual(
-            ChallengeOutcome.CLEARED_BY_CLICK, retained[1].event.challenge_outcome
+            ChallengeOutcome.CLEARED_BY_CLICK,
+            cast("PageLoadEvent", retained[1].event).challenge_outcome,
         )
         self.assertEqual(
             {"example.com": SiteBreaker(1, 1_800_000_600)}, migrated.breaker_states()
@@ -480,7 +482,7 @@ class PageLoadJournalTests(unittest.TestCase):
                 PageClass.CHALLENGE,
                 "cloudflare",
                 "cloudflare_challenge_title",
-                challenge_outcome="unresolved",  # type: ignore[arg-type]
+                challenge_outcome=cast("ChallengeOutcome", "unresolved"),
             )
 
     def test_breaker_state_survives_reopening_the_journal(self) -> None:

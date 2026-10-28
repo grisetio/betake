@@ -25,15 +25,19 @@ class MarkedImage:
 
 
 def mark_view(
-    view: DriverView, labels: Sequence[str | None], *, max_edge: int
+    view: DriverView,
+    labels: Sequence[str | None],
+    *,
+    max_edge: int,
+    max_zoom: float = 1.0,
 ) -> MarkedImage:
     from PIL import Image, ImageDraw, ImageFont
 
     if len(labels) != len(view.marks):
         raise ValueError("every mark needs a label slot")
     image = Image.open(BytesIO(view.png)).convert("RGB")
-    scale = min(1.0, max_edge / max(image.width, image.height))
-    if scale < 1.0:
+    scale = min(max_zoom, max_edge / max(image.width, image.height))
+    if scale != 1.0:
         image = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
             Image.Resampling.LANCZOS,

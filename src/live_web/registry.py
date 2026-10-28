@@ -1466,6 +1466,7 @@ CHANGE_REPORT_LIMITS: Final = ChangeReportLimits(
 
 READ_REF_LIMIT: Final = 100
 LOOK_MAX_EDGE: Final = 1280
+LOOK_MAX_ZOOM: Final = 4.0
 LOOK_CLICKABLE_LIMIT: Final = 60
 
 

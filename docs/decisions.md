@@ -34,6 +34,8 @@ Confirming a deletion or answering a prompt is the agent's decision, so a dialog
 
 The agent's own CLI reads any file it gives to a page, with the agent's permissions, so an agent can upload only what it could already read and a sandbox around it still holds. The broker never opens a path an agent names. It refuses files inside live-web's own state, such as the profile, journal, captures and credentials, so that neither a page nor a slip can send them out. It keeps file contents out of the journal and every other record.
 
+A file a page downloads is kept, as it would be for a person, and the report says where. live-web stores it owner-only with its other captures, under the same size limit and expiry, and cancels a download that outgrows the limit while it runs. A download is page data: its contents and name stay out of the journal and every other record, and as part of live-web's state it cannot be uploaded back out until the agent copies it somewhere of its own.
+
 ## Sessions
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.

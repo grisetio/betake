@@ -13,6 +13,7 @@ from .deadlines import (
     engine_deadline,
     engine_timeout_ms,
 )
+from .downloads import DownloadedFile
 from .driver import DriverTab, LoadState, SemanticDriver
 from .output_bounds import normalize_rendered_text, render_page_text
 from .page_classifier import registrable_site
@@ -53,6 +54,7 @@ type Navigation = Callable[[str], AbstractAsyncContextManager[None]]
 type ChallengeClearer = Callable[
     [DriverTab], Awaitable[tuple[DriverTab, ChallengeNeedsHuman | None]]
 ]
+type DownloadKeeper = Callable[[DownloadedFile], Mapping[str, object]]
 
 
 class WebReader:
@@ -65,6 +67,7 @@ class WebReader:
         engines: Sequence[SearchEngine],
         navigation: Navigation,
         clear_challenge: ChallengeClearer,
+        keep_download: DownloadKeeper,
     ) -> None:
         self._driver = driver
         self._tabs = tabs
@@ -73,6 +76,7 @@ class WebReader:
         self._engines = tuple(engines)
         self._navigation = navigation
         self._clear_challenge = clear_challenge
+        self._keep_download = keep_download
         self._recent = RecentPages(
             clock.time,
             keep_seconds=FETCH_LIMITS.reuse_seconds,
@@ -280,8 +284,11 @@ class WebReader:
     ) -> Mapping[str, object]:
         loaded = self._recent.get(workspace_id, url)
         reused = loaded is not None
+        downloads: tuple[DownloadedFile, ...] = ()
         if loaded is None:
-            loaded = await self._load_page(workspace_id, url, record_loads)
+            loaded, downloads = await self._load_page(workspace_id, url, record_loads)
+            if loaded is None:
+                return {"url": url, "downloads": self._kept(downloads)}
             self._recent.put(workspace_id, (url, loaded.final_url), loaded)
         text = loaded.text
         matches: int | None = None
@@ -316,15 +323,30 @@ class WebReader:
         if window.truncated:
             page["truncated"] = True
             page["continue"] = fetch_continuation(url, window.end, full=full, find=find)
+        if downloads:
+            page["downloads"] = self._kept(downloads)
         return page
+
+    def _kept(
+        self, downloads: tuple[DownloadedFile, ...]
+    ) -> list[Mapping[str, object]]:
+        return [self._keep_download(download) for download in downloads]
+
+    async def _take_downloads(self, tab: DriverTab) -> tuple[DownloadedFile, ...]:
+        return await self._driver.take_downloads(
+            tab.tab_id, timeout_ms=engine_timeout_ms() // 2
+        )
 
     async def _load_page(
         self, workspace_id: str, url: str, record_loads: LoadRecorder
-    ) -> LoadedPage:
+    ) -> tuple[LoadedPage | None, tuple[DownloadedFile, ...]]:
         self._ensure_open(url)
         async with self._tabs.temporary(workspace_id) as tab:
             try:
                 await self._load(tab, url, record_loads)
+                downloads = await self._take_downloads(tab)
+                if downloads:
+                    return None, downloads
                 await self._driver.settle(
                     tab.tab_id,
                     quiet_ms=FETCH_LIMITS.quiet_ms,
@@ -348,9 +370,13 @@ class WebReader:
                         normalize_rendered_text(render_page_text(rendered))
                     )
                     extraction = "page"
+                downloads = await self._take_downloads(tab)
             finally:
                 await record_loads()
-        return LoadedPage(final_url, title, text, extraction, self._clock.time())
+        return (
+            LoadedPage(final_url, title, text, extraction, self._clock.time()),
+            downloads,
+        )
 
     async def _load(
         self, tab: DriverTab, url: str, record_loads: LoadRecorder

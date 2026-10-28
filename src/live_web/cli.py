@@ -891,6 +891,10 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
                 raise RuntimeError("broker returned an invalid fetch result")
             out.write(f"== {url} failed: {error.get('code')}: {error.get('detail')}\n")
             continue
+        if "content" not in page and "downloads" in page:
+            out.write(f"== {url}\n")
+            _render_downloads(page, out)
+            continue
         final_url, title = page.get("final_url"), page.get("title")
         content = page.get("content")
         total_bytes = page.get("total_bytes")
@@ -939,6 +943,7 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
                 f"truncated at byte {start + returned} of {total_bytes}; "
                 f"continue: {continuation}\n"
             )
+        _render_downloads(page, out)
 
 
 def _render_success(

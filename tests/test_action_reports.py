@@ -16,7 +16,9 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverPlacement,
     DriverPoint,
+    DriverScroll,
     DriverSnapshotDocument,
+    ScrollStop,
     VisibleInputMarker,
 )
 from live_web.observation import ObservationEngine
@@ -232,6 +234,43 @@ class ActionReportTests(unittest.TestCase):
         self.assertEqual([{"ref": "@e1", "by": [30, 0]}], result["moved"])
         self.assertEqual(
             [{"ref": "@e1", "from": [200, 100], "to": [400, 200]}], result["resized"]
+        )
+
+    def test_a_scroll_that_fell_short_says_how_far_it_moved_and_why(self) -> None:
+        driver = FakeDriver()
+        driver.scroll_result = DriverScroll(776, ScrollStop.EDGE)
+
+        results = self.run_commands(
+            driver, (("scroll", "up", "3000", "--json"), ("scroll", "up", "3000"))
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "scroll": {
+                    "direction": "up",
+                    "moved": 776,
+                    "asked": 3000,
+                    "stop": "edge",
+                },
+            },
+            json.loads(results[0][1])["result"],
+        )
+        self.assertEqual(
+            "scrolled up 776 of 3000 px: reached the top\n"
+            "points from the previous page image no longer apply\n",
+            results[1][1],
+        )
+
+    def test_a_full_scroll_reports_only_its_distance(self) -> None:
+        driver = FakeDriver()
+        driver.scroll_result = DriverScroll(400)
+
+        results = self.run_commands(driver, (("scroll", "down", "400", "--json"),))
+
+        self.assertEqual(
+            {"changed": True, "scroll": {"direction": "down", "moved": 400}},
+            json.loads(results[0][1])["result"],
         )
 
     def test_a_dialog_the_click_opened_stays_open_until_accepted(self) -> None:

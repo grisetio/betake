@@ -6,12 +6,13 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, TextIO
+from typing import Final, TextIO, cast
 
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
+from .driver import ScrollStop
 from .protocol import ProtocolError
 from .reference import (
     dismissed_notice,
@@ -539,6 +540,37 @@ def _more(result: Mapping[str, object], key: str) -> int | None:
     return more
 
 
+_SCROLL_EDGES: Final = MappingProxyType(
+    {"up": "top", "down": "bottom", "left": "left edge", "right": "right edge"}
+)
+
+
+def _scroll_outcome(scroll: object, reported: bool) -> str | None:
+    if not isinstance(scroll, Mapping):
+        raise RuntimeError("broker returned an invalid action result")
+    direction, moved = scroll.get("direction"), scroll.get("moved")
+    asked, stop = scroll.get("asked"), scroll.get("stop")
+    if (
+        direction not in _SCROLL_EDGES
+        or type(moved) is not int
+        or (stop is not None and type(asked) is not int)
+        or stop not in (None, *ScrollStop)
+    ):
+        raise RuntimeError("broker returned an invalid action result")
+    if stop is None:
+        return None if reported else f"scrolled {direction} {moved} px"
+    edge = _SCROLL_EDGES[cast("str", direction)]
+    if stop == ScrollStop.UNSCROLLABLE:
+        reason = "nothing there can scroll"
+    elif stop == ScrollStop.EDGE:
+        reason = f"{'reached' if moved else 'already at'} the {edge}"
+    else:
+        reason = "it stopped scrolling" if moved else "the wheel moved nothing"
+    if not moved:
+        return f"did not scroll {direction}: {reason}"
+    return f"scrolled {direction} {moved} of {asked} px: {reason}"
+
+
 def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     scrolled = result.get("scrolled")
     if scrolled is not None:
@@ -550,7 +582,19 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(
             f"scroll area holding {row['ref']} scrolled {_scroll_steps(row.get('by'))}\n"
         )
-    if scrolled is not None or areas:
+    scroll = result.get("scroll")
+    outcome = (
+        None
+        if scroll is None
+        else _scroll_outcome(scroll, scrolled is not None or bool(areas))
+    )
+    if outcome is not None:
+        out.write(outcome + "\n")
+    if (
+        scrolled is not None
+        or areas
+        or (isinstance(scroll, Mapping) and scroll.get("moved"))
+    ):
         out.write("points from the previous page image no longer apply\n")
     zoom = result.get("zoom")
     if zoom is not None and type(zoom) not in (int, float):

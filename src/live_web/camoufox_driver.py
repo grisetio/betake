@@ -768,6 +768,14 @@ _VISIBILITY_SCRIPT = r"""
 
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
 _SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
+_DOCUMENT_BOX_SCRIPT = r"""
+(element) => {
+  if (!element.isConnected || element.getClientRects().length === 0) return null;
+  const rect = element.getBoundingClientRect();
+  const view = element.ownerDocument.defaultView;
+  return [rect.left + view.scrollX, rect.top + view.scrollY, rect.width, rect.height];
+}
+"""
 _SCROLL_TOLERANCE: Final = 1.0
 
 _UNCOVERED_SCRIPT = r"""
@@ -3194,6 +3202,28 @@ class CamoufoxDriver:
             check_point,
             press_at,
         )
+
+    async def scroll_position(self, tab_id: str) -> DriverPoint:
+        return _scroll_point(await self._page(tab_id).evaluate(_SCROLL_SCRIPT))
+
+    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None:
+        self._page(tab_id)
+        try:
+            value = await self._scoped_target(target).element.evaluate(
+                _DOCUMENT_BOX_SCRIPT
+            )
+        except Exception as error:  # noqa: BLE001
+            _raise_if_timeout(error)
+            return None
+        if (
+            not isinstance(value, list)
+            or len(value) != 4
+            or not all(
+                type(item) in (int, float) and math.isfinite(item) for item in value
+            )
+        ):
+            return None
+        return DriverBox(*(float(item) for item in value))
 
     async def click_at(
         self,

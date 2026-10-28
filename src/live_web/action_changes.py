@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections import Counter
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from typing import Final, TypeVar
 
 from .deadlines import engine_timeout_ms
-from .driver import SemanticDriver
+from .driver import DriverBox, DriverPoint, SemanticDriver
 from .observation import DescribedElement, ObservationEngine, PageSurvey
 from .registry import CHANGE_REPORT_LIMITS, ChangeReportLimits
 from .tab_state import TabState
 
 MIN_BUDGET_MS: Final[int] = 100
 ELLIPSIS: Final[str] = "…"
+GEOMETRY_TOLERANCE_PX: Final[float] = 2.0
 
 _Result = TypeVar("_Result")
 
@@ -25,12 +27,21 @@ class ElementDiff:
 
 
 @dataclass(frozen=True)
+class ActionSubject:
+    ref: str
+    target: object
+    box: DriverBox
+
+
+@dataclass(frozen=True)
 class ActionBaseline:
     workspace_id: str
     tab_id: str
     generation: int
     tab_ids: frozenset[str]
     survey: PageSurvey | None
+    scroll: DriverPoint | None = None
+    subject: ActionSubject | None = None
 
 
 def diff_elements(
@@ -67,6 +78,13 @@ def diff_elements(
     )
 
 
+def _moved(before: DriverPoint, after: DriverPoint) -> bool:
+    return (
+        abs(after.x - before.x) >= GEOMETRY_TOLERANCE_PX
+        or abs(after.y - before.y) >= GEOMETRY_TOLERANCE_PX
+    )
+
+
 def clip_text(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + ELLIPSIS
 
@@ -95,13 +113,32 @@ class ActionChangeReporter:
             )
         except Exception:  # noqa: BLE001, S110
             pass
+        scroll: DriverPoint | None = None
+        try:
+            scroll = await self._bounded(self._driver.scroll_position(tab_id), share=8)
+        except Exception:  # noqa: BLE001, S110
+            pass
         return ActionBaseline(
             workspace_id,
             tab_id,
             self._observations.generation(workspace_id, tab_id),
             tab_ids,
             survey,
+            scroll,
         )
+
+    async def measure(
+        self, baseline: ActionBaseline, ref: str, target: object
+    ) -> ActionBaseline:
+        try:
+            box = await self._bounded(
+                self._driver.element_box(baseline.tab_id, target=target), share=8
+            )
+        except Exception:  # noqa: BLE001
+            return baseline
+        if box is None:
+            return baseline
+        return dataclasses.replace(baseline, subject=ActionSubject(ref, target, box))
 
     async def finish(self, baseline: ActionBaseline) -> dict[str, object]:
         try:
@@ -149,14 +186,58 @@ class ActionChangeReporter:
         observed = navigated
         if navigated:
             changes["navigated"] = await self._navigation(tab_id, after)
-        elif after is not None and baseline.survey is not None:
-            observed = True
-            changes.update(self._element_changes(baseline, baseline.survey, after))
+        else:
+            changes.update(await self._geometry_changes(baseline))
+            if after is not None and baseline.survey is not None:
+                observed = True
+                changes.update(self._element_changes(baseline, baseline.survey, after))
         report: dict[str, object] = {"changed": bool(changes)}
         report.update(changes)
         if not observed:
             report["observed"] = False
         return report
+
+    async def _geometry_changes(self, baseline: ActionBaseline) -> dict[str, object]:
+        changes: dict[str, object] = {}
+        if baseline.scroll is not None:
+            try:
+                scroll = await self._bounded(
+                    self._driver.scroll_position(baseline.tab_id), share=8
+                )
+            except Exception:  # noqa: BLE001
+                scroll = None
+            if scroll is not None and _moved(baseline.scroll, scroll):
+                changes["scrolled"] = [
+                    round(scroll.x - baseline.scroll.x),
+                    round(scroll.y - baseline.scroll.y),
+                ]
+        subject = baseline.subject
+        if subject is None:
+            return changes
+        try:
+            box = await self._bounded(
+                self._driver.element_box(baseline.tab_id, target=subject.target),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            box = None
+        if box is None:
+            return changes
+        before = subject.box
+        if _moved(DriverPoint(before.x, before.y), DriverPoint(box.x, box.y)):
+            changes["moved"] = {
+                "ref": subject.ref,
+                "by": [round(box.x - before.x), round(box.y - before.y)],
+            }
+        if _moved(
+            DriverPoint(before.width, before.height), DriverPoint(box.width, box.height)
+        ):
+            changes["resized"] = {
+                "ref": subject.ref,
+                "from": [round(before.width), round(before.height)],
+                "to": [round(box.width), round(box.height)],
+            }
+        return changes
 
     def _element_changes(
         self, baseline: ActionBaseline, before: PageSurvey, after: PageSurvey

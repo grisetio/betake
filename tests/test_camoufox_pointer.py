@@ -96,6 +96,22 @@ UNMARKED = (
     "</script></body></html>"
 )
 
+RESIZING = (
+    "<html><head><title>Resizing</title><style>body{margin:0;height:3000px}"
+    "#tile{position:absolute;left:20px;top:20px;width:200px;height:100px;"
+    "background:#9ad;cursor:grab}"
+    "#tile.big{left:50px;width:400px;height:200px}"
+    "#jump{position:absolute;left:20px;top:400px}"
+    "</style></head><body>"
+    '<div id="tile"></div><button id="jump" type="button">Jump</button>'
+    "<script>"
+    "document.getElementById('tile').addEventListener('click',(event)=>{"
+    "event.currentTarget.classList.toggle('big');});"
+    "document.getElementById('jump').addEventListener('click',()=>{"
+    "window.scrollTo(0,500);});"
+    "</script></body></html>"
+)
+
 SORTABLE = (
     "<html><head><title>Sortable</title><style>body{margin:0;font-family:sans-serif}"
     "#list{padding:20px}.item{width:240px;height:48px;margin:8px 0;background:#ddd;"
@@ -234,3 +250,23 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "look")
             self.session_result(session, "click", "--at", "20,20")
             self.session_result(session, "wait", "--text", "lower hit")
+
+    def test_reports_say_when_the_page_scrolled_or_the_ref_moved_or_resized(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("resizing.html", RESIZING)
+            self.session_result(session, "look")
+
+            resized = self.session_result(session, "click", "@e2")
+            scrolled = self.session_result(session, "click", "@e1")
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "moved": {"ref": "@e2", "by": [30, 0]},
+                "resized": {"ref": "@e2", "from": [200, 100], "to": [400, 200]},
+            },
+            resized,
+        )
+        self.assertEqual({"changed": True, "scrolled": [0, 500]}, scrolled)

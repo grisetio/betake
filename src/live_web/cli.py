@@ -482,6 +482,47 @@ def _render_element_changes(
         out.write(f"{marker} {more} more {key}\n")
 
 
+def _integer_pair(value: object) -> tuple[int, int]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(type(item) is int for item in value)
+    ):
+        raise RuntimeError("broker returned an invalid action result")
+    return value[0], value[1]
+
+
+def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
+    scrolled = result.get("scrolled")
+    if scrolled is not None:
+        dx, dy = _integer_pair(scrolled)
+        steps = [
+            f"{direction} {abs(distance)} px"
+            for distance, direction in (
+                (dy, "down" if dy > 0 else "up"),
+                (dx, "right" if dx > 0 else "left"),
+            )
+            if distance
+        ]
+        out.write(f"page scrolled {' and '.join(steps)}\n")
+    for key in ("moved", "resized"):
+        row = result.get(key)
+        if row is None:
+            continue
+        if not isinstance(row, Mapping) or not isinstance(row.get("ref"), str):
+            raise RuntimeError("broker returned an invalid action result")
+        if key == "moved":
+            dx, dy = _integer_pair(row.get("by"))
+            out.write(f"{row['ref']} moved by {dx:+},{dy:+} px\n")
+        else:
+            width, height = _integer_pair(row.get("from"))
+            new_width, new_height = _integer_pair(row.get("to"))
+            out.write(
+                f"{row['ref']} resized from {width}x{height} "
+                f"to {new_width}x{new_height} px\n"
+            )
+
+
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
@@ -508,6 +549,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         ):
             raise RuntimeError("broker returned an invalid action result")
         out.write(f"new tab: {tab_id} {url}{_quoted(title or None)}\n")
+    _render_geometry_changes(result, out)
     _render_element_changes(result, "appeared", "+", out)
     _render_element_changes(result, "disappeared", "-", out)
     if result.get("observed") is False:

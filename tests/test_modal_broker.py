@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import unittest
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from live_web.driver import (
     DriverInertness,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    DriverView,
     VisibleInputMarker,
 )
 from tests.broker_test_support import (
@@ -23,6 +24,7 @@ from tests.broker_test_support import (
     RunningBroker,
     run_cli,
 )
+from tests.test_look import blank_png
 
 URL = "https://example.test/editor"
 
@@ -112,6 +114,24 @@ class ConfirmingDriver(FakeDriver):
         if tab_id in self.open_dialogs:
             self.inspected_under_dialog += 1
         return await super().inertness(tab_id, dialogs=dialogs)
+
+
+class LateModalDriver(FakeDriver):
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.during_view: list[Callable[[], None]] = []
+
+    async def capture_view(
+        self,
+        tab_id: str,
+        *,
+        target: object | None = None,
+        marks: Sequence[object] = (),
+    ) -> DriverView:
+        view = await super().capture_view(tab_id, target=target, marks=marks)
+        if self.during_view:
+            self.during_view.pop(0)()
+        return view
 
 
 def ref_of(content: object, needle: str) -> str:
@@ -297,6 +317,59 @@ class ModalBrokerTests(unittest.TestCase):
 
         self.assertNotIn("modal", shown)
         self.assertNotIn("modal_dismissed", shown)
+
+    def late(self) -> LateModalDriver:
+        driver = LateModalDriver(URL)
+        driver.page_snapshot = uncovered()
+        driver.view_png = blank_png(320, 200)
+        driver.view_size = (320, 200)
+        self.driver = driver
+        self.open()
+        return driver
+
+    def test_a_promotion_that_opens_while_the_look_settles_is_dismissed(
+        self,
+    ) -> None:
+        driver = self.late()
+
+        def promotion() -> None:
+            close = covered(
+                driver,
+                node("heading", "Fastfolio has a Discord"),
+                node("button", "Close"),
+            )
+            driver.dismissals[close] = uncovered()
+
+        driver.during_view.append(promotion)
+
+        look = result(self.root, "look")
+
+        self.assertEqual(
+            [{"role": "dialog", "name": "Fastfolio has a Discord"}],
+            look["modal_dismissed"],
+        )
+        self.assertNotIn("modal", look)
+        self.assertEqual(2, len(driver.view_calls))
+        self.assertIsNone(driver.modal)
+
+    def test_a_form_modal_that_opens_while_the_look_settles_is_reported(
+        self,
+    ) -> None:
+        driver = self.late()
+        driver.during_view.append(
+            lambda: covered(
+                driver,
+                node("heading", "Join the waitlist"),
+                node("textbox", "Email"),
+                node("button", "Close"),
+            )
+        )
+
+        look = result(self.root, "look")
+
+        self.assertEqual("Join the waitlist", look["modal"]["name"])  # type: ignore[index]
+        self.assertNotIn("modal_dismissed", look)
+        self.assertEqual(1, len(driver.view_calls))
 
     def held(self) -> ConfirmingDriver:
         driver = ConfirmingDriver(URL)

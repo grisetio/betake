@@ -162,6 +162,25 @@ class ActionReportRenderingTests(unittest.TestCase):
             out,
         )
 
+    def test_a_drag_from_a_partly_visible_tile_says_why_it_moved_nothing(
+        self,
+    ) -> None:
+        out = render(
+            "drag",
+            "--from",
+            "200,712",
+            "--by",
+            "0,-200",
+            result={"changed": False, "no_effect": True, "partly_in_view": "@e4"},
+        )[1]
+
+        self.assertEqual(
+            "the gesture had no effect: nothing moved\n"
+            "it started on @e4, which is only partly in view; "
+            "drag @e4 to scroll it into view first\n",
+            out,
+        )
+
     def test_a_gesture_a_modal_interrupted_says_it_had_no_effect(self) -> None:
         out = render(
             "drag",

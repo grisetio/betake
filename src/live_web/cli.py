@@ -732,6 +732,14 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     _render_modals(result, out)
     if result.get("no_effect") is True:
         out.write("the gesture had no effect: nothing moved\n")
+    partly_in_view = result.get("partly_in_view")
+    if partly_in_view is not None:
+        if not isinstance(partly_in_view, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            f"it started on {partly_in_view}, which is only partly in view; "
+            f"drag {partly_in_view} to scroll it into view first\n"
+        )
     navigated = result.get("navigated")
     if navigated is not None:
         if not isinstance(navigated, Mapping):
@@ -761,7 +769,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     _render_element_changes(result, "disappeared", "-", out)
     if result.get("observed") is False:
         out.write("page changes not observed\n")
-    elif not changed:
+    elif not changed and result.get("no_effect") is not True:
         out.write("no interactive changes\n")
 
 

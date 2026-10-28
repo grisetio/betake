@@ -337,6 +337,7 @@ class _LookFrame:
 @dataclass(frozen=True)
 class _DrivenInput:
     frame: _LookFrame | None = None
+    start: DriverPoint | None = None
 
 
 class _VisibleInputCall(TypedDict):
@@ -3808,7 +3809,7 @@ class Broker:
                 scroll=page_look.scroll,
                 mark_visible_input=mark_visible_input,
             )
-            return _DrivenInput(page_look)
+            return _DrivenInput(page_look, start)
         elif operation == "page.drag":
             assert public_ref is not None
             source_frame = (
@@ -4883,6 +4884,7 @@ class Broker:
                     scale=self._latest_look_scale(key)
                     if driven.frame is None
                     else driven.frame.scale,
+                    start=driven.start,
                 )
 
             workspace_id = workspace_action_target.key.workspace_id
@@ -4901,6 +4903,7 @@ class Broker:
                 tab_id,
                 modal=modals.open,
                 gesture=operation in _GESTURE_OPERATIONS,
+                drag=operation == "page.drag",
             )
             report = await self._report_holding_dialogs(
                 workspace_action_target,

@@ -77,6 +77,7 @@ class ScriptedDriver:
         self.settle_calls: list[tuple[str, int, int]] = []
         self.on_settle: list[object] = []
         self.scroll = DriverPoint(0, 0)
+        self.viewport = DriverPoint(1280, 720)
         self.placements: dict[object, DriverPlacement | None] = {}
         self.measured: list[int] = []
         self.cover: object | None = None
@@ -108,7 +109,9 @@ class ScriptedDriver:
     async def geometry(self, tab_id: str, targets: Sequence[object]) -> DriverGeometry:
         self.measured.append(len(targets))
         return DriverGeometry(
-            self.scroll, tuple(self.placements.get(target) for target in targets)
+            self.scroll,
+            tuple(self.placements.get(target) for target in targets),
+            self.viewport,
         )
 
     async def click(
@@ -179,13 +182,15 @@ class Fixture:
         placements: dict[object, DriverPlacement | None] | None = None,
         cover: object | None = None,
         gesture: bool = False,
+        drag: bool = False,
+        start: DriverPoint | None = None,
         scale: float = 1.0,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
         baseline = await self.reporter.begin(
-            WORKSPACE, TAB, modal=modal, gesture=gesture
+            WORKSPACE, TAB, modal=modal, gesture=gesture or drag, drag=drag
         )
-        baseline = replace(baseline, scale=scale)
+        baseline = replace(baseline, scale=scale, start=start)
         if subject is not None:
             baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
@@ -862,6 +867,67 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("no_effect", report)
         check = await fixture.modals.before(WORKSPACE, TAB)
         self.assertIsNotNone(check.open)
+
+    async def test_a_drag_that_moved_nothing_says_it_had_no_effect(self) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Home")))
+        fixture.driver.placements[tile] = placed(10, 20)
+
+        report = await fixture.act(
+            page(button("Home"), button("Edit")), subject=tile, drag=True
+        )
+
+        self.assertIs(True, report["no_effect"])
+        self.assertEqual(
+            [{"ref": "@e1", "role": "button", "name": "Edit"}], report["appeared"]
+        )
+        self.assertNotIn("partly_in_view", report)
+
+    async def test_a_drag_that_set_a_slider_is_not_called_ineffective(self) -> None:
+        volume = object()
+        fixture = Fixture(
+            page(ObservationNode("slider", "Volume", target=volume, interactive=True))
+        )
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[volume] = placed(10, 20)
+
+        report = await fixture.act(subject=volume, drag=True)
+
+        self.assertEqual({"changed": False}, report)
+
+    async def test_a_point_drag_from_a_partly_visible_tile_says_so(self) -> None:
+        tile, toolbar = object(), object()
+        fixture = Fixture(page(button("Tile", tile), button("Toolbar", toolbar)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {tile: placed(20, 640, 300, 160), toolbar: placed(30, 650, 60, 20)}
+        )
+
+        on_tile = await fixture.act(drag=True, start=DriverPoint(200, 712))
+        on_toolbar = await fixture.act(drag=True, start=DriverPoint(40, 660))
+        elsewhere = await fixture.act(drag=True, start=DriverPoint(900, 100))
+
+        self.assertEqual(
+            {"changed": False, "no_effect": True, "partly_in_view": "@e1"}, on_tile
+        )
+        self.assertEqual({"changed": False, "no_effect": True}, on_toolbar)
+        self.assertEqual({"changed": False, "no_effect": True}, elsewhere)
+
+    async def test_a_drag_that_moved_its_tile_names_no_partial_view(self) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Tile", tile)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[tile] = placed(20, 640, 300, 160)
+
+        report = await fixture.act(
+            drag=True,
+            start=DriverPoint(200, 712),
+            placements={tile: placed(20, 400, 300, 160)},
+        )
+
+        self.assertEqual(
+            {"changed": True, "moved": [{"ref": "@e1", "by": [0, -240]}]}, report
+        )
 
     async def test_a_modal_the_action_closes_reports_the_controls_it_covered(
         self,

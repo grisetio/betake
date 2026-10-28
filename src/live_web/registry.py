@@ -865,7 +865,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("read",),
         "page.read",
-        "Read the page or a ref as text, with refs on its links, buttons, and form controls.",
+        "Read the page or a ref as text, with refs on its links, buttons, form "
+        "controls, and the named images and figures that save keeps.",
         OBS,
         arguments=(REF(False),),
         output_bound=OutputBound.CONTENT,

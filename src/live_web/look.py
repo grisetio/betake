@@ -12,8 +12,9 @@ from .observation import (
     ObservationEngine,
     ObservationEngineError,
     is_interactive_role,
+    may_show_media,
 )
-from .registry import LOOK_MAX_EDGE, LOOK_MAX_ZOOM, LOOK_ZOOM_EDGE
+from .registry import LOOK_MAX_EDGE, LOOK_MAX_ZOOM, LOOK_ZOOM_EDGE, READ_REF_LIMIT
 
 VISUAL_REF_ROLE = "clickable"
 
@@ -31,24 +32,47 @@ async def look_at(
         survey = await observations.survey(workspace_id, tab_id, target=target)
     except ObservationEngineError:
         survey = None
-    elements = (
+    candidates = (
         ()
         if survey is None
-        else tuple(
-            element
-            for element in survey.elements
-            if element.target is not None
-            and is_interactive_role(element.descriptor.role)
-        )
+        else tuple(element for element in survey.elements if element.target is not None)
+    )
+    controls = tuple(
+        element
+        for element in candidates
+        if is_interactive_role(element.descriptor.role)
+    )
+    media = tuple(
+        element
+        for element in candidates
+        if may_show_media(element.descriptor.role, element.descriptor.name)
     )
     view = await driver.capture_view(
-        tab_id, target=target, marks=[element.target for element in elements]
+        tab_id,
+        target=target,
+        marks=[element.target for element in controls],
+        media=[element.target for element in media],
     )
-    visible = [
+    visible_controls = [
         element
-        for element, box in zip(elements, view.marks, strict=True)
+        for element, box in zip(controls, view.marks, strict=True)
         if box is not None
     ]
+    shown_media = [
+        element
+        for element, box in zip(media, view.media, strict=True)
+        if box is not None
+    ][: max(0, READ_REF_LIMIT - len(visible_controls))]
+    visible = [*visible_controls, *shown_media]
+    kept_media = {id(element.target) for element in shown_media}
+    elements = (*controls, *media)
+    boxes = (
+        *view.marks,
+        *(
+            box if id(element.target) in kept_media else None
+            for element, box in zip(media, view.media, strict=True)
+        ),
+    )
     clickables = [
         DescribedElement(
             ElementDescriptor(VISUAL_REF_ROLE, clickable.name, None, False),
@@ -77,8 +101,9 @@ async def look_at(
     clickable_labels = list(refs[len(visible) :]) or [None] * len(clickables)
     listed = dataclasses.replace(
         view,
-        marks=(*view.marks, *(clickable.box for clickable in view.clickables)),
+        marks=(*boxes, *(clickable.box for clickable in view.clickables)),
         clickables=(),
+        media=(),
     )
     all_labels = [*labels, *clickable_labels]
     image = await asyncio.to_thread(

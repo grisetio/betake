@@ -382,6 +382,103 @@ class ReadRefContractTests(unittest.TestCase):
         self.assertNotIn("Item 106 [@", content)
         self.assertEqual("not_found", beyond)
 
+    def test_read_marks_named_media_beside_their_text_alternative_or_caption(
+        self,
+    ) -> None:
+        photo, swatch, link, decor, emoji = (object() for _ in range(5))
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            DriverAccessibilityNode("img", "Harbor at dawn", target=photo),
+            DriverAccessibilityNode("figure", "Harbor green", target=swatch),
+            DriverAccessibilityNode("img", None, target=decor),
+            DriverAccessibilityNode("img", "Thumbs up", target=emoji),
+            control("link", "Next", link),
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverTextChunk("Press kit\n"),
+                DriverControlMark(photo, shown_text=""),
+                DriverTextChunk("\nHarbor green"),
+                DriverControlMark(swatch, shown_text="Harbor green"),
+                DriverTextChunk("\n\N{THUMBS UP SIGN} Liked\nNext"),
+                DriverControlMark(link),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual(
+            "Press kit\nHarbor at dawn [@e1]\nHarbor green [@e2]\n"
+            "\N{THUMBS UP SIGN} Liked\nNext [@e3]",
+            content,
+        )
+        self.assertEqual([(link,)], driver.read_controls)
+        self.assertEqual([(photo, swatch, emoji)], driver.read_media)
+
+    def test_media_alone_are_marked_without_controls(self) -> None:
+        photo = object()
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            DriverAccessibilityNode("img", "Harbor at dawn", target=photo)
+        )
+        driver.rendered_text = DriverRenderedText(
+            (DriverTextChunk("Press kit\n"), DriverControlMark(photo, shown_text=""))
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual("Press kit\nHarbor at dawn [@e1]", content)
+        self.assertEqual([()], driver.read_controls)
+
+    def test_media_take_only_the_ref_budget_controls_leave(self) -> None:
+        for controls, marked_media in ((READ_REF_LIMIT, 0), (READ_REF_LIMIT - 2, 2)):
+            with self.subTest(controls=controls):
+                links = [object() for _ in range(controls)]
+                photos = [object() for _ in range(3)]
+                driver = FakeDriver()
+                driver.page_snapshot = page_with(
+                    *(
+                        DriverAccessibilityNode("img", f"Photo {index}", target=photo)
+                        for index, photo in enumerate(photos)
+                    ),
+                    *(
+                        control("link", f"Item {index}", link)
+                        for index, link in enumerate(links)
+                    ),
+                )
+                parts: list[DriverTextChunk | DriverControlMark] = []
+                for photo in photos:
+                    parts += [
+                        DriverControlMark(photo, shown_text=""),
+                        DriverTextChunk("\n"),
+                    ]
+                for index, link in enumerate(links):
+                    parts += [DriverTextChunk(f"Item {index}"), DriverControlMark(link)]
+                    parts.append(DriverTextChunk("\n"))
+                driver.rendered_text = DriverRenderedText(tuple(parts))
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    with RunningBroker(broker(root, driver)):
+                        content = str(read_json(root, "--full")["content"])
+
+                self.assertEqual(READ_REF_LIMIT, len(re.findall(r"\[@e\d+\]", content)))
+                self.assertEqual(
+                    marked_media,
+                    len(re.findall(r"^Photo \d \[@e\d+\]$", content, re.MULTILINE)),
+                )
+                self.assertNotIn("controls unmarked", content)
+                self.assertTrue(
+                    content.endswith(
+                        f"[{3 - marked_media} more media unmarked: live-web snapshot]"
+                    ),
+                    content,
+                )
+                self.assertIn(f"Item {controls - 1} [@e{READ_REF_LIMIT}]", content)
+
     def test_text_without_controls_reads_as_before_and_keeps_earlier_refs(
         self,
     ) -> None:

@@ -73,10 +73,15 @@ INTERACTIVE_ROLES: Final[frozenset[str]] = frozenset(
 
 
 DIALOG_ROLES: Final[frozenset[str]] = frozenset({"alertdialog", "dialog"})
+MEDIA_ROLES: Final[frozenset[str]] = frozenset({"figure", "img"})
 
 
 def is_interactive_role(role: str) -> bool:
     return role in INTERACTIVE_ROLES
+
+
+def may_show_media(role: str, name: str | None) -> bool:
+    return role in MEDIA_ROLES and bool(name)
 
 
 def target_required(role: str, name: str | None, interactive: bool) -> bool:

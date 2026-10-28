@@ -682,8 +682,9 @@ _RENDERED_PARTS_SCRIPT = r"""
     }
     return false;
   };
+  const markEndsText = () => marks.length > 0 && marks[marks.length - 1].at === text.length;
   const breakLine = () => {
-    if (!text || text.endsWith('\n')) return;
+    if ((!text || text.endsWith('\n')) && !markEndsText()) return;
     if (controls.length) {
       text = text.replace(/ +$/, '');
       for (const mark of marks) mark.at = Math.min(mark.at, text.length);
@@ -697,13 +698,16 @@ _RENDERED_PARTS_SCRIPT = r"""
     previousBlock = block;
   };
   const flush = () => {
-    const lead = text.length - text.trimStart().length;
-    const value = text.trim();
+    const leading = text.length - text.trimStart().length;
+    const lead = marks.length ? Math.min(leading, marks[0].at) : leading;
+    const value = text.slice(lead).trimEnd();
     let cursor = 0;
     for (const mark of marks) {
       const at = Math.min(Math.max(mark.at - lead, 0), value.length);
       if (at > cursor) output.push({ text: value.slice(cursor, at) });
-      output.push({ control: mark.index });
+      output.push({
+        control: mark.index, value: mark.value, placeholder: mark.placeholder,
+      });
       cursor = at;
     }
     if (cursor < value.length) output.push({ text: value.slice(cursor) });
@@ -734,13 +738,32 @@ _RENDERED_PARTS_SCRIPT = r"""
       image && image.getAttribute('alt'),
       buttonValue,
       element.getAttribute('title'),
-      element.getAttribute('placeholder'),
     ];
     for (const candidate of candidates) {
       const label = (candidate || '').replace(/\s+/g, ' ').trim();
       if (label) return label;
     }
     return '';
+  };
+  const unvalued = new Set([
+    'button', 'checkbox', 'file', 'hidden', 'image', 'radio', 'reset', 'submit',
+  ]);
+  const fieldOf = (element) => {
+    const tag = element.tagName;
+    if (tag === 'SELECT') {
+      if (element.multiple) return {};
+      const option = element.selectedOptions[0];
+      return { value: option ? option.label : '' };
+    }
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && !unvalued.has(element.type))) {
+      const field = { placeholder: element.getAttribute('placeholder') || undefined };
+      if (element.type !== 'password') field.value = element.value;
+      return field;
+    }
+    const host = element.isContentEditable
+      && !(element.parentElement && element.parentElement.isContentEditable);
+    if (host && !(element.innerText || '').trim()) return { value: '' };
+    return {};
   };
   const visit = (node) => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -763,9 +786,15 @@ _RENDERED_PARTS_SCRIPT = r"""
     const index = controlIndex.get(element);
     const cell = isCell(element);
     if (index !== undefined && !hasFrame) {
-      const inline = getComputedStyle(element).display.startsWith('inline');
-      append(labelOf(element), !inline && !cell);
-      marks.push({ at: text.length, index });
+      const block = !cell && !getComputedStyle(element).display.startsWith('inline');
+      const label = labelOf(element);
+      if (label) {
+        append(label, block);
+      } else if (previousBlock || block) {
+        breakLine();
+        previousBlock = block;
+      }
+      marks.push({ at: text.length, index, ...fieldOf(element) });
     } else if (!hasFrame && !containing.has(element)) {
       append(element.innerText, !cell && (isBlock(element) || holdsBlock(element)));
     } else {
@@ -4036,7 +4065,17 @@ class CamoufoxDriver:
                     or not 0 <= control_index < len(scoped_controls)
                 ):
                     raise TypeError("browser returned invalid control position")
-                parts.append(DriverControlMark(scoped_controls[control_index]))
+                value = raw.get("value")
+                placeholder = raw.get("placeholder")
+                if not isinstance(value, (str, type(None))) or not isinstance(
+                    placeholder, (str, type(None))
+                ):
+                    raise TypeError("browser returned an invalid field value")
+                parts.append(
+                    DriverControlMark(
+                        scoped_controls[control_index], value, placeholder
+                    )
+                )
                 continue
             frame_index = raw.get("frame")
             if isinstance(frame_index, bool) or not isinstance(frame_index, int):

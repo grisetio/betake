@@ -250,6 +250,57 @@ class ReadRefContractTests(unittest.TestCase):
             content,
         )
 
+    def test_fields_read_with_their_values_and_checked_state(self) -> None:
+        name, age, email, secret, notes, full, mixed = (object() for _ in range(7))
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            control("textbox", "Name", name),
+            control("spinbutton", "Age", age),
+            control("textbox", "Email", email),
+            control("textbox", "Password", secret),
+            control("textbox", "Notes", notes),
+            DriverAccessibilityNode(
+                "radio", "Full", ("checked",), target=full, interactive=True
+            ),
+            DriverAccessibilityNode(
+                "checkbox", "All", ("checked=mixed",), target=mixed, interactive=True
+            ),
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverTextChunk("Name"),
+                DriverControlMark(name, "Ada", "Raphael"),
+                DriverTextChunk("\nAge"),
+                DriverControlMark(age, "", "21"),
+                DriverTextChunk("\n"),
+                DriverControlMark(email, "", "Email"),
+                DriverTextChunk("\nPassword"),
+                DriverControlMark(secret, None, "Secret"),
+                DriverTextChunk("\nNotes"),
+                DriverControlMark(notes, 'Line "one"\nLine two'),
+                DriverTextChunk("\n"),
+                DriverControlMark(full),
+                DriverTextChunk(" Full\n"),
+                DriverControlMark(mixed),
+                DriverTextChunk(" All"),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual(
+            'Name [@e1 textbox value "Ada"]\n'
+            "Age [@e2 spinbutton empty]\n"
+            '[@e3 textbox placeholder "Email" empty]\n'
+            "Password [@e4 textbox]\n"
+            'Notes [@e5 textbox value "Line \\"one\\"\\nLine two"]\n'
+            "[@e6 radio checked] Full\n"
+            "[@e7 checkbox mixed] All",
+            content,
+        )
+
     def test_names_are_not_found_inside_longer_words(self) -> None:
         go = object()
         driver = FakeDriver()

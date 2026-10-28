@@ -153,6 +153,7 @@ class DescribedElement:
     descriptor: ElementDescriptor
     target: object | None
     reportable: bool
+    states: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +208,7 @@ def describe_page(
             ),
             node.target,
             node.interactive or node.role in DIALOG_ROLES,
+            node.states,
         )
         for node, path in collected
     )

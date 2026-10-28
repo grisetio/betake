@@ -85,6 +85,32 @@ TEXT_BUTTONS = (
     "</body></html>"
 )
 
+FIELDS = (
+    "<html><head><title>Fields</title></head><body><form>"
+    '<p><label for="name">Name</label>'
+    '<input id="name" placeholder="Raphael Giraud" value="Ada Lovelace"></p>'
+    '<p><label for="nick">Nickname</label><input id="nick" placeholder="Raph"></p>'
+    '<p><label for="age">Age</label>'
+    '<input id="age" type="number" placeholder="21"></p>'
+    '<p><label for="years">Years</label>'
+    '<input id="years" type="number" placeholder="3" value="7"></p>'
+    '<p><label for="intro">Introduction</label>'
+    '<textarea id="intro" placeholder="Hey, I am Raph">Hello\nthere</textarea></p>'
+    '<p><label for="bio">Bio</label>'
+    '<textarea id="bio" placeholder="Tell us more"></textarea></p>'
+    '<p><input id="email" placeholder="Email"></p>'
+    '<p><label for="secret">Password</label><input id="secret" type="password" '
+    'placeholder="Secret" value="hunter2"></p>'
+    '<p><input type="radio" name="plan" id="full" checked>'
+    '<label for="full">Full</label> '
+    '<input type="radio" name="plan" id="part"><label for="part">Part-time</label>'
+    '</p><p><label><input type="checkbox" checked> Remember me</label></p>'
+    '<p><label for="country">Country</label><select id="country">'
+    "<option>France</option><option selected>Spain</option></select></p>"
+    '<div contenteditable="true" role="textbox" aria-label="Notes"></div>'
+    "</form></body></html>"
+)
+
 FIND_TEXT = (
     "<html><head><title>Find text</title></head><body>"
     "<ul><li>Delivery in two days</li></ul>"
@@ -125,7 +151,7 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
 
             content = str(self.session_result(session, "read")["content"])
             self.assertIn("Name [@e", content)
-            self.assertRegex(content, r"Name \[@e\d+ textbox\]")
+            self.assertRegex(content, r"Name \[@e\d+ textbox empty\]")
             self.assertRegex(content, r"Agree \[@e\d+ checkbox\]")
             name_ref = marker_ref(content, "Name")
             agree_ref = marker_ref(content, "Agree")
@@ -260,6 +286,45 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                     "UNDERLINE [@e3] Save [@e4] Cancel [@e5]"
                 },
                 self.session_result(session, "read"),
+            )
+
+    def test_fields_read_with_their_current_values_not_placeholders(self) -> None:
+        fields_url = self.fixture_url("fields.html", FIELDS)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", fields_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(
+                content,
+                r'^Name \[@e\d+ textbox value "Ada Lovelace"\]\n'
+                r"Nickname \[@e\d+ textbox empty\]\n"
+                r"Age \[@e\d+ spinbutton empty\]\n"
+                r'Years \[@e\d+ spinbutton value "7"\]\n'
+                r'Introduction \[@e\d+ textbox value "Hello\\nthere"\]\n'
+                r"Bio \[@e\d+ textbox empty\]\n"
+                r'\[@e\d+ textbox placeholder "Email" empty\]\n'
+                r"Password \[@e\d+ textbox\]\n"
+                r"\[@e\d+ radio checked\] Full \[@e\d+ radio\] Part-time\n"
+                r"\[@e\d+ checkbox checked\] Remember me\n"
+                r'Country \[@e\d+ combobox value "Spain"\]\n'
+                r"Notes \[@e\d+ textbox empty\]$",
+            )
+            for hidden in ("Raphael", "Raph", "21", "Hey", "Tell us", "Secret"):
+                self.assertNotIn(hidden, content)
+            self.assertNotIn("hunter2", content)
+
+            self.session_result(session, "fill", marker_ref(content, "Nickname"), "Ada")
+            part_time = re.findall(r"\[(@e\d+) radio", content)[1]
+            self.session_result(session, "click", part_time)
+            refreshed = str(self.session_result(session, "read")["content"])
+            self.assertRegex(refreshed, r'\nNickname \[@e\d+ textbox value "Ada"\]\n')
+            self.assertRegex(
+                refreshed, r"\n\[@e\d+ radio\] Full \[@e\d+ radio checked\] Part-time\n"
             )
 
     def test_text_without_interactive_elements_reads_as_before(self) -> None:

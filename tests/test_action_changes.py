@@ -179,11 +179,13 @@ class Fixture:
         placements: dict[object, DriverPlacement | None] | None = None,
         cover: object | None = None,
         gesture: bool = False,
+        scale: float = 1.0,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
         baseline = await self.reporter.begin(
             WORKSPACE, TAB, modal=modal, gesture=gesture
         )
+        baseline = replace(baseline, scale=scale)
         if subject is not None:
             baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
@@ -350,6 +352,39 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
             await fixture.act(
                 subject=tile, placements={tile: placed(10.5, 225, 300, 300)}
             ),
+        )
+
+    async def test_moves_and_sizes_are_in_pixels_of_the_latest_look_image(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Save")))
+        fixture.driver.placements[tile] = placed(10, 20, 360, 180)
+
+        report = await fixture.act(
+            subject=tile,
+            scroll=DriverPoint(0, 90),
+            placements={tile: placed(10, 470, 720, 180, view=(10, 380))},
+            scale=1.125,
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "scrolled": [0, 90],
+                "moved": [{"ref": "@e1", "by": [0, 400]}],
+                "resized": [{"ref": "@e1", "from": [320, 160], "to": [640, 160]}],
+                "zoom": 0.89,
+            },
+            report,
+        )
+
+    async def test_a_scroll_alone_names_no_image_zoom(self) -> None:
+        fixture = Fixture(page(button("Save")))
+
+        self.assertEqual(
+            {"changed": True, "scrolled": [0, 90]},
+            await fixture.act(scroll=DriverPoint(0, 90), scale=1.125),
         )
 
     async def test_geometry_within_tolerance_or_lost_reports_nothing(self) -> None:

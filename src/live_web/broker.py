@@ -334,6 +334,11 @@ class _LookFrame:
     scrolled: bool = False
 
 
+@dataclass(frozen=True)
+class _DrivenInput:
+    frame: _LookFrame | None = None
+
+
 class _VisibleInputCall(TypedDict):
     target: object
     mark_visible_input: VisibleInputMarker
@@ -1789,24 +1794,17 @@ class Broker:
         if frame is not None:
             frames[_PAGE_LOOK] = dataclasses.replace(frame, scrolled=True)
 
-    def _page_point(
-        self,
-        key: tuple[str, str],
-        public_ref: str | None,
-        target: object | None,
-        value: object,
-        *,
-        relative: bool = False,
-    ) -> DriverPoint | None:
-        if value is None:
-            return None
+    @staticmethod
+    def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
         x, y = cast("list[int]", value)
-        frame = self._look_frame(key, public_ref, target)
-        if relative:
-            return DriverPoint(x * frame.scale, y * frame.scale)
         return DriverPoint(
             frame.origin.x + x * frame.scale, frame.origin.y + y * frame.scale
         )
+
+    @staticmethod
+    def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
+        x, y = cast("list[int]", value)
+        return DriverPoint(x * frame.scale, y * frame.scale)
 
     def _look_frame(
         self, key: tuple[str, str], public_ref: str | None, target: object | None
@@ -1828,6 +1826,10 @@ class Broker:
             f"points for {public_ref} are in pixels of its look; "
             f"run look {public_ref} first",
         )
+
+    def _latest_look_scale(self, key: tuple[str, str]) -> float:
+        frames = self._look_frames.get(key, {})
+        return next(reversed(frames.values())).scale if frames else 1.0
 
     def _store_look(
         self, image: LookImage, public_ref: str | None
@@ -3746,7 +3748,7 @@ class Broker:
         mark_visible_input: VisibleInputMarker,
         *,
         uncovered: Callable[[str, object], Awaitable[None]] | None = None,
-    ) -> None:
+    ) -> _DrivenInput:
         workspace_id, tab_id = key
         public_ref = cast("str | None", arguments.get("ref"))
         input_call = _VisibleInputCall(
@@ -3758,34 +3760,27 @@ class Broker:
                 page_look = self._look_frame(key, None, None)
                 await self._driver.click_at(
                     tab_id,
-                    cast(
-                        "DriverPoint",
-                        self._page_point(key, None, None, arguments.get("at")),
-                    ),
+                    self._image_point(page_look, arguments.get("at")),
                     scroll=page_look.scroll,
                     mark_visible_input=mark_visible_input,
                 )
-                return
-            point = self._page_point(key, public_ref, target, arguments.get("at"))
-            if point is None:
+                return _DrivenInput(page_look)
+            if arguments.get("at") is None:
                 await self._driver.click(tab_id, **input_call)
-            else:
-                await self._driver.click(tab_id, point=point, **input_call)
+                return _DrivenInput()
+            frame = self._look_frame(key, public_ref, target)
+            await self._driver.click(
+                tab_id, point=self._image_point(frame, arguments["at"]), **input_call
+            )
+            return _DrivenInput(frame)
         elif operation == "page.drag" and target is None:
             page_look = self._look_frame(key, None, None)
-            start = cast(
-                "DriverPoint",
-                self._page_point(key, None, None, arguments.get("from_point")),
-            )
-            end = self._page_point(key, None, None, arguments.get("to_point"))
-            if end is None:
-                offset = cast(
-                    "DriverPoint",
-                    self._page_point(
-                        key, None, None, arguments.get("by"), relative=True
-                    ),
-                )
+            start = self._image_point(page_look, arguments.get("from_point"))
+            if arguments.get("to_point") is None:
+                offset = self._image_offset(page_look, arguments.get("by"))
                 end = DriverPoint(start.x + offset.x, start.y + offset.y)
+            else:
+                end = self._image_point(page_look, arguments.get("to_point"))
             await self._driver.drag_at(
                 tab_id,
                 start,
@@ -3793,37 +3788,55 @@ class Broker:
                 scroll=page_look.scroll,
                 mark_visible_input=mark_visible_input,
             )
+            return _DrivenInput(page_look)
         elif operation == "page.drag":
-            source_point = self._page_point(
-                key, public_ref, target, arguments.get("from_point")
+            assert public_ref is not None
+            source_frame = (
+                None
+                if arguments.get("from_point") is None
+                else self._look_frame(key, public_ref, target)
             )
-            offset = self._page_point(
-                key, public_ref, target, arguments.get("by"), relative=True
+            source_point = (
+                None
+                if source_frame is None
+                else self._image_point(source_frame, arguments["from_point"])
             )
             destination_ref = cast("str | None", arguments.get("to_ref"))
             if destination_ref is None:
-                await self._driver.drag(
-                    tab_id, source_point=source_point, offset=offset, **input_call
+                offset_frame = source_frame or self._look_frame(
+                    key, public_ref, target
                 )
-                return
+                await self._driver.drag(
+                    tab_id,
+                    source_point=source_point,
+                    offset=self._image_offset(offset_frame, arguments.get("by")),
+                    **input_call,
+                )
+                return _DrivenInput(offset_frame)
+            destination_frame: _LookFrame | None = None
 
             async def drop_on(destination: object) -> None:
+                nonlocal destination_frame
                 if uncovered is not None:
                     await uncovered(cast("str", destination_ref), destination)
+                destination_point: DriverPoint | None = None
+                if arguments.get("to_point") is not None:
+                    destination_frame = self._look_frame(
+                        key, destination_ref, destination
+                    )
+                    destination_point = self._image_point(
+                        destination_frame, arguments["to_point"]
+                    )
                 await self._driver.drag(
                     tab_id,
                     source_point=source_point,
                     destination=destination,
-                    destination_point=self._page_point(
-                        key,
-                        destination_ref,
-                        destination,
-                        arguments.get("to_point"),
-                    ),
+                    destination_point=destination_point,
                     **input_call,
                 )
 
             await self._run_scoped_ref(workspace_id, tab_id, destination_ref, drop_on)
+            return _DrivenInput(source_frame or destination_frame)
         elif operation == "page.hover":
             await self._driver.hover(tab_id, **input_call)
         elif operation == "page.check":
@@ -3859,6 +3872,7 @@ class Broker:
             )
         else:
             raise RuntimeError(f"input command {operation!r} has no driver dispatch")
+        return _DrivenInput()
 
     def _upload_file(self, value: object) -> UploadFile:
         upload = cast("Mapping[str, object]", value)
@@ -4832,16 +4846,23 @@ class Broker:
                     baseline = await self._action_changes.measure(
                         baseline, public_ref, target
                     )
-                await self._drive_input(
+                key = (
+                    workspace_action_target.key.workspace_id,
+                    workspace_action_target.tab.tab_id,
+                )
+                driven = await self._drive_input(
                     operation,
-                    (
-                        workspace_action_target.key.workspace_id,
-                        workspace_action_target.tab.tab_id,
-                    ),
+                    key,
                     arguments,
                     target,
                     visible_input.mark_started,
                     uncovered=uncovered,
+                )
+                baseline = dataclasses.replace(
+                    baseline,
+                    scale=self._latest_look_scale(key)
+                    if driven.frame is None
+                    else driven.frame.scale,
                 )
 
             workspace_id = workspace_action_target.key.workspace_id

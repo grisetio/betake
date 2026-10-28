@@ -552,6 +552,10 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         )
     if scrolled is not None or areas:
         out.write("points from the previous page image no longer apply\n")
+    zoom = result.get("zoom")
+    if zoom is not None and type(zoom) not in (int, float):
+        raise RuntimeError("broker returned an invalid action result")
+    unit = "px" if zoom is None else "image px"
     shifts: dict[tuple[int, int], list[str]] = {}
     for row in _mappings(result, "moved"):
         moved_ref = row.get("ref")
@@ -559,7 +563,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
             raise RuntimeError("broker returned an invalid action result")
         shifts.setdefault(_integer_pair(row.get("by")), []).append(moved_ref)
     for (dx, dy), refs in shifts.items():
-        out.write(f"{' '.join(refs)} moved by {dx:+},{dy:+} px\n")
+        out.write(f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n")
     more = _more(result, "moved")
     if more is not None:
         out.write(f"{more} more moved\n")
@@ -570,7 +574,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         new_width, new_height = _integer_pair(row.get("to"))
         out.write(
             f"{row['ref']} resized from {width}x{height} "
-            f"to {new_width}x{new_height} px\n"
+            f"to {new_width}x{new_height} {unit}\n"
         )
     more = _more(result, "resized")
     if more is not None:

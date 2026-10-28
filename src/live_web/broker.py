@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import TypedDict, TypeVar, cast
+from typing import Any, TypedDict, TypeVar, cast
 from urllib.parse import urlsplit
 
 from .action_changes import ActionBaseline, ActionChangeReporter
@@ -1236,7 +1236,7 @@ class Broker:
     ) -> bool:
         wake_event = self._supervisor_wake if event is None else event
         wake = asyncio.ensure_future(wake_event.wait())
-        waits: set[asyncio.Future[object]] = {wake}
+        waits: set[asyncio.Future[Any]] = {wake}
         timer: asyncio.Future[None] | None = None
         if until is not None:
             timer = asyncio.ensure_future(self._clock.sleep_until(until))

@@ -1820,7 +1820,9 @@ _HIDDEN_CHOICE_SCRIPT = r"""
 
 async def _hidden_choice(element: CamoufoxElement) -> str | None:
     kind = await element.evaluate(_HIDDEN_CHOICE_SCRIPT)
-    return kind if kind in _UNREFERENCED_CHOICE_ROLES else None
+    return (
+        kind if isinstance(kind, str) and kind in _UNREFERENCED_CHOICE_ROLES else None
+    )
 
 
 async def _press_choice(element: CamoufoxElement, checked: bool | None) -> None:
@@ -4331,7 +4333,10 @@ class CamoufoxDriver:
                 if not isinstance(target, _CamoufoxTarget):
                     continue
                 scope = page if target.scope is None else target.scope
-                scopes.setdefault(id(scope), (scope, [], []))[1 + side].append(index)
+                _, known_indices, found_indices = scopes.setdefault(
+                    id(scope), (scope, [], [])
+                )
+                (found_indices if side else known_indices).append(index)
         for scope, known_indices, found_indices in scopes.values():
             if not known_indices or not found_indices:
                 continue
@@ -4402,10 +4407,11 @@ class CamoufoxDriver:
                 raise ProtocolError(
                     OBSERVATION_FAILED, "the browser returned invalid geometry"
                 )
+            geometry = cast("list[object]", value)
             if not framed:
-                scroll = _scroll_point(value[0])
-                viewport = _scroll_point(value[2])
-            measured = value[1]
+                scroll = _scroll_point(geometry[0])
+                viewport = _scroll_point(geometry[2])
+            measured = cast("list[object]", geometry[1])
             for index, placement in zip(indices, measured, strict=True):
                 placements[index] = _placement(placement)
         assert scroll is not None

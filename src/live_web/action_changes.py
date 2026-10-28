@@ -18,6 +18,7 @@ from .tab_state import TabState
 MIN_BUDGET_MS: Final[int] = 100
 ELLIPSIS: Final[str] = "…"
 GEOMETRY_TOLERANCE_PX: Final[float] = 2.0
+VALUE_ROLES: Final = frozenset({"slider"})
 
 _Result = TypeVar("_Result")
 
@@ -57,6 +58,10 @@ class ActionBaseline:
     modal: Modal | None = None
     gesture: bool = False
     scale: float = 1.0
+    drag: bool = False
+    subject: str | None = None
+    start: DriverPoint | None = None
+    viewport: DriverPoint | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +176,25 @@ def _size(placement: DriverPlacement) -> DriverPoint:
     return DriverPoint(placement.box.width, placement.box.height)
 
 
+def _holds(placement: DriverPlacement, point: DriverPoint) -> bool:
+    view, box = placement.view, placement.box
+    return (
+        view.x <= point.x <= view.x + box.width
+        and view.y <= point.y <= view.y + box.height
+    )
+
+
+def _in_view(placement: DriverPlacement, viewport: DriverPoint) -> bool:
+    view, box = placement.view, placement.box
+    tolerance = GEOMETRY_TOLERANCE_PX
+    return (
+        view.x >= -tolerance
+        and view.y >= -tolerance
+        and view.x + box.width <= viewport.x + tolerance
+        and view.y + box.height <= viewport.y + tolerance
+    )
+
+
 def _named_or_addressable(element: DescribedElement) -> bool:
     return element.descriptor.name is not None or element.target is not None
 
@@ -201,6 +225,7 @@ class ActionChangeReporter:
         *,
         modal: Modal | None = None,
         gesture: bool = False,
+        drag: bool = False,
     ) -> ActionBaseline:
         survey: PageSurvey | None = None
         tab_ids: frozenset[str] = frozenset()
@@ -213,6 +238,7 @@ class ActionChangeReporter:
         except Exception:  # noqa: BLE001, S110
             pass
         scroll: DriverPoint | None = None
+        viewport: DriverPoint | None = None
         tracked: tuple[TrackedRef, ...] = ()
         try:
             current = tuple(
@@ -223,6 +249,7 @@ class ActionChangeReporter:
                 share=8,
             )
             scroll = geometry.scroll
+            viewport = geometry.viewport
             tracked = tuple(
                 TrackedRef(ref, target, placement)
                 for (ref, target), placement in zip(
@@ -242,6 +269,8 @@ class ActionChangeReporter:
             tracked,
             modal=modal,
             gesture=gesture,
+            drag=drag,
+            viewport=viewport,
         )
 
     async def measure(
@@ -267,7 +296,7 @@ class ActionChangeReporter:
             if placement is None:
                 return dataclasses.replace(baseline, tracked=others)
             subject = TrackedRef(ref, target, placement)
-        return dataclasses.replace(baseline, tracked=(subject, *others))
+        return dataclasses.replace(baseline, tracked=(subject, *others), subject=ref)
 
     async def resume(self, workspace_id: str, tab_id: str) -> ActionBaseline:
         tab_ids: frozenset[str] = frozenset()
@@ -350,6 +379,7 @@ class ActionChangeReporter:
         )
         observed = navigated
         no_effect = False
+        partly_in_view: str | None = None
         if navigated:
             changes["navigated"] = await self._navigation(tab_id, after)
         else:
@@ -365,16 +395,29 @@ class ActionChangeReporter:
                 and await self._listed(tab_id, baseline.survey, modal.dialog)
             )
             closed = baseline.modal is not None and modal is None and not set_aside
+            still = (
+                baseline.gesture
+                and geometry is not None
+                and bool(baseline.tracked)
+                and geometry.still
+            )
+            started_on = self._started_on(baseline)
+            no_effect = still and (
+                opened or (baseline.drag and not self._sets_value(baseline, started_on))
+            )
+            if (
+                no_effect
+                and baseline.start is not None
+                and baseline.viewport is not None
+                and started_on is not None
+                and not _in_view(started_on.placement, baseline.viewport)
+            ):
+                partly_in_view = started_on.ref
             if shown:
                 assert modal is not None
-                no_effect = (
-                    opened
-                    and baseline.gesture
-                    and geometry is not None
-                    and bool(baseline.tracked)
-                    and geometry.still
-                )
-                if self._modals is not None and not (no_effect and modal.dismissible):
+                if self._modals is not None and not (
+                    opened and no_effect and modal.dismissible
+                ):
                     self._modals.keep(workspace_id, tab_id, modal)
             if closed:
                 assert baseline.modal is not None
@@ -397,6 +440,8 @@ class ActionChangeReporter:
         report.update(changes)
         if no_effect:
             report["no_effect"] = True
+        if partly_in_view is not None:
+            report["partly_in_view"] = partly_in_view
         if modal is not None and not navigated and self._modals is not None:
             report["modal"] = describe_modal(
                 modal, await self._modals.close_ref(workspace_id, tab_id, modal)
@@ -404,6 +449,42 @@ class ActionChangeReporter:
         if not observed:
             report["observed"] = False
         return report
+
+    @staticmethod
+    def _started_on(baseline: ActionBaseline) -> TrackedRef | None:
+        if baseline.subject is not None:
+            return next(
+                (
+                    tracked
+                    for tracked in baseline.tracked
+                    if tracked.ref == baseline.subject
+                ),
+                None,
+            )
+        start = baseline.start
+        if start is None:
+            return None
+        return min(
+            (
+                tracked
+                for tracked in baseline.tracked
+                if _holds(tracked.placement, start)
+            ),
+            key=lambda tracked: (
+                tracked.placement.box.width * tracked.placement.box.height
+            ),
+            default=None,
+        )
+
+    def _sets_value(
+        self, baseline: ActionBaseline, started_on: TrackedRef | None
+    ) -> bool:
+        if started_on is None:
+            return False
+        descriptor = self._observations.descriptor_of(
+            baseline.workspace_id, baseline.tab_id, started_on.ref
+        )
+        return descriptor is not None and descriptor.role in VALUE_ROLES
 
     async def _modal_after(self, baseline: ActionBaseline) -> Modal | None:
         if self._modals is None:

@@ -2,10 +2,15 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Self
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.media_fixtures import (
@@ -52,6 +57,103 @@ watch(XMLSerializer.prototype, 'serializeToString');
 watch(window, 'getComputedStyle');
 </script></body></html>
 """
+AVATAR = png_image(64, 64, (180, 90, 30))
+COVER = png_image(160, 120, (30, 90, 180))
+STORED_IMAGES = {"/avatar.png": AVATAR, "/cover.png": COVER}
+STORED_TAG = '"v1"'
+FRESH_FOR_AN_HOUR = "max-age=3600"
+REVALIDATED_EACH_TIME = "no-cache"
+PORTFOLIO_PAGES = {
+    "/earlier": "<!doctype html><html><head><title>Earlier</title></head><body>"
+    '<img src="{storage}/avatar.png" alt="Avatar" width="64" height="64">'
+    '<a href="/portfolio" target="_blank" rel="opener">Portfolio</a></body></html>',
+    "/portfolio": "<!doctype html><html><head><title>Portfolio</title></head><body>"
+    '<button type="button">Meet Mara <img src="{storage}/avatar.png" '
+    'alt="Mara Lindqvist" width="64" height="64"></button>'
+    '<div role="img" aria-label="Tidewater cover" style="width:160px;'
+    "height:120px;background-image:url('{storage}/cover.png')\"></div>"
+    "</body></html>",
+}
+
+
+@dataclass(frozen=True)
+class StoredRequest:
+    path: str
+    conditional: bool
+    destination: str
+
+
+class CachingSite:
+    def __init__(self, host: str, routes: dict[str, bytes], cache_control: str) -> None:
+        self.requests: list[StoredRequest] = []
+        site = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                tag = self.headers.get("If-None-Match")
+                site.requests.append(
+                    StoredRequest(
+                        self.path, tag is not None, self.headers["Sec-Fetch-Dest"]
+                    )
+                )
+                body = routes.get(self.path)
+                if body is None:
+                    self.send_error(404)
+                    return
+                self.send_response(304 if tag == STORED_TAG else 200)
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("ETag", STORED_TAG)
+                if tag == STORED_TAG:
+                    self.end_headers()
+                    return
+                self.send_header(
+                    "Content-Type",
+                    "text/html" if body.startswith(b"<!doctype") else "image/png",
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                _ = self.wfile.write(body)
+
+        self._host = host
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self._host}:{self._server.server_address[1]}"
+
+    def fetched(self, path: str) -> list[StoredRequest]:
+        return [request for request in self.requests if request.path == path]
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
+@contextmanager
+def portfolio_sites(
+    storage_cache_control: str,
+) -> Iterator[tuple[CachingSite, CachingSite]]:
+    pages: dict[str, bytes] = {}
+    with (
+        CachingSite("localhost", STORED_IMAGES, storage_cache_control) as storage,
+        CachingSite("127.0.0.1", pages, FRESH_FOR_AN_HOUR) as site,
+    ):
+        pages.update(
+            {
+                path: page.replace("{storage}", storage.base_url).encode()
+                for path, page in PORTFOLIO_PAGES.items()
+            }
+        )
+        yield site, storage
 
 
 @unittest.skipUnless(
@@ -75,6 +177,17 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
     def ref(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "snapshot")["content"])
         return "@" + snapshot_ref(content, name)
+
+    def opened_tab(self, session: str, url: str) -> str:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            tabs = self.session_result(session, "tab", "list")["tabs"]
+            assert isinstance(tabs, list)
+            for tab in tabs:
+                if tab["url"] == url:
+                    return str(tab["tab_id"])
+            time.sleep(0.05)
+        self.fail(f"{url} did not open in the session")
 
     def marked(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "read")["content"])
@@ -238,6 +351,113 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
             saved,
         )
         self.assertEqual("Media", title)
+
+    def open_portfolio_from_earlier(self, session: str, site: CachingSite) -> None:
+        self.session_result(session, "tab", "new", site.base_url + "/earlier")
+        self.session_result(session, "click", self.ref(session, 'link "Portfolio"'))
+        self.session_result(
+            session,
+            "tab",
+            "select",
+            self.opened_tab(session, site.base_url + "/portfolio"),
+        )
+
+    def save_avatar(self, session: str) -> list[dict[str, object]]:
+        snapshot = str(self.session_result(session, "snapshot")["content"])
+        return [
+            self.session_result(session, "save", "@" + snapshot_ref(snapshot, needle))
+            for needle in ('img "Mara Lindqvist"', 'button "Meet Mara')
+        ]
+
+    def assert_saved_avatar(
+        self, saved: list[dict[str, object]], storage: CachingSite
+    ) -> None:
+        for result in saved:
+            self.assertEqual(AVATAR, Path(str(result["path"])).read_bytes())
+            self.assertEqual(
+                ("image", "image/png", storage.base_url + "/avatar.png"),
+                (result["kind"], result["type"], result["source"]),
+            )
+        self.assertEqual(
+            {"image"}, {request.destination for request in storage.requests}
+        )
+
+    def test_an_image_a_new_document_revalidated_is_saved_from_what_the_tab_received(
+        self,
+    ) -> None:
+        with (
+            portfolio_sites(REVALIDATED_EACH_TIME) as (site, storage),
+            self.browsing() as (_, session),
+        ):
+            self.session_result(session, "tab", "new", site.base_url + "/earlier")
+            self.session_result(session, "open", site.base_url + "/portfolio")
+            saved = self.save_avatar(session)
+            title = self.session_result(session, "get", "title")["title"]
+
+        self.assertEqual("Portfolio", title)
+        self.assert_saved_avatar(saved, storage)
+        self.assertEqual([False, False], [result["loaded"] for result in saved])
+        self.assertEqual(
+            [False, True],
+            [request.conditional for request in storage.fetched("/avatar.png")],
+        )
+
+    def test_an_image_the_browser_drew_from_its_memory_cache_is_saved_from_its_ref_and_its_button(
+        self,
+    ) -> None:
+        with (
+            portfolio_sites(FRESH_FOR_AN_HOUR) as (site, storage),
+            self.browsing() as (_, session),
+        ):
+            self.open_portfolio_from_earlier(session, site)
+            saved = self.save_avatar(session)
+            title = self.session_result(session, "get", "title")["title"]
+
+        self.assertEqual("Portfolio", title)
+        self.assert_saved_avatar(saved, storage)
+        self.assertEqual(1, len(storage.fetched("/avatar.png")), storage.requests)
+
+    def test_an_image_the_tab_only_saw_revalidated_is_refused_with_the_reason(
+        self,
+    ) -> None:
+        with (
+            portfolio_sites(REVALIDATED_EACH_TIME) as (site, storage),
+            self.browsing() as (_, session),
+        ):
+            self.open_portfolio_from_earlier(session, site)
+            snapshot = str(self.session_result(session, "snapshot")["content"])
+            refused = self.session_error(
+                session, "save", "@" + snapshot_ref(snapshot, 'img "Mara Lindqvist"')
+            )
+
+        self.assertEqual("not_found", refused["code"])
+        self.assertIn("confirmed it unchanged", str(refused["detail"]))
+        self.assertEqual(
+            {"image"}, {request.destination for request in storage.requests}
+        )
+        self.assertFalse(storage.fetched("/avatar.png")[0].conditional)
+        self.assertTrue(
+            all(request.conditional for request in storage.fetched("/avatar.png")[1:])
+        )
+
+    def test_a_cover_the_page_loaded_as_a_background_is_saved_from_what_it_received(
+        self,
+    ) -> None:
+        with (
+            portfolio_sites(FRESH_FOR_AN_HOUR) as (site, storage),
+            self.browsing() as (_, session),
+        ):
+            self.session_result(session, "tab", "new", site.base_url + "/portfolio")
+            cover = self.marked(session, "Tidewater cover")
+            saved = [self.session_result(session, "save", cover) for _ in range(2)]
+
+        for result in saved:
+            self.assertEqual(COVER, Path(str(result["path"])).read_bytes())
+            self.assertEqual(
+                ("background", "image/png", False),
+                (result["kind"], result["type"], result["loaded"]),
+            )
+        self.assertEqual(1, len(storage.fetched("/cover.png")), storage.requests)
 
 
 if __name__ == "__main__":

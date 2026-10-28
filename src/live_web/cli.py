@@ -752,7 +752,10 @@ def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
     accept_usage = (
         accept.syntax if default is not None else "live-web " + " ".join(accept.path)
     )
-    out.write(f"answer with {accept_usage} or {dismiss.syntax}\n")
+    out.write(
+        f"answer with {accept_usage} or {dismiss.syntax}; "
+        "any other command that uses the browser dismisses it\n"
+    )
 
 
 _DOWNLOAD_FAILURES = MappingProxyType(

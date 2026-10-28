@@ -286,7 +286,8 @@ class ActionReportTests(unittest.TestCase):
         self.assertEqual([0, 0, 0], [returncode for returncode, _, _ in results])
         self.assertEqual(
             'dialog open: confirm "Delete everything?"\n'
-            "answer with live-web dialog accept or live-web dialog dismiss\n",
+            "answer with live-web dialog accept or live-web dialog dismiss; "
+            "any other command that uses the browser dismisses it\n",
             results[1][1],
         )
         self.assertEqual('- @e1 button "Delete"\n', results[2][1])
@@ -303,7 +304,8 @@ class ActionReportTests(unittest.TestCase):
 
         self.assertEqual(
             'dialog open: prompt "New name" default "Untitled"\n'
-            "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n",
+            "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+            "any other command that uses the browser dismisses it\n",
             results[1][1],
         )
         self.assertEqual((0, "no interactive changes\n"), results[2][:2])

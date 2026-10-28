@@ -76,7 +76,9 @@ class RenderedControlMarkTests(unittest.TestCase):
         )
         markers = {id(first): "[@e1]", id(second): "[@e2]"}
 
-        rendered = render_page_text(document, lambda target: markers.get(id(target)))
+        rendered = render_page_text(
+            document, lambda control, _lead: markers.get(id(control.target))
+        )
 
         self.assertEqual("Go to next [@e1] page.\n[@e2]\nEmail ", rendered)
 
@@ -95,9 +97,32 @@ class RenderedControlMarkTests(unittest.TestCase):
         )
         markers = {id(first): "[@e1]", id(second): "[@e2]", id(third): "[@e3]"}
 
-        rendered = render_page_text(document, lambda target: markers.get(id(target)))
+        rendered = render_page_text(
+            document, lambda control, _lead: markers.get(id(control.target))
+        )
 
         self.assertEqual("One [@e1] Two [@e2] Close [@e3].", rendered)
+
+    def test_each_marker_sees_the_text_since_the_previous_marker(self) -> None:
+        first, second = object(), object()
+        document = DriverRenderedText(
+            (
+                DriverTextChunk("Intro\nOne"),
+                DriverControlMark(first),
+                DriverTextChunk("\nTwo"),
+                DriverControlMark(second),
+            )
+        )
+        leads: list[str] = []
+
+        def marker(_control: DriverControlMark, lead: str) -> str:
+            leads.append(lead)
+            return f"[@e{len(leads)}]"
+
+        rendered = render_page_text(document, marker)
+
+        self.assertEqual("Intro\nOne [@e1]\nTwo [@e2]", rendered)
+        self.assertEqual(["Intro\nOne", "\nTwo"], leads)
 
     def test_marks_are_ignored_without_a_marker_source(self) -> None:
         document = DriverRenderedText(
@@ -118,7 +143,7 @@ class RenderedControlMarkTests(unittest.TestCase):
             )
         )
 
-        rendered = render_page_text(document, lambda _target: "[@e9]")
+        rendered = render_page_text(document, lambda _control, _lead: "[@e9]")
 
         self.assertEqual("[frame 1]\nChild [@e9]\n[/frame 1]\n", rendered)
 
@@ -156,6 +181,58 @@ class ReadRefContractTests(unittest.TestCase):
             [(call[0], call[2]) for call in driver.action_calls],
         )
         self.assertEqual([(link, field)], driver.read_controls)
+
+    def test_controls_show_accessible_names_their_text_does_not(self) -> None:
+        bold, strike, redo, save, field, menu = (object() for _ in range(6))
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            control("button", "Bold", bold),
+            control("button", "Strikethrough", strike),
+            DriverAccessibilityNode("button", None, target=redo, interactive=True),
+            control("button", "Save", save),
+            control("textbox", "Email", field),
+            control("button", "Open menu", menu),
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverTextChunk("Bold"),
+                DriverControlMark(bold),
+                DriverTextChunk("\nS"),
+                DriverControlMark(strike),
+                DriverTextChunk("\n↷"),
+                DriverControlMark(redo),
+                DriverTextChunk("\nSAVE"),
+                DriverControlMark(save),
+                DriverTextChunk("\nEmail\n"),
+                DriverControlMark(field),
+                DriverTextChunk("\nOpen\n  menu"),
+                DriverControlMark(menu),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual(
+            'Bold [@e1]\nS [@e2 "Strikethrough"]\n↷ [@e3]\nSAVE [@e4]\n'
+            "Email\n[@e5 textbox]\nOpen\n  menu [@e6]",
+            content,
+        )
+
+    def test_names_are_not_found_inside_longer_words(self) -> None:
+        go = object()
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(control("link", "Go", go))
+        driver.rendered_text = DriverRenderedText(
+            (DriverTextChunk("Google →"), DriverControlMark(go))
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual('Google → [@e1 "Go"]', content)
 
     def test_read_refs_are_stale_after_the_document_changes(self) -> None:
         link = object()

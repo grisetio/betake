@@ -60,9 +60,10 @@ def rendered_controls(document: DriverRenderedText) -> list[object]:
 
 def render_page_text(
     document: DriverRenderedText,
-    mark: Callable[[object], str | None] | None = None,
+    mark: Callable[[DriverControlMark, str], str | None] | None = None,
 ) -> str:
     pieces: list[str] = []
+    lead: list[str] = []
     frames = FrameMarkers()
     at_line_start = True
     after_space = True
@@ -74,17 +75,19 @@ def render_page_text(
             text = f" {text}"
         after_marker = False
         pieces.append(text)
+        lead.append(text)
         normalized = normalize_rendered_text(text)
         if normalized:
             at_line_start = normalized.endswith("\n")
             after_space = normalized[-1].isspace()
 
-    def append_control(target: object) -> None:
+    def append_control(control: DriverControlMark) -> None:
         nonlocal after_marker
-        marker = None if mark is None else mark(target)
+        marker = None if mark is None else mark(control, "".join(lead))
         if marker is None:
             return
         append_text(marker if after_space else f" {marker}")
+        lead.clear()
         after_marker = True
 
     def append_marker(marker: str) -> None:
@@ -92,6 +95,7 @@ def render_page_text(
             append_text("\n")
         append_text(marker)
         append_text("\n")
+        lead.clear()
 
     def visit(rendered: DriverRenderedText) -> None:
         for part in rendered.parts:
@@ -99,7 +103,7 @@ def render_page_text(
                 append_text(part.text)
                 continue
             if isinstance(part, DriverControlMark):
-                append_control(part.target)
+                append_control(part)
                 continue
             if not isinstance(part, DriverChildFrame):
                 raise TypeError("driver returned an unknown rendered-text part")

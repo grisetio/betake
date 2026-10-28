@@ -4,6 +4,7 @@ import os
 import re
 import unittest
 
+from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from live_web.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
@@ -72,6 +73,16 @@ TABLE = (
     "<tr><td></td><td>$9</td>"
     '<td><a href="plain.html">Details</a></td></tr>'
     "</table></body></html>"
+)
+
+TEXT_BUTTONS = (
+    "<html><head><title>Text buttons</title></head><body>"
+    "<p>Edit the note.</p>"
+    '<div><button type="button">Bold</button>'
+    '<button type="button" aria-label="Italic">Italic</button>'
+    '<button type="button" style="text-transform:uppercase">Underline</button>'
+    '<input type="submit" value="Save"> <a href="plain.html">Cancel</a></div>'
+    "</body></html>"
 )
 
 FIND_TEXT = (
@@ -203,6 +214,53 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", marker_ref(content, "Plain"))
             self.session_result(session, "wait", "--text", "second paragraph")
+
+    def test_icon_only_controls_read_with_their_accessible_names(self) -> None:
+        format_url = self.fixture_url("format-bar.html", format_bar_page())
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", format_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(content, r"^Note formatting\nFormat the selected note\.\n")
+            self.assertRegex(content, r"\nSave \[@e\d+\]$")
+            for choice in FORMATS:
+                self.assertEqual(
+                    1, content.count(f' "{choice.name}"]'), (choice.name, content)
+                )
+            strike = re.search(
+                r'^S \[(@e\d+) "Strikethrough"\]$', content, re.MULTILINE
+            )
+            assert strike is not None, content
+            self.assertEqual(
+                {"value": FORMAT_BAR_TARGET},
+                self.session_result(
+                    session, "get", "attribute", strike.group(1), "data-id"
+                ),
+            )
+
+    def test_text_labelled_controls_read_byte_for_byte_as_before(self) -> None:
+        buttons_url = self.fixture_url("text-buttons.html", TEXT_BUTTONS)
+        self.fixture_url("plain.html", PLAIN)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", buttons_url)
+
+            self.assertEqual(
+                {
+                    "content": "Edit the note.\nBold [@e1] Italic [@e2] "
+                    "UNDERLINE [@e3] Save [@e4] Cancel [@e5]"
+                },
+                self.session_result(session, "read"),
+            )
 
     def test_text_without_interactive_elements_reads_as_before(self) -> None:
         plain_url = self.fixture_url("plain.html", PLAIN)

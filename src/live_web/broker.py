@@ -3753,6 +3753,8 @@ class Broker:
     async def _check_modals(
         self, workspace_id: str, tab_id: str, *, dismiss: bool = True
     ) -> ModalCheck:
+        if self._driver.open_dialog(tab_id) is not None:
+            return ModalCheck()
         allowed = WorkspaceTabKey(workspace_id, tab_id) not in (
             self._takeover_tabs_requiring_observation
         )
@@ -3782,6 +3784,8 @@ class Broker:
         if checked is None or self._browser_state is not BrowserState.RUNNING:
             return error
         tab_id, modal = checked
+        if self._driver.open_dialog(tab_id) is not None:
+            return error
         close_ref: str | None = None
         try:
             with engine_deadline(Deadline(self._clock, _MODAL_EXPLANATION_MS)):
@@ -4519,14 +4523,19 @@ class Broker:
                     visible_input.mark_started,
                 )
 
-            modals = await self._check_modals(
-                workspace_action_target.key.workspace_id,
-                workspace_action_target.tab.tab_id,
+            workspace_id = workspace_action_target.key.workspace_id
+            tab_id = workspace_action_target.tab.tab_id
+            modals = await self._check_modals(workspace_id, tab_id)
+            covering = (
+                None
+                if modals.open is None
+                else describe_modal(
+                    modals.open,
+                    await self._modal_close_ref(workspace_id, tab_id, modals.open),
+                )
             )
             baseline = await self._action_changes.begin(
-                workspace_action_target.key.workspace_id,
-                workspace_action_target.tab.tab_id,
-                modal=modals.open,
+                workspace_id, tab_id, modal=modals.open
             )
             report = await self._report_holding_dialogs(
                 workspace_action_target,
@@ -4535,6 +4544,8 @@ class Broker:
                 ),
                 lambda: baseline,
             )
+            if "dialog" in report and covering is not None:
+                report = {**report, "modal": covering}
             if not modals.dismissed:
                 return report
             return {

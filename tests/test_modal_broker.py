@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
+from collections.abc import Sequence
 import unittest
 from pathlib import Path
 
@@ -9,8 +11,11 @@ from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
+    DriverDialog,
+    DriverInertness,
     DriverPageSnapshot,
     DriverSnapshotDocument,
+    VisibleInputMarker,
 )
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
@@ -79,6 +84,40 @@ def result(root: Path, *arguments: str) -> dict[str, object]:
     completed = run_cli(root, (*arguments, "--json"))
     payload = json.loads(completed.stdout)
     return payload["result"] if payload["status"] == "succeeded" else payload
+
+
+class ConfirmingDriver(FakeDriver):
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.confirming: set[object] = set()
+        self.inspected_under_dialog = 0
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        point: object | None = None,
+    ) -> None:
+        await super().click(
+            tab_id, target=target, mark_visible_input=mark_visible_input
+        )
+        if target in self.confirming and self.dialog_holds[tab_id]:
+            self.open_dialogs[tab_id] = DriverDialog("confirm", "Delete it?")
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        if tab_id in self.open_dialogs:
+            self.inspected_under_dialog += 1
+        return await super().inertness(tab_id, dialogs=dialogs)
+
+
+def ref_of(content: object, needle: str) -> str:
+    match = re.search(rf"{re.escape(needle)}\" \[ref=(e\d+)\]", str(content))
+    assert match is not None, content
+    return "@" + match[1]
 
 
 class ModalBrokerTests(unittest.TestCase):
@@ -185,6 +224,79 @@ class ModalBrokerTests(unittest.TestCase):
 
         self.assertNotIn("modal", shown)
         self.assertNotIn("modal_dismissed", shown)
+
+    def held(self) -> ConfirmingDriver:
+        driver = ConfirmingDriver(URL)
+        self.driver = driver
+        self.open()
+        return driver
+
+    def test_a_dialog_is_answered_without_checking_the_modal_first(self) -> None:
+        driver = self.held()
+        delete = covered(
+            driver,
+            node("heading", "Edit widget"),
+            node("textbox", "Title"),
+            node("button", "Delete widget"),
+        )
+        driver.confirming.add(delete)
+        shown = result(self.root, "snapshot", "-i")
+
+        clicked = result(self.root, "click", ref_of(shown["content"], "Delete widget"))
+        answered = result(self.root, "dialog", "accept")
+
+        self.assertEqual(
+            {"kind": "confirm", "message": "Delete it?"}, clicked["dialog"]
+        )
+        self.assertEqual("Edit widget", clicked["modal"]["name"])  # type: ignore[index]
+        self.assertNotIn("dialog", answered)
+        self.assertEqual([("tab-1", True, None)], driver.dialog_answers)
+        self.assertEqual(0, driver.inspected_under_dialog)
+
+    def test_a_leftover_dialog_is_dismissed_before_the_modal_check(self) -> None:
+        driver = self.held()
+        delete = covered(
+            driver,
+            node("heading", "Edit widget"),
+            node("textbox", "Title"),
+            node("button", "Delete widget"),
+        )
+        driver.confirming.add(delete)
+        shown = result(self.root, "snapshot", "-i")
+        result(self.root, "click", ref_of(shown["content"], "Delete widget"))
+
+        again = result(self.root, "snapshot", "-i")
+
+        self.assertEqual("Edit widget", again["modal"]["name"])  # type: ignore[index]
+        self.assertEqual([("tab-1", False, None)], driver.dialog_answers)
+        self.assertEqual(0, driver.inspected_under_dialog)
+
+    def test_a_dismissed_modal_and_the_dialog_it_uncovered_are_both_reported(
+        self,
+    ) -> None:
+        driver = self.held()
+        add_widget = node("button", "Add Widget")
+        listed = snapshot(node("link", "Home"), add_widget)
+        driver.page_snapshot = listed
+        driver.confirming.add(add_widget.target)
+        shown = result(self.root, "snapshot", "-i")
+        add = ref_of(shown["content"], "Add Widget")
+        close = covered(
+            driver,
+            node("heading", "Join our Discord"),
+            node("button", "Close"),
+        )
+        driver.dismissals[close] = listed
+
+        clicked = result(self.root, "click", add)
+
+        self.assertEqual(
+            [{"role": "dialog", "name": "Join our Discord"}], clicked["modal_dismissed"]
+        )
+        self.assertEqual(
+            {"kind": "confirm", "message": "Delete it?"}, clicked["dialog"]
+        )
+        self.assertEqual(0, driver.inspected_under_dialog)
 
 
 if __name__ == "__main__":

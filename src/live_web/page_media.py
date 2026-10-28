@@ -9,7 +9,7 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
-from urllib.parse import unquote, unquote_to_bytes, urljoin, urlsplit
+from urllib.parse import unquote, unquote_to_bytes, urldefrag, urljoin, urlsplit
 
 from .downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
 from .driver import DriverMediaBody, MediaKind
@@ -136,7 +136,8 @@ class MediaResponses:
 
     def response(self, page: object, response: Any) -> None:
         try:
-            url = str(response.url)
+            url = urldefrag(str(response.url)).url
+            status = int(response.status)
             resource = response.request.resource_type
             declared = response.headers.get("content-type")
         except Exception:  # noqa: BLE001
@@ -148,6 +149,8 @@ class MediaResponses:
             isinstance(declared, str) and declared.lower().startswith("image/")
         ):
             return
+        if not 200 <= status < 300:
+            return
         held = self._held.setdefault(page, OrderedDict())
         held.pop(url, None)
         held[url] = response
@@ -156,19 +159,19 @@ class MediaResponses:
 
     def expect(self, page: object, url: str) -> asyncio.Future[Any]:
         waiter: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._waiters.setdefault(page, {})[url] = waiter
+        self._waiters.setdefault(page, {})[urldefrag(url).url] = waiter
         return waiter
 
     def unexpect(self, page: object, url: str) -> None:
         waiters = self._waiters.get(page, {})
-        waiter = waiters.pop(url, None)
+        waiter = waiters.pop(urldefrag(url).url, None)
         if waiter is not None and not waiter.done():
             waiter.cancel()
         if not waiters:
             self._waiters.pop(page, None)
 
     async def received(self, page: object, url: str) -> DriverMediaBody | None:
-        response = self._held.get(page, {}).get(url)
+        response = self._held.get(page, {}).get(urldefrag(url).url)
         return None if response is None else await media_body(response)
 
     def forget(self, page: object) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 import threading
 import time
@@ -181,6 +182,32 @@ class CamoufoxDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "open", server.base_url + INVOICE_PATH)
             self.session_result(session, "wait", "--text", "Export invoice")
+
+    def test_fetching_a_download_url_stores_the_file_instead_of_an_empty_page(
+        self,
+    ) -> None:
+        with self.studio() as (server, session):
+            url = server.base_url + STATEMENT_PATH
+
+            (page,) = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "fetch", url, "--full")["pages"],
+            )
+
+            self.assertEqual({"url", "downloads"}, set(page))
+            self.assertEqual(url, page["url"])
+            path = self.assert_stored(
+                self.only_download(page), STATEMENT_NAME, "text/csv", STATEMENT
+            )
+            self.assert_task_passes(server, "studio-statement", path.read_text())
+            plain = self.cli(session, "fetch", url, "--full")
+            self.assertEqual(0, plain.returncode, plain.stderr)
+            self.assertRegex(
+                plain.stdout,
+                rf"\A== {re.escape(url)}\n"
+                rf'downloaded: \S+-{STATEMENT_NAME} "{STATEMENT_NAME}" text/csv '
+                rf"{len(STATEMENT)} bytes\n\Z",
+            )
 
     def test_a_download_a_link_opens_in_a_new_tab_is_kept_by_its_opener(
         self,

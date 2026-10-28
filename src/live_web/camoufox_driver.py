@@ -2935,11 +2935,12 @@ def _in_viewport(viewport: DriverBox, point: Point) -> bool:
     return 0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1
 
 
-async def _require_in_viewport(page: CamoufoxPage, point: Point) -> None:
+async def _require_click_in_viewport(page: CamoufoxPage, point: Point) -> None:
     viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
     if not _in_viewport(viewport, point):
         raise invalid_target(
-            "the drop point is outside the viewport; scroll so both ends are visible"
+            "the click point is outside the viewport even with the ref scrolled "
+            "into view; choose a point in the part of the ref that fits on screen"
         )
 
 
@@ -4276,7 +4277,9 @@ class CamoufoxDriver:
             await _point_in(page, element, point)
             await _wait_for_element_states(element, "visible")
             await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
-            await _require_in_viewport(page, await _point_in(page, element, point))
+            await _require_click_in_viewport(
+                page, await _point_in(page, element, point)
+            )
 
         async def press_at(element: CamoufoxElement) -> None:
             spot = await _point_in(page, element, point)

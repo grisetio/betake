@@ -14,6 +14,7 @@ from .protocol.errors import (
     NAVIGATION_FAILED,
     ProtocolError,
 )
+from .uploads import UploadFile
 
 
 class DriverFailureError(ProtocolError):
@@ -534,6 +535,15 @@ class SemanticDriver(Protocol):
         self,
         tab_id: str,
         value: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None: ...
+
+    async def upload(
+        self,
+        tab_id: str,
+        file: UploadFile,
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,

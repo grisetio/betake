@@ -17,6 +17,7 @@ from live_web.driver import (
 from live_web.observation import ObservationEngine
 from live_web.protocol import ProtocolError
 from live_web.registry import REGISTRY, InputLane
+from live_web.uploads import UploadFile
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
@@ -62,6 +63,8 @@ class ElementActionContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            photo = root / "photo.png"
+            photo.write_bytes(b"png")
             with RunningBroker(self.broker(root, driver, observations)):
                 observed = run_cli(root, ("snapshot", "--json"))
                 active_before = observations.active_refs("workspace-1", "tab-1")
@@ -87,6 +90,10 @@ class ElementActionContractTests(unittest.TestCase):
                     (
                         ("select", "@e1", "option-2"),
                         ("select", "tab-1", target, "option-2"),
+                    ),
+                    (
+                        ("upload", "@e1", str(photo)),
+                        ("upload", "tab-1", target, UploadFile("photo.png", b"png")),
                     ),
                     (
                         ("scroll", "@e1", "down", "125"),

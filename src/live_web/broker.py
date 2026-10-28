@@ -198,6 +198,7 @@ from .session_activity import SessionActivity
 from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
+from .uploads import UploadFile, decode_upload, is_within
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -448,6 +449,7 @@ class Broker:
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
+        protected_paths: Iterable[Path] = (),
     ) -> None:
         self.socket_path = Path(socket_path)
         self._sessions: dict[str, SessionIdentity] = {}
@@ -485,6 +487,16 @@ class Broker:
             else self.socket_path.parent / "looks"
         )
         self._look_store: CaptureStore | None = None
+        self._protected_paths = (
+            self._capture_dir,
+            self._look_dir,
+            *(
+                ()
+                if administrator_authority_path is None
+                else (Path(administrator_authority_path),)
+            ),
+            *map(Path, protected_paths),
+        )
         self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
@@ -3677,6 +3689,10 @@ class Broker:
             await self._driver.select(
                 tab_id, cast("str", arguments["value"]), **input_call
             )
+        elif operation == "page.upload":
+            await self._driver.upload(
+                tab_id, self._upload_file(arguments["file"]), **input_call
+            )
         elif operation == "page.scroll":
             await self._driver.scroll(
                 tab_id,
@@ -3686,6 +3702,17 @@ class Broker:
             )
         else:
             raise RuntimeError(f"input command {operation!r} has no driver dispatch")
+
+    def _upload_file(self, value: object) -> UploadFile:
+        upload = cast("Mapping[str, object]", value)
+        if is_within(str(upload["path"]), self._protected_paths):
+            raise ProtocolError(
+                SENSITIVE_INPUT, "files holding live-web's own state cannot be uploaded"
+            )
+        try:
+            return decode_upload(upload)
+        except ValueError as error:
+            raise ProtocolError(INVALID_REQUEST, str(error)) from None
 
     async def _run_action(
         self,

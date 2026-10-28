@@ -5,13 +5,18 @@ import re
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import cast
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.server import FixtureServer
 from benchmark.studio_fixtures import (
+    COVER_NAME,
+    COVER_PATH,
     GALLERY_PATH,
     GALLERY_TARGET,
+    PHOTO_PATH,
+    PORTRAIT_NAME,
     PROJECT_TITLE,
     RENAME_PATH,
     TARGET_PROJECT_TITLE,
@@ -55,6 +60,13 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def ref(self, content: str, needle: str) -> str:
         return f"@{snapshot_ref(content, needle)}"
+
+    def task_file(self, task_id: str, name: str) -> Path:
+        task = next(task for task in KNOWN_TASKS if task.id == task_id)
+        path = self.root / "uploads" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(dict(task.files)[name])
+        return path
 
     def assert_task_passes(
         self, server: FixtureServer, session: str, task_id: str, save: str
@@ -124,6 +136,41 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
             error = self.session_error(session, "dialog", "accept")
             self.assertEqual("not_found", error["code"])
             self.assertIn(GALLERY_TARGET, self.snapshot(session))
+
+    def test_a_file_input_takes_a_file(self) -> None:
+        with self.studio() as (server, session):
+            content = self.open_studio(server, session, PHOTO_PATH)
+            portrait = self.task_file("studio-photo", PORTRAIT_NAME)
+
+            self.session_result(
+                session, "upload", self.ref(content, "Profile photo"), str(portrait)
+            )
+
+            self.session_result(session, "wait", "--text", f"Chosen: {PORTRAIT_NAME}")
+            self.assert_task_passes(server, session, "studio-photo", "Save photo")
+
+    def test_a_hidden_file_input_takes_a_file_through_its_drop_zone(self) -> None:
+        with self.studio() as (server, session):
+            content = self.open_studio(server, session, COVER_PATH)
+            cover = self.task_file("studio-cover", COVER_NAME)
+
+            self.session_result(
+                session, "upload", self.ref(content, "Drop a cover image"), str(cover)
+            )
+
+            self.session_result(session, "wait", "--text", f"Chosen: {COVER_NAME}")
+            self.assert_task_passes(server, session, "studio-cover", "Save cover")
+
+    def test_a_control_that_opens_no_file_chooser_is_refused(self) -> None:
+        with self.studio() as (server, session):
+            content = self.open_studio(server, session, GALLERY_PATH)
+            cover = self.task_file("studio-cover", COVER_NAME)
+
+            error = self.session_error(
+                session, "upload", self.ref(content, "Save gallery"), str(cover)
+            )
+
+            self.assertEqual("invalid_target", error["code"])
 
 
 if __name__ == "__main__":

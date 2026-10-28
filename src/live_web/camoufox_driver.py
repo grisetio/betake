@@ -2931,12 +2931,39 @@ async def _point_in(
     return Point(box.x + point.x, box.y + point.y)
 
 
+def _in_viewport(viewport: DriverBox, point: Point) -> bool:
+    return 0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1
+
+
 async def _require_in_viewport(page: CamoufoxPage, point: Point) -> None:
     viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
-    if not (0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1):
+    if not _in_viewport(viewport, point):
         raise invalid_target(
             "the drop point is outside the viewport; scroll so both ends are visible"
         )
+
+
+def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:
+    dx, dy = round(after.x - before.x), round(after.y - before.y)
+    return " and ".join(
+        f"{direction} {abs(distance)} px"
+        for distance, direction in (
+            (dy, "down" if dy > 0 else "up"),
+            (dx, "right" if dx > 0 else "left"),
+        )
+        if distance
+    )
+
+
+def _drop_outside_after_scroll(before: DriverPoint, after: DriverPoint) -> str:
+    steps = _scroll_steps(before, after)
+    if not steps:
+        return "the drop point is outside the viewport; scroll so both ends are visible"
+    return (
+        f"the drop point is outside the viewport after the page scrolled {steps} "
+        "to bring the ref into view; points from the previous page image no longer "
+        "apply; run look again and scroll so both ends are visible"
+    )
 
 
 async def _require_page_look_view(
@@ -4469,16 +4496,24 @@ class CamoufoxDriver:
             raise invalid_target("a drag needs a destination ref or an offset")
         planned: list[tuple[Point, Point]] = []
 
-        async def plan(element: CamoufoxElement) -> None:
-            await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
-            await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+        async def ends(element: CamoufoxElement) -> tuple[Point, Point]:
             start = await _point_in(page, element, source_point)
             if drop_target is None:
                 assert offset is not None
-                end = Point(start.x + offset.x, start.y + offset.y)
-            else:
-                end = await _point_in(page, drop_target.element, destination_point)
-            await _require_in_viewport(page, end)
+                return start, Point(start.x + offset.x, start.y + offset.y)
+            return start, await _point_in(page, drop_target.element, destination_point)
+
+        async def plan(element: CamoufoxElement) -> None:
+            await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
+            viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+            start, end = await ends(element)
+            if not (_in_viewport(viewport, start) and _in_viewport(viewport, end)):
+                before = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
+                await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+                start, end = await ends(element)
+                if not _in_viewport(viewport, end):
+                    after = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
+                    raise invalid_target(_drop_outside_after_scroll(before, after))
             planned.append((start, end))
 
         async def drag_along(_element: CamoufoxElement) -> None:

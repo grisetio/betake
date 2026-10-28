@@ -65,7 +65,8 @@ FRESH_FOR_AN_HOUR = "max-age=3600"
 REVALIDATED_EACH_TIME = "no-cache"
 PORTFOLIO_PAGES = {
     "/earlier": "<!doctype html><html><head><title>Earlier</title></head><body>"
-    '<img src="{storage}/avatar.png" alt="Avatar" width="64" height="64">'
+    '<img src="{storage}/avatar.png" alt="Avatar" width="64" height="64" '
+    "onload=\"document.title = 'Earlier shown'\">"
     '<a href="/portfolio" target="_blank" rel="opener">Portfolio</a></body></html>',
     "/portfolio": "<!doctype html><html><head><title>Portfolio</title></head><body>"
     '<button type="button">Meet Mara <img src="{storage}/avatar.png" '
@@ -450,6 +451,7 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
             self.browsing() as (_, session),
         ):
             self.session_result(session, "tab", "new", site.base_url + "/earlier")
+            self.await_title(session, "Earlier shown")
             self.session_result(session, "open", site.base_url + "/portfolio")
             saved = self.save_avatar(session)
             title = self.session_result(session, "get", "title")["title"]

@@ -4876,7 +4876,6 @@ class Broker:
                 if (
                     modals.open is None
                     or covering is None
-                    or "close" not in covering
                     or not await self._modal_hides(tab_id, modals.open, target)
                 ):
                     return

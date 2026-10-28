@@ -355,6 +355,18 @@ class ScrollDirection(StrEnum):
     RIGHT = "right"
 
 
+class ScrollStop(StrEnum):
+    EDGE = "edge"
+    STALLED = "stalled"
+    UNSCROLLABLE = "unscrollable"
+
+
+@dataclass(frozen=True)
+class DriverScroll:
+    moved: int
+    stop: ScrollStop | None = None
+
+
 class ElementInspectionKind(StrEnum):
     TEXT = "text"
     VALUE = "value"
@@ -638,7 +650,7 @@ class SemanticDriver(Protocol):
         *,
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
-    ) -> None: ...
+    ) -> DriverScroll | None: ...
 
     async def close_tab(self, tab_id: str) -> None: ...
 

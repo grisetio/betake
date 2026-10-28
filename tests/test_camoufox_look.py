@@ -81,6 +81,20 @@ CHOICES = (
     "</script></body></html>"
 )
 
+FADING = (
+    "<html><head><title>Fading</title><style>body{margin:0}"
+    "#panel{position:absolute;left:0;top:60px;width:100vw;height:300px;"
+    "background:#d01010;transition:opacity 600ms linear}"
+    "#panel.closing{opacity:0}</style></head><body>"
+    '<button id="close" type="button">Close panel</button><div id="panel"></div>'
+    "<script>"
+    "const panel=document.getElementById('panel');"
+    "document.getElementById('close').addEventListener('click',()=>{"
+    "panel.classList.add('closing');"
+    "panel.addEventListener('transitionend',()=>panel.remove(),{once:true});});"
+    "</script></body></html>"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -171,3 +185,24 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "not_found", self.session_error(session, "click", "@e3")["code"]
             )
+
+    def test_look_waits_for_a_closing_panel_to_finish(self) -> None:
+        from PIL import Image
+
+        url = self.fixture_url("fading.html", FADING)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "read")
+            self.session_result(session, "click", "@e1")
+
+            result = self.session_result(session, "look")
+            assert isinstance(result, dict)
+            with Image.open(Path(str(result["path"]))) as opened:
+                pixel = opened.convert("RGB").getpixel((400, 200))
+
+        self.assertEqual((255, 255, 255), pixel)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -180,6 +180,33 @@ class DriverView:
     clickables: tuple[DriverClickable, ...] = ()
     origin: DriverPoint = PAGE_ORIGIN
     scroll: DriverPoint = PAGE_ORIGIN
+
+
+class EmbeddedDataKind(StrEnum):
+    JSON_LD = "json-ld"
+    JSON = "json"
+    STATE = "state"
+
+
+@dataclass(frozen=True)
+class DriverJsonResponse:
+    sequence: int
+    url: str
+    size: int
+    content: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class DriverEmbeddedScript:
+    kind: EmbeddedDataKind
+    name: str
+    text: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class DriverPageData:
+    responses: tuple[DriverJsonResponse, ...]
+    embedded: tuple[DriverEmbeddedScript, ...]
 
 
 @dataclass(frozen=True)

@@ -153,8 +153,11 @@ class WebReader:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
         for task in tasks:
-            if not task.cancelled() and task.exception() is not None:
-                raise task.exception()
+            if task.cancelled():
+                continue
+            error = task.exception()
+            if error is not None:
+                raise error
         return {"pages": [task.result() for task in tasks]}
 
     async def _query_within_budget(

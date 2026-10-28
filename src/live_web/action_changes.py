@@ -320,6 +320,7 @@ class ActionChangeReporter:
         held = self._open_dialog(baseline.tab_id)
         if held is not None:
             return held
+        report: dict[str, object]
         try:
             report = await self._report(baseline)
         except Exception:  # noqa: BLE001

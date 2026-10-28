@@ -112,7 +112,8 @@ GEOMETRY = (
     '<button id="grow" type="button">Grow</button>'
     '<button id="shift" type="button">Shift</button>'
     '<button type="button">Nothing</button>'
-    '<button id="roll" type="button">Roll</button></div>'
+    '<button id="roll" type="button">Roll</button>'
+    '<button id="ask" type="button">Ask</button></div>'
     '<div id="list">'
     + "".join(f'<button type="button">Item {index}</button>' for index in range(1, 7))
     + '</div><div id="handle"></div>'
@@ -124,6 +125,9 @@ GEOMETRY = (
     "tile.classList.toggle('shifted');});"
     "document.getElementById('roll').addEventListener('click',()=>{"
     "document.getElementById('list').scrollTop=80;});"
+    "document.getElementById('ask').addEventListener('click',()=>{"
+    "tile.classList.toggle('shifted');window.scrollTo(0,200);"
+    "confirm('Keep the move?');});"
     "const handle=document.getElementById('handle');let held=false;"
     "handle.addEventListener('pointerdown',()=>{held=true;});"
     "window.addEventListener('pointermove',()=>{"
@@ -374,3 +378,41 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         for refused in (stale_point, scrolled_point):
             self.assertEqual("invalid_target", refused["code"])
             self.assertIn("run look again", refused["detail"])
+
+    def test_geometry_behind_a_held_dialog_is_reported_when_it_is_answered(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("geometry.html", GEOMETRY)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            refs = {
+                str(listed["name"]): str(listed["ref"]) for listed in looked["refs"]
+            }
+            tile = next(
+                str(listed["ref"])
+                for listed in looked["refs"]
+                if listed["role"] == "clickable"
+            )
+
+            held = self.session_result(session, "click", refs["Ask"])
+            answered = self.session_result(session, "dialog", "accept")
+            refused = self.session_error(session, "click", "--at", "40,40")
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "dialog": {"kind": "confirm", "message": "Keep the move?"},
+            },
+            held,
+        )
+        self.assertEqual(
+            {
+                "changed": True,
+                "scrolled": [0, 200],
+                "moved": [{"ref": tile, "by": [280, 0]}],
+            },
+            answered,
+        )
+        self.assertEqual("invalid_target", refused["code"])
+        self.assertIn("run look again", refused["detail"])

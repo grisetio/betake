@@ -643,7 +643,7 @@ class RealLeftoverTests(unittest.IsolatedAsyncioTestCase):
             "print('ready', flush=True); time.sleep(60)"
         )
         launcher = ORPHAN_LAUNCHER.replace("sys.argv[2]", repr(stubborn))
-        started = subprocess.run(
+        started = subprocess.run(  # noqa: ASYNC221
             [
                 sys.executable,
                 "-c",

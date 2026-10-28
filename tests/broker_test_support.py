@@ -551,6 +551,18 @@ class FakeDriver:
         mark_visible_input()
         self.action_calls.append(("click_at", tab_id, point, scroll))
 
+    async def drag_at(
+        self,
+        tab_id: str,
+        start: DriverPoint,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("drag_at", tab_id, start, end, scroll))
+
     async def drag(
         self,
         tab_id: str,

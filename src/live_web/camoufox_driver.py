@@ -2083,6 +2083,23 @@ async def _require_in_viewport(page: CamoufoxPage, point: Point) -> None:
         )
 
 
+async def _require_page_look_view(
+    page: CamoufoxPage, scroll: DriverPoint, points: Sequence[DriverPoint]
+) -> None:
+    current = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
+    if (
+        abs(current.x - scroll.x) > _SCROLL_TOLERANCE
+        or abs(current.y - scroll.y) > _SCROLL_TOLERANCE
+    ):
+        raise invalid_target("the page scrolled since look; run look again")
+    viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+    if not all(
+        0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1
+        for point in points
+    ):
+        raise invalid_target("the point is outside the look image")
+
+
 async def _unreferenced_clickables(
     page: CamoufoxPage, area: DriverBox, marks: Sequence[CamoufoxElement]
 ) -> tuple[tuple[DriverClickable, ...], frozenset[int]]:
@@ -3234,22 +3251,28 @@ class CamoufoxDriver:
         mark_visible_input: VisibleInputMarker,
     ) -> None:
         page = self._page(tab_id)
-        current = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
-        if (
-            abs(current.x - scroll.x) > _SCROLL_TOLERANCE
-            or abs(current.y - scroll.y) > _SCROLL_TOLERANCE
-        ):
-            raise invalid_target("the page scrolled since look; run look again")
-        viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
-        if not (
-            0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1
-        ):
-            raise invalid_target("the point is outside the look image")
+        await _require_page_look_view(page, scroll, (point,))
         mark_visible_input()
         await self._glide_to(tab_id, page, Point(point.x, point.y))
         await page.mouse.down()
         await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
         await page.mouse.up()
+
+    async def drag_at(
+        self,
+        tab_id: str,
+        start: DriverPoint,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        page = self._page(tab_id)
+        await _require_page_look_view(page, scroll, (start, end))
+        mark_visible_input()
+        await self._drag_between(
+            tab_id, page, Point(start.x, start.y), Point(end.x, end.y)
+        )
 
     async def drag(
         self,
@@ -3281,20 +3304,24 @@ class CamoufoxDriver:
             planned.append((start, end))
 
         async def drag_along(_element: CamoufoxElement) -> None:
-            start, end = planned[-1]
-            await self._glide_to(tab_id, page, start)
-            await page.mouse.down()
-            await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_HOLD_SECONDS))
-            await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
-            await page.mouse.move(end.x + 1, end.y)
-            await page.mouse.move(end.x, end.y)
-            self._pointers[tab_id] = end
-            await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
-            await page.mouse.up()
+            await self._drag_between(tab_id, page, *planned[-1])
 
         await self._run_element_input(
             tab_id, target, mark_visible_input, plan, drag_along
         )
+
+    async def _drag_between(
+        self, tab_id: str, page: CamoufoxPage, start: Point, end: Point
+    ) -> None:
+        await self._glide_to(tab_id, page, start)
+        await page.mouse.down()
+        await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_HOLD_SECONDS))
+        await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
+        await page.mouse.move(end.x + 1, end.y)
+        await page.mouse.move(end.x, end.y)
+        self._pointers[tab_id] = end
+        await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
+        await page.mouse.up()
 
     async def _glide_to(self, tab_id: str, page: CamoufoxPage, end: Point) -> None:
         start = self._pointers.get(tab_id)

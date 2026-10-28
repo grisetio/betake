@@ -427,6 +427,16 @@ class SemanticDriver(Protocol):
         mark_visible_input: VisibleInputMarker,
     ) -> None: ...
 
+    async def drag_at(
+        self,
+        tab_id: str,
+        start: DriverPoint,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None: ...
+
     async def drag(
         self,
         tab_id: str,

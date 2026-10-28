@@ -193,6 +193,33 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.session_result(session, "wait", "--text", "contact,about,projects")
 
+    def test_a_drag_without_a_ref_moves_between_points_of_the_pages_look(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("tiles.html", TILES)
+            looked = self.session_result(session, "look", "--no-marks")
+            assert isinstance(looked, dict)
+            centers = {
+                str(listed["name"]): (
+                    listed["box"][0] + listed["box"][2] // 2,
+                    listed["box"][1] + listed["box"][3] // 2,
+                )
+                for listed in looked["refs"]
+            }
+            start, end = centers["Contact"], centers["About"]
+
+            self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{start[0]},{start[1]}",
+                "--to",
+                f"{end[0]},{end[1]}",
+            )
+
+            self.session_result(session, "wait", "--text", "contact,about,projects")
+
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("slider.html", SLIDER)

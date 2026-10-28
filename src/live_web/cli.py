@@ -78,7 +78,7 @@ def _parse_positionals(
             visit(argument_index + 1, value_index, parsed)
 
     visit(0, 0, {})
-    if len(matches) != 1:
+    if not matches:
         raise ValueError("positional arguments do not match the command syntax")
     return matches[0]
 

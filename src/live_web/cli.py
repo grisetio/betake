@@ -29,6 +29,7 @@ from .registry import (
     PlainResult,
     command_for_operation,
 )
+from .uploads import read_upload
 
 
 class OperationError(Exception):
@@ -171,6 +172,9 @@ def _parse_candidate(command: Command, tokens: Sequence[str]) -> ParsedCommand:
 
     json_mode = bool(values.pop("json", False))
     debug_mode = bool(values.pop("debug", False))
+    for argument in positionals:
+        if argument.kind is ArgumentType.FILE and argument.name in values:
+            values[argument.name] = read_upload(str(values[argument.name]))
     command.validate_wire_arguments(values)
     return ParsedCommand(
         command,

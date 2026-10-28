@@ -112,6 +112,7 @@ from .protocol.errors import (
     WAIT_TIMEOUT,
 )
 from .registry import LOOK_CLICKABLE_LIMIT
+from .uploads import UploadFile
 
 PINNED_CAMOUFOX_VERSION = "0.5.8"
 PINNED_PLAYWRIGHT_VERSION = "1.62.0"
@@ -202,6 +203,10 @@ class CamoufoxElement(Protocol):
     async def select_option(
         self, value: str, *, timeout: float | None = None
     ) -> Sequence[str]: ...
+
+    async def set_input_files(
+        self, files: Mapping[str, object], *, timeout: float | None = None
+    ) -> None: ...
 
     async def bounding_box(self) -> Mapping[str, float] | None: ...
 
@@ -1505,6 +1510,17 @@ async def _raise_input_error(
 _INVALID_INPUT_TARGET_DETAIL = "the element cannot receive this input"
 _INVALID_CHECK_TARGET_DETAIL = "check and uncheck require a checkbox or radio button"
 _INVALID_SELECT_TARGET_DETAIL = "select requires a native <select> element"
+_NO_FILE_CHOOSER_DETAIL = "the element is no file input and opened no file chooser"
+_FILE_CHOOSER_WAIT_MS: Final = 3_000
+
+_FILE_INPUT_SCRIPT = r"""
+(element) => {
+  const control = element.localName === 'label' ? element.control : element;
+  return !!control && control.localName === 'input'
+    && control.namespaceURI === 'http://www.w3.org/1999/xhtml'
+    && control.type === 'file';
+}
+"""
 
 _NATIVE_SELECT_SCRIPT = r"""
 (element) => element.localName === 'select'
@@ -3672,6 +3688,46 @@ class CamoufoxDriver:
             _prepare_select,
             lambda element: element.select_option(value, timeout=engine_timeout_ms()),
             invalid_detail=_INVALID_SELECT_TARGET_DETAIL,
+        )
+
+    async def upload(
+        self,
+        tab_id: str,
+        file: UploadFile,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        page = cast("Any", self._page(tab_id))
+        payload = {"name": file.name, "mimeType": "", "buffer": file.content}
+        file_input = False
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal file_input
+            file_input = await element.evaluate(_FILE_INPUT_SCRIPT) is True
+            if not file_input:
+                await element.click(trial=True, timeout=engine_timeout_ms())
+
+        async def choose(element: CamoufoxElement) -> None:
+            if file_input:
+                await element.set_input_files(payload, timeout=engine_timeout_ms())
+                return
+            clicked = False
+            try:
+                async with page.expect_file_chooser(
+                    timeout=engine_timeout_ms(_FILE_CHOOSER_WAIT_MS)
+                ) as opened:
+                    await element.click(timeout=engine_timeout_ms())
+                    clicked = True
+                chooser = await opened.value
+            except Exception as error:
+                if clicked and _is_playwright_timeout(error):
+                    raise invalid_target(_NO_FILE_CHOOSER_DETAIL) from None
+                raise
+            await chooser.set_files(payload, timeout=engine_timeout_ms())
+
+        await self._run_element_input(
+            tab_id, target, mark_visible_input, prepare, choose
         )
 
     async def scroll(

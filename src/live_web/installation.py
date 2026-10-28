@@ -316,4 +316,5 @@ def create_production_broker(
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
         account_sites=paths.account_sites,
+        protected_paths=(paths.data_dir, paths.runtime_dir, paths.credential_path),
     )

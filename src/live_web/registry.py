@@ -7,6 +7,8 @@ from enum import Enum
 from typing import Final
 from urllib.parse import urlsplit
 
+from .uploads import is_upload
+
 _DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
 _REF = re.compile(r"@e[1-9]\d*")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
@@ -58,6 +60,7 @@ class ArgumentType(Enum):
     BOOLEAN = "boolean"
     POINT = "point"
     OFFSET = "offset"
+    FILE = "file"
 
 
 class OutputBound(Enum):
@@ -132,6 +135,10 @@ class Argument:
 
         label = self.metavar or self.name.upper()
         if self.kind is ArgumentType.TEXT:
+            return value
+        if self.kind is ArgumentType.FILE:
+            if not value:
+                raise ValueError(f"{label} must be a file path")
             return value
         if self.kind is ArgumentType.REF:
             if not _REF.fullmatch(value):
@@ -232,6 +239,8 @@ class Argument:
             valid = isinstance(value, str) and value in self.choices
         elif self.kind is ArgumentType.BOOLEAN:
             valid = isinstance(value, bool)
+        elif self.kind is ArgumentType.FILE:
+            valid = is_upload(value)
         elif self.kind in {ArgumentType.POINT, ArgumentType.OFFSET}:
             minimum = (
                 0 if self.kind is ArgumentType.POINT else -POINTER_COORDINATE_LIMIT
@@ -1024,6 +1033,17 @@ REGISTRY: Final[tuple[Command, ...]] = (
             CHOICE("direction", "DIRECTION", ("up", "down", "left", "right")),
             Argument("pixels", ArgumentType.POSITIVE_INTEGER, "PIXELS"),
         ),
+        input_lane=INPUT,
+        plain_result=PlainResult.ACTION_CHANGES,
+        timeout_default_ms=10_000,
+    ),
+    _session(
+        ("upload",),
+        "page.upload",
+        "Give a file input, or the control that opens its file chooser, the file "
+        "at FILE.",
+        ACT,
+        arguments=(REF(), Argument("file", ArgumentType.FILE, "FILE")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,

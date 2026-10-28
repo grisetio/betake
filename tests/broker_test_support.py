@@ -53,6 +53,7 @@ from live_web.protocol import ProtocolError, decode_payload, encode_frame
 from live_web.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
 from live_web.session import session_identity
 from live_web.supervision import SupervisionPolicy
+from live_web.uploads import UploadFile
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
@@ -713,6 +714,17 @@ class FakeDriver:
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("select", tab_id, target, value))
+
+    async def upload(
+        self,
+        tab_id: str,
+        file: UploadFile,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("upload", tab_id, target, file))
 
     async def scroll(
         self,

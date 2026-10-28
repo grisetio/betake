@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from benchmark.report import markdown_table, render_summary
 from benchmark.cli import write_generated_skill
+from benchmark.report import markdown_table, render_summary
 from benchmark.runner import pi_command, skill_revision
 from live_web.skill import render_skill
 

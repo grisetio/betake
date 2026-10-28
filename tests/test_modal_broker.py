@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from collections.abc import Callable, Sequence
 import unittest
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from live_web.authority import AdministratorCredential

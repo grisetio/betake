@@ -12,7 +12,6 @@ from unittest import mock
 from uuid import UUID
 
 from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
-from live_web.session import session_identity
 from live_web.journal import (
     _EVENT_CODECS,
     _JOURNAL_COLUMNS,
@@ -55,6 +54,7 @@ from live_web.journal import (
     _event_size,
     project_record,
 )
+from live_web.session import session_identity
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")

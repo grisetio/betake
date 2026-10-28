@@ -33,7 +33,6 @@ from .registry import (
 )
 from .uploads import read_upload
 
-
 HELP_COMMAND: Final = "help"
 HELP_FLAGS: Final = frozenset({"-h", "--help"})
 HELP_SYNTAX: Final = f"live-web {HELP_COMMAND} [COMMAND...]"

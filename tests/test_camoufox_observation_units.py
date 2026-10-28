@@ -93,14 +93,29 @@ class FakeLocator:
         *,
         located: Sequence[FakeLocator] = (),
         timeout_error: type[BaseException] = TimeoutError,
+        scope: FakeScope | None = None,
+        selector: str = "",
     ) -> None:
         self.element = element
         self.located = tuple(located)
         self.timeout_error = timeout_error
         self.timeouts: list[float | None] = []
+        self.scope = scope
+        self.selector = selector
 
     async def all(self) -> Sequence[FakeLocator]:
         return self.located
+
+    async def aria_snapshot(
+        self, *, timeout: float | None = None, depth: int | None = None
+    ) -> str:
+        assert self.scope is not None
+        assert depth == 1
+        self.scope.element_snapshot_calls.append(self.selector)
+        text = self.scope.element_snapshots.get(self.selector.removeprefix("xpath="))
+        if text is None:
+            raise self.timeout_error("locator timed out")
+        return text
 
     async def element_handle(self, *, timeout: float | None = None) -> FakeElement:
         self.timeouts.append(timeout)
@@ -117,6 +132,10 @@ class FakeScope:
         self.role_candidates: dict[str, list[FakeElement]] = {}
         self.label_candidates: list[FakeElement] = []
         self.body_locator = FakeLocator(timeout_error=timeout_error)
+        self.element_paths: dict[int, str] = {}
+        self.moved_paths: set[str] = set()
+        self.element_snapshots: dict[str, str] = {}
+        self.element_snapshot_calls: list[str] = []
 
     def locator(self, selector: str) -> FakeLocator:
         if selector == "body":
@@ -124,7 +143,22 @@ class FakeScope:
         return FakeLocator(
             self.refs.get(selector.removeprefix("aria-ref=")),
             timeout_error=self.timeout_error,
+            scope=self,
+            selector=selector,
         )
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if expression == camoufox_driver._ELEMENT_PATHS_SCRIPT:
+            assert isinstance(arg, list)
+            return [self.element_paths.get(id(element)) for element in arg]
+        assert expression == camoufox_driver._ELEMENTS_AT_PATHS_SCRIPT
+        assert isinstance(arg, Mapping)
+        return [
+            path is not None
+            and path not in self.moved_paths
+            and self.element_paths.get(id(element)) == path
+            for element, path in zip(arg["elements"], arg["paths"])
+        ]
 
     def get_by_role(self, role: str, *, name: str | None = None) -> FakeLocator:
         return FakeLocator(
@@ -344,6 +378,90 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(save, root.children[1].target.element)
         self.assertIsNone(root.children[2].target)
         self.assertEqual(ObservationFrame(None), root.children[3])
+
+    async def test_capture_keeps_names_the_ai_snapshot_drops_from_content(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            "  - radio [checked] [ref=style]:\n"
+            "    - paragraph [ref=style-label]: Style\n"
+            "  - radio [ref=select]:\n"
+            "    - paragraph [ref=select-label]: Select\n"
+            "  - radio [ref=moved]:\n"
+            "    - paragraph [ref=moved-label]: Moved\n"
+            "  - radio [ref=unnamed]:\n"
+            "    - link [ref=rim]\n"
+            "  - radio [ref=leaf]"
+        )
+        elements = {
+            ref: FakeElement() for ref in ("style", "select", "moved", "unnamed")
+        }
+        page.refs.update(elements, leaf=FakeElement())
+        for ref, element in elements.items():
+            page.element_paths[id(element)] = f"/*/*[2]/{ref}"
+        page.element_snapshots.update(
+            {
+                "/*/*[2]/style": '- radio "Style • BLIS" [checked]:\n'
+                "  - paragraph: Style",
+                "/*/*[2]/select": '- button "Select"',
+                "/*/*[2]/moved": '- radio "Moved"',
+                "/*/*[2]/unnamed": "- radio:\n  - link",
+            }
+        )
+        page.moved_paths.add("/*/*[2]/moved")
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        root = observed.document.parts[0]
+        self.assertIsInstance(root, ObservationNode)
+        self.assertEqual(
+            [
+                ("radio", "Style • BLIS"),
+                ("radio", None),
+                ("radio", None),
+                ("radio", None),
+                ("radio", None),
+            ],
+            [(child.role, child.name) for child in root.children],
+        )
+        self.assertEqual(
+            [elements[ref] for ref in ("style", "select", "moved", "unnamed")],
+            [child.target.element for child in root.children[:4]],
+        )
+        self.assertEqual(
+            sorted(f"xpath=/*/*[2]/{ref}" for ref in elements),
+            sorted(page.element_snapshot_calls),
+        )
+
+    async def test_role_find_matches_recovered_names(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            "  - radio [ref=select]:\n"
+            "    - paragraph [ref=select-label]: Select\n"
+            "  - radio [ref=style]:\n"
+            "    - paragraph [ref=style-label]: Style"
+        )
+        select = FakeElement()
+        style = FakeElement()
+        page.refs.update(select=select, style=style)
+        page.element_paths.update({id(select): "/select", id(style): "/style"})
+        page.element_snapshots.update(
+            {"/select": '- radio "Select"', "/style": '- radio "Style"'}
+        )
+        page.role_candidates["radio"] = [select]
+        driver, tab_id = self.driver_with_page(page)
+
+        named = await driver.find(tab_id, "role", "radio", name="select")
+        listed = await driver.find(tab_id, "role", "radio")
+
+        self.assertEqual([("radio", "Select")], [(m.role, m.name) for m in named])
+        self.assertIs(select, named[0].target.element)
+        self.assertEqual(["Select", "Style"], [match.name for match in listed])
+        self.assertIsNone(listed[1].target)
 
     async def test_capture_scoped_target_preserves_exact_retained_identity(
         self,

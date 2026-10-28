@@ -273,11 +273,54 @@ class ActionReportRenderingTests(unittest.TestCase):
             ),
         )
 
-    def test_malformed_results_fail_loudly(self) -> None:
-        code, out, err = render("click", "@e1", result={"appeared": "none"})
+    def test_controls_moved_onto_a_hovered_ref_are_named(self) -> None:
+        code, out, err = render(
+            "hover",
+            "@e4",
+            result={
+                "changed": True,
+                "moved": [
+                    {
+                        "ref": "@e8",
+                        "by": [0, 118],
+                        "role": "button",
+                        "name": "Edit widget",
+                        "onto": "@e4",
+                    },
+                    {"ref": "@e2", "by": [0, -50]},
+                ],
+            },
+        )
 
-        self.assertEqual((1, ""), (code, out))
-        self.assertIn("invalid action result", err)
+        self.assertEqual((0, ""), (code, err))
+        self.assertEqual(
+            '@e8 button "Edit widget" moved onto @e4\n@e2 moved by +0,-50 px\n', out
+        )
+
+    def test_a_hover_that_cannot_tell_what_appeared_says_so(self) -> None:
+        self.assertEqual(
+            (
+                0,
+                "cannot tell what appeared over or beside @e4; look to see it\n",
+                "",
+            ),
+            render(
+                "hover",
+                "@e4",
+                result={"changed": False, "unobserved_near": "@e4"},
+            ),
+        )
+
+    def test_malformed_results_fail_loudly(self) -> None:
+        for result in (
+            {"appeared": "none"},
+            {"changed": True, "moved": [{"ref": "@e8", "by": [0, 1], "onto": "@e4"}]},
+            {"changed": False, "unobserved_near": 4},
+        ):
+            code, out, err = render("click", "@e1", result=result)
+
+            self.assertEqual((1, ""), (code, out))
+            self.assertIn("invalid action result", err)
 
 
 DOWNLOADS = [

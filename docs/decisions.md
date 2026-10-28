@@ -30,6 +30,10 @@ Most agent browsing is search then read, so both are single calls, and reads can
 
 When meaning is visual, the agent sees the page as a person would: an unaltered image, with its refs listed beside it as boxes in that image's pixels. Nothing is drawn over the page, because labels on the image hid the small targets agents most needed to see and gave no benefit in the October 2026 benchmark. Points and drags use the pixels of the image the agent last saw, and an element keeps its ref however many times it is looked at.
 
+Confirming a deletion or answering a prompt is the agent's decision, so a dialog its action opens stays open and comes back in that action's report. A dialog that has only one answer, such as an alert, is dismissed and reported at once. An open dialog blocks every read of its page, so a dialog that no command answers is dismissed when the session next uses the browser.
+
+The agent's own CLI reads any file it gives to a page, with the agent's permissions, so an agent can upload only what it could already read and a sandbox around it still holds. The broker never opens a path an agent names. It refuses files inside live-web's own state, such as the profile, journal, captures and credentials, so that neither a page nor a slip can send them out. It keeps file contents out of the journal and every other record.
+
 ## Sessions
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.

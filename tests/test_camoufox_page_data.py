@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import cast
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Self, cast
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.server import FixtureServer
@@ -49,6 +51,64 @@ fetch('prices.json?access_token=__QUERY__')
 </script></head><body><h1>Kettle</h1></body></html>
 """
 PRICES = {"kettle": {"price": 38, "sessionToken": TOKEN_SENTINEL}}
+HELD_PAGE = b"""<!doctype html><html><head><title>Late chart</title></head>
+<body><h1>Late chart</h1><script>
+fetch('/held.json').then((response) => response.json())
+  .then((rows) => { document.body.dataset.rows = String(rows.length); });
+</script></body></html>
+"""
+HELD_ROWS = b'[{"month": "June", "visitors": 4210}]'
+HELD_SECONDS = 60.0
+
+
+class HeldJson:
+    def __init__(self) -> None:
+        self.requested = threading.Event()
+        self.released = threading.Event()
+        held = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                if self.path.startswith("/held.json"):
+                    held.requested.set()
+                    _ = held.released.wait(HELD_SECONDS)
+                    body, kind = HELD_ROWS, "application/json"
+                else:
+                    body, kind = HELD_PAGE, "text/html; charset=utf-8"
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                _ = self.wfile.write(body)
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def page_url(self) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}/chart"
+
+    def hold(self) -> None:
+        self.requested.clear()
+        self.released.clear()
+
+    def release_after(self, seconds: float) -> threading.Timer:
+        timer = threading.Timer(seconds, self.released.set)
+        timer.start()
+        return timer
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.released.set()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join()
 
 
 @unittest.skipUnless(
@@ -141,6 +201,32 @@ class CamoufoxPageDataTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertIn(f'sessionToken: "{REDACTED}"', found)
         self.assertNotIn(TOKEN_SENTINEL, found)
         self.assertNotIn("csrf-sentinel", found)
+
+    def test_data_right_after_open_sees_a_json_response_still_loading(self) -> None:
+        with HeldJson() as held, self.browsing() as (_, session):
+            self.session_result(session, "tab", "new", self.pages.index_url)
+            held.hold()
+            self.session_result(session, "open", held.page_url)
+            self.assertTrue(held.requested.wait(HELD_SECONDS))
+
+            loading = self.data(session)
+            held.released.set()
+            listed = self.data(session)
+
+            held.hold()
+            self.session_result(session, "open", held.page_url + "?again")
+            timer = held.release_after(0.5)
+            waited = self.data(session)
+            timer.join()
+
+        self.assertNotIn(" response ", loading)
+        self.assertRegex(loading, r"\b1 request that may return JSON is still loading")
+        self.assertIn("run data again", loading)
+        held_rows = r"/held\.json \S+ B: \[1\] of \{month, visitors\}$"
+        self.assertRegex(listed, r"(?m)^r\d+ response \S+" + held_rows)
+        self.assertNotIn("still loading", listed)
+        self.assertRegex(waited, r"(?m)^r\d+ response \S+" + held_rows)
+        self.assertNotIn("still loading", waited)
 
 
 if __name__ == "__main__":

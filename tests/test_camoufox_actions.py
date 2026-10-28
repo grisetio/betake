@@ -13,6 +13,13 @@ from tests.camoufox_live_support import (
     snapshot_ref,
 )
 
+PAGE_SCROLLS = {
+    "down": [0, 120],
+    "up": [0, -120],
+    "right": [120, 0],
+    "left": [-120, 0],
+}
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -165,7 +172,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page", direction=direction):
                     self.assertEqual(
-                        {"changed": False},
+                        {"changed": True, "scrolled": PAGE_SCROLLS[direction]},
                         self.session_result(session, "scroll", direction, "120"),
                     )
                     self.session_result(session, "wait", "--text", f"page-{direction}")
@@ -181,7 +188,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             for direction in ("down", "up", "right", "left"):
                 with self.subTest(scroll="page-shadow", direction=direction):
                     self.assertEqual(
-                        {"changed": False},
+                        {"changed": True, "scrolled": PAGE_SCROLLS[direction]},
                         self.session_result(session, "scroll", direction, "120"),
                     )
                     self.session_result(session, "wait", "--text", f"page-{direction}")

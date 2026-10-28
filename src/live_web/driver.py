@@ -405,6 +405,10 @@ class SemanticDriver(Protocol):
         attribute_name: str | None = None,
     ) -> DriverElementInspection: ...
 
+    async def scroll_position(self, tab_id: str) -> DriverPoint: ...
+
+    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None: ...
+
     async def click(
         self,
         tab_id: str,

@@ -4,7 +4,13 @@ import unittest
 from dataclasses import replace
 
 from live_web.action_changes import ActionChangeReporter, diff_elements
-from live_web.driver import DriverDialog, DriverTab, ObservationLookupKind
+from live_web.driver import (
+    DriverBox,
+    DriverDialog,
+    DriverPoint,
+    DriverTab,
+    ObservationLookupKind,
+)
 from live_web.observation import (
     DescribedElement,
     ElementDescriptor,
@@ -47,6 +53,14 @@ class ScriptedDriver:
         self.title = "Title"
         self.settle_calls: list[tuple[str, int, int]] = []
         self.on_settle: list[object] = []
+        self.scroll = DriverPoint(0, 0)
+        self.boxes: dict[object, DriverBox | None] = {}
+
+    async def scroll_position(self, tab_id: str) -> DriverPoint:
+        return self.scroll
+
+    async def element_box(self, tab_id: str, *, target: object) -> DriverBox | None:
+        return self.boxes.get(target)
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         taken, self.dialogs = tuple(self.dialogs), []
@@ -84,10 +98,23 @@ class Fixture:
             self.tabs,  # type: ignore[arg-type]
         )
 
-    async def act(self, after: ObservationPage | None = None) -> dict[str, object]:
+    async def act(
+        self,
+        after: ObservationPage | None = None,
+        *,
+        subject: object | None = None,
+        scroll: DriverPoint | None = None,
+        box: DriverBox | None = None,
+    ) -> dict[str, object]:
         baseline = await self.reporter.begin(WORKSPACE, TAB)
+        if subject is not None:
+            baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
             self.adapter.set_page(TAB, after)
+        if scroll is not None:
+            self.driver.scroll = scroll
+        if subject is not None:
+            self.driver.boxes[subject] = box
         return await self.reporter.finish(baseline)
 
 
@@ -185,6 +212,45 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (CHANGE_REPORT_LIMITS.quiet_ms,), fixture.driver.settle_calls[0][1:2]
         )
+
+    async def test_a_page_scrolled_by_the_action_is_reported(self) -> None:
+        fixture = Fixture(page(button("Save")))
+        fixture.driver.scroll = DriverPoint(0, 100)
+
+        self.assertEqual(
+            {"changed": True, "scrolled": [0, 330]},
+            await fixture.act(scroll=DriverPoint(0.4, 430)),
+        )
+
+    async def test_the_acted_on_element_reports_moving_and_resizing(self) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Save")))
+        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "moved": {"ref": "@e1", "by": [0, 205]},
+                "resized": {"ref": "@e1", "from": [300, 150], "to": [300, 300]},
+            },
+            await fixture.act(subject=tile, box=DriverBox(10.5, 225, 300, 300)),
+        )
+
+    async def test_geometry_within_tolerance_or_lost_reports_nothing(self) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Save")))
+        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
+
+        self.assertEqual(
+            {"changed": False},
+            await fixture.act(
+                subject=tile,
+                scroll=DriverPoint(1, 1),
+                box=DriverBox(11, 21, 301, 151),
+            ),
+        )
+        fixture.driver.boxes[tile] = DriverBox(10, 20, 300, 150)
+        self.assertEqual({"changed": False}, await fixture.act(subject=tile, box=None))
 
     async def test_new_controls_arrive_with_refs_that_resolve(self) -> None:
         fresh = object()

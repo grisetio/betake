@@ -59,6 +59,34 @@ class ActionReportRenderingTests(unittest.TestCase):
             out,
         )
 
+    def test_scrolls_moves_and_resizes_read_as_one_line_each(self) -> None:
+        code, out, err = render(
+            "drag",
+            "@e3",
+            "--by",
+            "0,205",
+            result={
+                "changed": True,
+                "scrolled": [0, 330],
+                "moved": {"ref": "@e3", "by": [0, 205]},
+                "resized": {"ref": "@e3", "from": [300, 150], "to": [300, 300]},
+            },
+        )
+
+        self.assertEqual((0, ""), (code, err))
+        self.assertEqual(
+            "page scrolled down 330 px\n"
+            "@e3 moved by +0,+205 px\n"
+            "@e3 resized from 300x150 to 300x300 px\n",
+            out,
+        )
+        self.assertEqual(
+            "page scrolled up 40 px and right 12 px\n",
+            render(
+                "scroll", "up", "40", result={"changed": True, "scrolled": [12, -40]}
+            )[1],
+        )
+
     def test_an_unobserved_page_is_not_reported_as_unchanged(self) -> None:
         self.assertEqual(
             (0, "page changes not observed\n", ""),

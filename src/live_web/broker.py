@@ -4214,7 +4214,14 @@ class Broker:
                 raise RuntimeError("input command has no visible-input state")
             assert workspace_action_target is not None
 
+            public_ref = cast("str | None", arguments.get("ref"))
+
             async def drive(target: object | None) -> None:
+                nonlocal baseline
+                if target is not None and public_ref is not None:
+                    baseline = await self._action_changes.measure(
+                        baseline, public_ref, target
+                    )
                 await self._drive_input(
                     operation,
                     (
@@ -4232,7 +4239,7 @@ class Broker:
             )
             await self._run_action(
                 workspace_action_target,
-                cast("str | None", arguments.get("ref")),
+                public_ref,
                 drive,
                 visible_input,
             )

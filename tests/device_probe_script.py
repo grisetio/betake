@@ -286,7 +286,7 @@ async () => {
     devices,
   };
 }
-""" % {"fonts": json.dumps(CANDIDATE_FONTS)}
+""" % {"fonts": json.dumps(CANDIDATE_FONTS)}  # noqa: UP031
 
 RUN_PROBE_IN_PAGE = """
 (source) => new Promise((resolve, reject) => {

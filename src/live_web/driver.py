@@ -450,6 +450,10 @@ class SemanticDriver(Protocol):
         self, tab_id: str, *, dialogs: Sequence[object] = ()
     ) -> DriverInertness: ...
 
+    async def behind_dialog(
+        self, tab_id: str, dialog: object, targets: Sequence[object]
+    ) -> tuple[bool, ...]: ...
+
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]
     ) -> tuple[int | None, ...]: ...

@@ -159,6 +159,12 @@ class ModalGuard:
         self._checked[workspace_id] = (tab_id, remaining)
         return ModalCheck(open=remaining, dismissed=(modal,))
 
+    async def hides(self, tab_id: str, modal: Modal, target: object) -> bool:
+        if modal.dialog.target is None:
+            return False
+        behind = await self._driver.behind_dialog(tab_id, modal.dialog.target, [target])
+        return bool(behind) and behind[0]
+
     async def close_ref(
         self, workspace_id: str, tab_id: str, modal: Modal
     ) -> str | None:

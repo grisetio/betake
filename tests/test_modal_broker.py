@@ -297,7 +297,33 @@ class ModalBrokerTests(unittest.TestCase):
         self.assertTrue(str(error["detail"]).startswith(f"{add} is covered"))
         self.assertNotIn("drag", [call[0] for call in self.driver.action_calls])
 
-    def test_a_modal_without_a_close_control_still_lets_the_action_wait(
+    def test_an_action_behind_a_modal_without_a_close_control_fails_at_once(
+        self,
+    ) -> None:
+        self.open()
+        _, add, _, add_target = self.listed_refs()
+        covered(
+            self.driver,
+            node("heading", "Experience"),
+            node("textbox", "Role"),
+            node("button", "Cancel"),
+            node("button", "Save"),
+        )
+        self.driver.behind_modal.add(add_target)
+
+        failed = result(self.root, "click", add)
+
+        error = failed["error"]
+        assert isinstance(error, dict)
+        self.assertEqual("covered_by_modal", error["code"])
+        self.assertRegex(
+            str(error["detail"]),
+            rf'^{add} is covered by the modal: dialog "Experience" is open '
+            r"and 2 controls behind it are inert; it has no close control$",
+        )
+        self.assertNotIn("click", [call[0] for call in self.driver.action_calls])
+
+    def test_a_ref_a_modal_without_a_close_control_leaves_uncovered_is_clicked(
         self,
     ) -> None:
         self.open()
@@ -307,7 +333,6 @@ class ModalBrokerTests(unittest.TestCase):
             node("heading", "Saving your portfolio"),
             node("textbox", "Email"),
         )
-        self.driver.behind_modal.add(add_target)
 
         clicked = result(self.root, "click", add)
 

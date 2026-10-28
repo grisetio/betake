@@ -12,7 +12,12 @@ from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .protocol import ProtocolError
-from .reference import format_recovery, format_warning
+from .reference import (
+    dismissed_notice,
+    format_recovery,
+    format_warning,
+    modal_notice,
+)
 from .registry import (
     COMMON_ARGUMENTS,
     REGISTRY,
@@ -561,10 +566,38 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         )
 
 
+def _render_modals(
+    result: Mapping[str, object], out: TextIO, *, empty: bool = False
+) -> None:
+    for row in _mappings(result, "modal_dismissed"):
+        if not isinstance(row.get("role"), str):
+            raise RuntimeError("broker returned an invalid modal notice")
+        out.write(dismissed_notice(row) + "\n")
+    closed = result.get("modal_closed")
+    if closed is not None:
+        if not isinstance(closed, Mapping) or not isinstance(closed.get("role"), str):
+            raise RuntimeError("broker returned an invalid modal notice")
+        name = closed.get("name")
+        out.write(
+            f"{closed['role']}{_quoted(name if isinstance(name, str) else None)} closed\n"
+        )
+    modal = result.get("modal")
+    if modal is None:
+        return
+    if (
+        not isinstance(modal, Mapping)
+        or not isinstance(modal.get("role"), str)
+        or type(modal.get("inert")) is not int
+    ):
+        raise RuntimeError("broker returned an invalid modal notice")
+    out.write(("no matches: " if empty else "") + modal_notice(modal) + "\n")
+
+
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     changed = result.get("changed")
     if not isinstance(changed, bool):
         raise RuntimeError("broker returned an invalid action result")
+    _render_modals(result, out)
     navigated = result.get("navigated")
     if navigated is not None:
         if not isinstance(navigated, Mapping):
@@ -712,6 +745,7 @@ def _render_success(
         truncated = response.result.get("truncated", False)
         if not isinstance(content, str) or not isinstance(truncated, bool):
             raise RuntimeError("broker returned an invalid bounded content result")
+        _render_modals(response.result, err)
         out.write(content)
         return
     if parsed.command.plain_result is PlainResult.NAVIGATION:
@@ -727,6 +761,7 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.IMAGE:
         _render_image(response.result, out)
+        _render_modals(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
         _render_search_results(response.result, out)
@@ -739,6 +774,7 @@ def _render_success(
         has_more = response.result.get("has_more", False)
         if not isinstance(matches, list) or not isinstance(has_more, bool):
             raise RuntimeError("broker returned an invalid match list result")
+        _render_modals(response.result, err, empty=not matches)
         with_url = parsed.arguments.get("with_url") is True
         for match in matches:
             if not isinstance(match, Mapping):

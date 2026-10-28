@@ -821,16 +821,36 @@ _LOOK_SETTLE_SCRIPT = r"""
   arm();
 })
 """
-_CLICKABLES_SCRIPT = r"""
+_COMPOSED_TREE_HELPERS = r"""
+  const parentOf = (node) => node.assignedSlot || node.parentElement
+    || (node.parentNode && node.parentNode.host) || null;
+  const composedContains = (outer, node) => {
+    for (let current = node; current !== null; current = parentOf(current)) {
+      if (current === outer) return true;
+    }
+    return false;
+  };
+"""
+
+_CLICKABLES_SCRIPT = (
+    r"""
 ({ marks, limit, budget }) => {
+"""
+    + _COMPOSED_TREE_HELPERS
+    + r"""
   const pointerCursors = new Set(['pointer', 'grab', 'move']);
   const native = 'a[href], button, input, select, textarea, summary, '
     + '[role=button], [role=link], [role=checkbox], [role=radio], [role=tab], '
     + '[role=menuitem], [role=option], [role=switch]';
   const pointer = (element) =>
     element !== null && pointerCursors.has(getComputedStyle(element).cursor);
-  const blocking = marks.filter((mark) => !mark.disabled
-    && mark.getAttribute('aria-disabled') !== 'true');
+  const blocking = new Set(marks.filter((mark) => !mark.disabled
+    && mark.getAttribute('aria-disabled') !== 'true'));
+  const holdsBlocking = new Set();
+  for (const mark of blocking) {
+    for (let current = mark; current !== null && !holdsBlocking.has(current);
+      current = parentOf(current)) holdsBlocking.add(current);
+  }
   const unrendered = (control) => {
     const box = control.getBoundingClientRect();
     const look = getComputedStyle(control);
@@ -844,15 +864,29 @@ _CLICKABLES_SCRIPT = r"""
   const width = window.innerWidth;
   const height = window.innerHeight;
   const found = [];
-  const root = document.body || document.documentElement;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  const foundSet = new Set();
+  const insideClaimed = (element) => {
+    for (let current = element; current !== null; current = parentOf(current)) {
+      if (blocking.has(current) || foundSet.has(current)) return true;
+    }
+    return false;
+  };
+  const pending = [document.body || document.documentElement];
   let visited = 0;
-  for (let element = walker.currentNode; element !== null && found.length < limit
-    && visited < budget; element = walker.nextNode()) {
+  while (pending.length > 0 && found.length < limit && visited < budget) {
+    const element = pending.pop();
     visited += 1;
+    const light = element.children;
+    for (let index = light.length - 1; index >= 0; index -= 1) pending.push(light[index]);
+    if (element.shadowRoot !== null) {
+      const shadow = element.shadowRoot.children;
+      for (let index = shadow.length - 1; index >= 0; index -= 1) {
+        pending.push(shadow[index]);
+      }
+    }
     if (element === document.body || element === document.documentElement) continue;
     const style = getComputedStyle(element);
-    const clickable = (pointer(element) && !pointer(element.parentElement))
+    const clickable = (pointer(element) && !pointer(parentOf(element)))
       || element.hasAttribute('onclick')
       || (element.hasAttribute('tabindex') && element.tabIndex >= 0)
       || labelsHiddenChoice(element);
@@ -865,31 +899,41 @@ _CLICKABLES_SCRIPT = r"""
     const right = Math.min(rect.right, width);
     const bottom = Math.min(rect.bottom, height);
     if (right - left < 8 || bottom - top < 8) continue;
-    if (blocking.some((mark) => mark === element || mark.contains(element)
-      || element.contains(mark))) continue;
-    if (found.some((outer) => outer.contains(element))) continue;
-    const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-    if (hit === null || !(element.contains(hit) || hit.contains(element))) continue;
+    if (holdsBlocking.has(element) || insideClaimed(element)) continue;
+    const scope = element.getRootNode();
+    const probe = typeof scope.elementFromPoint === 'function' ? scope : document;
+    const hit = probe.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    if (hit === null || !(composedContains(element, hit)
+      || composedContains(hit, element))) continue;
     found.push(element);
+    foundSet.add(element);
   }
   return found;
 }
 """
+)
 
-_CLICKABLE_DETAILS_SCRIPT = r"""
-(elements, marks) => ({
-  details: elements.map((element) => {
-    const rect = element.getBoundingClientRect();
-    const image = element.querySelector('img[alt]');
-    const label = element.getAttribute('aria-label') || element.getAttribute('title')
-      || (image && image.getAttribute('alt')) || element.innerText || '';
-    const name = label.replace(/\s+/g, ' ').trim().slice(0, 80);
-    return [rect.left, rect.top, rect.width, rect.height, name];
-  }),
-  absorbed: marks.flatMap((mark, index) =>
-    elements.some((element) => element.contains(mark)) ? [index] : []),
-})
+_CLICKABLE_DETAILS_SCRIPT = (
+    r"""
+(elements, marks) => {
 """
+    + _COMPOSED_TREE_HELPERS
+    + r"""
+  return {
+    details: elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      const image = element.querySelector('img[alt]');
+      const label = element.getAttribute('aria-label') || element.getAttribute('title')
+        || (image && image.getAttribute('alt')) || element.innerText || '';
+      const name = label.replace(/\s+/g, ' ').trim().slice(0, 80);
+      return [rect.left, rect.top, rect.width, rect.height, name];
+    }),
+    absorbed: marks.flatMap((mark, index) =>
+      elements.some((element) => composedContains(element, mark)) ? [index] : []),
+  };
+}
+"""
+)
 
 _LABEL_CONTROL_ROLES = frozenset(
     {

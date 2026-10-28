@@ -62,7 +62,15 @@ async def read_text(
     by_target = {id(element.target): element for element in elements}
     marked = rendered_controls(rendered)
     shown = [by_target[id(control)] for control in marked[:READ_REF_LIMIT]]
-    refs = observations.attach(workspace_id, tab_id, survey.token, shown)
+    refs = observations.attach(
+        workspace_id,
+        tab_id,
+        survey.token,
+        shown,
+        await observations.held_refs(
+            workspace_id, tab_id, [element.target for element in shown]
+        ),
+    )
     attached = {
         id(element.target): (ref, element)
         for ref, element in zip(refs, shown, strict=True)

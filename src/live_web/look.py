@@ -60,23 +60,14 @@ async def look_at(
     refs: tuple[str | None, ...] = ()
     if survey is not None and (visible or clickables):
         attached = [*visible, *clickables]
-        active = observations.active_refs(workspace_id, tab_id)
-        active_refs = list(active)
-        matches = await driver.same_elements(
-            tab_id,
-            [active[ref] for ref in active_refs],
-            [element.target for element in attached],
-        )
         refs = observations.attach(
             workspace_id,
             tab_id,
             survey.token,
             attached,
-            {
-                index: active_refs[match]
-                for index, match in enumerate(matches)
-                if match is not None
-            },
+            await observations.held_refs(
+                workspace_id, tab_id, [element.target for element in attached]
+            ),
             supersede=target is None,
         )
     by_target = {

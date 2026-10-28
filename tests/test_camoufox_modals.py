@@ -60,6 +60,11 @@ INVITE = (
     "invite.textContent='Invite';document.querySelector('header').append(invite);"
     "invite.addEventListener('click',()=>" + PROMO.removesuffix(";") + ");"
 )
+TICKING = (
+    "const tick=document.createElement('span');document.body.append(tick);"
+    "let ticks=0;const ticker=setInterval(()=>{tick.textContent=String(++ticks);},50);"
+    "setTimeout(()=>clearInterval(ticker),__DELAY__);"
+)
 SAVING = "cover('alertdialog','<h2 id=\"title\">Saving your portfolio</h2>',1200);"
 
 NATIVE = (
@@ -185,6 +190,27 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             plain = self.cli(session, "look")
             self.assertEqual(0, plain.returncode, plain.stderr)
             self.assertNotIn("dismissed", plain.stdout)
+            self.stop_browser(admin_path)
+
+    def test_a_promotion_that_opens_while_the_look_settles_is_dismissed(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab(
+                "late.html", editor(TICKING + PROMO, 1500), "editor ready"
+            )
+
+            look = self.session_result(session, "look")
+
+            self.assertEqual(
+                [{"role": "dialog", "name": "Fastfolio has a Discord"}],
+                look["modal_dismissed"],
+            )
+            self.assertNotIn("modal", look)
+            listed = self.listed(look)
+            for name in COVERED:
+                self.assertIn(name, listed)
+            self.assertNotIn("Join Discord", listed)
             self.stop_browser(admin_path)
 
     def test_a_form_modal_is_reported_with_its_refs_and_left_open(self) -> None:

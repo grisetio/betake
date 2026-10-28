@@ -4537,7 +4537,8 @@ class Broker:
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
-            if public_ref is None:
+
+            async def look_at_page() -> LookImage:
                 image = await look_at(
                     self._driver,
                     self._observations,
@@ -4547,27 +4548,39 @@ class Broker:
                 self._remember_look_frame(
                     (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
                 )
-            else:
+                return image
 
-                async def look_at_ref(target: object) -> LookImage:
-                    image = await look_at(
-                        self._driver,
-                        self._observations,
-                        workspace_id,
-                        tab.tab_id,
-                        target=target,
-                        target_ref=cast("str", public_ref),
-                    )
-                    self._remember_look_frame(
-                        (workspace_id, tab.tab_id),
-                        cast("str", public_ref),
-                        target,
-                        image,
-                    )
-                    return image
+            async def look_at_ref(target: object) -> LookImage:
+                image = await look_at(
+                    self._driver,
+                    self._observations,
+                    workspace_id,
+                    tab.tab_id,
+                    target=target,
+                    target_ref=cast("str", public_ref),
+                )
+                self._remember_look_frame(
+                    (workspace_id, tab.tab_id),
+                    cast("str", public_ref),
+                    target,
+                    image,
+                )
+                return image
 
-                image = await self._run_scoped_ref(
+            async def capture() -> LookImage:
+                if public_ref is None:
+                    return await look_at_page()
+                return await self._run_scoped_ref(
                     workspace_id, tab.tab_id, cast("str", public_ref), look_at_ref
+                )
+
+            image = await capture()
+            if modals.open is None:
+                late = await self._check_modals(workspace_id, tab.tab_id)
+                if late.dismissed:
+                    image = await capture()
+                modals = ModalCheck(
+                    open=late.open, dismissed=(*modals.dismissed, *late.dismissed)
                 )
             return {
                 **self._store_look(image, cast("str | None", public_ref)),

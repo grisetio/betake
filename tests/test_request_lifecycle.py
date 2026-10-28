@@ -6,8 +6,9 @@ import socket
 import tempfile
 import threading
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Self
+from typing import Self, cast
 from unittest import mock
 
 from live_web.authority import AdministratorCredential
@@ -15,6 +16,7 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
@@ -27,11 +29,25 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     _DriverGate,
+    error_of,
     open_command_request,
     open_initial_tab,
     receive_message,
+    result_of,
     run_cli,
 )
+
+
+def debug_of(message: Mapping[str, object]) -> dict[str, object]:
+    return cast("dict[str, object]", message["debug"])
+
+
+def debug_events(message: Mapping[str, object]) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", debug_of(message)["events"])
+
+
+def warnings_of(message: Mapping[str, object]) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", message["warnings"])
 
 
 class _AcceptedThenCloseBroker:
@@ -136,6 +152,7 @@ class _BeforeBoundaryFailingClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         self.click_calls += 1
         await self.actionability_gate.wait()
@@ -164,6 +181,7 @@ class _BoundaryFailingClickDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("click", tab_id, target))
@@ -280,8 +298,8 @@ class RequestLifecycleContractTests(unittest.TestCase):
                 rejected = receive_message(connection)
 
         self.assertEqual("error", rejected["type"])
-        self.assertEqual("protocol_violation", rejected["error"]["code"])
-        self.assertIn("invalid_request", rejected["error"]["detail"])
+        self.assertEqual("protocol_violation", error_of(rejected)["code"])
+        self.assertIn("invalid_request", cast("str", error_of(rejected)["detail"]))
 
     def test_successful_cli_debug_returns_only_the_current_request_trace(self) -> None:
         driver = FakeDriver()
@@ -352,11 +370,11 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual("succeeded", initial["status"])
         self.assertEqual("failed", debugged["status"], debugged)
-        self.assertEqual("output_too_large", debugged["error"]["code"])
+        self.assertEqual("output_too_large", error_of(debugged)["code"])
         self.assertIn("debug", debugged)
         self.assertEqual(
             "output_too_large",
-            debugged["debug"]["events"][-1]["error_code"],
+            debug_events(debugged)[-1]["error_code"],
         )
         self.assertIsNone(driver.capture_calls[0][1])
         self.assertEqual(1, len(driver.capture_calls))
@@ -405,9 +423,9 @@ class RequestLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual("failed", initial["status"])
         self.assertEqual("failed", debugged["status"])
-        self.assertEqual("browser_crashed", debugged["error"]["code"])
+        self.assertEqual("browser_crashed", error_of(debugged)["code"])
         self.assertEqual(initial["warnings"], debugged["warnings"])
-        self.assertTrue(debugged["debug"]["truncated"])
+        self.assertTrue(debug_of(debugged)["truncated"])
         self.assertIn("debug", debugged)
 
     def test_debug_replay_requeues_warnings_when_output_error_cannot_fit(self) -> None:
@@ -462,13 +480,15 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     following = receive_message(next_command)
 
         self.assertEqual("failed", initial["status"])
-        self.assertEqual("output_too_large", debugged["error"]["code"])
+        self.assertEqual("output_too_large", error_of(debugged)["code"])
         self.assertNotIn("warnings", debugged)
-        requeued = following["warnings"][: len(initial["warnings"])]
+        initial_warnings = warnings_of(initial)
+        following_warnings = warnings_of(following)
+        requeued = following_warnings[: len(initial_warnings)]
         self.assertEqual(initial["warnings"], requeued)
         self.assertEqual(
             ["browser_restarted"],
-            [w["code"] for w in following["warnings"][len(initial["warnings"]) :]],
+            [w["code"] for w in following_warnings[len(initial_warnings) :]],
         )
         self.assertEqual("succeeded", following["status"])
 
@@ -517,8 +537,8 @@ class RequestLifecycleContractTests(unittest.TestCase):
                     text = receive_message(text_request)
 
         self.assertEqual("succeeded", snapshot["status"])
-        self.assertTrue(snapshot["debug"]["truncated"])
-        self.assertEqual("Save", text["result"]["content"])
+        self.assertTrue(debug_of(snapshot)["truncated"])
+        self.assertEqual("Save", result_of(text)["content"])
 
     def test_debug_presentation_does_not_change_request_replay(self) -> None:
         driver = FakeDriver()
@@ -586,7 +606,7 @@ class RequestLifecycleContractTests(unittest.TestCase):
                 {"type": "recovery", "phase": "started"},
                 {"type": "recovery", "phase": "succeeded"},
             ],
-            terminal["debug"]["events"],
+            debug_events(terminal),
         )
         self.assertNotIn("engine socket disconnected", str(terminal))
 

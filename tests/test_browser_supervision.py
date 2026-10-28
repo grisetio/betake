@@ -16,7 +16,10 @@ from live_web.deadlines import DeadlineExpired
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
+    DriverPoint,
     DriverSnapshotDocument,
+    DriverTab,
+    LoadState,
     NavigationFailureReason,
     VisibleInputMarker,
     invalid_target,
@@ -105,10 +108,12 @@ class _FailingDriver(FakeDriver):
             self.crash()
         raise failure
 
-    async def navigate(self, tab_id: str, url: str, **kwargs: object):  # type: ignore[override]
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: LoadState
+    ) -> DriverTab:
         if self.navigation_error is not None:
             raise self.navigation_error
-        return await super().navigate(tab_id, url, **kwargs)  # type: ignore[arg-type]
+        return await super().navigate(tab_id, url, wait_until=wait_until)
 
     async def select(
         self,
@@ -130,12 +135,13 @@ class _FailingDriver(FakeDriver):
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
     ) -> None:
         if self.click_error is not None:
             mark_visible_input()
             raise self.click_error
         await super().click(
-            tab_id, target=target, mark_visible_input=mark_visible_input
+            tab_id, target=target, mark_visible_input=mark_visible_input, point=point
         )
 
 
@@ -195,7 +201,7 @@ class SupervisionPolicyTests(unittest.TestCase):
             {"launch_failure_limit": 0},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                SupervisionPolicy(**invalid)  # type: ignore[arg-type]
+                cast("Callable[..., SupervisionPolicy]", SupervisionPolicy)(**invalid)
 
 
 class _SupervisionTestCase(unittest.TestCase):

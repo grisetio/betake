@@ -15,6 +15,7 @@ from live_web.driver import (
     SemanticDriver,
 )
 from live_web.observation import (
+    SUPERSEDED_REFS_KEPT,
     InMemoryObservationAdapter,
     ObservationAdapter,
     ObservationAdapterError,
@@ -26,6 +27,7 @@ from live_web.observation import (
     ObservationMatch,
     ObservationNode,
     ObservationPage,
+    Supersession,
     near_names,
 )
 from live_web.output_bounds import FIND_TEXT_CONTEXT_CHARS, HARD_OUTPUT_BYTES
@@ -33,6 +35,64 @@ from live_web.protocol import ProtocolError
 
 
 class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
+    async def test_published_refs_record_what_superseded_the_ones_before(
+        self,
+    ) -> None:
+        save = object()
+        engine = ObservationEngine(
+            InMemoryObservationAdapter(
+                ObservationPage(
+                    "https://example.test/",
+                    ObservationDocument(
+                        (
+                            ObservationNode(
+                                "button", "Save", target=save, interactive=True
+                            ),
+                        )
+                    ),
+                )
+            )
+        )
+
+        await engine.snapshot("workspace-1", "tab-1")
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.ROLE, "button")
+
+        self.assertEqual(
+            Supersession("find", save),
+            engine.superseded("workspace-1", "tab-1", "@e1"),
+        )
+        self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e2"))
+        engine.invalidate_tab("workspace-1", "tab-1")
+        self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e1"))
+
+    async def test_only_the_latest_superseded_refs_are_kept(self) -> None:
+        engine = ObservationEngine(
+            InMemoryObservationAdapter(
+                ObservationPage(
+                    "https://example.test/",
+                    ObservationDocument(
+                        tuple(
+                            ObservationNode(
+                                "button", str(index), target=object(), interactive=True
+                            )
+                            for index in range(SUPERSEDED_REFS_KEPT)
+                        )
+                    ),
+                )
+            ),
+            snapshot_bytes=HARD_OUTPUT_BYTES,
+        )
+
+        for _ in range(3):
+            await engine.snapshot("workspace-1", "tab-1")
+
+        last = 2 * SUPERSEDED_REFS_KEPT
+        self.assertIsNone(engine.superseded("workspace-1", "tab-1", "@e1"))
+        self.assertIsNotNone(
+            engine.superseded("workspace-1", "tab-1", f"@e{SUPERSEDED_REFS_KEPT + 1}")
+        )
+        self.assertIsNotNone(engine.superseded("workspace-1", "tab-1", f"@e{last}"))
+
     async def test_prepare_snapshot_does_not_publish_until_publish(self) -> None:
         save = object()
         page = ObservationPage(

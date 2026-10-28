@@ -24,6 +24,12 @@ CANVAS = (
     "</script></body></html>"
 )
 
+TALL_CANVAS = (
+    "<html><head><title>Tall canvas</title><style>body{margin:0}"
+    "#board{display:block;width:400px;height:3000px;cursor:pointer}</style></head>"
+    '<body><canvas id="board" width="400" height="3000"></canvas></body></html>'
+)
+
 TILES = (
     "<html><head><title>Tiles</title><style>body{margin:0;font-family:sans-serif}"
     "#grid{display:flex;gap:12px;padding:20px}"
@@ -235,6 +241,25 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 "invalid_target",
                 self.session_error(session, "click", "@e1", "--at", "700,10")["code"],
             )
+
+    def test_a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("tall-canvas.html", TALL_CANVAS)
+            self.session_result(session, "look")
+            zoom = self.zoom_of(session, "@e1")
+
+            refused = self.session_error(
+                session,
+                "click",
+                "@e1",
+                "--at",
+                f"{round(200 * zoom)},{round(2900 * zoom)}",
+            )
+
+            self.assertEqual("invalid_target", refused["code"])
+            self.assertIn("click point is outside the viewport", refused["detail"])
 
     def test_a_drag_onto_another_tile_reorders_the_grid(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

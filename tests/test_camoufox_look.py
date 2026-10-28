@@ -81,6 +81,33 @@ CHOICES = (
     "</script></body></html>"
 )
 
+COMPONENTS = (
+    "<html><head><title>Components</title><style>"
+    "body{margin:0;font-family:sans-serif}"
+    ".swatch{width:60px;height:36px;margin:8px;background:#22c;cursor:pointer}"
+    "</style></head><body>"
+    '<div id="temperature"></div>'
+    '<div id="panel"><button type="button">Toggle</button></div>'
+    '<div id="palette"><div class="swatch"></div></div>'
+    '<p id="status">idle</p>'
+    "<script>"
+    "const status=document.getElementById('status');"
+    "const attach=(id,html)=>{const root=document.getElementById(id)"
+    ".attachShadow({mode:'open'});root.innerHTML=html;return root;};"
+    "attach('temperature','<div tabindex=\"0\" style=\"cursor:pointer;"
+    'margin:8px;padding:16px;border:1px solid #999;width:200px">'
+    "Temperature</div>').firstElementChild.addEventListener('click',()=>{"
+    "status.textContent='temperature';});"
+    "attach('panel','<div style=\"cursor:pointer;margin:8px;padding:16px;"
+    "border:1px solid #999;width:200px\"><slot></slot></div>');"
+    "attach('palette','<div style=\"margin:8px\"><slot></slot></div>');"
+    "document.querySelector('#panel button').addEventListener('click',()=>{"
+    "status.textContent='toggled';});"
+    "document.querySelector('.swatch').addEventListener('click',()=>{"
+    "status.textContent='blue';});"
+    "</script></body></html>"
+)
+
 FADING = (
     "<html><head><title>Fading</title><style>body{margin:0}"
     "#panel{position:absolute;left:0;top:60px;width:100vw;height:300px;"
@@ -184,6 +211,30 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "chose long")
             self.assertEqual(
                 "not_found", self.session_error(session, "click", "@e3")["code"]
+            )
+
+    def test_look_gives_refs_to_clickable_elements_inside_open_shadow_roots(
+        self,
+    ) -> None:
+        url = self.fixture_url("components.html", COMPONENTS)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+
+            self.session_result(session, "look")
+
+            self.session_result(session, "click", "@e2")
+            self.session_result(session, "wait", "--text", "temperature")
+            self.session_result(session, "click", "@e3")
+            self.session_result(session, "wait", "--text", "blue")
+            self.session_result(session, "click", "@e1")
+            self.session_result(session, "wait", "--text", "toggled")
+            self.assertEqual(
+                "not_found", self.session_error(session, "click", "@e4")["code"]
             )
 
     def test_look_waits_for_a_closing_panel_to_finish(self) -> None:

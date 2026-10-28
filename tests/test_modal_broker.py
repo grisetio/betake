@@ -127,8 +127,11 @@ class LateModalDriver(FakeDriver):
         *,
         target: object | None = None,
         marks: Sequence[object] = (),
+        media: Sequence[object] = (),
     ) -> DriverView:
-        view = await super().capture_view(tab_id, target=target, marks=marks)
+        view = await super().capture_view(
+            tab_id, target=target, marks=marks, media=media
+        )
         if self.during_view:
             self.during_view.pop(0)()
         return view

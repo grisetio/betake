@@ -87,6 +87,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 *,
                 target: object | None = None,
                 controls: Sequence[object] = (),
+                media: Sequence[object] = (),
             ) -> DriverRenderedText:
                 self.observed_target = target
                 content = "scoped element" if target is not None else "whole page"
@@ -347,6 +348,7 @@ class RefLifecycleContractTests(unittest.TestCase):
                 *,
                 target: object | None = None,
                 controls: Sequence[object] = (),
+                media: Sequence[object] = (),
             ) -> DriverRenderedText:
                 if target is first_target:
                     self.scoped_calls += 1

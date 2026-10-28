@@ -81,6 +81,7 @@ class ScriptedDriver:
         self.measured: list[int] = []
         self.cover: object | None = None
         self.inert = 0
+        self.clicked: list[object] = []
 
     async def inertness(
         self, tab_id: str, *, dialogs: Sequence[object] = ()
@@ -109,6 +110,12 @@ class ScriptedDriver:
         return DriverGeometry(
             self.scroll, tuple(self.placements.get(target) for target in targets)
         )
+
+    async def click(
+        self, tab_id: str, *, target: object, mark_visible_input: object
+    ) -> None:
+        self.clicked.append(target)
+        self.cover = None
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         taken, self.dialogs = tuple(self.dialogs), []
@@ -171,9 +178,12 @@ class Fixture:
         scroll: DriverPoint | None = None,
         placements: dict[object, DriverPlacement | None] | None = None,
         cover: object | None = None,
+        gesture: bool = False,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
-        baseline = await self.reporter.begin(WORKSPACE, TAB, modal=modal)
+        baseline = await self.reporter.begin(
+            WORKSPACE, TAB, modal=modal, gesture=gesture
+        )
         if subject is not None:
             baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
@@ -673,9 +683,75 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
             {"role": "dialog", "name": "Join our Discord", "inert": 2, "close": close},
             report["modal"],
         )
+        self.assertNotIn("no_effect", report)
         check = await fixture.modals.before(WORKSPACE, TAB)
         self.assertIsNotNone(check.open)
         self.assertEqual((), check.dismissed)
+
+    async def test_a_gesture_a_promotion_interrupts_says_it_had_no_effect(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Home"), button("Add Widget")))
+        fixture.driver.inert = 2
+        fixture.driver.placements[tile] = placed(10, 20)
+        dialog = self.promotion()
+
+        report = await fixture.act(
+            self.covered_page(dialog), subject=tile, cover=dialog.target, gesture=True
+        )
+
+        self.assertIs(True, report["no_effect"])
+        self.assertEqual("Join our Discord", report["modal"]["name"])  # type: ignore[index]
+        check = await fixture.modals.before(WORKSPACE, TAB)
+        self.assertEqual(
+            ["Join our Discord"], [modal.name for modal in check.dismissed]
+        )
+        self.assertIsNone(check.open)
+
+    async def test_a_gesture_that_moved_something_keeps_the_modal_it_opened(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Home"), button("Add Widget")))
+        fixture.driver.inert = 2
+        fixture.driver.placements[tile] = placed(10, 20)
+        dialog = self.promotion()
+
+        report = await fixture.act(
+            self.covered_page(dialog),
+            subject=tile,
+            placements={tile: placed(10, 160)},
+            cover=dialog.target,
+            gesture=True,
+        )
+
+        self.assertEqual([{"ref": "@e1", "by": [0, 140]}], report["moved"])
+        self.assertNotIn("no_effect", report)
+        check = await fixture.modals.before(WORKSPACE, TAB)
+        self.assertIsNotNone(check.open)
+        self.assertEqual([], fixture.driver.clicked)
+
+    async def test_a_gesture_that_lost_its_subject_is_not_called_ineffective(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Home"), button("Add Widget")))
+        fixture.driver.inert = 2
+        fixture.driver.placements[tile] = placed(10, 20)
+        dialog = self.promotion()
+
+        report = await fixture.act(
+            self.covered_page(dialog),
+            subject=tile,
+            placements={tile: None},
+            cover=dialog.target,
+            gesture=True,
+        )
+
+        self.assertNotIn("no_effect", report)
+        check = await fixture.modals.before(WORKSPACE, TAB)
+        self.assertIsNotNone(check.open)
 
     async def test_a_modal_the_action_closes_reports_the_controls_it_covered(
         self,

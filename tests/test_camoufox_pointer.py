@@ -167,6 +167,22 @@ SORTABLE = (
     "</script></body></html>"
 )
 
+FREE = (
+    "<html><head><title>Free</title><style>body{margin:0}"
+    "#tile{position:absolute;left:300px;top:200px;width:160px;height:90px;"
+    "background:#9ad;cursor:grab;touch-action:none;user-select:none}"
+    '</style></head><body><div id="tile"></div>'
+    "<script>"
+    "const tile=document.getElementById('tile');let held=null;"
+    "tile.addEventListener('pointerdown',(event)=>{held={x:event.clientX,"
+    "y:event.clientY,left:tile.offsetLeft,top:tile.offsetTop};});"
+    "document.addEventListener('pointermove',(event)=>{if(!held)return;"
+    "tile.style.left=held.left+event.clientX-held.x+'px';"
+    "tile.style.top=held.top+event.clientY-held.y+'px';});"
+    "document.addEventListener('pointerup',()=>{held=null;});"
+    "</script></body></html>"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -243,6 +259,50 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.session_result(session, "wait", "--text", "contact,about,projects")
+
+    def test_drags_from_a_zoomed_page_look_move_and_report_image_pixels(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("free.html", FREE)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            self.assertNotEqual(1, looked["zoom"])
+            tile = next(
+                listed for listed in looked["refs"] if listed["role"] == "clickable"
+            )
+            x, y, width, height = tile["box"]
+
+            by_ref = self.session_result(
+                session, "drag", tile["ref"], "--by", "200,120"
+            )
+            relooked = self.session_result(session, "look")
+            assert isinstance(relooked, dict)
+            box = next(
+                listed["box"]
+                for listed in relooked["refs"]
+                if listed["ref"] == tile["ref"]
+            )
+            start = (box[0] + box[2] // 2, box[1] + box[3] // 2)
+            by_points = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{start[0]},{start[1]}",
+                "--to",
+                f"{start[0] - 150},{start[1] - 60}",
+            )
+
+        self.assertAlmostEqual(x + 200, box[0], delta=1)
+        self.assertAlmostEqual(y + 120, box[1], delta=1)
+        self.assertEqual([width, height], box[2:])
+        for report, expected in ((by_ref, (200, 120)), (by_points, (-150, -60))):
+            with self.subTest(expected=expected):
+                self.assertEqual(looked["zoom"], report["zoom"])
+                moved = report["moved"]
+                self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
+                for got, wanted in zip(moved[0]["by"], expected, strict=True):
+                    self.assertAlmostEqual(wanted, got, delta=1)
 
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
@@ -359,12 +419,14 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertEqual(
             {
                 "changed": True,
-                "resized": [{"ref": tile, "from": [200, 100], "to": [400, 200]}],
+                "resized": [{"ref": tile, "from": [178, 89], "to": [356, 178]}],
+                "zoom": 0.89,
             },
             resized,
         )
         self.assertEqual(
-            {"changed": True, "moved": [{"ref": tile, "by": [280, 0]}]}, moved
+            {"changed": True, "moved": [{"ref": tile, "by": [249, 0]}], "zoom": 0.89},
+            moved,
         )
         self.assertEqual({"changed": False}, unchanged)
         self.assertEqual(
@@ -410,7 +472,8 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             {
                 "changed": True,
                 "scrolled": [0, 200],
-                "moved": [{"ref": tile, "by": [280, 0]}],
+                "moved": [{"ref": tile, "by": [249, 0]}],
+                "zoom": 0.89,
             },
             answered,
         )

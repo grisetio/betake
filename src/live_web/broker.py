@@ -1672,7 +1672,9 @@ class Broker:
             return DriverPoint(x * scale, y * scale)
         return DriverPoint(origin.x + x * scale, origin.y + y * scale)
 
-    def _store_look(self, image: MarkedImage) -> dict[str, object]:
+    def _store_look(
+        self, image: MarkedImage, public_ref: str | None, *, list_refs: bool
+    ) -> dict[str, object]:
         store = self._look_store
         if store is None:
             raise ProtocolError(UNSUPPORTED_OPERATION, "image storage is unavailable")
@@ -1684,11 +1686,30 @@ class Broker:
                 UNSUPPORTED_OPERATION, "image storage is unavailable"
             ) from None
         self._capture_retention_changed.set()
-        return {
+        result: dict[str, object] = {
             "path": str(store.path_of(artifact_id)),
             "width": image.width,
             "height": image.height,
+            "zoom": round(1 / image.page_pixels_per_pixel, 2),
         }
+        if public_ref is not None:
+            result["ref"] = public_ref
+        if list_refs:
+            result["refs"] = [
+                {
+                    "ref": listed.ref,
+                    "role": listed.role,
+                    "name": listed.name,
+                    "box": [
+                        round(listed.box.x),
+                        round(listed.box.y),
+                        round(listed.box.width),
+                        round(listed.box.height),
+                    ],
+                }
+                for listed in image.refs
+            ]
+        return result
 
     async def _capture_retention_loop(self) -> None:
         while True:
@@ -4154,9 +4175,14 @@ class Broker:
                 caller, arguments.get("tab_id")
             )
             public_ref = arguments.get("ref")
+            draw_marks = arguments.get("no_marks") is not True
             if public_ref is None:
                 image = await look_at(
-                    self._driver, self._observations, workspace_id, tab.tab_id
+                    self._driver,
+                    self._observations,
+                    workspace_id,
+                    tab.tab_id,
+                    draw_marks=draw_marks,
                 )
                 self._remember_look_frame(
                     (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
@@ -4170,6 +4196,7 @@ class Broker:
                         workspace_id,
                         tab.tab_id,
                         target=target,
+                        draw_marks=draw_marks,
                     )
                     self._remember_look_frame(
                         (workspace_id, tab.tab_id),
@@ -4182,7 +4209,9 @@ class Broker:
                 image = await self._run_scoped_ref(
                     workspace_id, tab.tab_id, cast("str", public_ref), look_at_ref
                 )
-            return self._store_look(image)
+            return self._store_look(
+                image, cast("str | None", public_ref), list_refs=not draw_marks
+            )
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

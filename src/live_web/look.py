@@ -5,7 +5,7 @@ import dataclasses
 import functools
 
 from .driver import SemanticDriver
-from .look_image import MarkedImage, mark_view
+from .look_image import ImageRef, MarkedImage, mark_view
 from .observation import (
     DescribedElement,
     ElementDescriptor,
@@ -25,6 +25,7 @@ async def look_at(
     tab_id: str,
     *,
     target: object | None = None,
+    draw_marks: bool = True,
 ) -> MarkedImage:
     try:
         survey = await observations.survey(workspace_id, tab_id, target=target)
@@ -71,12 +72,28 @@ async def look_at(
         marks=(*view.marks, *(clickable.box for clickable in view.clickables)),
         clickables=(),
     )
-    return await asyncio.to_thread(
+    all_labels = [*labels, *clickable_labels]
+    image = await asyncio.to_thread(
         functools.partial(
             mark_view,
             max_edge=LOOK_MAX_EDGE,
             max_zoom=1.0 if target is None else LOOK_MAX_ZOOM,
+            draw_marks=draw_marks,
         ),
         marked,
-        [*labels, *clickable_labels],
+        all_labels,
+    )
+    descriptors = [
+        *(element.descriptor for element in elements),
+        *(element.descriptor for element in clickables),
+    ]
+    return dataclasses.replace(
+        image,
+        refs=tuple(
+            ImageRef(label, descriptor.role, descriptor.name, box)
+            for label, descriptor, box in zip(
+                all_labels, descriptors, image.boxes, strict=True
+            )
+            if label is not None and box is not None
+        ),
     )

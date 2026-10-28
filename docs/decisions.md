@@ -38,6 +38,8 @@ A file a page downloads is kept, as it would be for a person, and the report say
 
 The data behind a page is read from what its tab already holds: the JSON responses it received and the data its markup embeds. live-web sends no request and runs no code in the page to get it, so reading data adds no load and nothing the page can observe. Received bodies stay in broker memory, bounded per tab, and leave with the document that received them. Tokens, cookies, passwords, and similar secrets are blanked before anything is kept, and page data stays out of the journal and every other record.
 
+Media a page shows is saved in its original form, not as a screenshot of it: an image at the largest source the page offers, and a canvas as the browser drew it. live-web reuses the bytes the tab already received. A source the page never loaded is loaded in the page the way the page would load an image, with the site's pacing, because a separate client would look unlike the browser. A canvas is captured from the screen rather than by script, so the page cannot observe it and nothing can refuse it. Saved media is kept like a download.
+
 ## Sessions
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.

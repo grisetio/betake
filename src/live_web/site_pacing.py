@@ -93,12 +93,19 @@ class PacingTimeout(ProtocolError):
 
 
 class _SiteState:
-    __slots__ = ("lock", "tokens", "updated")
+    __slots__ = ("lock", "occupants", "tokens", "updated")
 
     def __init__(self, tokens: float, updated: float) -> None:
         self.lock = asyncio.Lock()
+        self.occupants = 0
         self.tokens = tokens
         self.updated = updated
+
+
+@dataclass(slots=True)
+class _Arrival:
+    at: float
+    held: bool
 
 
 class SitePacer:
@@ -160,29 +167,41 @@ class SitePacer:
         if site in UNPACED_SITES:
             yield
             return
-        arrival = self._clock.time()
+        now = self._clock.time()
         state = self._states.get(site)
         if state is None:
             state = self._states[site] = _SiteState(
-                float(self.pacing_for(site).burst), arrival
+                float(self.pacing_for(site).burst), now
             )
-        budget_ms = max(1, timeout_ms - PACING_GRACE_MS)
+        arrival = _Arrival(now, held=state.occupants > 0)
+        state.occupants += 1
         try:
-            await Deadline(self._clock, budget_ms).run(
-                self._acquire(site, state, arrival + budget_ms / 1000)
-            )
-        except DeadlineExpired:
-            raise PacingTimeout(site) from None
+            budget_ms = max(1, timeout_ms - PACING_GRACE_MS)
+            try:
+                await Deadline(self._clock, budget_ms).run(
+                    self._acquire(site, state, arrival, arrival.at + budget_ms / 1000)
+                )
+            except DeadlineExpired:
+                raise PacingTimeout(site) from None
+            finally:
+                self._report_wait(site, arrival)
+            try:
+                yield
+            finally:
+                state.lock.release()
         finally:
-            waited_ms = round((self._clock.time() - arrival) * 1000)
-            if waited_ms > 0:
-                self._on_wait(site, waited_ms)
-        try:
-            yield
-        finally:
-            state.lock.release()
+            state.occupants -= 1
 
-    async def _acquire(self, site: str, state: _SiteState, give_up_at: float) -> None:
+    def _report_wait(self, site: str, arrival: _Arrival) -> None:
+        if not arrival.held:
+            return
+        waited_ms = round((self._clock.time() - arrival.at) * 1000)
+        if waited_ms > 0:
+            self._on_wait(site, waited_ms)
+
+    async def _acquire(
+        self, site: str, state: _SiteState, arrival: _Arrival, give_up_at: float
+    ) -> None:
         await state.lock.acquire()
         try:
             self._check(site)
@@ -200,6 +219,7 @@ class SitePacer:
             if start_at > give_up_at:
                 raise PacingTimeout(site)
             if start_at > now:
+                arrival.held = True
                 await self._clock.sleep_until(start_at)
                 self._check(site)
             state.tokens, state.updated = remaining, start_at

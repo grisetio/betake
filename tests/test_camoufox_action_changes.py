@@ -475,14 +475,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "fill", refs["title"], "Designer")
             self.session_result(session, "fill", refs["company"], "Acme")
             self.session_result(session, "find", "role", "heading")
-            error = self.session_error(session, "click", refs["save"])
-            detail = str(error["detail"])
-            self.assertEqual("stale_ref", error["code"])
-            self.assertRegex(
-                detail, r"^ref is stale: a later find replaced it; .* now @e\d+$"
-            )
-            save = detail.rsplit(" ", 1)[-1]
-            self.session_result(session, "click", save)
+            self.session_result(session, "click", refs["save"])
             self.session_result(
                 session, "wait", "--text", "saved Designer at Acme as Freelance"
             )

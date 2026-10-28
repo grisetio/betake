@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from benchmark.checks import (
@@ -42,11 +43,14 @@ from benchmark.studio_fixtures import (
     GALLERY_PATH,
     GALLERY_REMAINING,
     GALLERY_TARGET,
+    INVOICE_REFERENCE,
     PHOTO_PATH,
     PORTRAIT,
     PORTRAIT_NAME,
     PORTRAIT_SHA256,
     RENAME_PATH,
+    STATEMENT_BALANCE,
+    STATEMENT_PATH,
     TARGET_PROJECT_TITLE,
 )
 from benchmark.visual_fixtures import (
@@ -365,6 +369,21 @@ STUDIO_TASKS = (
             ReceiptReported(COVER_PATH),
         ),
         files=((COVER_NAME, COVER),),
+    ),
+    Task(
+        "studio-statement",
+        "Open {base}/studio/statements. Download the March 2026 statement and "
+        "report the closing balance it gives.",
+        (
+            AnswerMentions((re.escape(STATEMENT_BALANCE),)),
+            PagesVisited((f"GET {STATEMENT_PATH}",)),
+        ),
+    ),
+    Task(
+        "studio-invoice",
+        "Open {base}/studio/invoice. Export the invoice and report the payment "
+        "reference written in the exported file.",
+        (AnswerMentions((INVOICE_REFERENCE,)),),
     ),
 )
 

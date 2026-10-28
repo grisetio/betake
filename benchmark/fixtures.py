@@ -18,13 +18,21 @@ from benchmark.pick_fixtures import (
 from benchmark.studio_fixtures import (
     COVER_PATH,
     GALLERY_PATH,
+    INVOICE_PATH,
     PHOTO_PATH,
     RENAME_PATH,
+    STATEMENT,
+    STATEMENT_CONTENT_TYPE,
+    STATEMENT_DISPOSITION,
+    STATEMENT_PATH,
+    STATEMENTS_PATH,
     STUDIO_PATHS,
     cover_page,
     gallery_page,
+    invoice_page,
     photo_page,
     rename_page,
+    statements_page,
 )
 from benchmark.visual_fixtures import (
     CHART_DATA_PATH,
@@ -182,6 +190,7 @@ class Response:
     body: str
     content_type: str = "text/html; charset=utf-8"
     location: str | None = None
+    disposition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -709,6 +718,14 @@ class FixtureSite:
             RENAME_PATH: Response(200, rename_page()),
             PHOTO_PATH: Response(200, photo_page()),
             COVER_PATH: Response(200, cover_page()),
+            STATEMENTS_PATH: Response(200, statements_page()),
+            STATEMENT_PATH: Response(
+                200,
+                STATEMENT,
+                STATEMENT_CONTENT_TYPE,
+                disposition=STATEMENT_DISPOSITION,
+            ),
+            INVOICE_PATH: Response(200, invoice_page()),
         }
 
     def reset(self) -> None:

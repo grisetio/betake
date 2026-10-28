@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import struct
 import zlib
 from dataclasses import dataclass
@@ -11,6 +12,9 @@ RENAME_PATH = "/studio/rename"
 PHOTO_PATH = "/studio/photo"
 COVER_PATH = "/studio/cover"
 STUDIO_PATHS = (GALLERY_PATH, RENAME_PATH, PHOTO_PATH, COVER_PATH)
+STATEMENTS_PATH = "/studio/statements"
+STATEMENT_PATH = "/studio/statements/2026-03.csv"
+INVOICE_PATH = "/studio/invoice"
 
 
 @dataclass(frozen=True)
@@ -194,3 +198,53 @@ input.addEventListener('change', () => {
 """
     )
     return _studio_page("Portfolio cover", body, script)
+
+
+STATEMENT_NAME = "statement-2026-03.csv"
+STATEMENT_DISPOSITION = f'attachment; filename="{STATEMENT_NAME}"'
+STATEMENT_CONTENT_TYPE = "text/csv; charset=utf-8"
+STATEMENT_BALANCE = "4812.37"
+STATEMENT = (
+    "date,description,amount,balance\n"
+    "2026-03-01,Opening balance,,3920.12\n"
+    "2026-03-09,Client payment Harbor Atlas,1250.00,5170.12\n"
+    "2026-03-21,Studio rent,-357.75,4812.37\n"
+    f"2026-03-31,Closing balance,,{STATEMENT_BALANCE}\n"
+)
+INVOICE_NAME = "invoice-INV-1042.txt"
+INVOICE_REFERENCE = "PAY-7Q4K-2291"
+INVOICE = (
+    "Invoice INV-1042\n"
+    f"Payment reference: {INVOICE_REFERENCE}\n"
+    "Total due: 1250.00 EUR\n"
+)
+
+
+def statements_page() -> str:
+    body = (
+        "<h1>Statements</h1><p>Monthly account statements for your studio.</p>"
+        f'<ul><li><a href="{STATEMENT_PATH}">Download March 2026 statement (CSV)'
+        "</a></li></ul>"
+    )
+    return _studio_page("Statements", body, "")
+
+
+def invoice_page() -> str:
+    body = (
+        "<h1>Invoice INV-1042</h1><p>Issued to Harbor Atlas.</p>"
+        '<button type="button" id="export">Export invoice</button>'
+    )
+    script = f"""
+document.getElementById('export').addEventListener('click', () => {{
+  const text = {json.dumps(INVOICE)};
+  const url = URL.createObjectURL(new Blob([text], {{type: 'text/plain'}}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = {json.dumps(INVOICE_NAME)};
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}});
+"""
+    return _studio_page("Invoice INV-1042", body, script)

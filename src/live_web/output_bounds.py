@@ -4,7 +4,8 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from itertools import takewhile
+from typing import Final, cast
 
 from .driver import (
     DriverChildFrame,
@@ -60,10 +61,10 @@ def rendered_controls(document: DriverRenderedText) -> list[object]:
 
 def render_page_text(
     document: DriverRenderedText,
-    mark: Callable[[DriverControlMark, str], str | None] | None = None,
+    mark: Callable[[DriverControlMark, str, str], str | None] | None = None,
 ) -> str:
     pieces: list[str] = []
-    lead: list[str] = []
+    before: list[str] = []
     frames = FrameMarkers()
     at_line_start = True
     after_space = True
@@ -75,19 +76,19 @@ def render_page_text(
             text = f" {text}"
         after_marker = False
         pieces.append(text)
-        lead.append(text)
+        before.append(text)
         normalized = normalize_rendered_text(text)
         if normalized:
             at_line_start = normalized.endswith("\n")
             after_space = normalized[-1].isspace()
 
-    def append_control(control: DriverControlMark) -> None:
+    def append_control(control: DriverControlMark, after: str) -> None:
         nonlocal after_marker
-        marker = None if mark is None else mark(control, "".join(lead))
+        marker = None if mark is None else mark(control, "".join(before), after)
         if marker is None:
             return
         append_text(marker if after_space else f" {marker}")
-        lead.clear()
+        before.clear()
         after_marker = True
 
     def append_marker(marker: str) -> None:
@@ -95,15 +96,15 @@ def render_page_text(
             append_text("\n")
         append_text(marker)
         append_text("\n")
-        lead.clear()
+        before.clear()
 
     def visit(rendered: DriverRenderedText) -> None:
-        for part in rendered.parts:
+        for index, part in enumerate(rendered.parts):
             if isinstance(part, DriverTextChunk):
                 append_text(part.text)
                 continue
             if isinstance(part, DriverControlMark):
-                append_control(part)
+                append_control(part, _text_after(rendered.parts, index))
                 continue
             if not isinstance(part, DriverChildFrame):
                 raise TypeError("driver returned an unknown rendered-text part")
@@ -117,6 +118,16 @@ def render_page_text(
 
     visit(document)
     return "".join(pieces)
+
+
+def _text_after(
+    parts: tuple[DriverTextChunk | DriverControlMark | DriverChildFrame, ...],
+    index: int,
+) -> str:
+    following = takewhile(
+        lambda part: isinstance(part, DriverTextChunk), parts[index + 1 :]
+    )
+    return "".join(cast(DriverTextChunk, part).text for part in following)
 
 
 def normalize_rendered_text(text: str) -> str:

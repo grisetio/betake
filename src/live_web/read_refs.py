@@ -68,9 +68,9 @@ async def read_text(
         if ref is not None
     }
 
-    def marker(control: DriverControlMark, lead: str) -> str | None:
+    def marker(control: DriverControlMark, before: str, after: str) -> str | None:
         found = attached.get(id(control.target))
-        return None if found is None else _marker(*found, lead)
+        return None if found is None else _marker(*found, before, after)
 
     text = normalize_rendered_text(render_page_text(rendered, marker))
     hidden = len(marked) - len(shown)
@@ -83,11 +83,11 @@ async def read_text(
     return f"{text}\n{notice}" if text else notice
 
 
-def _marker(ref: str, element: DescribedElement, lead: str) -> str:
+def _marker(ref: str, element: DescribedElement, before: str, after: str) -> str:
     role = element.descriptor.role
     words = [ref, role] if role in FIELD_ROLES else [ref]
     name = _flat(element.descriptor.name or "")
-    if name and not _shows(lead, name):
+    if name and not _shows(before, after, name):
         words.append(_quoted(name))
     return f"[{' '.join(words)}]"
 
@@ -96,8 +96,9 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def _shows(lead: str, name: str) -> bool:
-    nearby = _flat(" ".join(lead.split("\n")[-2:])).casefold()
+def _shows(before: str, after: str, name: str) -> bool:
+    lines = [*before.split("\n")[-2:], after.split("\n")[0]]
+    nearby = _flat(" ".join(lines)).casefold()
     pattern = rf"(?<!\w){re.escape(name.casefold())}(?!\w)"
     return re.search(pattern, nearby) is not None
 

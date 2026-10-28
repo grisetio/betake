@@ -77,7 +77,7 @@ class RenderedControlMarkTests(unittest.TestCase):
         markers = {id(first): "[@e1]", id(second): "[@e2]"}
 
         rendered = render_page_text(
-            document, lambda control, _lead: markers.get(id(control.target))
+            document, lambda control, _before, _after: markers.get(id(control.target))
         )
 
         self.assertEqual("Go to next [@e1] page.\n[@e2]\nEmail ", rendered)
@@ -98,31 +98,37 @@ class RenderedControlMarkTests(unittest.TestCase):
         markers = {id(first): "[@e1]", id(second): "[@e2]", id(third): "[@e3]"}
 
         rendered = render_page_text(
-            document, lambda control, _lead: markers.get(id(control.target))
+            document, lambda control, _before, _after: markers.get(id(control.target))
         )
 
         self.assertEqual("One [@e1] Two [@e2] Close [@e3].", rendered)
 
-    def test_each_marker_sees_the_text_since_the_previous_marker(self) -> None:
+    def test_each_marker_sees_the_text_around_it_up_to_other_markers(
+        self,
+    ) -> None:
         first, second = object(), object()
         document = DriverRenderedText(
             (
                 DriverTextChunk("Intro\nOne"),
                 DriverControlMark(first),
-                DriverTextChunk("\nTwo"),
+                DriverTextChunk(" two"),
+                DriverTextChunk("\nThree"),
                 DriverControlMark(second),
+                DriverTextChunk(" end"),
             )
         )
-        leads: list[str] = []
+        contexts: list[tuple[str, str]] = []
 
-        def marker(_control: DriverControlMark, lead: str) -> str:
-            leads.append(lead)
-            return f"[@e{len(leads)}]"
+        def marker(_control: DriverControlMark, before: str, after: str) -> str:
+            contexts.append((before, after))
+            return f"[@e{len(contexts)}]"
 
         rendered = render_page_text(document, marker)
 
-        self.assertEqual("Intro\nOne [@e1]\nTwo [@e2]", rendered)
-        self.assertEqual(["Intro\nOne", "\nTwo"], leads)
+        self.assertEqual("Intro\nOne [@e1] two\nThree [@e2] end", rendered)
+        self.assertEqual(
+            [("Intro\nOne", " two\nThree"), (" two\nThree", " end")], contexts
+        )
 
     def test_marks_are_ignored_without_a_marker_source(self) -> None:
         document = DriverRenderedText(
@@ -143,7 +149,7 @@ class RenderedControlMarkTests(unittest.TestCase):
             )
         )
 
-        rendered = render_page_text(document, lambda _control, _lead: "[@e9]")
+        rendered = render_page_text(document, lambda _control, _before, _after: "[@e9]")
 
         self.assertEqual("[frame 1]\nChild [@e9]\n[/frame 1]\n", rendered)
 
@@ -217,6 +223,30 @@ class ReadRefContractTests(unittest.TestCase):
         self.assertEqual(
             'Bold [@e1]\nS [@e2 "Strikethrough"]\n↷ [@e3]\nSAVE [@e4]\n'
             "Email\n[@e5 textbox]\nOpen\n  menu [@e6]",
+            content,
+        )
+
+    def test_names_in_the_text_after_a_control_are_not_repeated(self) -> None:
+        full, part = object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = page_with(
+            control("radio", "Full", full), control("radio", "Part-time", part)
+        )
+        driver.rendered_text = DriverRenderedText(
+            (
+                DriverControlMark(full),
+                DriverTextChunk(" Full "),
+                DriverControlMark(part),
+                DriverTextChunk(" Part-time\nPart-time work is paid hourly."),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                content = read_json(root)["content"]
+
+        self.assertEqual(
+            "[@e1 radio] Full [@e2 radio] Part-time\nPart-time work is paid hourly.",
             content,
         )
 

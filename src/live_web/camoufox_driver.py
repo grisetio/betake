@@ -48,6 +48,8 @@ from .driver import (
     DriverElementTextInspection,
     DriverElementValueInspection,
     DriverFailureError,
+    DriverInertness,
+    DriverModalCover,
     DriverPageLoad,
     DriverPageOpened,
     DriverPoint,
@@ -929,6 +931,93 @@ _CLICKABLES_SCRIPT = (
 }
 """
 )
+
+_INERT_SCAN_LIMIT: Final = 5000
+_INERTNESS_SCRIPT = r"""
+({ dialogs, explicit, limit }) => {
+  const body = document.body;
+  const root = document.documentElement;
+  if (body === null) return { dialogs: dialogs.map(() => null), inert: 0 };
+  const candidates = explicit ? dialogs : Array.from(
+    document.querySelectorAll('[role=dialog], [role=alertdialog], dialog[open]'));
+  const isModal = (element) => {
+    try {
+      return element.matches(':modal');
+    } catch (error) {
+      return false;
+    }
+  };
+  const nativeModal = Array.from(document.querySelectorAll('dialog[open]'))
+    .find(isModal) || null;
+  const pointerless = getComputedStyle(body).pointerEvents === 'none'
+    || getComputedStyle(root).pointerEvents === 'none';
+  const hidesSiblings = Array.from(body.children)
+    .some((child) => child.getAttribute('aria-hidden') === 'true');
+  const marked = nativeModal !== null || pointerless || hidesSiblings
+    || document.querySelector('[inert]') !== null;
+  if (!marked && candidates.length === 0) return { dialogs: [], inert: 0 };
+  const shown = (element) => {
+    if (!element.isConnected || element.getClientRects().length === 0) return false;
+    return getComputedStyle(element).visibility !== 'hidden';
+  };
+  const topLevel = (element) => {
+    let current = element;
+    while (current.parentElement !== null && current.parentElement !== body
+      && current.parentElement !== root) current = current.parentElement;
+    return current;
+  };
+  const inert = (element) => element.closest('[inert]') !== null
+    || (nativeModal !== null && !nativeModal.contains(element))
+    || (hidesSiblings && topLevel(element).getAttribute('aria-hidden') === 'true')
+    || (pointerless && getComputedStyle(element).pointerEvents === 'none');
+  const controls = Array.from(document.querySelectorAll(
+    'a[href], button, input:not([type=hidden]), select, textarea, summary, '
+    + '[role=button], [role=link], [role=checkbox], [role=radio], [role=tab], '
+    + '[role=menuitem], [role=option], [role=switch], [role=textbox], '
+    + '[role=combobox]')).slice(0, limit).filter(shown);
+  const cover = (dialog) => {
+    if (!(dialog instanceof Element) || !shown(dialog) || inert(dialog)) return null;
+    const escapable = dialog === nativeModal;
+    const declared = escapable || dialog.getAttribute('aria-modal') === 'true';
+    const behind = controls.filter((control) => !dialog.contains(control)
+      && (declared || inert(control))).length;
+    return behind > 0 || declared ? { inert: behind, escapable } : null;
+  };
+  return {
+    dialogs: candidates.map(cover),
+    inert: controls.filter(inert).length,
+  };
+}
+"""
+
+
+def _inertness(value: object, dialogs: int | None) -> DriverInertness:
+    if not isinstance(value, Mapping):
+        raise ProtocolError(OBSERVATION_FAILED, "the browser returned invalid dialogs")
+    covers = value.get("dialogs")
+    inert = value.get("inert")
+    if (
+        not isinstance(covers, list)
+        or type(inert) is not int
+        or (dialogs is not None and len(covers) != dialogs)
+    ):
+        raise ProtocolError(OBSERVATION_FAILED, "the browser returned invalid dialogs")
+    parsed: list[DriverModalCover | None] = []
+    for cover in covers:
+        if cover is None:
+            parsed.append(None)
+            continue
+        if (
+            not isinstance(cover, Mapping)
+            or type(cover.get("inert")) is not int
+            or type(cover.get("escapable")) is not bool
+        ):
+            raise ProtocolError(
+                OBSERVATION_FAILED, "the browser returned invalid dialogs"
+            )
+        parsed.append(DriverModalCover(cover["inert"], cover["escapable"]))
+    return DriverInertness(tuple(parsed), inert)
+
 
 _SAME_ELEMENT_SCRIPT = (
     "({ target, marks }) => marks.flatMap((mark, index) =>"
@@ -3257,6 +3346,29 @@ class CamoufoxDriver:
 
     async def scroll_position(self, tab_id: str) -> DriverPoint:
         return _scroll_point(await self._page(tab_id).evaluate(_SCROLL_SCRIPT))
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness:
+        page = self._page(tab_id)
+        targets = tuple(self._scoped_target(dialog) for dialog in dialogs)
+        try:
+            result = await page.evaluate(
+                _INERTNESS_SCRIPT,
+                {
+                    "dialogs": [
+                        target.element if target.scope in (None, page) else None
+                        for target in targets
+                    ],
+                    "explicit": bool(targets),
+                    "limit": _INERT_SCAN_LIMIT,
+                },
+            )
+        except Exception as error:  # noqa: BLE001
+            await _raise_observation_error(
+                error, page=page, failure_detail="the page's dialogs could not be read"
+            )
+        return _inertness(result, len(targets) if targets else None)
 
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]

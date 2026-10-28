@@ -36,6 +36,7 @@ from live_web.driver import (
     DriverPageSnapshot,
     DriverPoint,
     DriverRenderedText,
+    DriverScroll,
     DriverSnapshotDocument,
     DriverTab,
     DriverView,
@@ -161,6 +162,7 @@ class FakeDriver:
         self.resolve_url_calls: list[tuple[str, object]] = []
         self.resolve_url_failure: ObservationAdapterFailure | None = None
         self.action_calls: list[tuple[object, ...]] = []
+        self.scroll_result: DriverScroll | None = None
         self.tab_ids = self.get_url_calls
         self.closed_tabs: list[str] = []
         self.activated_tabs: list[str] = []
@@ -778,9 +780,10 @@ class FakeDriver:
         *,
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+    ) -> DriverScroll | None:
         mark_visible_input()
         self.action_calls.append(("scroll", tab_id, target, direction, pixels))
+        return self.scroll_result
 
     async def close_tab(self, tab_id: str) -> None:
         self.close_called.set()

@@ -181,6 +181,64 @@ class ActionReportRenderingTests(unittest.TestCase):
             out,
         )
 
+    def test_a_scroll_says_how_far_it_moved_and_why_it_stopped(self) -> None:
+        stale = "points from the previous page image no longer apply"
+        cases = (
+            (
+                {"moved": 776, "asked": 3000, "stop": "edge"},
+                ["scrolled up 776 of 3000 px: reached the top", stale],
+            ),
+            (
+                {"moved": 0, "asked": 300, "stop": "edge"},
+                ["did not scroll up: already at the top", "no interactive changes"],
+            ),
+            (
+                {"moved": 120, "asked": 300, "stop": "stalled"},
+                ["scrolled up 120 of 300 px: it stopped scrolling", stale],
+            ),
+            (
+                {"moved": 0, "asked": 300, "stop": "stalled"},
+                [
+                    "did not scroll up: the wheel moved nothing",
+                    "no interactive changes",
+                ],
+            ),
+            (
+                {"moved": 0, "asked": 300, "stop": "unscrollable"},
+                [
+                    "did not scroll up: nothing there can scroll",
+                    "no interactive changes",
+                ],
+            ),
+            ({"moved": 264}, ["scrolled up 264 px", stale]),
+        )
+        for scroll, lines in cases:
+            with self.subTest(scroll=scroll):
+                result = {
+                    "changed": bool(scroll["moved"]),
+                    "scroll": {"direction": "up", **scroll},
+                }
+                out = render("scroll", "up", "300", result=result)[1]
+                self.assertEqual(lines, out.splitlines())
+
+    def test_a_full_scroll_the_page_report_shows_needs_no_second_line(self) -> None:
+        out = render(
+            "scroll",
+            "up",
+            "264",
+            result={
+                "changed": True,
+                "scrolled": [0, -264],
+                "scroll": {"direction": "up", "moved": 264},
+            },
+        )[1]
+
+        self.assertEqual(
+            "page scrolled up 264 px\n"
+            "points from the previous page image no longer apply\n",
+            out,
+        )
+
     def test_a_gesture_a_modal_interrupted_says_it_had_no_effect(self) -> None:
         out = render(
             "drag",

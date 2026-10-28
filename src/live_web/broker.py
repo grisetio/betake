@@ -60,6 +60,7 @@ from .driver import (
     DriverMediaBody,
     DriverPageOpened,
     DriverPoint,
+    DriverScroll,
     DriverTab,
     ElementInspectionKind,
     ElementWaitState,
@@ -338,6 +339,7 @@ class _LookFrame:
 class _DrivenInput:
     frame: _LookFrame | None = None
     start: DriverPoint | None = None
+    scroll: DriverScroll | None = None
 
 
 class _VisibleInputCall(TypedDict):
@@ -3885,11 +3887,13 @@ class Broker:
                 tab_id, self._upload_file(arguments["file"]), **input_call
             )
         elif operation == "page.scroll":
-            await self._driver.scroll(
-                tab_id,
-                ScrollDirection(cast("str", arguments["direction"])),
-                cast("int", arguments["pixels"]),
-                **input_call,
+            return _DrivenInput(
+                scroll=await self._driver.scroll(
+                    tab_id,
+                    ScrollDirection(cast("str", arguments["direction"])),
+                    cast("int", arguments["pixels"]),
+                    **input_call,
+                )
             )
         else:
             raise RuntimeError(f"input command {operation!r} has no driver dispatch")
@@ -4064,6 +4068,27 @@ class Broker:
         if "scrolled" in report or "scrolled_within" in report:
             self._page_look_scrolled(key)
         return report
+
+    def _with_scroll(
+        self,
+        key: tuple[str, str],
+        report: Mapping[str, object],
+        scrolled: DriverScroll,
+        arguments: Mapping[str, object],
+    ) -> Mapping[str, object]:
+        entry: dict[str, object] = {
+            "direction": arguments["direction"],
+            "moved": scrolled.moved,
+        }
+        if scrolled.stop is not None:
+            entry["asked"] = arguments["pixels"]
+            entry["stop"] = scrolled.stop.value
+        shown = {name: value for name, value in report.items() if name != "no_effect"}
+        if scrolled.moved > 0:
+            self._page_look_scrolled(key)
+            shown["changed"] = True
+        shown["scroll"] = entry
+        return shown
 
     async def _with_downloads(
         self, tab_id: str, result: Mapping[str, object], *, action: bool = False
@@ -4860,8 +4885,10 @@ class Broker:
                     f"{ref} is covered by the modal: {modal_notice(covering)}",
                 )
 
+            scrolled: DriverScroll | None = None
+
             async def drive(target: object | None) -> None:
-                nonlocal baseline
+                nonlocal baseline, scrolled
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -4886,6 +4913,7 @@ class Broker:
                     else driven.frame.scale,
                     start=driven.start,
                 )
+                scrolled = driven.scroll
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -4912,6 +4940,10 @@ class Broker:
                 ),
                 lambda: baseline,
             )
+            if scrolled is not None:
+                report = self._with_scroll(
+                    (workspace_id, tab_id), report, scrolled, arguments
+                )
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

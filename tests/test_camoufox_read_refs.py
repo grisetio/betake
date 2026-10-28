@@ -180,7 +180,7 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_error(session, "fill", name_ref, "Grace")["code"],
             )
 
-    def test_read_ref_is_published_like_a_snapshot_ref(self) -> None:
+    def test_a_snapshot_lists_a_read_ref_under_the_same_ref(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         admin_path = seed_credential_file(
             self.root / "admin.credential", self.admin_credential
@@ -197,9 +197,13 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "text", next_ref),
             )
             snapshot = str(self.session_result(session, "snapshot")["content"])
-            self.assertIn('link "Next page"', snapshot)
-            superseded = self.session_error(session, "get", "text", next_ref)
-            self.assertEqual("stale_ref", superseded["code"])
+            self.assertIn(
+                f'link "Next page" [ref={next_ref.removeprefix("@")}]', snapshot
+            )
+            self.assertEqual(
+                {"content": "Next page"},
+                self.session_result(session, "get", "text", next_ref),
+            )
 
     def test_scoped_read_marks_only_the_refs_within_the_element(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)

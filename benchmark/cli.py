@@ -12,6 +12,7 @@ from benchmark.isolation import (
     ADDON_PATH_ENV,
     BROWSER_DIR_ENV,
     IsolationError,
+    resolve_claude_executable,
     resolve_pi_executable,
 )
 from benchmark.report import render_summary
@@ -52,7 +53,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="clean makes every look run with --no-marks",
     )
     run.add_argument("--task", action="append", default=[], help="task id")
+    run.add_argument(
+        "--agent",
+        choices=("pi", "claude"),
+        default="pi",
+        help="agent harness that runs each task",
+    )
     run.add_argument("--pi", default="pi", help="Pi executable, not a wrapper")
+    run.add_argument(
+        "--claude", default="claude", help="Claude Code executable, not a wrapper"
+    )
     run.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     run.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
     return parser
@@ -92,7 +102,11 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         print(str(error), file=sys.stderr)
         return 2
     try:
-        pi_executable = resolve_pi_executable(arguments.pi)
+        agent_executable = (
+            resolve_claude_executable(arguments.claude)
+            if arguments.agent == "claude"
+            else resolve_pi_executable(arguments.pi)
+        )
     except IsolationError as error:
         print(f"benchmark stopped: {error}", file=sys.stderr)
         return 1
@@ -104,11 +118,12 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         browser_dir=Path(browser_value),
         addon_path=os.environ.get(ADDON_PATH_ENV),
         executable_dir=Path(sys.executable).parent,
-        pi_executable=pi_executable,
+        agent_executable=agent_executable,
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
         include_visual=arguments.visual,
         marked_looks=arguments.looks == "marked",
+        agent=arguments.agent,
     )
     try:
         with FixtureServer() as server:

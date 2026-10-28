@@ -87,18 +87,31 @@ def process_environment(
 
 
 WRAPPER_MARKERS = (b"LIVE_WEB_", b"--extension", b"--skill")
+CLAUDE_WRAPPER_MARKERS = (b"LIVE_WEB_", b"--settings", b"--mcp-config", b"--add-dir")
 WRAPPER_SCAN_BYTES = 1 << 20
 
 
 def resolve_pi_executable(executable: str) -> str:
+    return _resolve_unwrapped(executable, "Pi", "--pi", WRAPPER_MARKERS)
+
+
+def resolve_claude_executable(executable: str) -> str:
+    return _resolve_unwrapped(
+        executable, "Claude Code", "--claude", CLAUDE_WRAPPER_MARKERS
+    )
+
+
+def _resolve_unwrapped(
+    executable: str, agent: str, option: str, markers: tuple[bytes, ...]
+) -> str:
     found = shutil.which(executable)
     if found is None:
-        raise IsolationError(f"Pi executable not found: {executable}")
+        raise IsolationError(f"{agent} executable not found: {executable}")
     with open(found, "rb") as handle:
         head = handle.read(WRAPPER_SCAN_BYTES)
-    if head.startswith(b"#!") and any(marker in head for marker in WRAPPER_MARKERS):
+    if head.startswith(b"#!") and any(marker in head for marker in markers):
         raise IsolationError(
-            f"{found} is a wrapper that injects live-web variables, extensions, "
-            "or skills; pass the underlying Pi binary with --pi"
+            f"{found} is a wrapper that injects live-web variables, settings, "
+            f"extensions, or skills; pass the underlying {agent} binary with {option}"
         )
     return found

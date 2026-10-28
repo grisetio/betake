@@ -28,6 +28,8 @@ The agent states what it wants and live-web decides how. Work with one right ans
 
 Most agent browsing is search then read, so both are single calls, and reads can run in parallel within one call. Reading a page marks its links, buttons, and form controls with the refs that act on them, so acting on a page needs no separate observation. Actions report what they changed, so an agent does not re-observe the page after each step. Interactive commands remain for work that needs them. Interface changes are judged by measured tool calls, tokens, and task success on a benchmark of real tasks. The guidance agents load is generated from the same registry as the CLI help, so it can never describe a command the CLI lacks, and the benchmark measures exactly what agents receive.
 
+When meaning is visual, the agent sees the page as a person would: an unaltered image, with its refs listed beside it as boxes in that image's pixels. Nothing is drawn over the page, because labels on the image hid the small targets agents most needed to see and gave no benefit in the October 2026 benchmark. Points and drags use the pixels of the image the agent last saw, and an element keeps its ref however many times it is looked at.
+
 ## Sessions
 
 Every agent session gets its own browsing space just by using live-web. The harness identifies the session through the environment; the agent never creates, names, or passes it, and a caller without a session identity shares one default session. Sessions keep agents from colliding, not from a hostile local process, because every caller already runs as the same user, so agent commands need no credential. Operator commands keep theirs, and agents are never given it.

@@ -106,6 +106,11 @@ class FakeLocator:
     async def all(self) -> Sequence[FakeLocator]:
         return self.located
 
+    async def element_handles(self) -> list[FakeElement]:
+        return [
+            located.element for located in self.located if located.element is not None
+        ]
+
     async def aria_snapshot(
         self, *, timeout: float | None = None, depth: int | None = None
     ) -> str:
@@ -116,6 +121,13 @@ class FakeLocator:
         if text is None:
             raise self.timeout_error("locator timed out")
         return text
+
+    def get_by_role(
+        self, role: str, *, name: str | None = None, exact: bool | None = None
+    ) -> FakeLocator:
+        assert self.scope is not None
+        assert exact is True
+        return self.scope.exact_role_locator(self.selector, role, name)
 
     async def element_handle(self, *, timeout: float | None = None) -> FakeElement:
         self.timeouts.append(timeout)
@@ -136,6 +148,8 @@ class FakeScope:
         self.moved_paths: set[str] = set()
         self.element_snapshots: dict[str, str] = {}
         self.element_snapshot_calls: list[str] = []
+        self.exact_roles: dict[tuple[str, str, str | None], list[FakeElement]] = {}
+        self.owned = False
 
     def locator(self, selector: str) -> FakeLocator:
         if selector == "body":
@@ -147,20 +161,41 @@ class FakeScope:
             selector=selector,
         )
 
+    def exact_role_locator(
+        self, selector: str, role: str, name: str | None
+    ) -> FakeLocator:
+        return FakeLocator(
+            located=[
+                FakeLocator(element)
+                for element in self.exact_roles.get((selector, role, name), [])
+            ],
+            scope=self,
+        )
+
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._ELEMENT_PATHS_SCRIPT:
             assert isinstance(arg, list)
             return [self.element_paths.get(id(element)) for element in arg]
-        assert expression == camoufox_driver._ELEMENTS_AT_PATHS_SCRIPT
+        if expression == camoufox_driver._ELEMENTS_AT_PATHS_SCRIPT:
+            assert isinstance(arg, Mapping)
+            return [
+                path is not None
+                and path not in self.moved_paths
+                and self.element_paths.get(id(element)) == path
+                for element, path in zip(arg["elements"], arg["paths"])
+            ]
+        assert expression == camoufox_driver._UNREFERENCED_CHOICES_SCRIPT
         assert isinstance(arg, Mapping)
         return [
-            path is not None
-            and path not in self.moved_paths
-            and self.element_paths.get(id(element)) == path
-            for element, path in zip(arg["elements"], arg["paths"])
+            not self.owned and not any(element is known for known in arg["known"])
+            for element in arg["found"]
         ]
 
-    def get_by_role(self, role: str, *, name: str | None = None) -> FakeLocator:
+    def get_by_role(
+        self, role: str, *, name: str | None = None, exact: bool | None = None
+    ) -> FakeLocator:
+        if exact:
+            return self.exact_role_locator("", role, name)
         return FakeLocator(
             located=[
                 FakeLocator(element, timeout_error=self.timeout_error)
@@ -435,7 +470,71 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
             sorted(page.element_snapshot_calls),
         )
 
-    async def test_role_find_matches_recovered_names(
+    async def test_capture_targets_named_choices_the_ai_snapshot_leaves_unreferenced(
+        self,
+    ) -> None:
+        page = FakePage(
+            "- document:\n"
+            "  - generic [ref=fees]:\n"
+            '    - checkbox "Hot meal"\n'
+            "    - text: Hot meal\n"
+            "  - generic [ref=twins]:\n"
+            '    - checkbox "Twin"\n'
+            '    - checkbox "Twin"\n'
+            "  - generic [ref=cleared]:\n"
+            '    - checkbox "Cleared"\n'
+            "    - checkbox [ref=named-by-content]:\n"
+            "      - generic [ref=content]: Cleared\n"
+            '  - radio "Propulsion"\n'
+            '  - checkbox "Unmatched"'
+        )
+        meal = FakeElement()
+        cleared = FakeElement()
+        propulsion = FakeElement()
+        page.refs["named-by-content"] = cleared
+        page.exact_roles[("aria-ref=fees", "checkbox", "Hot meal")] = [meal]
+        page.exact_roles[("aria-ref=twins", "checkbox", "Twin")] = [
+            FakeElement(),
+            FakeElement(),
+        ]
+        page.exact_roles[("aria-ref=cleared", "checkbox", "Cleared")] = [cleared]
+        page.exact_roles[("", "radio", "Propulsion")] = [propulsion]
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(tab_id)
+
+        root = observed.document.parts[0]
+        self.assertIsInstance(root, ObservationNode)
+        fees, twins, cleared_group, radio, unmatched = root.children
+        self.assertIs(meal, fees.children[0].target.element)
+        self.assertEqual("", fees.children[0].target.ref)
+        self.assertEqual([None, None], [child.target for child in twins.children])
+        self.assertIsNone(cleared_group.children[0].target)
+        self.assertIs(propulsion, radio.target.element)
+        self.assertIsNone(unmatched.target)
+
+        page.owned = True
+        owned = await driver.capture(tab_id)
+        self.assertIsNone(owned.document.parts[0].children[0].children[0].target)
+
+    async def test_scoped_capture_does_not_search_outside_the_scope_for_choices(
+        self,
+    ) -> None:
+        page = FakePage('- document:\n  - group [ref=fees]:\n    - checkbox "Meal"')
+        group = FakeElement()
+        page.refs["fees"] = group
+        page.exact_roles[("", "checkbox", "Meal")] = [FakeElement()]
+        driver, tab_id = self.driver_with_page(page)
+
+        observed = await driver.capture(
+            tab_id, target=camoufox_driver._CamoufoxTarget(group, "fees")
+        )
+
+        node = observed.document.parts[0]
+        self.assertIsInstance(node, ObservationNode)
+        self.assertIsNone(node.children[0].target)
+
+    async def test_role_find_matches_recovered_names_and_choice_targets(
         self,
     ) -> None:
         page = FakePage(
@@ -443,16 +542,19 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
             "  - radio [ref=select]:\n"
             "    - paragraph [ref=select-label]: Select\n"
             "  - radio [ref=style]:\n"
-            "    - paragraph [ref=style-label]: Style"
+            "    - paragraph [ref=style-label]: Style\n"
+            '  - radio "Propulsion"'
         )
         select = FakeElement()
         style = FakeElement()
+        propulsion = FakeElement()
         page.refs.update(select=select, style=style)
         page.element_paths.update({id(select): "/select", id(style): "/style"})
         page.element_snapshots.update(
             {"/select": '- radio "Select"', "/style": '- radio "Style"'}
         )
-        page.role_candidates["radio"] = [select]
+        page.exact_roles[("", "radio", "Propulsion")] = [propulsion]
+        page.role_candidates["radio"] = [select, propulsion]
         driver, tab_id = self.driver_with_page(page)
 
         named = await driver.find(tab_id, "role", "radio", name="select")
@@ -460,7 +562,10 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([("radio", "Select")], [(m.role, m.name) for m in named])
         self.assertIs(select, named[0].target.element)
-        self.assertEqual(["Select", "Style"], [match.name for match in listed])
+        self.assertEqual(
+            ["Select", "Style", "Propulsion"], [match.name for match in listed]
+        )
+        self.assertIs(propulsion, listed[2].target.element)
         self.assertIsNone(listed[1].target)
 
     async def test_capture_scoped_target_preserves_exact_retained_identity(

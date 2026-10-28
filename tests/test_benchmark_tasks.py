@@ -167,6 +167,15 @@ SCENARIOS = {
             ),
         ),
     ),
+    "studio-statement": Scenario(
+        "The closing balance is 4812.37.",
+        "The closing balance is 5170.12.",
+        ("/studio/statements", "/studio/statements/2026-03.csv"),
+    ),
+    "studio-invoice": Scenario(
+        "The payment reference is PAY-7Q4K-2291.",
+        "The invoice is INV-1042.",
+    ),
 }
 
 
@@ -256,6 +265,13 @@ class TaskSuccessChecksTests(unittest.TestCase):
             with self.subTest(task=task_id):
                 guessed = Scenario(scenario.right, scenario.wrong)
                 self.assertFalse(judge(task_id, scenario.right, guessed))
+
+    def test_statement_fails_without_requesting_the_download(self) -> None:
+        scenario = SCENARIOS["studio-statement"]
+
+        self.assertFalse(
+            judge("studio-statement", scenario.right, Scenario(scenario.right, ""))
+        )
 
     def test_forms_fail_without_a_submission(self) -> None:
         for task_id in ("form-register", "form-shipping"):

@@ -29,6 +29,8 @@ class FixtureServer:
                 payload = response.body.encode("utf-8")
                 self.send_response(response.status)
                 self.send_header("Content-Type", response.content_type)
+                if response.disposition is not None:
+                    self.send_header("Content-Disposition", response.disposition)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 if self.command != "HEAD":

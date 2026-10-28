@@ -31,7 +31,16 @@ from benchmark.pick_fixtures import (
     wrong_picks,
 )
 from benchmark.server import FixtureServer
-from benchmark.studio_fixtures import GALLERY, GALLERY_TARGET
+from benchmark.studio_fixtures import (
+    GALLERY,
+    GALLERY_TARGET,
+    INVOICE,
+    INVOICE_NAME,
+    INVOICE_REFERENCE,
+    STATEMENT,
+    STATEMENT_BALANCE,
+    STATEMENT_NAME,
+)
 from benchmark.visual_fixtures import (
     CHART_MONTHS,
     CHART_PEAK_MONTH,
@@ -320,6 +329,27 @@ class StudioFixtureTests(unittest.TestCase):
             {"cover_name": "c.png", "cover_sha256": "ab"}, submissions[-1].fields
         )
 
+    def test_statement_link_serves_an_attachment(self) -> None:
+        site = FixtureSite()
+        page = site.handle("GET", "/studio/statements").body
+
+        self.assertIn('href="/studio/statements/2026-03.csv"', page)
+        self.assertNotIn(STATEMENT_BALANCE, page)
+        response = site.handle("GET", "/studio/statements/2026-03.csv")
+        self.assertEqual(STATEMENT, response.body)
+        self.assertTrue(response.content_type.startswith("text/csv"))
+        self.assertEqual(
+            f'attachment; filename="{STATEMENT_NAME}"', response.disposition
+        )
+
+    def test_invoice_exports_a_blob_through_a_download_link(self) -> None:
+        page = FixtureSite().handle("GET", "/studio/invoice").body
+
+        self.assertIn("URL.createObjectURL(new Blob(", page)
+        self.assertIn(f"link.download = {json.dumps(INVOICE_NAME)}", page)
+        self.assertIn(json.dumps(INVOICE), page)
+        self.assertNotIn(INVOICE_REFERENCE, page.split("<script>")[0])
+
 
 class SubmissionTests(unittest.TestCase):
     def test_post_records_fields_and_returns_the_receipt(self) -> None:
@@ -379,6 +409,16 @@ class ServerTests(unittest.TestCase):
 
         self.assertEqual("team", submissions[0].fields["plan"])
         self.assertIn("GET /docs/", requests)
+
+    def test_sends_an_attachment_disposition(self) -> None:
+        with FixtureServer() as server:
+            url = server.base_url + "/studio/statements/2026-03.csv"
+            with urllib.request.urlopen(url) as reply:
+                disposition = reply.headers["Content-Disposition"]
+                body = reply.read().decode()
+
+        self.assertEqual(f'attachment; filename="{STATEMENT_NAME}"', disposition)
+        self.assertEqual(STATEMENT, body)
 
     def test_binds_to_loopback_only(self) -> None:
         with FixtureServer() as server:

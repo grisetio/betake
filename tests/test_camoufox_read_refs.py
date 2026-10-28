@@ -63,6 +63,17 @@ ADJACENT_CONTROLS = (
     "</body></html>"
 )
 
+TABLE = (
+    "<html><head><title>Table</title></head><body><table>"
+    "<tr><th>Item</th><th>Price</th><th>Action</th></tr>"
+    "<tr><td>Widget</td><td>$5</td>"
+    '<td><button type="button">Buy</button></td></tr>'
+    "<tr><td>Gadget</td><td>$7</td><td>Sold out</td></tr>"
+    "<tr><td></td><td>$9</td>"
+    '<td><a href="plain.html">Details</a></td></tr>'
+    "</table></body></html>"
+)
+
 FIND_TEXT = (
     "<html><head><title>Find text</title></head><body>"
     "<ul><li>Delivery in two days</li></ul>"
@@ -258,6 +269,31 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             content = str(self.session_result(session, "read")["content"])
             self.assertRegex(
                 content, r"^One \[@e\d+\] Two \[@e\d+\] Three \[@e\d+\] after$"
+            )
+
+    def test_table_rows_read_in_one_shape_with_or_without_controls(self) -> None:
+        table_url = self.fixture_url("table.html", TABLE)
+        text_table_url = self.fixture_url(
+            "text-table.html", re.sub(r"</?(?:button|a)\b[^>]*>", "", TABLE)
+        )
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", table_url)
+
+            content = str(self.session_result(session, "read")["content"])
+            self.assertRegex(
+                content,
+                r"^Item\tPrice\tAction\nWidget\t\$5\tBuy \[@e\d+\]\n"
+                r"Gadget\t\$7\tSold out\n\t\$9\tDetails \[@e\d+\]$",
+            )
+            self.session_result(session, "open", text_table_url)
+            self.assertEqual(
+                {"content": re.sub(r" \[@e\d+\]", "", content)},
+                self.session_result(session, "read"),
             )
 
     def test_find_text_lists_the_text_around_each_match(self) -> None:

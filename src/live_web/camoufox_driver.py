@@ -673,6 +673,13 @@ _RENDERED_PARTS_SCRIPT = r"""
     const style = getComputedStyle(element);
     return style.display !== 'none' && style.visibility !== 'hidden';
   };
+  const isCell = (element) => getComputedStyle(element).display === 'table-cell';
+  const cellFollows = (element) => {
+    for (let next = element.nextElementSibling; next; next = next.nextElementSibling) {
+      if (isCell(next)) return true;
+    }
+    return false;
+  };
   const breakLine = () => {
     if (!text || text.endsWith('\n')) return;
     if (controls.length) {
@@ -752,21 +759,24 @@ _RENDERED_PARTS_SCRIPT = r"""
     }
     const hasFrame = element.querySelector('iframe, frame') !== null;
     const index = controlIndex.get(element);
+    const cell = isCell(element);
     if (index !== undefined && !hasFrame) {
       const inline = getComputedStyle(element).display.startsWith('inline');
-      append(labelOf(element), !inline);
+      append(labelOf(element), !inline && !cell);
       marks.push({ at: text.length, index });
-      return;
+    } else if (!hasFrame && !containing.has(element)) {
+      append(element.innerText, !cell && (isBlock(element) || holdsBlock(element)));
+    } else {
+      const block = !cell && isBlock(element);
+      if (block) breakLine();
+      for (const child of element.childNodes) visit(child);
+      if (block) breakLine();
+      previousBlock = block;
     }
-    if (!hasFrame && !containing.has(element)) {
-      append(element.innerText, isBlock(element) || holdsBlock(element));
-      return;
+    if (cell && cellFollows(element)) {
+      text += '\t';
+      previousBlock = false;
     }
-    const block = isBlock(element);
-    if (block) breakLine();
-    for (const child of element.childNodes) visit(child);
-    if (block) breakLine();
-    previousBlock = block;
   };
 
   for (const child of root.childNodes) visit(child);

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 import unittest
 import urllib.error
 import urllib.request
@@ -19,8 +22,10 @@ from benchmark.fixtures import (
     receipt_for,
 )
 from benchmark.pick_fixtures import (
+    DEFAULT_LAYOUT_SEED,
     FORMATS,
     ICONS,
+    LAYOUT_SEED_ENV,
     PALETTE_TARGET,
     SWATCHES,
     wrong_picks,
@@ -224,6 +229,55 @@ class PickFixtureTests(unittest.TestCase):
         self.assertEqual(
             ["/palette", "/toolbar", "/format-bar"],
             [item.path for item in submissions],
+        )
+
+
+LAYOUT_PROBE = (
+    "import json; from benchmark import pick_fixtures as p; print(json.dumps("
+    "[p.LAYOUT_SEED, [[c.id, c.name] for c in p.SWATCHES + p.ICONS + p.FORMATS]]))"
+)
+
+
+def probe_layout(seed: str | None) -> tuple[int, list[list[str]]]:
+    environment = {
+        name: value for name, value in os.environ.items() if name != LAYOUT_SEED_ENV
+    }
+    if seed is not None:
+        environment[LAYOUT_SEED_ENV] = seed
+    completed = subprocess.run(
+        [sys.executable, "-c", LAYOUT_PROBE],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    seed_value, layout = json.loads(completed.stdout)
+    return seed_value, layout
+
+
+class LayoutSeedTests(unittest.TestCase):
+    def test_default_layout_uses_seed_103(self) -> None:
+        seed, layout = probe_layout(None)
+
+        self.assertEqual((103, 103), (DEFAULT_LAYOUT_SEED, seed))
+        self.assertEqual(layout, probe_layout("103")[1])
+        self.assertEqual(
+            ["s01", "brown"], next(entry for entry in layout if entry[0] == "s01")
+        )
+
+    def test_environment_seed_reorders_every_pick_fixture(self) -> None:
+        _, default = probe_layout(None)
+        seed, reseeded = probe_layout("211")
+
+        self.assertEqual(211, seed)
+        for prefix in ("s", "t", "f"):
+            with self.subTest(prefix=prefix):
+                self.assertNotEqual(
+                    [name for id_, name in default if id_.startswith(prefix)],
+                    [name for id_, name in reseeded if id_.startswith(prefix)],
+                )
+        self.assertEqual(
+            sorted(name for _, name in default), sorted(name for _, name in reseeded)
         )
 
 

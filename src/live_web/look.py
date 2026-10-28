@@ -77,6 +77,7 @@ async def look_at(
                 for index, match in enumerate(matches)
                 if match is not None
             },
+            supersede=target is None,
         )
     by_target = {
         id(element.target): ref for element, ref in zip(visible, refs, strict=False)

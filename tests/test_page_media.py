@@ -204,6 +204,32 @@ class MediaResponsesTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(await media.received(PAGE, "https://a.test/a.png"))
 
+    async def test_a_revalidation_keeps_the_body_an_earlier_document_received(
+        self,
+    ) -> None:
+        media = MediaResponses()
+        media.response(PAGE, FakeResponse("https://a.test/a.png", b"png"))
+        media.response(PAGE, FakeResponse("https://a.test/a.png", b"", status=304))
+
+        self.assertEqual(
+            DriverMediaBody(b"png", "image/png"),
+            await media.received(PAGE, "https://a.test/a.png"),
+        )
+
+    async def test_urls_match_without_their_fragments(self) -> None:
+        media = MediaResponses()
+        arrived = media.expect(PAGE, "https://a.test/a.png#load")
+        response = FakeResponse("https://a.test/a.png", b"png")
+
+        media.response(PAGE, response)
+
+        self.assertIs(response, await asyncio.wait_for(arrived, 1))
+        media.unexpect(PAGE, "https://a.test/a.png#load")
+        self.assertEqual(
+            DriverMediaBody(b"png", "image/png"),
+            await media.received(PAGE, "https://a.test/a.png#view"),
+        )
+
     async def test_the_oldest_handles_go_past_the_bound(self) -> None:
         media = MediaResponses(max_entries=2)
         for index in range(3):

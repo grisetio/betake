@@ -58,6 +58,7 @@ from benchmark.visual_fixtures import (
     CHART_PEAK_VISITORS,
     CONFIGURATOR_PATH,
     EDITOR_PATH,
+    EXTRA_PAINTS,
     TARGET_PAINT,
     TARGET_TOTAL,
     TARGET_TRIM,
@@ -264,6 +265,21 @@ VISUAL_TASKS = (
         "Open {base}/configurator without changing anything. What colour is the "
         "car shown in the preview?",
         (mentions(r"green"),),
+        visual=True,
+    ),
+    Task(
+        "configurator-paints",
+        "Open {base}/configurator. Which paints cost extra, and how much does "
+        "each add to the price?",
+        (
+            mentions(
+                *(re.escape(paint.name) for paint in EXTRA_PAINTS),
+                *dict.fromkeys(
+                    whole(f"{paint.price // 1000},?{paint.price % 1000:03d}")
+                    for paint in EXTRA_PAINTS
+                ),
+            ),
+        ),
         visual=True,
     ),
     Task(

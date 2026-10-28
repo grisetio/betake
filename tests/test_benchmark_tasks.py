@@ -116,6 +116,10 @@ SCENARIOS = {
         posts=(("/configurator", {"trim": "long-range", "paint": "ember"}),),
     ),
     "configurator-preview": Scenario("The car is moss green.", "It is red."),
+    "configurator-paints": Scenario(
+        "Ember Red, Moss Green, and Cobalt Blue each add $1,500.",
+        "Ember Red and Cobalt Blue each add $1,500.",
+    ),
     "editor-arrange": Scenario(
         "Saved as {receipt}.",
         "Saved as REF-000000.",

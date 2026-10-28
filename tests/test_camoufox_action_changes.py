@@ -12,12 +12,46 @@ from tests.camoufox_live_support import (
     snapshot_ref,
 )
 
+TILES = (
+    "<html><head><title>Tiles</title><style>"
+    "article{border:1px solid #888;margin:8px;padding:8px;width:300px}"
+    "</style></head><body>"
+    '<article aria-label="Skills"><p>Skills</p></article>'
+    '<article aria-label="First question"><p>First question</p>'
+    '<button type="button">Edit widget</button></article>'
+    '<article aria-label="Second question"><p>Second question</p>'
+    '<button type="button">Edit widget</button></article>'
+    '<p id="status">tiles ready</p>'
+    "<script>"
+    "const skills=document.querySelector('[aria-label=Skills]');"
+    "skills.addEventListener('mouseenter',()=>{"
+    "if(skills.querySelector('button'))return;"
+    "const bar=document.createElement('div');"
+    "bar.innerHTML='<button type=button>Remove from page</button>"
+    "<button type=button>Edit widget</button>';skills.append(bar);});"
+    "document.addEventListener('click',(event)=>{"
+    "const button=event.target.closest('button');"
+    "if(!button||button.textContent!=='Edit widget')return;"
+    "document.getElementById('status').textContent='editing '"
+    "+button.closest('article').getAttribute('aria-label');});"
+    "</script></body></html>"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
     f"set {SMOKE_ENV}=1 to run the live Camoufox action change tests",
 )
 class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
+    def open_fixture(self, admin_path: Path, name: str, source: str, ready: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        self.start_browser(admin_path)
+        session = self.session_name()
+        url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
+        self.session_result(session, "tab", "new", url)
+        self.session_result(session, "wait", "--text", ready)
+        return session
+
     def open_page(self, admin_path: Path) -> tuple[Path, dict[str, str]]:
         self.start_browser(admin_path)
         session = self.session_name()
@@ -124,6 +158,28 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertEqual("stale_ref", error["code"])
             self.assertEqual(2, str(error["detail"]).count('button "Share"'))
+            self.stop_browser(admin_path)
+
+    def test_a_hover_reports_the_inserted_button_among_same_named_ones(
+        self,
+    ) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_fixture(admin_path, "tiles.html", TILES, "tiles ready")
+            content = cast("str", self.session_result(session, "snapshot")["content"])
+            skills = f"@{snapshot_ref(content, 'article "Skills"')}"
+
+            hovered = self.session_result(session, "hover", skills)
+
+            appeared = cast("list[dict[str, str]]", hovered["appeared"])
+            self.assertEqual(
+                [("button", "Remove from page"), ("button", "Edit widget")],
+                [(row["role"], row["name"]) for row in appeared],
+            )
+            self.session_result(session, "click", appeared[1]["ref"])
+            self.session_result(session, "wait", "--text", "editing Skills")
             self.stop_browser(admin_path)
 
 

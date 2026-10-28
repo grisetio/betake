@@ -164,6 +164,18 @@ class DriverView:
 
 
 @dataclass(frozen=True)
+class DriverModalCover:
+    inert_controls: int
+    escapable: bool
+
+
+@dataclass(frozen=True)
+class DriverInertness:
+    dialogs: tuple[DriverModalCover | None, ...]
+    inert_controls: int
+
+
+@dataclass(frozen=True)
 class DriverElementTextInspection:
     input_type: str | None
     rendered_text: DriverRenderedText
@@ -406,6 +418,10 @@ class SemanticDriver(Protocol):
     ) -> DriverElementInspection: ...
 
     async def scroll_position(self, tab_id: str) -> DriverPoint: ...
+
+    async def inertness(
+        self, tab_id: str, *, dialogs: Sequence[object] = ()
+    ) -> DriverInertness: ...
 
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]

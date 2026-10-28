@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -70,7 +71,11 @@ def is_interactive_role(role: str) -> bool:
 
 
 def target_required(role: str, name: str | None, interactive: bool) -> bool:
-    return interactive or (name is not None and role in NAMED_REF_ROLES)
+    return (
+        interactive
+        or role in DIALOG_ROLES
+        or (name is not None and role in NAMED_REF_ROLES)
+    )
 
 
 def ref_eligible(
@@ -215,6 +220,7 @@ class PreparedSnapshot:
     total_bytes: int
     _lifecycle_token: tuple[int, int, int]
     descriptors: Mapping[str, ElementDescriptor] = field(default_factory=dict)
+    extra: Mapping[str, object] = field(default_factory=dict)
 
     @property
     def truncated(self) -> bool:
@@ -230,6 +236,7 @@ class PreparedFind:
     has_more: bool
     _lifecycle_token: tuple[int, int, int]
     descriptors: Mapping[str, ElementDescriptor] = field(default_factory=dict)
+    extra: Mapping[str, object] = field(default_factory=dict)
 
 
 class ObservationAdapterFailure(StrEnum):
@@ -694,6 +701,17 @@ class ObservationEngine:
             self._stale.setdefault(key, set()).update(previous)
         self._active[key] = dict(prepared.refs)
         self._descriptors[key] = dict(prepared.descriptors)
+
+    def include[Prepared: (PreparedSnapshot, PreparedFind)](
+        self, prepared: Prepared, element: DescribedElement
+    ) -> tuple[Prepared, str]:
+        refs = dict(prepared.refs)
+        public_ref = self._reserve_ref(prepared.workspace_id, element.target, refs)
+        descriptors = {**prepared.descriptors, public_ref: element.descriptor}
+        return (
+            dataclasses.replace(prepared, refs=refs, descriptors=descriptors),
+            public_ref,
+        )
 
     def resolve(self, workspace_id: str, tab_id: str, public_ref: str) -> object:
         target = self._active.get((workspace_id, tab_id), {}).get(public_ref)

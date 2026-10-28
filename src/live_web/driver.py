@@ -531,6 +531,10 @@ class SemanticDriver(Protocol):
         self, tab_id: str, known: Sequence[object], found: Sequence[object]
     ) -> tuple[int | None, ...]: ...
 
+    async def row_texts(
+        self, tab_id: str, targets: Sequence[object]
+    ) -> tuple[str | None, ...]: ...
+
     async def geometry(
         self, tab_id: str, targets: Sequence[object], *, shown: bool = False
     ) -> DriverGeometry: ...

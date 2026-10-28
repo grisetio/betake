@@ -1103,6 +1103,49 @@ _COMPOSED_TREE_HELPERS = r"""
   };
 """
 
+_ROW_TEXT_SCAN_CHARS: Final = 120
+_ROW_TEXT_SCRIPT = (
+    r"""
+({ elements, limit }) => {
+"""
+    + _COMPOSED_TREE_HELPERS
+    + r"""
+  const controls = 'a[href], button, input, select, textarea, summary, '
+    + '[role=button], [role=link], [role=checkbox], [role=radio], [role=tab], '
+    + '[role=menuitem], [role=option], [role=switch], [role=combobox], '
+    + '[role=textbox]';
+  const holding = new Map();
+  for (const element of elements) {
+    for (let node = parentOf(element); node !== null; node = parentOf(node)) {
+      holding.set(node, (holding.get(node) || 0) + 1);
+    }
+  }
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  const shown = (element) => element.checkVisibility({
+    visibilityProperty: true, opacityProperty: true });
+  return elements.map((element) => {
+    let row = null;
+    for (let node = parentOf(element); node !== null && holding.get(node) === 1;
+      node = parentOf(node)) row = node;
+    if (row === null) return null;
+    const plain = [];
+    const labels = [];
+    const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
+      const holder = text.parentElement;
+      if (holder === null || composedContains(element, text) || !shown(holder)) continue;
+      const words = flat(text.data);
+      if (!words) continue;
+      const control = holder.closest(controls);
+      (control !== null && composedContains(row, control) ? labels : plain).push(words);
+      if (plain.join(' ').length > limit) break;
+    }
+    return flat((plain.length > 0 ? plain : labels).join(' ')).slice(0, limit) || null;
+  });
+}
+"""
+)
+
 _CLICKABLES_SCRIPT = (
     r"""
 ({ marks, limit, budget, root }) => {
@@ -4453,6 +4496,39 @@ class CamoufoxDriver:
             _raise_if_timeout(error)
             return False
         return finished is True
+
+    async def row_texts(
+        self, tab_id: str, targets: Sequence[object]
+    ) -> tuple[str | None, ...]:
+        page = self._page(tab_id)
+        texts: list[str | None] = [None] * len(targets)
+        scopes: dict[int, tuple[_AriaRefScope, list[int]]] = {}
+        for index, target in enumerate(targets):
+            if not isinstance(target, _CamoufoxTarget):
+                continue
+            scope = page if target.scope is None else target.scope
+            scopes.setdefault(id(scope), (scope, []))[1].append(index)
+        for scope, indices in scopes.values():
+            try:
+                found = await scope.evaluate(
+                    _ROW_TEXT_SCRIPT,
+                    {
+                        "elements": [
+                            cast("_CamoufoxTarget", targets[index]).element
+                            for index in indices
+                        ],
+                        "limit": _ROW_TEXT_SCAN_CHARS,
+                    },
+                )
+            except Exception as error:  # noqa: BLE001
+                _raise_if_timeout(error)
+                continue
+            if not isinstance(found, list) or len(found) != len(indices):
+                continue
+            for index, text in zip(indices, found, strict=True):
+                if isinstance(text, str):
+                    texts[index] = text
+        return tuple(texts)
 
     async def geometry(
         self, tab_id: str, targets: Sequence[object], *, shown: bool = False

@@ -725,6 +725,24 @@ def _render_dismissed_dialogs(result: Mapping[str, object], out: TextIO) -> None
         out.write(unanswered_dialog_notice(dialog) + "\n")
 
 
+def _told_apart(match: Mapping[str, object]) -> str:
+    within, box = match.get("within"), match.get("box")
+    if within is not None:
+        if not isinstance(within, str):
+            raise RuntimeError("broker returned an invalid match list result")
+        return f"\tin {json.dumps(within, ensure_ascii=False)}"
+    if box is None:
+        return ""
+    if (
+        not isinstance(box, list)
+        or len(box) != 4
+        or not all(type(item) is int for item in box)
+    ):
+        raise RuntimeError("broker returned an invalid match list result")
+    x, y, width, height = box
+    return f"\tat {x},{y} size {width}x{height}"
+
+
 def _render_modals(result: Mapping[str, object], out: TextIO) -> None:
     _render_dismissed_dialogs(result, out)
     for row in _mappings(result, "modal_dismissed"):
@@ -1048,6 +1066,7 @@ def _render_success(
             ):
                 raise RuntimeError("broker returned an invalid match list result")
             projected = "url" if with_url else "text" if with_text else None
+            apart = _told_apart(match)
             if projected is not None:
                 if projected not in match:
                     raise RuntimeError("broker returned an invalid match list result")
@@ -1056,13 +1075,13 @@ def _render_success(
                     raise RuntimeError("broker returned an invalid match list result")
                 out.write(
                     f"{public_ref}\t{role}\t{_json_or_null(name)}"
-                    f"\t{_json_or_null(value)}\n"
+                    f"\t{_json_or_null(value)}{apart}\n"
                 )
             else:
                 suffix = (
                     "" if name is None else f"\t{json.dumps(name, ensure_ascii=False)}"
                 )
-                out.write(f"{public_ref}\t{role}{suffix}\n")
+                out.write(f"{public_ref}\t{role}{suffix}{apart}\n")
         if has_more:
             err.write("more matches available\n")
         return

@@ -102,6 +102,22 @@ class MarkViewTests(unittest.TestCase):
         self.assertEqual((1000, 500), (image.width, image.height))
         self.assertEqual(MARK_TAG, opened(image.png).getpixel((502, 240)))
 
+    def test_small_views_enlarge_up_to_the_zoom_limit_only_when_allowed(
+        self,
+    ) -> None:
+        view = DriverView(blank_png(100, 40), 100, 40, (DriverBox(10, 10, 20, 20),))
+
+        zoomed = mark_view(view, ["@e1"], max_edge=1280, max_zoom=4.0)
+        wide = mark_view(
+            DriverView(blank_png(640, 40), 640, 40, ()), [], max_edge=1280, max_zoom=4.0
+        )
+        unzoomed = mark_view(view, ["@e1"], max_edge=1280)
+
+        self.assertEqual((400, 160), (zoomed.width, zoomed.height))
+        self.assertEqual(0.25, zoomed.page_pixels_per_pixel)
+        self.assertEqual((1280, 80), (wide.width, wide.height))
+        self.assertEqual((100, 40), (unzoomed.width, unzoomed.height))
+
     def test_neighbouring_tags_do_not_cover_each_other(self) -> None:
         boxes = tuple(DriverBox(10 + index * 4, 40, 30, 30) for index in range(3))
 

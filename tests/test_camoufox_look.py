@@ -167,8 +167,7 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
 
             scoped = self.session_result(session, "look", "@e1")
             assert isinstance(scoped, dict)
-            self.assertLess(int(scoped["width"]), 200)
-            self.assertLess(int(scoped["height"]), 80)
+            self.assertEqual((480, 160), (scoped["width"], scoped["height"]))
             self.assertTrue(Path(str(scoped["path"])).is_file())
 
     def test_look_gives_refs_to_clickable_elements_the_page_leaves_unnamed(

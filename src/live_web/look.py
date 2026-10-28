@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 
 from .driver import SemanticDriver
 from .look_image import MarkedImage, mark_view
@@ -12,7 +13,7 @@ from .observation import (
     ObservationEngineError,
     is_interactive_role,
 )
-from .registry import LOOK_MAX_EDGE
+from .registry import LOOK_MAX_EDGE, LOOK_MAX_ZOOM
 
 VISUAL_REF_ROLE = "clickable"
 
@@ -71,5 +72,11 @@ async def look_at(
         clickables=(),
     )
     return await asyncio.to_thread(
-        mark_view, marked, [*labels, *clickable_labels], max_edge=LOOK_MAX_EDGE
+        functools.partial(
+            mark_view,
+            max_edge=LOOK_MAX_EDGE,
+            max_zoom=1.0 if target is None else LOOK_MAX_ZOOM,
+        ),
+        marked,
+        [*labels, *clickable_labels],
     )

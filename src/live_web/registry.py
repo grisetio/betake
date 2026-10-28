@@ -4,9 +4,10 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final
+from typing import Final, cast
 from urllib.parse import urlsplit
 
+from .data_paths import parse_path
 from .uploads import is_upload
 
 _DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
@@ -457,6 +458,14 @@ class Command:
             and values.get("role") != "link"
         ):
             raise ValueError("--with-url requires ROLE to be link")
+        if (
+            self.operation == "page.data"
+            and "path" in values
+            and ("source" not in values)
+        ):
+            raise ValueError("--path needs a SOURCE")
+        if self.operation == "page.data" and "path" in values:
+            parse_path(cast("str", values["path"]))
         if self.operation == "page.click" and not ({"ref", "at"} & values.keys()):
             raise ValueError("click needs a @REF or --at X,Y")
         if self.operation == "page.press" and _REF.fullmatch(
@@ -883,6 +892,26 @@ REGISTRY: Final[tuple[Command, ...]] = (
         OBS,
         arguments=(REF(False),),
         plain_result=PlainResult.IMAGE,
+    ),
+    _session(
+        ("data",),
+        "page.data",
+        "List the JSON the page received and the data it embeds, with each "
+        "source's size and top-level keys; sends no request. --find PATTERN, a "
+        "case-insensitive regular expression, lists matching keys and values "
+        "with their paths and neighbouring fields; SOURCE prints one source, or "
+        "its value at --path.",
+        OBS,
+        arguments=(
+            Argument("source", ArgumentType.IDENTIFIER, "SOURCE", required=False),
+            OPTION("find", "--find", ArgumentType.TEXT, "PATTERN", required=False),
+            OPTION("path", "--path", ArgumentType.TEXT, "PATH", required=False),
+        ),
+        output_bound=OutputBound.CONTENT,
+        output_bound_field="content",
+        plain_result=PlainResult.CONTENT,
+        plain_result_field="content",
+        mutually_exclusive_arguments=(frozenset({"find", "path"}),),
     ),
     _session(
         ("find", "role"),

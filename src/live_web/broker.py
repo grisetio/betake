@@ -129,6 +129,12 @@ from .output_bounds import (
     render_page_text,
 )
 from .page_classifier import ChallengeOutcome, registrable_site
+from .page_data import (
+    DataLookupError,
+    embedded_sources,
+    render_data,
+    response_sources,
+)
 from .page_loads import PageLoadRecorder
 from .protocol import (
     BROKER_PROTOCOL_RANGE,
@@ -4579,6 +4585,28 @@ class Broker:
                 "content": content,
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
+        if operation == "page.data":
+            _, tab = await self._workspace_tab(caller, arguments.get("tab_id"))
+            await self._driver.settle(
+                tab.tab_id,
+                quiet_ms=CHANGE_REPORT_LIMITS.quiet_ms,
+                timeout_ms=CHANGE_REPORT_LIMITS.settle_ms,
+            )
+            data = await self._driver.page_data(tab.tab_id)
+            try:
+                content = render_data(
+                    [
+                        *response_sources(data.responses),
+                        *embedded_sources(data.embedded),
+                    ],
+                    source_id=cast("str | None", arguments.get("source")),
+                    find=cast("str | None", arguments.get("find")),
+                    path=cast("str | None", arguments.get("path")),
+                    full=arguments.get("full") is True,
+                )
+            except DataLookupError as error:
+                raise ProtocolError(NOT_FOUND, str(error)) from None
+            return {"content": content}
         if operation == "page.look":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

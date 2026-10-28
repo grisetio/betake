@@ -31,6 +31,46 @@ from tests.camoufox_live_support import (
 
 RECEIPT = re.compile(r"REF-[0-9A-F]{6}")
 
+WIDGETS = (
+    "<html><head><title>Widgets</title><style>"
+    ".portal{position:fixed;inset:0;background:rgba(0,0,0,.4);pointer-events:auto}"
+    ".portal>div{position:fixed;left:30%;top:20%;background:#fff;padding:20px}"
+    "</style></head><body>"
+    '<div id="app"><button type="button" id="clear">Clear widgets</button>'
+    '<p id="status">widgets ready</p></div>'
+    "<script>"
+    "const app=document.getElementById('app');"
+    "const status=document.getElementById('status');"
+    "document.getElementById('clear').addEventListener('click',()=>{"
+    "status.textContent=confirm('Clear every widget?')?'widgets cleared'"
+    ":'widgets kept';});"
+    "const cover=(inner,closed)=>{"
+    "const portal=document.createElement('div');portal.className='portal';"
+    'portal.innerHTML=\'<div role="dialog" aria-labelledby="title">\'+inner'
+    '+\'<button type="button" aria-label="Close">×</button></div>\';'
+    "document.body.append(portal);app.setAttribute('aria-hidden','true');"
+    "document.body.style.pointerEvents='none';"
+    "const remove=()=>{portal.remove();app.removeAttribute('aria-hidden');"
+    "document.body.style.pointerEvents='';if(closed)closed();};"
+    "portal.querySelector('[aria-label=Close]').addEventListener('click',remove);"
+    "return {portal,remove};};"
+    "__COVER__"
+    "</script></body></html>"
+)
+EDITING = (
+    'const editing=cover(\'<h2 id="title">Edit widget</h2>'
+    '<label>Title <input type="text"></label> '
+    '<button type="button" id="delete">Delete widget</button>\');'
+    "editing.portal.querySelector('#delete').addEventListener('click',()=>{"
+    "if(confirm('Delete this widget?')){editing.remove();"
+    "status.textContent='widget deleted';}});"
+)
+NEWSLETTER = (
+    "const offer=(again)=>cover('<h2 id=\"title\">Widgets has a newsletter</h2>',"
+    "again?()=>setTimeout(()=>offer(false),400):null);"
+    "setTimeout(()=>offer(true),300);"
+)
+
 
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
@@ -49,6 +89,15 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             yield server, self.session_name()
             self.stop_browser(admin_path)
+
+    def open_widgets(self, session: str, cover: str, ready: str) -> None:
+        pages = self.root / "fixture-pages"
+        (pages / "widgets.html").write_text(
+            WIDGETS.replace("__COVER__", cover), encoding="utf-8"
+        )
+        url = self.pages.index_url.rsplit("/", 1)[0] + "/widgets.html"
+        self.session_result(session, "tab", "new", url)
+        self.session_result(session, "wait", "--text", ready)
 
     def open_studio(self, server: FixtureServer, session: str, path: str) -> str:
         self.session_result(session, "tab", "new", server.base_url + path)
@@ -171,6 +220,69 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.assertEqual("invalid_target", error["code"])
+
+    def test_a_confirm_inside_a_covering_modal_is_held_and_answered(self) -> None:
+        with self.studio() as (_server, session):
+            self.open_widgets(session, EDITING, "Edit widget")
+            content = self.snapshot(session)
+
+            clicked = self.session_result(
+                session, "click", self.ref(content, 'button "Delete widget"')
+            )
+
+            self.assertEqual(
+                {"kind": "confirm", "message": "Delete this widget?"},
+                clicked["dialog"],
+            )
+            modal = cast("dict[str, object]", clicked["modal"])
+            self.assertEqual("Edit widget", modal["name"])
+            answered = self.session_result(session, "dialog", "accept")
+            self.assertEqual(
+                {"role": "dialog", "name": "Edit widget"}, answered["modal_closed"]
+            )
+            self.session_result(session, "wait", "--text", "widget deleted")
+
+    def test_a_held_confirm_is_dismissed_before_the_modal_is_checked(self) -> None:
+        with self.studio() as (_server, session):
+            self.open_widgets(session, EDITING, "Edit widget")
+            content = self.snapshot(session)
+            self.session_result(
+                session, "click", self.ref(content, 'button "Delete widget"')
+            )
+
+            shown = self.session_result(session, "snapshot", "-i")
+
+            modal = cast("dict[str, object]", shown["modal"])
+            self.assertEqual("Edit widget", modal["name"])
+            self.assertNotIn("widget deleted", cast("str", shown["content"]))
+            error = self.session_error(session, "dialog", "accept")
+            self.assertEqual("not_found", error["code"])
+
+    def test_a_dismissed_modal_and_the_confirm_behind_it_are_both_reported(
+        self,
+    ) -> None:
+        with self.studio() as (_server, session):
+            self.open_widgets(session, NEWSLETTER, "Widgets has a newsletter")
+            first = self.session_result(session, "snapshot", "-i")
+            self.assertEqual(
+                [{"role": "dialog", "name": "Widgets has a newsletter"}],
+                first["modal_dismissed"],
+            )
+            clear = self.ref(cast("str", first["content"]), 'button "Clear widgets"')
+            self.session_result(session, "wait", "--text", "Widgets has a newsletter")
+
+            clicked = self.session_result(session, "click", clear)
+
+            self.assertEqual(
+                [{"role": "dialog", "name": "Widgets has a newsletter"}],
+                clicked["modal_dismissed"],
+            )
+            self.assertEqual(
+                {"kind": "confirm", "message": "Clear every widget?"},
+                clicked["dialog"],
+            )
+            self.session_result(session, "dialog", "accept")
+            self.session_result(session, "wait", "--text", "widgets cleared")
 
 
 if __name__ == "__main__":

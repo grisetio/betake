@@ -692,6 +692,8 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     if not isinstance(changed, bool):
         raise RuntimeError("broker returned an invalid action result")
     _render_modals(result, out)
+    if result.get("no_effect") is True:
+        out.write("the gesture had no effect: nothing moved\n")
     navigated = result.get("navigated")
     if navigated is not None:
         if not isinstance(navigated, Mapping):

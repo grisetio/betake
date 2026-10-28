@@ -214,6 +214,7 @@ LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
+_GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
@@ -4659,7 +4660,10 @@ class Broker:
                 )
             )
             baseline = await self._action_changes.begin(
-                workspace_id, tab_id, modal=modals.open
+                workspace_id,
+                tab_id,
+                modal=modals.open,
+                gesture=operation in _GESTURE_OPERATIONS,
             )
             report = await self._report_holding_dialogs(
                 workspace_action_target,

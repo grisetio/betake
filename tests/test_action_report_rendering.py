@@ -134,6 +134,30 @@ class ActionReportRenderingTests(unittest.TestCase):
 
         self.assertEqual("@e1 resized from 1x1 to 9x9 px\n", out)
 
+    def test_a_gesture_a_modal_interrupted_says_it_had_no_effect(self) -> None:
+        out = render(
+            "drag",
+            "@e5",
+            "@e2",
+            result={
+                "changed": True,
+                "no_effect": True,
+                "modal": {
+                    "role": "dialog",
+                    "name": "Join our community",
+                    "inert": 7,
+                    "close": "@e9",
+                },
+            },
+        )[1]
+
+        self.assertEqual(
+            'dialog "Join our community" is open and 7 controls behind it are '
+            "inert; close it with: live-web click @e9\n"
+            "the gesture had no effect: nothing moved\n",
+            out,
+        )
+
     def test_an_unobserved_page_is_not_reported_as_unchanged(self) -> None:
         self.assertEqual(
             (0, "page changes not observed\n", ""),

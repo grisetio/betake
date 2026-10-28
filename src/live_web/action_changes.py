@@ -44,6 +44,13 @@ class ActionBaseline:
     scroll: DriverPoint | None = None
     tracked: tuple[TrackedRef, ...] = ()
     modal: Modal | None = None
+    gesture: bool = False
+
+
+@dataclass(frozen=True)
+class GeometryChanges:
+    changes: dict[str, object]
+    still: bool
 
 
 def diff_elements(
@@ -123,7 +130,12 @@ class ActionChangeReporter:
         self._modals = modals
 
     async def begin(
-        self, workspace_id: str, tab_id: str, *, modal: Modal | None = None
+        self,
+        workspace_id: str,
+        tab_id: str,
+        *,
+        modal: Modal | None = None,
+        gesture: bool = False,
     ) -> ActionBaseline:
         survey: PageSurvey | None = None
         tab_ids: frozenset[str] = frozenset()
@@ -164,6 +176,7 @@ class ActionChangeReporter:
             scroll,
             tracked,
             modal=modal,
+            gesture=gesture,
         )
 
     async def measure(
@@ -267,17 +280,26 @@ class ActionChangeReporter:
             and after.url != baseline.survey.url
         )
         observed = navigated
+        no_effect = False
         if navigated:
             changes["navigated"] = await self._navigation(tab_id, after)
         else:
-            changes.update(await self._geometry_changes(baseline))
+            geometry = await self._geometry_changes(baseline)
+            if geometry is not None:
+                changes.update(geometry.changes)
             opened = modal is not None and (
                 baseline.modal is None or baseline.modal.identity != modal.identity
             )
             closed = baseline.modal is not None and modal is None
             if opened:
                 assert modal is not None
-                if self._modals is not None:
+                no_effect = (
+                    baseline.gesture
+                    and geometry is not None
+                    and bool(baseline.tracked)
+                    and geometry.still
+                )
+                if self._modals is not None and not (no_effect and modal.dismissible):
                     self._modals.keep(workspace_id, tab_id, modal)
             if closed:
                 assert baseline.modal is not None
@@ -298,6 +320,8 @@ class ActionChangeReporter:
                 )
         report: dict[str, object] = {"changed": bool(changes)}
         report.update(changes)
+        if no_effect:
+            report["no_effect"] = True
         if modal is not None and not navigated and self._modals is not None:
             report["modal"] = describe_modal(
                 modal, await self._modals.close_ref(workspace_id, tab_id, modal)
@@ -320,9 +344,11 @@ class ActionChangeReporter:
             return None
         return modal
 
-    async def _geometry_changes(self, baseline: ActionBaseline) -> dict[str, object]:
+    async def _geometry_changes(
+        self, baseline: ActionBaseline
+    ) -> GeometryChanges | None:
         if baseline.scroll is None:
-            return {}
+            return None
         try:
             geometry = await self._bounded(
                 self._driver.geometry(
@@ -331,7 +357,7 @@ class ActionChangeReporter:
                 share=8,
             )
         except Exception:  # noqa: BLE001
-            return {}
+            return None
         rows = self._limits.max_geometry_rows
         changes: dict[str, object] = {}
         page_scrolled = _moved(baseline.scroll, geometry.scroll)
@@ -340,8 +366,10 @@ class ActionChangeReporter:
         areas: dict[tuple[int, int], str] = {}
         moved: list[dict[str, object]] = []
         resized: list[dict[str, object]] = []
+        vanished = False
         for tracked, after in zip(baseline.tracked, geometry.placements, strict=True):
             if after is None:
+                vanished = True
                 continue
             before = tracked.placement
             area_scrolled = _moved(before.scrolled_within, after.scrolled_within)
@@ -372,7 +400,7 @@ class ActionChangeReporter:
                 changes[key] = listed[:rows]
             if len(listed) > rows:
                 changes[f"more_{key}"] = len(listed) - rows
-        return changes
+        return GeometryChanges(changes, still=not changes and not vanished)
 
     def _element_changes(
         self,

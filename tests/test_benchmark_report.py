@@ -19,6 +19,7 @@ def result(task: str, success: bool, calls: int, seconds: float) -> dict[str, ob
             "tool_calls": calls,
             "model_calls": calls + 1,
             "prompt_tokens": 1000 * calls,
+            "cache_read_tokens": 600 * calls,
             "output_tokens": 10 * calls,
             "bypass_count": 1 if not success else 0,
         },
@@ -33,10 +34,14 @@ class ReportTests(unittest.TestCase):
         lines = markdown_table(RESULTS).splitlines()
 
         self.assertEqual(5, len(lines))
-        self.assertIn("| alpha | yes | 3 | 4 | 3000 | 30 | 12.3 | 0 | - |", lines[2])
-        self.assertIn("| beta | no | 5 | 6 | 5000 | 50 | 20.0 | 1 | - |", lines[3])
+        self.assertIn(
+            "| alpha | yes | 3 | 4 | 3000 | 1800 | 30 | 12.3 | 0 | - |", lines[2]
+        )
+        self.assertIn(
+            "| beta | no | 5 | 6 | 5000 | 3000 | 50 | 20.0 | 1 | - |", lines[3]
+        )
         self.assertEqual(
-            "| total (1/2 succeeded) | 1/2 | 8 | 10 | 8000 | 80 | 32.3 | 1 | - |",
+            "| total (1/2 succeeded) | 1/2 | 8 | 10 | 8000 | 4800 | 80 | 32.3 | 1 | - |",
             lines[4],
         )
 

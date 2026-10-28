@@ -1919,7 +1919,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(events))
             event = events[0]
             self.assertEqual("tab-1", event.tab.tab_id)
-            self.assertEqual(3, len([call for call in page.calls if call[0] == "on"]))
+            self.assertEqual(4, len([call for call in page.calls if call[0] == "on"]))
             self.assertEqual([], driver._pending_created_pages)
             self.assertEqual(page.url, await driver.get_url(event.tab.tab_id))
 
@@ -1968,7 +1968,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(events))
             event = events[0]
             self.assertEqual("tab-1", event.tab.tab_id)
-            self.assertEqual(3, len([call for call in page.calls if call[0] == "on"]))
+            self.assertEqual(4, len([call for call in page.calls if call[0] == "on"]))
             self.assertEqual([], driver._pending_created_pages)
             self.assertEqual(page.url, await driver.get_url(event.tab.tab_id))
 
@@ -2263,7 +2263,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(2, len({snapshot.tab.tab_id for snapshot in snapshots}))
             self.assertEqual(2, len(driver._pages))
             self.assertEqual(2, len(driver._tab_ids))
-            self.assertEqual(3, len([call for call in popup.calls if call[0] == "on"]))
+            self.assertEqual(4, len([call for call in popup.calls if call[0] == "on"]))
             self.assertEqual(popup.url, await driver.get_url(tab_id))
 
     async def test_externally_closed_page_is_forgotten(self) -> None:

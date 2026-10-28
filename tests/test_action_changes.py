@@ -414,6 +414,38 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
             report,
         )
 
+    async def test_geometry_held_behind_a_dialog_is_reported_once_it_is_answered(
+        self,
+    ) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Tile", tile)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements[tile] = placed(0, 0)
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.driver.scroll = DriverPoint(0, 200)
+        fixture.driver.placements[tile] = placed(30, 0, view=(30, -200))
+        fixture.driver.held = DriverDialog("confirm", "Keep the move?")
+
+        held = await fixture.reporter.finish(baseline)
+        fixture.driver.held = None
+        answered = await fixture.reporter.finish(baseline)
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "dialog": {"kind": "confirm", "message": "Keep the move?"},
+            },
+            held,
+        )
+        self.assertEqual(
+            {
+                "changed": True,
+                "scrolled": [0, 200],
+                "moved": [{"ref": "@e1", "by": [30, 0]}],
+            },
+            answered,
+        )
+
     async def test_geometry_rows_and_tracked_refs_are_bounded(self) -> None:
         rows = CHANGE_REPORT_LIMITS.max_geometry_rows
         tracked = CHANGE_REPORT_LIMITS.max_tracked_refs

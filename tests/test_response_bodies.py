@@ -40,8 +40,14 @@ class FakeResponse:
 
 
 class FakeRequest:
-    def __init__(self, navigation: bool, child_frame: bool) -> None:
+    def __init__(
+        self,
+        navigation: bool = False,
+        child_frame: bool = False,
+        resource_type: str = "fetch",
+    ) -> None:
         self._navigation = navigation
+        self.resource_type = resource_type
         self.frame = SimpleNamespace(parent_frame=object() if child_frame else None)
 
     def is_navigation_request(self) -> bool:
@@ -206,6 +212,93 @@ class ResponseBodiesTests(unittest.IsolatedAsyncioTestCase):
             response.release.set()
 
         self.assertEqual([[0], [1]], await self.kept(bodies))
+
+
+class RequestsInFlightTests(unittest.IsolatedAsyncioTestCase):
+    async def test_an_idle_tab_is_listed_without_waiting(self) -> None:
+        bodies = ResponseBodies()
+        bodies.response(PAGE, FakeResponse("https://a.test/1", b"[1]"))
+        await bodies.captured(PAGE, 1.0)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        captured = await bodies.captured(PAGE, 1.0)
+
+        self.assertLess(loop.time() - started, 0.01)
+        self.assertEqual(1, len(captured))
+        self.assertEqual(0, bodies.loading(PAGE))
+
+    async def test_a_request_answered_within_the_bound_is_listed(self) -> None:
+        bodies = ResponseBodies()
+        response = FakeResponse("https://a.test/late", b"[1]")
+        bodies.requested(PAGE, response.request)
+        self.assertEqual(1, bodies.loading(PAGE))
+
+        async def answer() -> None:
+            await asyncio.sleep(0.1)
+            bodies.response(PAGE, response)
+            bodies.request_ended(PAGE, response.request)
+
+        answering = asyncio.ensure_future(answer())
+        captured = await bodies.captured(PAGE, 1.0)
+        await answering
+
+        self.assertEqual(["https://a.test/late"], [item.url for item in captured])
+        self.assertEqual(0, bodies.loading(PAGE))
+
+    async def test_requests_past_the_bound_are_counted(self) -> None:
+        bodies = ResponseBodies()
+        bodies.requested(PAGE, FakeRequest())
+        reading = FakeResponse("https://a.test/slow", b"[1]")
+        reading.release.clear()
+        bodies.response(PAGE, reading)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        captured = await bodies.captured(PAGE, 0.2)
+
+        self.assertGreaterEqual(loop.time() - started, 0.2)
+        self.assertEqual((), captured)
+        self.assertEqual(2, bodies.loading(PAGE))
+        reading.release.set()
+
+    async def test_only_requests_that_may_return_json_are_counted(self) -> None:
+        bodies = ResponseBodies()
+        for resource_type in ("document", "script", "image", "stylesheet"):
+            bodies.requested(PAGE, FakeRequest(resource_type=resource_type))
+        xhr = FakeRequest(resource_type="xhr")
+        bodies.requested(PAGE, xhr)
+        page = FakeResponse("https://a.test/page", b"<p>", content_type="text/html")
+        bodies.requested(PAGE, page.request)
+
+        self.assertEqual(2, bodies.loading(PAGE))
+        bodies.response(PAGE, page)
+        self.assertEqual(1, bodies.loading(PAGE))
+        bodies.request_ended(PAGE, xhr)
+        self.assertEqual(0, bodies.loading(PAGE))
+
+    async def test_a_new_document_stops_counting_the_old_requests(self) -> None:
+        bodies = ResponseBodies()
+        bodies.requested(PAGE, FakeRequest())
+        bodies.requested(OTHER_PAGE, FakeRequest())
+        bodies.response(
+            PAGE,
+            FakeResponse(
+                "https://a.test/next",
+                b"<p>",
+                content_type="text/html",
+                navigation=True,
+            ),
+        )
+        bodies.navigated(PAGE)
+        bodies.requested(PAGE, FakeRequest())
+
+        self.assertEqual(1, bodies.loading(PAGE))
+        self.assertEqual(1, bodies.loading(OTHER_PAGE))
+        bodies.forget(OTHER_PAGE)
+        bodies.reset()
+        self.assertEqual(0, bodies.loading(PAGE))
+        self.assertEqual(0, bodies.loading(OTHER_PAGE))
 
 
 if __name__ == "__main__":

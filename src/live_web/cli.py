@@ -607,7 +607,19 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         moved_ref = row.get("ref")
         if not isinstance(moved_ref, str):
             raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
-        shifts.setdefault(_integer_pair(row.get("by")), []).append(moved_ref)
+        by = _integer_pair(row.get("by"))
+        onto = row.get("onto")
+        if onto is None:
+            shifts.setdefault(by, []).append(moved_ref)
+            continue
+        role, name = row.get("role"), row.get("name")
+        if (
+            not isinstance(onto, str)
+            or not isinstance(role, str)
+            or (name is not None and not isinstance(name, str))
+        ):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"{moved_ref} {role}{_quoted(name)} moved onto {onto}\n")
     out.writelines(
         f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n"
         for (dx, dy), refs in shifts.items()
@@ -815,9 +827,19 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     _render_geometry_changes(result, out)
     _render_element_changes(result, "appeared", "+", out)
     _render_element_changes(result, "disappeared", "-", out)
+    unobserved_near = result.get("unobserved_near")
+    if unobserved_near is not None:
+        if not isinstance(unobserved_near, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            f"cannot tell what appeared over or beside {unobserved_near}; "
+            "look to see it\n"
+        )
     if result.get("observed") is False:
         out.write("page changes not observed\n")
-    elif not changed and result.get("no_effect") is not True:
+    elif (
+        not changed and result.get("no_effect") is not True and unobserved_near is None
+    ):
         out.write("no interactive changes\n")
 
 

@@ -62,6 +62,15 @@ SHEETS = (
 )
 HIDDEN_BENEATH = "projects.setAttribute('aria-hidden','true');"
 RERENDERED_BENEATH = "projects.innerHTML=list;projects.setAttribute('inert','');"
+CANCELLED_BENEATH = (
+    HIDDEN_BENEATH + "sheet.querySelector('#cancel').addEventListener('click',()=>{"
+    "sheet.remove();projects.removeAttribute('aria-hidden');"
+    "status.textContent='project cancelled';});"
+)
+ADDED_BENEATH = (
+    "projects.firstChild.insertAdjacentHTML('beforeend',"
+    "'<button type=\"button\">Archive</button>');"
+)
 
 
 @unittest.skipUnless(
@@ -180,6 +189,64 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         self.check_nested_sheet(RERENDERED_BENEATH)
+
+    def cancel_nested_sheet(self, beneath: str) -> dict[str, object]:
+        admin_path = self.admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_page(
+                admin_path,
+                "sheets.html",
+                SHEETS.replace("__BENEATH__", CANCELLED_BENEATH + beneath),
+                "sheets ready",
+            )
+            self.session_result(session, "snapshot", "-i")
+            edit = self.session_result(
+                session, "find", "role", "button", "--name", "Edit project"
+            )
+            opened = self.session_result(
+                session, "click", str(edit["matches"][0]["ref"])
+            )
+            cancel = next(
+                row
+                for row in cast("list[dict[str, object]]", opened["appeared"])
+                if row.get("name") == "Cancel"
+            )
+            cancelled = self.session_result(session, "click", str(cancel["ref"]))
+            self.session_result(session, "wait", "--text", "project cancelled")
+            self.stop_browser(admin_path)
+        self.assertEqual(
+            {
+                "role": "dialog",
+                "name": "Project",
+                "onto": {"role": "dialog", "name": "Projects"},
+            },
+            cancelled["modal_closed"],
+        )
+        self.assertEqual(
+            "Projects", cast("dict[str, object]", cancelled["modal"])["name"]
+        )
+        self.assertNotIn("more_appeared", cancelled)
+        return cancelled
+
+    def test_cancelling_a_sheet_over_a_list_sheet_returns_to_it_in_one_line(
+        self,
+    ) -> None:
+        cancelled = self.cancel_nested_sheet("")
+
+        self.assertNotIn("appeared", cancelled)
+
+    def test_a_control_added_beneath_a_cancelled_sheet_is_still_listed(
+        self,
+    ) -> None:
+        cancelled = self.cancel_nested_sheet(ADDED_BENEATH)
+
+        self.assertEqual(
+            [("button", "Archive")],
+            [
+                (row["role"], row["name"])
+                for row in cast("list[dict[str, object]]", cancelled["appeared"])
+            ],
+        )
 
 
 if __name__ == "__main__":

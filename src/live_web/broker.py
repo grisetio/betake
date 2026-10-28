@@ -1689,7 +1689,7 @@ class Broker:
         )
 
     def _store_look(
-        self, image: MarkedImage, public_ref: str | None, *, list_refs: bool
+        self, image: MarkedImage, public_ref: str | None
     ) -> dict[str, object]:
         store = self._look_store
         if store is None:
@@ -1710,21 +1710,20 @@ class Broker:
         }
         if public_ref is not None:
             result["ref"] = public_ref
-        if list_refs:
-            result["refs"] = [
-                {
-                    "ref": listed.ref,
-                    "role": listed.role,
-                    "name": listed.name,
-                    "box": [
-                        round(listed.box.x),
-                        round(listed.box.y),
-                        round(listed.box.width),
-                        round(listed.box.height),
-                    ],
-                }
-                for listed in image.refs
-            ]
+        result["refs"] = [
+            {
+                "ref": listed.ref,
+                "role": listed.role,
+                "name": listed.name,
+                "box": [
+                    round(listed.box.x),
+                    round(listed.box.y),
+                    round(listed.box.width),
+                    round(listed.box.height),
+                ],
+            }
+            for listed in image.refs
+        ]
         return result
 
     async def _capture_retention_loop(self) -> None:
@@ -4242,9 +4241,7 @@ class Broker:
                 image = await self._run_scoped_ref(
                     workspace_id, tab.tab_id, cast("str", public_ref), look_at_ref
                 )
-            return self._store_look(
-                image, cast("str | None", public_ref), list_refs=not draw_marks
-            )
+            return self._store_look(image, cast("str | None", public_ref))
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

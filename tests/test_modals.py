@@ -3,16 +3,26 @@ from __future__ import annotations
 import asyncio
 import unittest
 from collections.abc import Sequence
+from typing import TypedDict, Unpack, cast
 
-from live_web.driver import DriverInertness, DriverModalCover
+from live_web.driver import (
+    DriverInertness,
+    DriverModalCover,
+    DriverPoint,
+    ObservationLookupKind,
+    VisibleInputMarker,
+)
 from live_web.modals import ModalGuard, describe_dismissed, describe_modal
 from live_web.observation import (
+    DescribedElement,
     ObservationDocument,
     ObservationEngine,
+    ObservationMatch,
     ObservationNode,
     ObservationPage,
 )
 from live_web.reference import dismissed_notice, modal_notice
+from tests.broker_test_support import FakeDriver
 
 WORKSPACE = "workspace"
 TAB = "tab-1"
@@ -49,7 +59,16 @@ class FakeClock:
         self.now = max(self.now, deadline)
 
 
-class ModalPage:
+class ModalOptions(TypedDict, total=False):
+    role: str
+    name: str | None
+    escapable: bool
+    inert: int
+    residue_polls: int
+    closes: bool
+
+
+class ModalPage(FakeDriver):
     def __init__(
         self,
         *contents: ObservationNode,
@@ -60,6 +79,7 @@ class ModalPage:
         residue_polls: int = 0,
         closes: bool = True,
     ) -> None:
+        super().__init__()
         self.behind = node("button", "Add Widget")
         self.dialog = node(role, name, *contents)
         self.escapable = escapable
@@ -84,7 +104,15 @@ class ModalPage:
         parts = (self.behind, self.dialog) if self.open else (self.behind,)
         return ObservationPage("https://example.test/", ObservationDocument(parts))
 
-    async def find(self, *args: object, **kwargs: object) -> tuple[object, ...]:
+    async def find(
+        self,
+        tab_id: str,
+        kind: ObservationLookupKind,
+        query: str,
+        *,
+        name: str | None = None,
+        limit: int | None = None,
+    ) -> tuple[ObservationMatch, ...]:
         return ()
 
     async def inertness(
@@ -104,13 +132,25 @@ class ModalPage:
             residue,
         )
 
-    async def click(self, tab_id: str, *, target: object, mark_visible_input) -> None:
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
+    ) -> None:
         mark_visible_input()
         self.actions.append(("click", target))
         self.close()
 
     async def press(
-        self, tab_id: str, key: str, *, target: object | None, mark_visible_input
+        self,
+        tab_id: str,
+        key: str,
+        *,
+        target: object | None,
+        mark_visible_input: VisibleInputMarker,
     ) -> None:
         mark_visible_input()
         self.actions.append(("press", key))
@@ -132,7 +172,7 @@ def guard(page: ModalPage) -> tuple[ModalGuard, ObservationEngine, FakeClock]:
     return ModalGuard(page, engine, clock, release_ms=2000, poll_ms=100), engine, clock
 
 
-def promotion(**options: object) -> ModalPage:
+def promotion(**options: Unpack[ModalOptions]) -> ModalPage:
     return ModalPage(
         node("heading", "Fastfolio has a Discord"),
         node("link", "Join Discord"),
@@ -178,7 +218,10 @@ class ModalGuardTests(unittest.TestCase):
         self.assertTrue(page.open)
         self.assertEqual("Join the waitlist", check.open.name)
         self.assertTrue(check.open.holds_fields)
-        self.assertIs(page.dialog.children[3].target, check.open.close.target)
+        self.assertIs(
+            page.dialog.children[3].target,
+            cast("DescribedElement", check.open.close).target,
+        )
 
     def test_a_modal_without_an_unambiguous_dismissal_is_left_open(self) -> None:
         page = ModalPage(node("heading", "Saving"), node("button", "Continue"))

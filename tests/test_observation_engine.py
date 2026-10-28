@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import unittest
+from collections.abc import Sequence
 from typing import cast
 
 from live_web.driver import (
@@ -417,14 +418,16 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         second = object()
         third = object()
         adapter = InMemoryObservationAdapter()
-        adapter.find_results[("text", "match", None)] = (
+        adapter.find_results[(ObservationLookupKind.TEXT, "match", None)] = (
             ObservationMatch("link", "first", first),
             ObservationMatch("link", "second", second),
             ObservationMatch("link", "third", third),
         )
         engine = ObservationEngine(adapter)
 
-        result = await engine.find("workspace-1", "tab-1", "text", "match", limit=2)
+        result = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.TEXT, "match", limit=2
+        )
 
         self.assertEqual(
             (
@@ -460,7 +463,9 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         )
         engine = ObservationEngine(adapter)
 
-        result = await engine.find("workspace-1", "tab-1", "text", "Price")
+        result = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.TEXT, "Price"
+        )
 
         texts = [row["text"] for row in result.matches]
         self.assertEqual("Price 9", texts[0])
@@ -485,7 +490,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             )
         engine = ObservationEngine(adapter)
 
-        for kind in ("role", "label"):
+        for kind in (ObservationLookupKind.ROLE, ObservationLookupKind.LABEL):
             with self.subTest(kind=kind):
                 result = await engine.find("workspace-1", "tab-1", kind, "query")
                 self.assertEqual(
@@ -505,14 +510,14 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         adapter = InMemoryObservationAdapter(
             url_results={first: "https://example.test/first", second: None}
         )
-        adapter.find_results[("role", "link", None)] = (
+        adapter.find_results[(ObservationLookupKind.ROLE, "link", None)] = (
             ObservationMatch("link", "First", first),
             ObservationMatch("link", None, second),
         )
         engine = ObservationEngine(adapter)
 
         result = await engine.find(
-            "workspace-1", "tab-1", "role", "link", with_url=True
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "link", with_url=True
         )
 
         self.assertEqual(
@@ -539,25 +544,33 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         replacement = object()
         adapter = InMemoryObservationAdapter(
             matches={
-                ("role", "link", None): (ObservationMatch("link", "First", first),)
+                (ObservationLookupKind.ROLE, "link", None): (
+                    ObservationMatch("link", "First", first),
+                )
             },
             url_results={first: "https://example.test/first", replacement: None},
         )
         engine = ObservationEngine(adapter)
-        await engine.find("workspace-1", "tab-1", "role", "link")
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.ROLE, "link")
 
-        adapter.find_results[("role", "link", None)] = (
+        adapter.find_results[(ObservationLookupKind.ROLE, "link", None)] = (
             ObservationMatch("link", "Replacement", replacement),
         )
         adapter.resolve_url_failure = ObservationAdapterFailure.TRANSPORT
         with self.assertRaises(ObservationEngineError) as caught:
-            await engine.find("workspace-1", "tab-1", "role", "link", with_url=True)
+            await engine.find(
+                "workspace-1",
+                "tab-1",
+                ObservationLookupKind.ROLE,
+                "link",
+                with_url=True,
+            )
 
         self.assertEqual("browser_crashed", caught.exception.code)
         self.assertIs(first, engine.resolve("workspace-1", "tab-1", "@e1"))
         adapter.resolve_url_failure = None
         next_result = await engine.find(
-            "workspace-1", "tab-1", "role", "link", with_url=True
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "link", with_url=True
         )
         self.assertEqual("@e3", next_result.matches[0]["ref"])
 
@@ -568,14 +581,16 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         oversized = object()
         adapter = InMemoryObservationAdapter(
             matches={
-                ("role", "link", None): (ObservationMatch("link", "First", first),)
+                (ObservationLookupKind.ROLE, "link", None): (
+                    ObservationMatch("link", "First", first),
+                )
             },
             url_results={first: "https://example.test/first"},
         )
         engine = ObservationEngine(adapter)
-        await engine.find("workspace-1", "tab-1", "role", "link")
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.ROLE, "link")
 
-        adapter.find_results[("role", "link", None)] = (
+        adapter.find_results[(ObservationLookupKind.ROLE, "link", None)] = (
             ObservationMatch("link", "Oversized", oversized),
         )
         adapter.url_results[oversized] = "https://example.test/" + "x" * (
@@ -583,7 +598,12 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ObservationEngineError) as caught:
             await engine.find(
-                "workspace-1", "tab-1", "role", "link", limit=1, with_url=True
+                "workspace-1",
+                "tab-1",
+                ObservationLookupKind.ROLE,
+                "link",
+                limit=1,
+                with_url=True,
             )
 
         self.assertEqual("output_too_large", caught.exception.code)
@@ -596,14 +616,16 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         second = object()
         third = object()
         adapter = InMemoryObservationAdapter()
-        adapter.find_results[("text", "match", None)] = (
+        adapter.find_results[(ObservationLookupKind.TEXT, "match", None)] = (
             ObservationMatch("link", "third", third),
             ObservationMatch("link", "first", first),
             ObservationMatch("link", "second", second),
         )
         engine = ObservationEngine(adapter)
 
-        result = await engine.find("workspace-1", "tab-1", "text", "match", limit=2)
+        result = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.TEXT, "match", limit=2
+        )
 
         self.assertEqual(
             (
@@ -643,7 +665,9 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         )
         engine = ObservationEngine(adapter)
 
-        result = await engine.find("workspace-1", "tab-1", "role", "button", limit=2)
+        result = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", limit=2
+        )
 
         self.assertEqual(
             (
@@ -656,7 +680,9 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(result, "truncated"))
         self.assertEqual({"@e1": first, "@e2": second}, result.refs)
 
-        next_result = await engine.find("workspace-1", "tab-1", "role", "link")
+        next_result = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "link"
+        )
 
         self.assertEqual(
             ({"ref": "@e4", "role": "link", "name": "Next"},),
@@ -683,10 +709,10 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         engine = ObservationEngine(adapter)
 
         missing = await engine.prepare_find(
-            "workspace-1", "tab-1", "role", "button", name="Theme"
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", name="Theme"
         )
         found = await engine.prepare_find(
-            "workspace-1", "tab-1", "role", "button", name="Publish"
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", name="Publish"
         )
 
         self.assertEqual((), missing.matches)
@@ -697,13 +723,13 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_name_mismatch_rows_never_receive_refs(self) -> None:
         adapter = InMemoryObservationAdapter()
-        adapter.find_results[("role", "button", "Theme")] = (
+        adapter.find_results[(ObservationLookupKind.ROLE, "button", "Theme")] = (
             ObservationMatch("button", "Theme Custom", object(), name_mismatch=True),
         )
         engine = ObservationEngine(adapter)
 
         result = await engine.prepare_find(
-            "workspace-1", "tab-1", "role", "button", name="Theme"
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button", name="Theme"
         )
 
         self.assertEqual((), result.matches)
@@ -738,16 +764,18 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
         old = object()
         replacement = object()
         adapter = InMemoryObservationAdapter()
-        adapter.find_results[("role", "button", None)] = (
+        adapter.find_results[(ObservationLookupKind.ROLE, "button", None)] = (
             ObservationMatch("button", "Save", old),
         )
         engine = ObservationEngine(adapter)
-        await engine.find("workspace-1", "tab-1", "role", "button")
-        adapter.find_results[("role", "button", None)] = (
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.ROLE, "button")
+        adapter.find_results[(ObservationLookupKind.ROLE, "button", None)] = (
             ObservationMatch("button", "Save", replacement),
         )
 
-        replaced = await engine.find("workspace-1", "tab-1", "role", "button")
+        replaced = await engine.find(
+            "workspace-1", "tab-1", ObservationLookupKind.ROLE, "button"
+        )
 
         self.assertIs(replacement, replaced.refs["@e2"])
         self.assertIs(replacement, engine.resolve("workspace-1", "tab-1", "@e2"))
@@ -763,21 +791,23 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         target = object()
         adapter = InMemoryObservationAdapter()
-        adapter.find_results[("text", "save", None)] = (
+        adapter.find_results[(ObservationLookupKind.TEXT, "save", None)] = (
             ObservationMatch("button", "Save", target),
         )
         engine = ObservationEngine(adapter)
-        await engine.find("workspace-1", "tab-1", "text", "save")
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.TEXT, "save")
         adapter.find_failure = ObservationAdapterFailure.TRANSPORT
 
         with self.assertRaises(ObservationEngineError) as caught:
-            await engine.find("workspace-1", "tab-1", "text", "save")
+            await engine.find(
+                "workspace-1", "tab-1", ObservationLookupKind.TEXT, "save"
+            )
 
         self.assertEqual("browser_crashed", caught.exception.code)
         self.assertIs(target, engine.resolve("workspace-1", "tab-1", "@e1"))
         adapter.find_failure = None
-        adapter.find_results[("text", "missing", None)] = ()
-        await engine.find("workspace-1", "tab-1", "text", "missing")
+        adapter.find_results[(ObservationLookupKind.TEXT, "missing", None)] = ()
+        await engine.find("workspace-1", "tab-1", ObservationLookupKind.TEXT, "missing")
         self.assertIs(target, engine.resolve("workspace-1", "tab-1", "@e1"))
 
     async def test_malformed_capture_is_sanitized_and_preserves_prior_refs(
@@ -885,7 +915,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        for kind in ("unknown",):
+        for kind in (cast("ObservationLookupKind", "unknown"),):
             with self.subTest(kind=kind):
                 with self.assertRaises(ObservationAdapterError) as caught:
                     await adapter.find("tab-1", kind, "value")
@@ -895,7 +925,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
                 )
 
         with self.assertRaises(ObservationAdapterError) as caught:
-            await adapter.find("tab-1", "role", "button")
+            await adapter.find("tab-1", ObservationLookupKind.ROLE, "button")
         self.assertEqual(
             ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
         )
@@ -931,8 +961,17 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
                 query: str,
                 *,
                 name: str | None = None,
+                limit: int | None = None,
             ) -> tuple[ObservationMatch, ...]:
                 return ()
+
+            async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
+                raise NotImplementedError
+
+            async def same_elements(
+                self, tab_id: str, known: Sequence[object], found: Sequence[object]
+            ) -> tuple[int | None, ...]:
+                raise NotImplementedError
 
         with self.assertRaises(ObservationEngineError) as caught:
             await ObservationEngine(BrokenAdapter()).snapshot("workspace-1", "tab-1")

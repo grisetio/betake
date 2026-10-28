@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from benchmark.report import markdown_table, render_summary
 from benchmark.cli import write_generated_skill
-from benchmark.runner import clean_look_shim, pi_command, skill_revision
+from benchmark.runner import pi_command, skill_revision
 from live_web.skill import render_skill
 
 
@@ -91,30 +90,6 @@ class PiCommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class CleanLookShimTests(unittest.TestCase):
-    def test_only_look_gains_no_marks_and_only_once(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            real_dir = root / "real"
-            real_dir.mkdir()
-            real = real_dir / "live-web"
-            real.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
-            real.chmod(0o755)
-            shim_dir = root / "shim"
-            shim_dir.mkdir()
-            shim = clean_look_shim(shim_dir, real_dir) / "live-web"
-
-            def run(*arguments: str) -> list[str]:
-                completed = subprocess.run(
-                    [str(shim), *arguments], capture_output=True, text=True, check=True
-                )
-                return completed.stdout.splitlines()
-
-            self.assertEqual(["look", "@e1", "--no-marks"], run("look", "@e1"))
-            self.assertEqual(["look", "--no-marks"], run("look", "--no-marks"))
-            self.assertEqual(["find", "text", "look"], run("find", "text", "look"))
 
 
 class SkillRevisionTests(unittest.TestCase):

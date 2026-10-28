@@ -5,7 +5,6 @@ import os
 import shutil
 import signal
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -41,36 +40,7 @@ class RunConfig:
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     include_public: bool = False
     include_visual: bool = False
-    marked_looks: bool = True
     agent: str = "pi"
-
-
-def clean_look_shim(directory: Path, executable_dir: Path) -> Path:
-    shim = directory / "live-web"
-    real = executable_dir / "live-web"
-    shim.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = look ]; then\n'
-        '  for argument in "$@"; do\n'
-        f'    [ "$argument" = --no-marks ] && exec "{real}" "$@"\n'
-        "  done\n"
-        f'  exec "{real}" "$@" --no-marks\n'
-        "fi\n"
-        f'exec "{real}" "$@"\n',
-        encoding="utf-8",
-    )
-    shim.chmod(0o755)
-    return directory
-
-
-def agent_environment(
-    broker: IsolatedBroker, config: RunConfig, shim_root: Path
-) -> dict[str, str]:
-    environment = broker.agent_environment()
-    if not config.marked_looks:
-        shim_dir = clean_look_shim(shim_root, config.executable_dir)
-        environment["PATH"] = str(shim_dir) + os.pathsep + environment["PATH"]
-    return environment
 
 
 def counted_wrong_picks(task: Task, submissions: Sequence[Submission]) -> int | None:
@@ -191,16 +161,13 @@ def run_pi(
 
 def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, object]:
     server.site.reset()
-    with (
-        IsolatedBroker(
-            browser_dir=config.browser_dir,
-            addon_path=config.addon_path,
-            executable_dir=config.executable_dir,
-        ) as broker,
-        tempfile.TemporaryDirectory(prefix="lwb-shim-") as shim_root,
-    ):
+    with IsolatedBroker(
+        browser_dir=config.browser_dir,
+        addon_path=config.addon_path,
+        executable_dir=config.executable_dir,
+    ) as broker:
         prompt = task.render_prompt(server.base_url)
-        environment = agent_environment(broker, config, Path(shim_root))
+        environment = broker.agent_environment()
         if config.agent == "claude":
             install_project_skill(config.skill_dir, broker.work_dir)
             run, elapsed, exit_code, timed_out = run_pi(
@@ -257,15 +224,10 @@ def run_suite(
         },
         "public": config.include_public,
         "visual": config.include_visual,
-        "looks": "marked" if config.marked_looks else "clean",
         "results": [],
     }
     config.results_dir.mkdir(parents=True, exist_ok=True)
-    slug = (
-        f"{config.agent}-"
-        + config.model.replace("/", "_").replace(":", "_")
-        + ("" if config.marked_looks else "-clean-looks")
-    )
+    slug = f"{config.agent}-" + config.model.replace("/", "_").replace(":", "_")
     path = config.results_dir / f"{started.strftime('%Y%m%dT%H%M%SZ')}-{slug}.json"
     results: list[dict[str, object]] = []
     document["results"] = results

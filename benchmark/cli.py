@@ -46,12 +46,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="include tasks that need visual observation or pointer input",
     )
-    run.add_argument(
-        "--looks",
-        choices=("marked", "clean"),
-        default="marked",
-        help="clean makes every look run with --no-marks",
-    )
     run.add_argument("--task", action="append", default=[], help="task id")
     run.add_argument(
         "--agent",
@@ -122,7 +116,6 @@ def run(arguments: argparse.Namespace, skill_dir: Path) -> int:
         timeout_seconds=arguments.timeout,
         include_public=arguments.public,
         include_visual=arguments.visual,
-        marked_looks=arguments.looks == "marked",
         agent=arguments.agent,
     )
     try:

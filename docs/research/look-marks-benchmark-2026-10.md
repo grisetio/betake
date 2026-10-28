@@ -46,21 +46,43 @@ Evidence for issues 103 and 104 and for the default `look` mode. These are dated
 - **Named and large targets** succeeded in both arms. The format bar's names were in `read` and in the listing. Costs on the configurator and editor differed in both directions, within what one run per arm can show.
 - **editor-arrange now succeeds in both arms**, after failing in every earlier visual run. Both agents reordered tiles with `drag @REF @REF` on refs that `look` minted.
 
+## Claude Opus 5.5
+
+Same date, build, tasks, and fixtures. The harness ran `claude-opus-5-5` through the unwrapped Claude Code binary. It used only the Bash, Read, and Skill tools, no MCP servers, and project settings only. The generated skill was installed as a project skill in each task's isolated work directory.
+
+A first attempt gave the agent no Skill tool. Without it, the agent searched the filesystem for the skill and once read an older live-web skill installed in the user's home directory. It also fetched the chart with `curl` in both arms. Those runs are discarded. The rerun below loaded the skill through the Skill tool and made no bypasses.
+
+| Task | Marked: success | Marked: tool calls | Marked: prompt tokens | Clean: success | Clean: tool calls | Clean: prompt tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| palette-pick | yes | 5 | 71,305 | yes | 5 | 85,106 |
+| toolbar-lock | yes | 10 | 85,934 | yes | 7 | 82,317 |
+| format-strikethrough | yes | 4 | 53,675 | yes | 4 | 56,116 |
+| configurator-build | yes | 7 | 96,208 | yes | 7 | 96,275 |
+| configurator-preview | yes | 3 | 42,830 | yes | 3 | 42,859 |
+| chart-peak | yes | 3 | 42,418 | yes | 3 | 42,398 |
+| editor-arrange | yes | 10 | 142,103 | yes | 11 | 145,857 |
+| total | 7/7 | 42 | 534,473 | 7/7 | 40 | 550,928 |
+
+- **No wrong picks in either arm**, but the tags made the small targets more work:
+  - palette-pick: with tags, Claude read the inline `style` of all 24 swatches through `get attribute` to find the colour under the tags. With a clean image it checked 5 candidates.
+  - toolbar-lock: with tags, it viewed 5 icon crops. With a clean image it viewed 2.
+- Prompt tokens are not comparable with the Pi runs, because Claude Code's own system prompt is larger. Within Claude the arms differ by 3 percent overall, in both directions per task.
+
 ## Reading
 
-- With the listing printed in both modes, drawn tags added no success on any task here. They caused both failures, through covered targets and through the extra look they prompted. They cost 10,000 to 17,000 more prompt tokens on each small-target task.
+- With the listing printed in both modes, drawn tags added no success on any task for either model. For GPT-6.1 Sol they caused both failures, through covered targets and through the extra look they prompted. They cost 10,000 to 17,000 more prompt tokens on each small-target task.
 - This confirms the dogfood's first recommendation with a model that had not seen the implementation. It also makes the clean image plus listing the better default on this evidence.
 - A second failure mode is independent of drawing: refs renumbered on every look. Keeping one ref per element across looks would remove it, whatever the default becomes.
+- Claude Opus 5.5 compensated for covered targets by inspecting the DOM and cropping more, where GPT-6.1 Sol guessed wrong. Neither model gained anything from the tags.
 - Limits:
-  - one model;
+  - two models;
   - one run per task and arm;
-  - one fixed layout per fixture;
-  - no Claude arm yet.
+  - one fixed layout per fixture.
 
   Treat the token differences on the larger tasks as noise until repeated.
 
 ## Recommendations
 
-1. Make `look` draw no tags by default, keeping the listing. Keep tags as an opt-in for agents or pages that benefit.
+1. Stop drawing tags and keep the listing. Neither model gained from tags, so an opt-in would keep code and a choice that no task here rewarded.
 2. Keep each element's existing ref when a later look sees it again.
-3. Repeat the run with a Claude model and a second layout seed before treating the token figures as settled.
+3. Repeat with a second layout seed before treating the token figures as settled.

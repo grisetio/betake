@@ -50,7 +50,7 @@ class Passages:
 PASSAGE_GAP = "…"
 
 
-def _line_matcher(pattern: str) -> Callable[[str], bool]:
+def text_matcher(pattern: str) -> Callable[[str], bool]:
     literal = pattern.casefold()
     try:
         expression = re.compile(pattern, re.IGNORECASE)
@@ -61,7 +61,7 @@ def _line_matcher(pattern: str) -> Callable[[str], bool]:
 
 def find_passages(text: str, pattern: str, context_lines: int) -> Passages:
     lines = [line for line in text.splitlines() if line.strip()]
-    matches = _line_matcher(pattern)
+    matches = text_matcher(pattern)
     hits = [index for index, line in enumerate(lines) if matches(line)]
     spans: list[tuple[int, int]] = []
     for hit in hits:

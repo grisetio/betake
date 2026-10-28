@@ -29,6 +29,7 @@ from .protocol.errors import (
 )
 
 PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
+SUPERSEDED_REFS_KEPT: Final[int] = 2_000
 
 NEAR_NAME_LIMIT: Final[int] = 5
 NEAR_NAME_RATIO: Final[float] = 0.6
@@ -166,6 +167,12 @@ class PageSurvey:
     url: str
     elements: tuple[DescribedElement, ...]
     token: tuple[int, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Supersession:
+    observation: str
+    target: object
 
 
 @dataclass(frozen=True, slots=True)
@@ -493,6 +500,7 @@ class ObservationEngine:
         self._next_ref: dict[str, int] = {}
         self._active: dict[tuple[str, str], dict[str, object]] = {}
         self._stale: dict[tuple[str, str], set[str]] = {}
+        self._superseded: dict[tuple[str, str], dict[str, Supersession]] = {}
         self._descriptors: dict[tuple[str, str], dict[str, ElementDescriptor]] = {}
         self._current: dict[tuple[str, str], dict[str, None]] = {}
         self._generation: dict[tuple[str, str], int] = {}
@@ -733,6 +741,16 @@ class ObservationEngine:
         previous = self._active.get(key, {})
         if previous:
             self._stale.setdefault(key, set()).update(previous)
+            observation = (
+                "snapshot" if isinstance(prepared, PreparedSnapshot) else "find"
+            )
+            superseded = self._superseded.setdefault(key, {})
+            superseded.update(
+                (public_ref, Supersession(observation, target))
+                for public_ref, target in previous.items()
+            )
+            for public_ref in list(superseded)[:-SUPERSEDED_REFS_KEPT]:
+                del superseded[public_ref]
         self._active[key] = dict(prepared.refs)
         self._descriptors[key] = dict(prepared.descriptors)
         self._current[key] = dict.fromkeys(prepared.refs)
@@ -757,6 +775,11 @@ class ObservationEngine:
         raise ObservationEngineError(
             ObservationErrorCode.NOT_FOUND, "ref was not found"
         )
+
+    def superseded(
+        self, workspace_id: str, tab_id: str, public_ref: str
+    ) -> Supersession | None:
+        return self._superseded.get((workspace_id, tab_id), {}).get(public_ref)
 
     def expire_ref(self, workspace_id: str, tab_id: str, public_ref: str) -> None:
         key = (workspace_id, tab_id)
@@ -862,6 +885,7 @@ class ObservationEngine:
             self._descriptors.setdefault(key, {})[public_ref] = matches[0].descriptor
             self._current.setdefault(key, {})[public_ref] = None
             self._stale.get(key, set()).discard(public_ref)
+            self._superseded.get(key, {}).pop(public_ref, None)
             return Replacement(matches[0].target)
         if len(matches) > 1:
             area = matches
@@ -907,6 +931,7 @@ class ObservationEngine:
         for table in (
             self._active,
             self._stale,
+            self._superseded,
             self._descriptors,
             self._current,
             self._generation,
@@ -1160,6 +1185,7 @@ class ObservationEngine:
     def _invalidate_key(self, key: tuple[str, str]) -> None:
         active = self._active.pop(key, {})
         self._descriptors.pop(key, None)
+        self._superseded.pop(key, None)
         self._current.pop(key, None)
         if active:
             self._stale.setdefault(key, set()).update(active)

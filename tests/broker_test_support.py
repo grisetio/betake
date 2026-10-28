@@ -134,6 +134,7 @@ class FakeDriver:
         self.mark_boxes: dict[object, DriverBox] = {}
         self.view_clickables: tuple[DriverClickable, ...] = ()
         self.view_origin = DriverPoint(0.0, 0.0)
+        self.view_scroll = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -430,6 +431,7 @@ class FakeDriver:
             tuple(self.mark_boxes.get(mark) for mark in marks),
             self.view_clickables,
             self.view_origin,
+            self.view_scroll,
         )
 
     async def run_page_script(
@@ -537,6 +539,17 @@ class FakeDriver:
             self.action_calls.append(("click", tab_id, target))
         else:
             self.action_calls.append(("click", tab_id, target, point))
+
+    async def click_at(
+        self,
+        tab_id: str,
+        point: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("click_at", tab_id, point, scroll))
 
     async def drag(
         self,

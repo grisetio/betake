@@ -142,6 +142,7 @@ from .protocol.errors import (
     BROWSER_STATE_CHANGED,
     BROWSER_UNAVAILABLE,
     INVALID_HANDSHAKE,
+    INVALID_TARGET,
     JOURNAL_FAILED,
     NAVIGATION_FAILED,
     NOT_FOUND,
@@ -200,6 +201,7 @@ _TAB_LOAD_BY_OPERATION = {
 }
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
+_PAGE_LOOK = ""
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
@@ -294,6 +296,14 @@ class _VisibleInputState:
 
     def mark_started(self) -> None:
         self.started = True
+
+
+@dataclass(frozen=True)
+class _LookFrame:
+    target: object | None
+    origin: DriverPoint
+    scale: float
+    scroll: DriverPoint
 
 
 class _VisibleInputCall(TypedDict):
@@ -465,9 +475,7 @@ class Broker:
             else self.socket_path.parent / "looks"
         )
         self._look_store: CaptureStore | None = None
-        self._look_frames: dict[
-            tuple[str, str], dict[str, tuple[object, DriverPoint, float]]
-        ] = {}
+        self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -1633,12 +1641,14 @@ class Broker:
         self,
         key: tuple[str, str],
         public_ref: str,
-        target: object,
+        target: object | None,
         image: MarkedImage,
     ) -> None:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
-        frames[public_ref] = (target, image.origin, image.page_pixels_per_pixel)
+        frames[public_ref] = _LookFrame(
+            target, image.origin, image.page_pixels_per_pixel, image.scroll
+        )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
 
@@ -1654,10 +1664,10 @@ class Broker:
         if value is None:
             return None
         x, y = cast("list[int]", value)
-        frame = self._look_frames.get(key, {}).get(public_ref or "")
+        frame = self._look_frames.get(key, {}).get(public_ref or _PAGE_LOOK)
         origin, scale = DriverPoint(0.0, 0.0), 1.0
-        if frame is not None and frame[0] is target:
-            origin, scale = frame[1], frame[2]
+        if frame is not None and frame.target is target:
+            origin, scale = frame.origin, frame.scale
         if relative:
             return DriverPoint(x * scale, y * scale)
         return DriverPoint(origin.x + x * scale, origin.y + y * scale)
@@ -3508,6 +3518,24 @@ class Broker:
             mark_visible_input=mark_visible_input,
         )
         if operation == "page.click":
+            if target is None:
+                page_look = self._look_frames.get(key, {}).get(_PAGE_LOOK)
+                if page_look is None:
+                    raise ProtocolError(
+                        INVALID_TARGET,
+                        "--at without a ref is in pixels of the page's look; "
+                        "run look first",
+                    )
+                await self._driver.click_at(
+                    tab_id,
+                    cast(
+                        "DriverPoint",
+                        self._page_point(key, None, None, arguments.get("at")),
+                    ),
+                    scroll=page_look.scroll,
+                    mark_visible_input=mark_visible_input,
+                )
+                return
             point = self._page_point(key, public_ref, target, arguments.get("at"))
             if point is None:
                 await self._driver.click(tab_id, **input_call)
@@ -4129,6 +4157,9 @@ class Broker:
             if public_ref is None:
                 image = await look_at(
                     self._driver, self._observations, workspace_id, tab.tab_id
+                )
+                self._remember_look_frame(
+                    (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
                 )
             else:
 

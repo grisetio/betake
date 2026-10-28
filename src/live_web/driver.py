@@ -160,6 +160,7 @@ class DriverView:
     marks: tuple[DriverBox | None, ...]
     clickables: tuple[DriverClickable, ...] = ()
     origin: DriverPoint = PAGE_ORIGIN
+    scroll: DriverPoint = PAGE_ORIGIN
 
 
 @dataclass(frozen=True)
@@ -411,6 +412,15 @@ class SemanticDriver(Protocol):
         target: object,
         mark_visible_input: VisibleInputMarker,
         point: DriverPoint | None = None,
+    ) -> None: ...
+
+    async def click_at(
+        self,
+        tab_id: str,
+        point: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
     ) -> None: ...
 
     async def drag(

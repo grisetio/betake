@@ -6,6 +6,7 @@ import functools
 import hashlib
 import importlib.metadata
 import json
+import math
 import random
 import re
 import sys
@@ -32,6 +33,7 @@ from .device_identity import (
     new_identity,
 )
 from .driver import (
+    PAGE_ORIGIN,
     BrowserMode,
     DiagnosticStage,
     DocumentChangedHandler,
@@ -765,6 +767,8 @@ _VISIBILITY_SCRIPT = r"""
 """
 
 _VIEWPORT_SCRIPT = "() => [window.innerWidth, window.innerHeight]"
+_SCROLL_SCRIPT = "() => [window.scrollX, window.scrollY]"
+_SCROLL_TOLERANCE: Final = 1.0
 
 _UNCOVERED_SCRIPT = r"""
 (element) => {
@@ -2015,6 +2019,18 @@ def _viewport_box(value: object) -> DriverBox:
     return DriverBox(0.0, 0.0, float(value[0]), float(value[1]))
 
 
+def _scroll_point(value: object) -> DriverPoint:
+    if (
+        not isinstance(value, list)
+        or len(value) != 2
+        or not all(type(item) in (int, float) and math.isfinite(item) for item in value)
+    ):
+        raise ProtocolError(
+            OBSERVATION_FAILED, "the browser returned an invalid scroll position"
+        )
+    return DriverPoint(float(value[0]), float(value[1]))
+
+
 def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
     if value is None:
         return None
@@ -2814,6 +2830,9 @@ class CamoufoxDriver:
             viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
             area = viewport
             target_box = viewport
+            scroll = PAGE_ORIGIN
+            if scoped_target is None:
+                scroll = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
             if scoped_target is not None:
                 await scoped_target.element.scroll_into_view_if_needed(
                     timeout=engine_timeout_ms()
@@ -2869,6 +2888,7 @@ class CamoufoxDriver:
             marks=tuple(boxes),
             clickables=clickables,
             origin=DriverPoint(area.x - target_box.x, area.y - target_box.y),
+            scroll=scroll,
         )
 
     async def inspect_element(
@@ -3174,6 +3194,32 @@ class CamoufoxDriver:
             check_point,
             press_at,
         )
+
+    async def click_at(
+        self,
+        tab_id: str,
+        point: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        page = self._page(tab_id)
+        current = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
+        if (
+            abs(current.x - scroll.x) > _SCROLL_TOLERANCE
+            or abs(current.y - scroll.y) > _SCROLL_TOLERANCE
+        ):
+            raise invalid_target("the page scrolled since look; run look again")
+        viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+        if not (
+            0 <= point.x <= viewport.width - 1 and 0 <= point.y <= viewport.height - 1
+        ):
+            raise invalid_target("the point is outside the look image")
+        mark_visible_input()
+        await self._glide_to(tab_id, page, Point(point.x, point.y))
+        await page.mouse.down()
+        await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+        await page.mouse.up()
 
     async def drag(
         self,

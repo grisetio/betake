@@ -1664,13 +1664,29 @@ class Broker:
         if value is None:
             return None
         x, y = cast("list[int]", value)
-        frame = self._look_frames.get(key, {}).get(public_ref or _PAGE_LOOK)
-        origin, scale = DriverPoint(0.0, 0.0), 1.0
-        if frame is not None and frame.target is target:
-            origin, scale = frame.origin, frame.scale
+        frame = self._look_frame(key, public_ref, target)
         if relative:
-            return DriverPoint(x * scale, y * scale)
-        return DriverPoint(origin.x + x * scale, origin.y + y * scale)
+            return DriverPoint(x * frame.scale, y * frame.scale)
+        return DriverPoint(
+            frame.origin.x + x * frame.scale, frame.origin.y + y * frame.scale
+        )
+
+    def _look_frame(
+        self, key: tuple[str, str], public_ref: str | None, target: object | None
+    ) -> _LookFrame:
+        frame = self._look_frames.get(key, {}).get(public_ref or _PAGE_LOOK)
+        if frame is not None and frame.target is target:
+            return frame
+        if public_ref is None:
+            raise ProtocolError(
+                INVALID_TARGET,
+                "points without a ref are in pixels of the page's look; run look first",
+            )
+        raise ProtocolError(
+            INVALID_TARGET,
+            f"points for {public_ref} are in pixels of its look; "
+            f"run look {public_ref} first",
+        )
 
     def _store_look(
         self, image: MarkedImage, public_ref: str | None, *, list_refs: bool
@@ -3540,13 +3556,7 @@ class Broker:
         )
         if operation == "page.click":
             if target is None:
-                page_look = self._look_frames.get(key, {}).get(_PAGE_LOOK)
-                if page_look is None:
-                    raise ProtocolError(
-                        INVALID_TARGET,
-                        "--at without a ref is in pixels of the page's look; "
-                        "run look first",
-                    )
+                page_look = self._look_frame(key, None, None)
                 await self._driver.click_at(
                     tab_id,
                     cast(

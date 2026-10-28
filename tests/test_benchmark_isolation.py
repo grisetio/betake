@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from benchmark.broker import ROOT_PREFIX, IsolatedBroker
@@ -90,7 +91,7 @@ class VariableTests(unittest.TestCase):
 
 
 class ProcessEnvironmentTests(unittest.TestCase):
-    inherited = {
+    inherited: ClassVar[dict[str, str]] = {
         "PATH": "/usr/bin",
         "HOME": "/home/someone",
         "LIVE_WEB_SOCKET_PATH": "/managed/socket",

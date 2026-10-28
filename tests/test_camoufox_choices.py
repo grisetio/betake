@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+
+SWATCH = (
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40'"
+    " height='40'%3E%3Crect width='40' height='40' fill='%23fc0'/%3E%3C/svg%3E"
+)
 
 STYLED_CHOICES = (
     '<html><head><meta charset="utf-8"><title>Choices</title><style>'
@@ -45,6 +51,59 @@ STYLED_CHOICES = (
     "[...document.querySelectorAll('input:checked')].map((input)=>"
     "input.type==='radio'?input.name+'='+input.value:input.name).join(' ');"
     "});</script>"
+    "</body></html>"
+)
+
+CONFIGURATOR = (
+    '<html><head><meta charset="utf-8"><title>Configurator</title><style>'
+    ".card{display:flex;flex-direction:column;border:1px solid #999;padding:8px;"
+    "margin:4px;width:320px}"
+    ".swatch{display:block;width:40px;height:40px;background:#fc0}"
+    'li::before{content:"• "}'
+    "</style></head><body>"
+    "<h2>Finition (2)</h2>"
+    '<div role="radiogroup" aria-label="Finition">'
+    '<div role="radio" aria-checked="true" tabindex="0" class="card"'
+    ' data-code="style" aria-labelledby="trim-label-style trim-attributes-style">'
+    '<div><div id="trim-label-style"><p>Style</p></div></div>'
+    '<div><ul id="trim-attributes-style"><li><p>Phares Full LED</p></li>'
+    "<li><p>BLIS</p></li></ul></div>"
+    '<div><a href="#style-specs" aria-label="Voir plus">Voir plus</a></div>'
+    "</div>"
+    '<div role="radio" aria-checked="false" tabindex="-1" class="card"'
+    ' data-code="select"'
+    ' aria-labelledby="trim-label-select trim-attributes-select">'
+    '<div><div id="trim-label-select"><p>Select</p></div></div>'
+    "<div><ul id=\"trim-attributes-select\"><li><p>Jantes alliage 19''</p></li>"
+    "</ul></div>"
+    '<div><a href="#select-specs" aria-label="Voir plus">Voir plus</a></div>'
+    "</div></div>"
+    "<h2>Couleur (2)</h2>"
+    '<div role="radiogroup" aria-label="Couleur">'
+    '<div role="radio" aria-checked="true" tabindex="0" style="cursor:pointer"'
+    f' data-code="yellow"><img alt="Jaune Vivid" width="40" height="40"'
+    f' src="{SWATCH}"></div>'
+    '<div role="radio" aria-checked="false" tabindex="-1" style="cursor:pointer"'
+    f' data-code="white"><img alt="Blanc Glacier" width="40" height="40"'
+    f' src="{SWATCH}"></div>'
+    "</div>"
+    "<h3>Jante sans nom</h3>"
+    '<div role="radiogroup"><div role="radio" aria-checked="false" tabindex="-1"'
+    ' class="card" data-code="rim"><a href="#rim-specs" class="swatch"></a>'
+    "</div></div>"
+    "<h3>Add a profile</h3>"
+    f'<div><button type="button"><img alt="LinkedIn" width="16" height="16"'
+    f' src="{SWATCH}">LinkedIn</button>'
+    f'<button type="button"><img alt="Instagram" width="16" height="16"'
+    f' src="{SWATCH}">Instagram</button></div>'
+    '<p id="status">configurator ready</p>'
+    "<script>document.querySelectorAll('[role=radio]').forEach((radio)=>"
+    "radio.addEventListener('click',(event)=>{"
+    "if(event.target.closest('a'))return;"
+    "radio.parentElement.querySelectorAll('[role=radio]').forEach((other)=>"
+    "other.setAttribute('aria-checked',String(other===radio)));"
+    "document.getElementById('status').textContent='chose '+radio.dataset.code;"
+    "}));</script>"
     "</body></html>"
 )
 
@@ -133,6 +192,81 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "trim=lr")
             refused = self.session_error(session, "uncheck", f"@{refs['trim-lr']}")
             self.assertEqual("invalid_target", refused["code"])
+            self.stop_browser(admin_path)
+
+    def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:
+        url = self.fixture_url("configurator.html", CONFIGURATOR)
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "wait", "--text", "configurator ready")
+            content = str(self.session_result(session, "snapshot", "-i")["content"])
+
+            style = snapshot_ref(content, 'radio "Style • Phares Full LED • BLIS"')
+            select = snapshot_ref(content, "radio \"Select • Jantes alliage 19''\"")
+            yellow = snapshot_ref(content, 'radio "Jaune Vivid"')
+            snapshot_ref(content, 'radio "Blanc Glacier"')
+            snapshot_ref(content, 'button "LinkedInLinkedIn"')
+            snapshot_ref(content, 'button "InstagramInstagram"')
+            for ref, code in ((style, "style"), (select, "select"), (yellow, "yellow")):
+                self.assertEqual(
+                    {"value": code},
+                    self.session_result(
+                        session, "get", "attribute", f"@{ref}", "data-code"
+                    ),
+                )
+            unnamed = re.findall(r"^\s*- radio \[ref=(e\d+)\]$", content, re.MULTILINE)
+            self.assertEqual(1, len(unnamed), content)
+            self.assertEqual(
+                {"value": "rim"},
+                self.session_result(
+                    session, "get", "attribute", f"@{unnamed[0]}", "data-code"
+                ),
+            )
+            self.assertNotIn('radio "Jante sans nom"', content)
+
+            found = self.session_result(
+                session,
+                "find",
+                "role",
+                "radio",
+                "--name",
+                "Select • Jantes alliage 19''",
+            )["matches"]
+            self.assertEqual(1, len(found))
+            self.assertEqual(
+                {"value": "select"},
+                self.session_result(
+                    session, "get", "attribute", str(found[0]["ref"]), "data-code"
+                ),
+            )
+            radios = self.session_result(session, "find", "role", "radio")["matches"]
+            self.assertEqual(
+                [
+                    "Style • Phares Full LED • BLIS",
+                    "Select • Jantes alliage 19''",
+                    "Jaune Vivid",
+                    "Blanc Glacier",
+                    None,
+                ],
+                [match["name"] for match in radios],
+            )
+            buttons = self.session_result(
+                session, "find", "role", "button", "--name", "linkedinlinkedin"
+            )["matches"]
+            self.assertEqual(["LinkedInLinkedIn"], [m["name"] for m in buttons])
+            self.assertIsNotNone(buttons[0]["ref"])
+            content = str(self.session_result(session, "snapshot", "-i")["content"])
+            select = snapshot_ref(content, "radio \"Select • Jantes alliage 19''\"")
+            white = snapshot_ref(content, 'radio "Blanc Glacier"')
+            self.session_result(session, "click", f"@{select}")
+            self.session_result(session, "wait", "--text", "chose select")
+            self.session_result(session, "click", f"@{white}")
+            self.session_result(session, "wait", "--text", "chose white")
             self.stop_browser(admin_path)
 
 

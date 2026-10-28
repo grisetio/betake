@@ -10,7 +10,6 @@ from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
-    DriverPoint,
     DriverSnapshotDocument,
     ScrollDirection,
     VisibleInputMarker,
@@ -82,32 +81,8 @@ class ElementActionContractTests(unittest.TestCase):
                     (("press", "@e1", "Enter"), ("press", "tab-1", target, "Enter")),
                     (("press", "Escape"), ("press", "tab-1", None, "Escape")),
                     (
-                        ("click", "@e1", "--at", "4,6"),
-                        ("click", "tab-1", target, DriverPoint(4, 6)),
-                    ),
-                    (
-                        ("drag", "@e1", "--from", "1,2", "--by", "-30,0"),
-                        (
-                            "drag",
-                            "tab-1",
-                            target,
-                            DriverPoint(1, 2),
-                            None,
-                            None,
-                            DriverPoint(-30, 0),
-                        ),
-                    ),
-                    (
-                        ("drag", "@e1", "@e1", "--to", "5,5"),
-                        (
-                            "drag",
-                            "tab-1",
-                            target,
-                            None,
-                            target,
-                            DriverPoint(5, 5),
-                            None,
-                        ),
+                        ("drag", "@e1", "@e1"),
+                        ("drag", "tab-1", target, None, target, None, None),
                     ),
                     (
                         ("select", "@e1", "option-2"),

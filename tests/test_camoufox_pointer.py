@@ -163,6 +163,10 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.session_result(session, "tab", "new", url)
         return session
 
+    def zoom_of(self, session: str, ref: str) -> float:
+        looked = self.session_result(session, "look", ref)
+        return float(str(looked["zoom"]))
+
     def test_a_click_lands_on_the_point_seen_in_the_refs_look(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("canvas.html", CANVAS)
@@ -193,9 +197,16 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("slider.html", SLIDER)
             self.session_result(session, "snapshot", "-i")
+            zoom = self.zoom_of(session, "@e1")
 
             self.session_result(
-                session, "drag", "@e1", "--from", "4,8", "--by", "100,0"
+                session,
+                "drag",
+                "@e1",
+                "--from",
+                f"{round(4 * zoom)},{round(8 * zoom)}",
+                "--by",
+                f"{round(100 * zoom)},0",
             )
 
             value = self.session_result(session, "get", "value", "@e1")
@@ -214,8 +225,15 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("layered.html", LAYERED)
             self.session_result(session, "look")
+            zoom = self.zoom_of(session, "@e1")
 
-            self.session_result(session, "click", "@e1", "--at", "240,16")
+            self.session_result(
+                session,
+                "click",
+                "@e1",
+                "--at",
+                f"{round(240 * zoom)},{round(16 * zoom)}",
+            )
 
             self.session_result(session, "wait", "--text", "tall chosen")
 

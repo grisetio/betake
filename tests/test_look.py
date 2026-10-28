@@ -230,11 +230,11 @@ class LookContractTests(unittest.TestCase):
 
         assert isinstance(looked, dict)
         self.assertEqual((1280, 200), (looked["width"], looked["height"]))
-        self.assertEqual(0, before.returncode, before.stdout)
+        self.assertEqual(1, before.returncode, before.stdout)
+        self.assertIn("run look @e1 first", before.stdout)
         self.assertEqual(0, after.returncode, after.stdout)
         self.assertEqual(
             [
-                ("click", "tab-1", link, DriverPoint(10, 20)),
                 (
                     "drag",
                     "tab-1",

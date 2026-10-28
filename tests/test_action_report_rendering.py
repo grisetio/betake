@@ -71,7 +71,8 @@ class ActionReportRenderingTests(unittest.TestCase):
                 0,
                 (
                     'dialog open: prompt "New name" default "Untitled"\n'
-                    "answer with live-web dialog accept [TEXT] or live-web dialog dismiss\n"
+                    "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+                    "any other command that uses the browser dismisses it\n"
                 ),
                 "",
             ),

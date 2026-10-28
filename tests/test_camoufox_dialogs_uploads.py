@@ -186,6 +186,22 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("not_found", error["code"])
             self.assertIn(GALLERY_TARGET, self.snapshot(session))
 
+    def test_the_click_report_for_a_prompt_says_the_next_command_dismisses_it(
+        self,
+    ) -> None:
+        with self.studio() as (server, session):
+            content = self.open_studio(server, session, RENAME_PATH)
+
+            clicked = self.cli(session, "click", self.ref(content, "Rename project"))
+
+            self.assertEqual(0, clicked.returncode, clicked.stdout + clicked.stderr)
+            self.assertEqual(
+                f'dialog open: prompt "New project name" default "{PROJECT_TITLE}"\n'
+                "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+                "any other command that uses the browser dismisses it\n",
+                clicked.stdout,
+            )
+
     def test_a_file_input_takes_a_file(self) -> None:
         with self.studio() as (server, session):
             content = self.open_studio(server, session, PHOTO_PATH)

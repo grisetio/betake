@@ -1069,6 +1069,41 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         await self.check_sheet_over_sheet(rerendered=False)
 
+    async def test_a_sheet_closing_onto_a_hidden_sheet_lists_only_its_new_controls(
+        self,
+    ) -> None:
+        edit, save = button("Edit project"), button("Save")
+        projects = self.sheet("Projects", edit, save)
+        fixture = Fixture(page(projects))
+        fixture.driver.cover = projects.target
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        project = self.sheet("Project", button("Cancel"))
+        await fixture.act(page(project), cover=project.target)
+        archive = button("Archive")
+        returned = ObservationNode(
+            "dialog",
+            "Projects",
+            target=projects.target,
+            children=(edit, save, archive),
+        )
+
+        report = await fixture.act(page(returned), cover=projects.target)
+
+        self.assertEqual(
+            {
+                "role": "dialog",
+                "name": "Project",
+                "onto": {"role": "dialog", "name": "Projects"},
+            },
+            report["modal_closed"],
+        )
+        self.assertEqual(
+            [{"ref": "@e6", "role": "button", "name": "Archive"}], report["appeared"]
+        )
+        self.assertEqual("Projects", cast("dict[str, object]", report["modal"])["name"])
+        for ref, target in (("@e2", edit.target), ("@e3", save.target)):
+            self.assertIs(target, fixture.engine.resolve(WORKSPACE, TAB, ref))
+
     async def test_a_gesture_a_promotion_interrupts_says_it_had_no_effect(
         self,
     ) -> None:

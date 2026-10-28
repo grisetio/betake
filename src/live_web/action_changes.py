@@ -529,12 +529,19 @@ class ActionChangeReporter:
             shown = modal is not None and (
                 baseline.modal is None or baseline.modal.identity != modal.identity
             )
-            opened = shown and not (
-                modal is not None
-                and baseline.survey is not None
-                and await self._listed(tab_id, baseline.survey, modal.dialog)
+            returned = shown and await self._returned(baseline, modal, after)
+            opened = (
+                shown
+                and not returned
+                and not (
+                    modal is not None
+                    and baseline.survey is not None
+                    and await self._listed(tab_id, baseline.survey, modal.dialog)
+                )
             )
-            closed = baseline.modal is not None and modal is None and not set_aside
+            closed = returned or (
+                baseline.modal is not None and modal is None and not set_aside
+            )
             still = (
                 baseline.gesture
                 and geometry is not None
@@ -559,12 +566,26 @@ class ActionChangeReporter:
                     opened and no_effect and modal.dismissible
                 ):
                     self._modals.keep(workspace_id, tab_id, modal)
+                if self._modals is not None and opened and baseline.modal is not None:
+                    self._modals.opened_over(
+                        workspace_id,
+                        tab_id,
+                        modal,
+                        self._observations.active_refs(workspace_id, tab_id),
+                    )
             if closed:
                 assert baseline.modal is not None
-                changes["modal_closed"] = {
+                closing: dict[str, object] = {
                     "role": baseline.modal.dialog.descriptor.role,
                     "name": baseline.modal.name,
                 }
+                if returned:
+                    assert modal is not None
+                    closing["onto"] = {
+                        "role": modal.dialog.descriptor.role,
+                        "name": modal.name,
+                    }
+                changes["modal_closed"] = closing
             if after is not None and baseline.survey is not None:
                 observed = True
                 surroundings = await self._surroundings(baseline, after)
@@ -583,6 +604,7 @@ class ActionChangeReporter:
                         churned=opened or closed,
                         revealed=surroundings,
                         opened=modal if opened else None,
+                        returned=modal if returned else None,
                     )
                 )
                 if surroundings is not None and surroundings.arrived:
@@ -664,6 +686,29 @@ class ActionChangeReporter:
             )
         except Exception:  # noqa: BLE001
             return None
+
+    async def _returned(
+        self, baseline: ActionBaseline, modal: Modal | None, after: PageSurvey | None
+    ) -> bool:
+        closed = baseline.modal
+        if (
+            closed is None
+            or modal is None
+            or after is None
+            or await self._listed(baseline.tab_id, after, closed.dialog)
+        ):
+            return False
+        if baseline.survey is not None and await self._listed(
+            baseline.tab_id, baseline.survey, modal.dialog
+        ):
+            return True
+        return bool(
+            await self._held_refs(
+                baseline.workspace_id,
+                baseline.tab_id,
+                [Change(element) for element in (modal.dialog, *modal.inside)],
+            )
+        )
 
     async def _listed(
         self, tab_id: str, survey: PageSurvey, dialog: DescribedElement
@@ -757,21 +802,35 @@ class ActionChangeReporter:
         churned: bool = False,
         revealed: Surroundings | None = None,
         opened: Modal | None = None,
+        returned: Modal | None = None,
     ) -> dict[str, object]:
         limits = self._limits
         workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
-        inside = set() if opened is None else await self._inside(tab_id, opened, after)
+        within = opened or returned
+        inside = {} if within is None else await self._inside(tab_id, within, after)
         outside = [
             element
             for index, element in enumerate(after.elements)
             if index not in inside
         ]
+        earlier: Sequence[DescribedElement] = before.elements
+        back: list[DescribedElement] = []
+        if returned is not None and inside:
+            earlier, back = await self._back(
+                baseline,
+                before.elements,
+                [after.elements[index] for index in sorted(inside)],
+                [inside[index] == 0 for index in sorted(inside)],
+            )
         diff = diff_elements(
-            before.elements,
-            outside,
-            await self._same_elements(tab_id, before.elements, outside),
+            earlier, outside, await self._same_elements(tab_id, earlier, outside)
         )
-        if inside:
+        if back:
+            diff = ElementDiff(
+                appeared=(*(Change(element) for element in back), *diff.appeared),
+                disappeared=diff.disappeared,
+            )
+        if opened is not None and inside:
             fresh = await self._fresh(
                 tab_id,
                 before.elements,
@@ -856,7 +915,9 @@ class ActionChangeReporter:
                 changes["more_disappeared"] = len(rows) - limits.max_elements
         return changes
 
-    async def _inside(self, tab_id: str, modal: Modal, after: PageSurvey) -> set[int]:
+    async def _inside(
+        self, tab_id: str, modal: Modal, after: PageSurvey
+    ) -> dict[int, int]:
         held = [
             element.target
             for element in (modal.dialog, *modal.inside)
@@ -868,7 +929,7 @@ class ActionChangeReporter:
             if element.target is not None
         ]
         if not held or not targeted:
-            return set()
+            return {}
         try:
             matches = await self._bounded(
                 self._driver.same_elements(
@@ -879,12 +940,66 @@ class ActionChangeReporter:
                 share=8,
             )
         except Exception:  # noqa: BLE001
-            return set()
+            return {}
         return {
-            index
+            index: match
             for index, match in zip(targeted, matches, strict=False)
             if match is not None
         }
+
+    async def _back(
+        self,
+        baseline: ActionBaseline,
+        before: Sequence[DescribedElement],
+        inside: Sequence[DescribedElement],
+        dialog: Sequence[bool],
+    ) -> tuple[list[DescribedElement], list[DescribedElement]]:
+        workspace_id, tab_id = baseline.workspace_id, baseline.tab_id
+        known = [
+            index for index, element in enumerate(before) if element.target is not None
+        ]
+        matches: list[int | None] = [None] * len(inside)
+        if known:
+            try:
+                found = await self._bounded(
+                    self._driver.same_elements(
+                        tab_id,
+                        [before[index].target for index in known],
+                        [element.target for element in inside],
+                    ),
+                    share=8,
+                )
+            except Exception:  # noqa: BLE001
+                found = []
+            if len(found) == len(inside):
+                matches = list(found)
+        candidates = [
+            Change(element)
+            for element, match, is_dialog in zip(inside, matches, dialog, strict=True)
+            if element.reportable
+            and not is_dialog
+            and (
+                match is None
+                or before[known[match]].descriptor.name != element.descriptor.name
+            )
+        ]
+        held = await self._held_refs(workspace_id, tab_id, candidates)
+        assert baseline.modal is not None
+        held_before = (
+            None
+            if self._modals is None
+            else self._modals.held_under(workspace_id, tab_id, baseline.modal)
+        )
+        matched = {known[match] for match in matches if match is not None}
+        return (
+            [element for index, element in enumerate(before) if index not in matched],
+            [
+                change.element
+                for change in candidates
+                if id(change) not in held
+                or (held_before is not None and held[id(change)] not in held_before)
+            ],
+        )
 
     async def _fresh(
         self,

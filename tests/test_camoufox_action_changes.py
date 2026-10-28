@@ -37,6 +37,74 @@ TILES = (
     "</script></body></html>"
 )
 
+TOOLBAR_STYLE = (
+    "article{position:relative;border:1px solid #888;margin:48px 8px;"
+    "padding:8px;width:300px;height:60px}"
+    ".bar{position:absolute;left:0;top:-30px;display:flex;gap:4px}"
+)
+EDIT_STATUS = (
+    "document.addEventListener('click',(event)=>{"
+    "const button=event.target.closest('button');"
+    "if(!button||button.textContent!=='Edit widget')return;"
+    "const tile=button.closest('article')||document.querySelector("
+    "'[aria-label=\"'+button.parentElement.dataset.tile+'\"]');"
+    "document.getElementById('status').textContent='editing '"
+    "+tile.getAttribute('aria-label');});"
+)
+FADING_TOOLBARS = (
+    '<html><head><meta charset="utf-8"><title>Fading</title><style>'
+    + TOOLBAR_STYLE
+    + ".bar{opacity:0;transition:opacity 150ms}article:hover .bar{opacity:1}"
+    "[aria-label=Ask] .bar{transition-delay:400ms}"
+    "</style></head><body>"
+    + "".join(
+        f'<article aria-label="{name}"><p>{name}</p><div class="bar">'
+        '<button type="button">Delete</button>'
+        '<button type="button">Bar (4×1)</button>'
+        '<button type="button">Edit widget</button></div></article>'
+        for name in ("Intro", "Quote", "Ask")
+    )
+    + '<p id="status">tiles ready</p><script>'
+    + EDIT_STATUS
+    + "</script></body></html>"
+)
+SHARED_TOOLBAR = (
+    "<html><head><title>Shared</title><style>" + TOOLBAR_STYLE + "#bar{display:none}"
+    "</style></head><body>"
+    '<article aria-label="Toolkit"><p>Toolkit</p></article>'
+    '<article aria-label="Selected work"><p>Selected work</p></article>'
+    '<div id="bar" class="bar"><button type="button">Delete</button>'
+    '<button type="button">Edit widget</button></div>'
+    '<p id="status">tiles ready</p><script>'
+    "const bar=document.getElementById('bar');"
+    "for(const tile of document.querySelectorAll('article'))"
+    "tile.addEventListener('mouseenter',()=>{"
+    "const box=tile.getBoundingClientRect();bar.style.display='flex';"
+    "bar.style.left=(box.left+scrollX)+'px';"
+    "bar.style.top=(box.top+scrollY-30)+'px';"
+    "bar.dataset.tile=tile.getAttribute('aria-label');});"
+    + EDIT_STATUS
+    + "</script></body></html>"
+)
+REMOUNTED_TOOLBAR = (
+    '<html><head><meta charset="utf-8"><title>Remounted</title><style>'
+    + TOOLBAR_STYLE
+    + "</style></head><body>"
+    '<article aria-label="Toolkit" data-first="Delete"><p>Toolkit</p></article>'
+    '<article aria-label="Selected work" data-first="Remove from page">'
+    "<p>Selected work</p></article>"
+    '<p id="status">tiles ready</p><script>'
+    "for(const tile of document.querySelectorAll('article'))"
+    "tile.addEventListener('mouseenter',()=>{"
+    "for(const old of document.querySelectorAll('.bar'))old.remove();"
+    "const bar=document.createElement('div');bar.className='bar';"
+    "bar.innerHTML='<button type=button>'+tile.dataset.first+'</button>"
+    "<button type=button>Large (4×4)</button>"
+    "<button type=button>Edit widget</button>';tile.append(bar);});"
+    + EDIT_STATUS
+    + "</script></body></html>"
+)
+
 EXPERIENCE = (
     "<html><head><title>Experience</title><style>"
     "#portal{position:fixed;inset:0;background:rgba(0,0,0,.4);pointer-events:auto}"
@@ -230,6 +298,118 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", appeared[1]["ref"])
             self.session_result(session, "wait", "--text", "editing Skills")
+            self.stop_browser(admin_path)
+
+    def hover_tile(self, session: str, name: str) -> dict[str, object]:
+        content = cast("str", self.session_result(session, "snapshot")["content"])
+        return self.session_result(
+            session, "hover", f"@{snapshot_ref(content, f'article "{name}"')}"
+        )
+
+    def edit_with(self, session: str, rows: object, name: str) -> None:
+        listed = cast("list[dict[str, str]]", rows)
+        edit = next(row["ref"] for row in listed if row["name"] == "Edit widget")
+        self.session_result(session, "click", edit)
+        self.session_result(session, "wait", "--text", f"editing {name}")
+
+    def test_a_hover_reports_a_toolbar_that_fades_in_over_the_tile(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_fixture(
+                admin_path, "fading.html", FADING_TOOLBARS, "tiles ready"
+            )
+
+            hovered = self.hover_tile(session, "Quote")
+
+            appeared = cast("list[dict[str, str]]", hovered["appeared"])
+            self.assertEqual(
+                [
+                    ("button", "Delete"),
+                    ("button", "Bar (4×1)"),
+                    ("button", "Edit widget"),
+                ],
+                [(row["role"], row["name"]) for row in appeared],
+            )
+            self.edit_with(session, appeared, "Quote")
+            self.stop_browser(admin_path)
+
+    def test_a_hover_waits_for_a_toolbar_that_starts_fading_in_late(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_fixture(
+                admin_path, "fading.html", FADING_TOOLBARS, "tiles ready"
+            )
+
+            hovered = self.hover_tile(session, "Ask")
+
+            appeared = cast("list[dict[str, str]]", hovered["appeared"])
+            self.assertEqual(
+                ["Delete", "Bar (4×1)", "Edit widget"],
+                [row["name"] for row in appeared],
+            )
+            self.assertNotIn("unobserved_near", hovered)
+            self.edit_with(session, appeared, "Ask")
+            self.stop_browser(admin_path)
+
+    def test_a_hover_reports_a_shared_toolbar_moved_onto_the_tile(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_fixture(
+                admin_path, "shared.html", SHARED_TOOLBAR, "tiles ready"
+            )
+            first = self.hover_tile(session, "Toolkit")
+            self.assertEqual(
+                ["Delete", "Edit widget"],
+                [
+                    row["name"]
+                    for row in cast("list[dict[str, str]]", first["appeared"])
+                ],
+            )
+
+            content = cast("str", self.session_result(session, "snapshot")["content"])
+            tile = f"@{snapshot_ref(content, 'article "Selected work"')}"
+            hovered = self.session_result(session, "hover", tile)
+
+            moved = cast("list[dict[str, object]]", hovered["moved"])
+            self.assertEqual(
+                [("button", "Delete", tile), ("button", "Edit widget", tile)],
+                [(row["role"], row["name"], row["onto"]) for row in moved],
+            )
+            self.assertNotIn("appeared", hovered)
+            self.edit_with(session, moved, "Selected work")
+            self.stop_browser(admin_path)
+
+    def test_a_hover_reports_a_toolbar_remounted_on_the_next_tile(self) -> None:
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_fixture(
+                admin_path, "remounted.html", REMOUNTED_TOOLBAR, "tiles ready"
+            )
+            self.hover_tile(session, "Toolkit")
+
+            hovered = self.hover_tile(session, "Selected work")
+
+            appeared = cast("list[dict[str, str]]", hovered["appeared"])
+            self.assertEqual(
+                ["Remove from page", "Large (4×4)", "Edit widget"],
+                [row["name"] for row in appeared],
+            )
+            self.assertEqual(
+                [("button", "Delete")],
+                [
+                    (row["role"], row["name"])
+                    for row in cast("list[dict[str, str]]", hovered["disappeared"])
+                ],
+            )
+            self.edit_with(session, appeared, "Selected work")
             self.stop_browser(admin_path)
 
     def test_a_listbox_closing_inside_a_dialog_keeps_the_dialog_refs(

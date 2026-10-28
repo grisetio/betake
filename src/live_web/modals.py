@@ -20,7 +20,8 @@ from .read_refs import FIELD_ROLES
 from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
 
 CLOSE_NAME: Final = re.compile(
-    r"(?:close|dismiss)\b.*|no,? thanks|not now|maybe later|[×✕✖✗xX]",
+    r"(?:close|dismiss)(?: (?:this )?(?:dialog|modal|popup|pop-up|banner|window|"
+    r"message|notification|overlay))?|no,? thanks|not now|maybe later|[×✕✖✗xX]",
     re.IGNORECASE,
 )
 CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)

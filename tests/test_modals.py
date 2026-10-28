@@ -190,6 +190,22 @@ class ModalGuardTests(unittest.TestCase):
         self.assertIsNone(check.open.close)
         self.assertEqual([], page.actions)
 
+    def test_a_control_that_closes_something_other_than_the_modal_is_not_its_close(
+        self,
+    ) -> None:
+        page = ModalPage(
+            node("heading", "Account settings"),
+            node("button", "Close account"),
+            node("button", "Dismiss all alerts"),
+        )
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+        assert check.open is not None
+        self.assertIsNone(check.open.close)
+        self.assertEqual([], page.actions)
+
     def test_a_consent_dialog_is_left_to_the_consent_handler(self) -> None:
         page = ModalPage(
             node("heading", "We value your privacy"),

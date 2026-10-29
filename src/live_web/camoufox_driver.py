@@ -498,6 +498,7 @@ class AsyncCamoufoxTransport:
                 "extensions.formautofill.addresses.enabled": False,
                 "extensions.formautofill.creditCards.enabled": False,
                 "browser.sessionstore.resume_from_crash": False,
+                "widget.macos.native-context-menus": False,
                 **DEVICE_PREFERENCES,
             },
             **context_options,

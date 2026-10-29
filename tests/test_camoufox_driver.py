@@ -498,6 +498,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, preferences["extensions.formautofill.addresses.enabled"])
         self.assertIs(False, preferences["extensions.formautofill.creditCards.enabled"])
         self.assertIs(False, preferences["dom.webgpu.enabled"])
+        self.assertIs(False, preferences["widget.macos.native-context-menus"])
         self.assertNotIn(
             "privacy.baselineFingerprintingProtection.overrides", preferences
         )

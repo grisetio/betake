@@ -49,9 +49,6 @@ class ElementStub:
     async def fill(self, value: str, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 
-    async def type(self, text: str, *, timeout: float | None = None) -> None:
-        raise NotImplementedError
-
     async def press(self, key: str, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 

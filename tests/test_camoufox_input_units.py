@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -16,6 +15,7 @@ from live_web.deadlines import (
     engine_deadline,
 )
 from live_web.driver import DriverFailureError
+from live_web.keystrokes import CLEAR_KEY, COMMAND_KEY, SELECT_ALL, TO_END
 from live_web.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
@@ -23,6 +23,7 @@ from tests.playwright_fakes import (
     PlaywrightTimeoutError,
 )
 
+EDITABLE = (("wait", "visible"), ("wait", "enabled"), ("wait", "editable"))
 POINTER_READY = (
     ("wait", "visible"),
     ("wait", "enabled"),
@@ -56,10 +57,25 @@ class FakeMouse:
             cast("Callable[[], None]", release)()
 
 
+class FakeKeyboard:
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        self.events = events
+
+    async def down(self, key: str) -> None:
+        self.events.append(("key down", key))
+
+    async def up(self, key: str) -> None:
+        self.events.append(("key up", key))
+
+    async def insert_text(self, text: str) -> None:
+        self.events.append(("insert", text))
+
+
 class FakePage:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.url = "https://example.test/"
         self.mouse = FakeMouse(events)
+        self.keyboard = FakeKeyboard(events)
 
     def is_closed(self) -> bool:
         return False
@@ -81,6 +97,7 @@ class FakeElement:
         self.checked = False
         self.toggles = True
         self.hits: list[bool] = []
+        self.value_set = False
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
@@ -88,6 +105,9 @@ class FakeElement:
             return self.choice
         if expression == "e => e.checked":
             return self.checked
+        if expression == camoufox_driver._VALUE_SET_INPUT_SCRIPT:
+            self.events.append(("value set",))
+            return self.value_set
         if expression == camoufox_driver._POINTER_AIM_SCRIPT:
             self.events.append(("hit",))
             return arg if not self.hits or self.hits.pop(0) else None
@@ -111,9 +131,6 @@ class FakeElement:
 
     async def fill(self, value: str, *, timeout: float | None = None) -> None:
         self.events.append(("fill", value))
-
-    async def type(self, text: str, *, timeout: float | None = None) -> None:
-        self.events.append(("type", text))
 
     async def press(self, key: str, *, timeout: float | None = None) -> None:
         self.events.append(("press", key))
@@ -381,27 +398,63 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             [("choice",), ("wait", "enabled"), ("mark",), ("press", "Space")], events
         )
 
-    async def test_fill_waits_until_editable_before_replacing_the_value(self) -> None:
+    async def test_fill_presses_the_field_selects_all_and_pastes_the_value(
+        self,
+    ) -> None:
+        for value, insert in (
+            ("replacement", [("insert", "replacement")]),
+            ("", [("key down", CLEAR_KEY), ("key up", CLEAR_KEY)]),
+        ):
+            with self.subTest(value=value):
+                events: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                driver, tab_id, target = self.driver_with_target(element)
+
+                await driver.fill(
+                    tab_id,
+                    value,
+                    target=target,
+                    mark_visible_input=lambda sink=events: sink.append(("mark",)),
+                )
+
+                command, letter = SELECT_ALL
+                pasted = (
+                    [("key down", COMMAND_KEY), *insert, ("key up", COMMAND_KEY)]
+                    if value
+                    else insert
+                )
+                self.assertEqual(
+                    [
+                        *EDITABLE,
+                        ("value set",),
+                        *POINTER_READY,
+                        ("mark",),
+                        ("down",),
+                        ("up",),
+                        ("key down", command),
+                        ("key down", letter),
+                        ("key up", letter),
+                        ("key up", command),
+                        *pasted,
+                    ],
+                    without_moves(events),
+                )
+
+    async def test_fill_sets_date_like_inputs_through_the_engine(self) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
+        element.value_set = True
         driver, tab_id, target = self.driver_with_target(element)
 
         await driver.fill(
             tab_id,
-            "replacement",
+            "2026-10-29",
             target=target,
             mark_visible_input=lambda: events.append(("mark",)),
         )
 
         self.assertEqual(
-            [
-                ("wait", "visible"),
-                ("wait", "enabled"),
-                ("wait", "editable"),
-                ("mark",),
-                ("fill", "replacement"),
-            ],
-            events,
+            [*EDITABLE, ("value set",), ("mark",), ("fill", "2026-10-29")], events
         )
 
     async def test_type_moves_to_the_end_before_appending_text(self) -> None:
@@ -416,19 +469,25 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             mark_visible_input=lambda: events.append(("mark",)),
         )
 
+        first, second = TO_END
         self.assertEqual(
             [
-                ("wait", "visible"),
-                ("wait", "enabled"),
-                ("wait", "editable"),
+                *EDITABLE,
+                *POINTER_READY,
                 ("mark",),
-                (
-                    "press",
-                    "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End",
+                ("down",),
+                ("up",),
+                ("key down", first),
+                ("key down", second),
+                ("key up", second),
+                ("key up", first),
+                *(
+                    event
+                    for character in " appended"
+                    for event in (("key down", character), ("key up", character))
                 ),
-                ("type", " appended"),
             ],
-            events,
+            without_moves(events),
         )
 
     async def test_press_waits_until_enabled_before_sending_the_key(self) -> None:

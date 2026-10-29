@@ -114,6 +114,17 @@ from .driver import (
     parse_observation_lookup_kind,
 )
 from .held_dialogs import HeldDialogs
+from .keystrokes import (
+    CLEAR_KEY,
+    KEY_GAP,
+    PAUSE_BEFORE_KEYS,
+    SELECT_ALL,
+    TO_END,
+    paste_text,
+    press_chord,
+    tap,
+    type_keys,
+)
 from .observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -242,8 +253,6 @@ class CamoufoxElement(Protocol):
 
     async def fill(self, value: str, *, timeout: float | None = None) -> None: ...
 
-    async def type(self, text: str, *, timeout: float | None = None) -> None: ...
-
     async def press(self, key: str, *, timeout: float | None = None) -> None: ...
 
     async def select_option(
@@ -327,6 +336,12 @@ class CamoufoxMouse(Protocol):
 
 class CamoufoxKeyboard(Protocol):
     async def press(self, key: str) -> None: ...
+
+    async def down(self, key: str) -> None: ...
+
+    async def up(self, key: str) -> None: ...
+
+    async def insert_text(self, text: str) -> None: ...
 
 
 class CamoufoxPage(Protocol):
@@ -2150,11 +2165,15 @@ async def _prepare_select(element: CamoufoxElement) -> None:
     await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
 
 
-async def _append_text(element: CamoufoxElement, text: str) -> None:
-
-    end_key = "Meta+ArrowDown" if sys.platform == "darwin" else "Control+End"
-    await element.press(end_key, timeout=engine_timeout_ms())
-    await element.type(text, timeout=engine_timeout_ms())
+_VALUE_SET_INPUT_SCRIPT = r"""
+(element) => {
+  const control = element.localName === 'label' ? element.control : element;
+  return !!control && control.localName === 'input'
+    && control.namespaceURI === 'http://www.w3.org/1999/xhtml'
+    && ['color', 'date', 'time', 'datetime-local', 'month', 'range', 'week']
+      .includes(control.type);
+}
+"""
 
 
 _PAGE_SCROLL_POINT_SCRIPT = r"""
@@ -5360,13 +5379,30 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
-            lambda element: element.fill(text, timeout=engine_timeout_ms()),
-        )
+        keyboard = self._page(tab_id).keyboard
+        rng = self._pointer_rng
+        aim: Point | None = None
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal aim
+            await _wait_for_element_states(element, *_EDITABLE_INPUT_STATES)
+            if await element.evaluate(_VALUE_SET_INPUT_SCRIPT) is not True:
+                aim = await self._wait_until_focusable(element)
+
+        async def send(element: CamoufoxElement) -> None:
+            if aim is None:
+                await element.fill(text, timeout=engine_timeout_ms())
+                return
+            await self._press_element(tab_id, element, aim)
+            await asyncio.sleep(PAUSE_BEFORE_KEYS.sample(rng))
+            await press_chord(keyboard, SELECT_ALL, rng, asyncio.sleep)
+            await asyncio.sleep(KEY_GAP.sample(rng))
+            if text:
+                await paste_text(keyboard, text, rng, asyncio.sleep)
+            else:
+                await tap(keyboard, CLEAR_KEY, rng, asyncio.sleep)
+
+        await self._run_element_input(tab_id, target, mark_visible_input, prepare, send)
 
     async def type_text(
         self,
@@ -5376,12 +5412,27 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
-            lambda element: _append_text(element, text),
+        keyboard = self._page(tab_id).keyboard
+        rng = self._pointer_rng
+        aim = _CENTRE_AIM
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal aim
+            await _wait_for_element_states(element, *_EDITABLE_INPUT_STATES)
+            aim = await self._wait_until_focusable(element)
+
+        async def send(element: CamoufoxElement) -> None:
+            await self._press_element(tab_id, element, aim)
+            await asyncio.sleep(PAUSE_BEFORE_KEYS.sample(rng))
+            await press_chord(keyboard, TO_END, rng, asyncio.sleep)
+            await asyncio.sleep(KEY_GAP.sample(rng))
+            await type_keys(keyboard, text, rng, asyncio.sleep)
+
+        await self._run_element_input(tab_id, target, mark_visible_input, prepare, send)
+
+    async def _wait_until_focusable(self, element: CamoufoxElement) -> Point:
+        return await _wait_until_pointer_ready(
+            element, *_POINTER_INPUT_STATES, aim=self._aim()
         )
 
     async def press(

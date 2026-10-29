@@ -26,6 +26,7 @@ from live_web.broker import Broker
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
+    read_browser_build,
 )
 from live_web.handoff_notice import HandoffNotifier
 from live_web.journal import SQLiteJournal
@@ -1057,6 +1058,7 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
                 profile_dir=self.profile_dir,
                 browser_dir=self.browser_dir,
                 identity_path=self.profile_dir / "identity.json",
+                browser_build=read_browser_build(self.browser_dir),
                 profile_authority_path=self.root / "profile-authority.json",
                 ignore_https_errors=self.ignore_https_errors,
                 disable_addons=self.disable_addons,

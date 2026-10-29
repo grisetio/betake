@@ -5155,6 +5155,7 @@ class Broker:
                         "title": entry.tab.title,
                         "current": entry.current,
                         **({} if entry.loaded else {"loaded": False}),
+                        **({"private": True} if entry.private else {}),
                     }
                     for entry in tabs
                 ],
@@ -5190,8 +5191,9 @@ class Broker:
         if operation == "tab.new":
             workspace = cast("SessionIdentity", caller)
             url = cast("str | None", arguments.get("url"))
+            private = arguments.get("private") is True
             async with self._paced_navigation(url):
-                tab = await self._tabs.create(workspace.workspace_id)
+                tab = await self._tabs.create(workspace.workspace_id, private=private)
                 self._record_ownership(
                     OwnershipKind.TAB_OPENED,
                     event_context,
@@ -5294,6 +5296,7 @@ class Broker:
                             if snapshot.owner is not None
                             else {}
                         ),
+                        **({"private": True} if snapshot.private else {}),
                     }
                     for snapshot in tab_snapshots
                 ]

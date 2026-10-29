@@ -1,0 +1,552 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import hmac
+import json
+import math
+import re
+import secrets
+import struct
+from dataclasses import dataclass, field
+from enum import StrEnum
+from importlib import resources
+from typing import Final
+
+from .driver import (
+    DriverFrame,
+    DriverPoint,
+    ForwardedInput,
+    KeyPress,
+    PointerButton,
+    PointerMove,
+    PointerPress,
+    SemanticDriver,
+    TextEntry,
+    WheelTurn,
+)
+from .registry import POINTER_COORDINATE_LIMIT
+
+LOOPBACK_HOST: Final = "127.0.0.1"
+TOKEN_BYTES: Final = 32
+HANDOFF_PATH: Final = re.compile(
+    r"/h/(?P<token>[A-Za-z0-9_-]{1,128})/(?P<resource>|viewer\.js|viewer\.css|ws)"
+)
+NAMED_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "Alt",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "Backspace",
+        "CapsLock",
+        "Control",
+        "Delete",
+        "End",
+        "Enter",
+        "Escape",
+        "Home",
+        "Insert",
+        "Meta",
+        "PageDown",
+        "PageUp",
+        "Shift",
+        "Tab",
+        *(f"F{number}" for number in range(1, 13)),
+    }
+)
+MAX_TEXT_CHARS: Final = 2_048
+MAX_CLICKS: Final = 3
+_REQUEST_HEAD_BYTES: Final = 8_192
+_REQUEST_HEAD_SECONDS: Final = 10.0
+_MESSAGE_BYTES: Final = 16_384
+_VIEWER_CLOSE_SECONDS: Final = 2.0
+_WEBSOCKET_GUID: Final = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_FRAME_HEADER: Final = struct.Struct(">II")
+_CLOSE_NORMAL: Final = 1000
+_CLOSE_PROTOCOL: Final = 1002
+_CLOSE_UNSUPPORTED: Final = 1003
+_CLOSE_TOO_BIG: Final = 1009
+_VIEWER_ASSETS: Final[dict[str, tuple[str, str]]] = {
+    "": ("handoff_viewer.html", "text/html; charset=utf-8"),
+    "viewer.js": ("handoff_viewer.js", "text/javascript; charset=utf-8"),
+    "viewer.css": ("handoff_viewer.css", "text/css; charset=utf-8"),
+}
+_REASONS: Final[dict[int, str]] = {
+    101: "Switching Protocols",
+    200: "OK",
+    400: "Bad Request",
+    403: "Forbidden",
+    404: "Not Found",
+    405: "Method Not Allowed",
+    409: "Conflict",
+    421: "Misdirected Request",
+}
+
+
+class HandoffOutcome(StrEnum):
+    DONE = "done"
+    CANCELLED = "cancelled"
+    TIMED_OUT = "timed_out"
+    CLOSED = "closed"
+
+
+def _new_token() -> str:
+    return secrets.token_urlsafe(TOKEN_BYTES)
+
+
+def _new_ending() -> asyncio.Future[HandoffOutcome]:
+    return asyncio.get_running_loop().create_future()
+
+
+@dataclass(eq=False)
+class Handoff:
+    tab_id: str
+    site: str
+    reason: str
+    token: str = field(default_factory=_new_token, repr=False)
+    ending: asyncio.Future[HandoffOutcome] = field(
+        default_factory=_new_ending, repr=False
+    )
+
+    def finish(self, outcome: HandoffOutcome) -> None:
+        if not self.ending.done():
+            self.ending.set_result(outcome)
+
+
+def _finite(value: object, limit: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or abs(number) > limit:
+        return None
+    return number
+
+
+def _point(message: dict[str, object]) -> DriverPoint | None:
+    x = _finite(message.get("x"), POINTER_COORDINATE_LIMIT)
+    y = _finite(message.get("y"), POINTER_COORDINATE_LIMIT)
+    if x is None or y is None or x < 0 or y < 0:
+        return None
+    return DriverPoint(x, y)
+
+
+def forwardable_key(key: object) -> str | None:
+    if not isinstance(key, str):
+        return None
+    if key in NAMED_KEYS or (len(key) == 1 and " " <= key <= "~"):
+        return key
+    return None
+
+
+def _entered_text(text: object) -> str | None:
+    if (
+        not isinstance(text, str)
+        or not 0 < len(text) <= MAX_TEXT_CHARS
+        or any(ord(character) < 0x20 or ord(character) == 0x7F for character in text)
+    ):
+        return None
+    return text
+
+
+def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None:
+    try:
+        message = json.loads(payload)
+    except ValueError:
+        return None
+    if not isinstance(message, dict):
+        return None
+    kind = message.get("type")
+    if kind == "done":
+        return HandoffOutcome.DONE
+    if kind == "cancel":
+        return HandoffOutcome.CANCELLED
+    if kind == "text":
+        text = _entered_text(message.get("text"))
+        return None if text is None else TextEntry(text)
+    if kind in {"keydown", "keyup"}:
+        key = forwardable_key(message.get("key"))
+        return None if key is None else KeyPress(key, kind == "keydown")
+    point = _point(message)
+    if point is None:
+        return None
+    if kind == "move":
+        return PointerMove(point)
+    if kind == "wheel":
+        dx = _finite(message.get("dx"), POINTER_COORDINATE_LIMIT)
+        dy = _finite(message.get("dy"), POINTER_COORDINATE_LIMIT)
+        if dx is None or dy is None:
+            return None
+        return WheelTurn(point, DriverPoint(dx, dy))
+    if kind in {"down", "up"}:
+        try:
+            button = PointerButton(message.get("button", PointerButton.LEFT.value))
+        except ValueError:
+            return None
+        clicks = message.get("clicks", 1)
+        if (
+            isinstance(clicks, bool)
+            or not isinstance(clicks, int)
+            or not 1 <= clicks <= MAX_CLICKS
+        ):
+            return None
+        return PointerPress(point, button, kind == "down", clicks)
+    return None
+
+
+@dataclass(frozen=True)
+class _Request:
+    method: str
+    target: str
+    headers: dict[str, str]
+
+
+class _BadRequest(Exception):
+    pass
+
+
+def _parse_head(head: bytes) -> _Request:
+    try:
+        text = head.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise _BadRequest from error
+    lines = text.split("\r\n")
+    parts = lines[0].split(" ")
+    if len(parts) != 3 or parts[2] not in {"HTTP/1.1", "HTTP/1.0"}:
+        raise _BadRequest
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        if not line:
+            continue
+        name, separator, value = line.partition(":")
+        name = name.strip().lower()
+        if not separator or not name or name in headers:
+            raise _BadRequest
+        headers[name] = value.strip()
+    return _Request(parts[0], parts[1], headers)
+
+
+def _accept_key(key: str) -> str | None:
+    try:
+        decoded = base64.b64decode(key, validate=True)
+    except ValueError:
+        return None
+    if len(decoded) != 16:
+        return None
+    digest = hashlib.sha1((key + _WEBSOCKET_GUID).encode("ascii")).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+def _header_tokens(value: str | None) -> frozenset[str]:
+    if value is None:
+        return frozenset()
+    return frozenset(part.strip().lower() for part in value.split(","))
+
+
+class _ViewerSocket:
+    def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        self._reader = reader
+        self._writer = writer
+        self._send_lock = asyncio.Lock()
+        self._closed = False
+
+    async def _send(self, opcode: int, payload: bytes) -> None:
+        length = len(payload)
+        if length < 126:
+            header = struct.pack(">BB", 0x80 | opcode, length)
+        elif length < 1 << 16:
+            header = struct.pack(">BBH", 0x80 | opcode, 126, length)
+        else:
+            header = struct.pack(">BBQ", 0x80 | opcode, 127, length)
+        async with self._send_lock:
+            if self._closed and opcode != 0x8:
+                return
+            self._writer.write(header + payload)
+            await self._writer.drain()
+
+    async def send_text(self, message: dict[str, object]) -> None:
+        await self._send(0x1, json.dumps(message, separators=(",", ":")).encode())
+
+    async def send_frame(self, frame: DriverFrame) -> None:
+        await self._send(
+            0x2, _FRAME_HEADER.pack(frame.width, frame.height) + frame.jpeg
+        )
+
+    async def close(self, code: int = _CLOSE_NORMAL) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with contextlib.suppress(ConnectionError, RuntimeError):
+            await self._send(0x8, struct.pack(">H", code))
+
+    async def receive(self) -> str | None:
+        while True:
+            first, second = await self._reader.readexactly(2)
+            opcode = first & 0x0F
+            length = second & 0x7F
+            if first & 0x70 or not first & 0x80 or not second & 0x80:
+                await self.close(_CLOSE_PROTOCOL)
+                return None
+            if length == 126:
+                (length,) = struct.unpack(">H", await self._reader.readexactly(2))
+            elif length == 127:
+                (length,) = struct.unpack(">Q", await self._reader.readexactly(8))
+            if length > _MESSAGE_BYTES or (opcode >= 0x8 and length > 125):
+                await self.close(_CLOSE_TOO_BIG)
+                return None
+            mask = await self._reader.readexactly(4)
+            masked = await self._reader.readexactly(length)
+            payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(masked))
+            if opcode == 0x8:
+                await self.close()
+                return None
+            if opcode == 0x9:
+                await self._send(0xA, payload)
+                continue
+            if opcode == 0xA:
+                continue
+            if opcode != 0x1:
+                await self.close(_CLOSE_UNSUPPORTED)
+                return None
+            try:
+                return payload.decode("utf-8")
+            except UnicodeDecodeError:
+                await self.close(_CLOSE_PROTOCOL)
+                return None
+
+
+class HandoffServer:
+    def __init__(self, driver: SemanticDriver) -> None:
+        self._driver = driver
+        self._server: asyncio.Server | None = None
+        self._port = 0
+        self._handoffs: list[Handoff] = []
+        self._viewers: dict[Handoff, asyncio.Task[None]] = {}
+        self._connections: set[asyncio.Task[None]] = set()
+
+    @property
+    def serving(self) -> bool:
+        return self._server is not None
+
+    def viewing(self, handoff: Handoff) -> bool:
+        return handoff in self._viewers
+
+    async def admit(self, handoff: Handoff) -> str:
+        if self._server is None:
+            self._server = await asyncio.start_server(
+                self._accept, LOOPBACK_HOST, 0, limit=_REQUEST_HEAD_BYTES
+            )
+            self._port = self._server.sockets[0].getsockname()[1]
+        self._handoffs.append(handoff)
+        return f"http://{self._authority}/h/{handoff.token}/"
+
+    async def revoke(self, handoff: Handoff) -> None:
+        if handoff in self._handoffs:
+            self._handoffs.remove(handoff)
+        viewer = self._viewers.get(handoff)
+        if viewer is not None:
+            done, _ = await asyncio.wait({viewer}, timeout=_VIEWER_CLOSE_SECONDS)
+            if not done:
+                viewer.cancel()
+                await asyncio.gather(viewer, return_exceptions=True)
+        if not self._handoffs:
+            await self.close()
+
+    async def close(self) -> None:
+        for handoff in tuple(self._handoffs):
+            handoff.finish(HandoffOutcome.CLOSED)
+        self._handoffs.clear()
+        server, self._server = self._server, None
+        if server is not None:
+            server.close()
+        connections = tuple(self._connections)
+        for connection in connections:
+            connection.cancel()
+        await asyncio.gather(*connections, return_exceptions=True)
+        if server is not None:
+            await server.wait_closed()
+
+    @property
+    def _authority(self) -> str:
+        return f"{LOOPBACK_HOST}:{self._port}"
+
+    def _handoff_for(self, token: str) -> Handoff | None:
+        found: Handoff | None = None
+        presented = token.encode("ascii")
+        for handoff in self._handoffs:
+            if hmac.compare_digest(handoff.token.encode("ascii"), presented):
+                found = handoff
+        return found
+
+    def _accept(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        connection = asyncio.ensure_future(self._serve(reader, writer))
+        self._connections.add(connection)
+        connection.add_done_callback(self._connections.discard)
+
+    async def _serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            with contextlib.suppress(Exception):
+                await self._respond(reader, writer)
+        finally:
+            writer.close()
+            with contextlib.suppress(ConnectionError):
+                await writer.wait_closed()
+
+    async def _respond(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            head = await asyncio.wait_for(
+                reader.readuntil(b"\r\n\r\n"), _REQUEST_HEAD_SECONDS
+            )
+            request = _parse_head(head[:-4])
+        except (asyncio.LimitOverrunError, ValueError, _BadRequest):
+            await self._reply(writer, 400)
+            return
+        if request.headers.get("host") != self._authority:
+            await self._reply(writer, 421)
+            return
+        if request.method != "GET":
+            await self._reply(writer, 405)
+            return
+        match = HANDOFF_PATH.fullmatch(request.target)
+        handoff = None if match is None else self._handoff_for(match["token"])
+        if match is None or handoff is None:
+            await self._reply(writer, 404)
+            return
+        resource = match["resource"]
+        if resource != "ws":
+            name, content_type = _VIEWER_ASSETS[resource]
+            body = resources.files(__package__).joinpath(name).read_bytes()
+            await self._reply(writer, 200, body, content_type)
+            return
+        await self._upgrade(handoff, request, reader, writer)
+
+    async def _upgrade(
+        self,
+        handoff: Handoff,
+        request: _Request,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        if request.headers.get("origin") != f"http://{self._authority}":
+            await self._reply(writer, 403)
+            return
+        accept = _accept_key(request.headers.get("sec-websocket-key", ""))
+        if (
+            accept is None
+            or request.headers.get("upgrade", "").lower() != "websocket"
+            or "upgrade" not in _header_tokens(request.headers.get("connection"))
+            or request.headers.get("sec-websocket-version") != "13"
+        ):
+            await self._reply(writer, 400)
+            return
+        if handoff in self._viewers or handoff.ending.done():
+            await self._reply(writer, 409)
+            return
+        viewer = asyncio.current_task()
+        assert viewer is not None
+        self._viewers[handoff] = viewer
+        try:
+            writer.write(
+                (
+                    "HTTP/1.1 101 Switching Protocols\r\n"
+                    "Upgrade: websocket\r\n"
+                    "Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+                ).encode("ascii")
+            )
+            await writer.drain()
+            await self._view(handoff, _ViewerSocket(reader, writer))
+        finally:
+            if self._viewers.get(handoff) is viewer:
+                del self._viewers[handoff]
+
+    async def _view(self, handoff: Handoff, socket: _ViewerSocket) -> None:
+        latest: list[DriverFrame] = []
+        frame_ready = asyncio.Event()
+
+        def on_frame(frame: DriverFrame) -> None:
+            latest[:] = [frame]
+            frame_ready.set()
+
+        async def send_frames() -> None:
+            while True:
+                await frame_ready.wait()
+                frame_ready.clear()
+                if latest:
+                    await socket.send_frame(latest.pop())
+
+        async def forward_input() -> None:
+            while (payload := await socket.receive()) is not None:
+                parsed = parse_viewer_message(payload)
+                if isinstance(parsed, HandoffOutcome):
+                    handoff.finish(parsed)
+                    return
+                if parsed is None:
+                    continue
+                with contextlib.suppress(Exception):
+                    await self._driver.forward_input(handoff.tab_id, parsed)
+
+        await socket.send_text(
+            {
+                "type": "handoff",
+                "site": handoff.site,
+                "reason": handoff.reason,
+                "named_keys": sorted(NAMED_KEYS),
+            }
+        )
+        async with self._driver.stream_tab(handoff.tab_id, on_frame):
+            sender = asyncio.ensure_future(send_frames())
+            receiver = asyncio.ensure_future(forward_input())
+            try:
+                await asyncio.wait(
+                    {sender, receiver, handoff.ending},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                for task in (sender, receiver):
+                    task.cancel()
+                await asyncio.gather(sender, receiver, return_exceptions=True)
+        if handoff.ending.done():
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await socket.send_text(
+                    {"type": "ended", "outcome": handoff.ending.result().value}
+                )
+        await socket.close()
+
+    async def _reply(
+        self,
+        writer: asyncio.StreamWriter,
+        status: int,
+        body: bytes | None = None,
+        content_type: str = "text/plain; charset=utf-8",
+    ) -> None:
+        payload = _REASONS[status].encode("ascii") if body is None else body
+        csp = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            f"connect-src ws://{self._authority}; base-uri 'none'; "
+            "form-action 'none'; frame-ancestors 'none'"
+        )
+        headers = (
+            f"HTTP/1.1 {status} {_REASONS[status]}\r\n"
+            f"Content-Type: {content_type}\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            "Cache-Control: no-store\r\n"
+            "Referrer-Policy: no-referrer\r\n"
+            f"Content-Security-Policy: {csp}\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "X-Frame-Options: DENY\r\n"
+            "Cross-Origin-Opener-Policy: same-origin\r\n"
+            "Cross-Origin-Resource-Policy: same-origin\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        writer.write(headers.encode("ascii") + payload)
+        await writer.drain()

@@ -38,6 +38,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "import_recovery_required",
         "tab_limit_reached",
         "site_cooling_down",
+        "site_blocked",
         "pacing_timeout",
         "challenge_needs_human",
         "invalid_session",
@@ -66,6 +67,7 @@ PACING_TIMEOUT: Final[str] = "pacing_timeout"
 PROFILE_IN_USE: Final[str] = "profile_in_use"
 QUEUE_TIMEOUT: Final[str] = "queue_timeout"
 SENSITIVE_INPUT: Final[str] = "sensitive_input"
+SITE_BLOCKED: Final[str] = "site_blocked"
 SITE_COOLING_DOWN: Final[str] = "site_cooling_down"
 STALE_REF: Final[str] = "stale_ref"
 WAIT_TIMEOUT: Final[str] = "wait_timeout"

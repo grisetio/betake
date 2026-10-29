@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Final
 
-from .challenges import ChallengeNeedsHuman
 from .deadlines import (
     Deadline,
     DeadlineClock,
@@ -26,6 +25,7 @@ from .protocol.errors import (
     NOT_FOUND,
     OBSERVATION_FAILED,
     PACING_TIMEOUT,
+    SITE_BLOCKED,
     SITE_COOLING_DOWN,
     WAIT_TIMEOUT,
 )
@@ -39,6 +39,7 @@ from .tab_state import TabState
 PAGE_FAILURE_CODES: Final[frozenset[str]] = frozenset(
     {
         SITE_COOLING_DOWN,
+        SITE_BLOCKED,
         CHALLENGE_NEEDS_HUMAN,
         PACING_TIMEOUT,
         NAVIGATION_FAILED,
@@ -52,7 +53,7 @@ NO_RESULTS: Final[str] = "no_results"
 type LoadRecorder = Callable[[], Awaitable[None]]
 type Navigation = Callable[[str], AbstractAsyncContextManager[None]]
 type ChallengeClearer = Callable[
-    [DriverTab], Awaitable[tuple[DriverTab, ChallengeNeedsHuman | None]]
+    [DriverTab], Awaitable[tuple[DriverTab, ProtocolError | None]]
 ]
 type DownloadKeeper = Callable[[DownloadedFile], Mapping[str, object]]
 

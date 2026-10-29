@@ -1507,6 +1507,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),
+    ("site_blocked", None): (),
 }
 
 WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {

@@ -4,6 +4,7 @@ import asyncio
 import itertools
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -41,10 +42,25 @@ CLOUDFLARE_WIDGET = "https://challenges.cloudflare.com/cdn-cgi/challenge-platfor
 HCAPTCHA_FRAME = "https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html"
 CLEARS_AFTER_SECONDS = 0.3
 WAIT_SECONDS = 1.0
+BLOCKED_TITLE = "Secret restricted title"
+BLOCKED_BODY = "Secret access words for account 4242"
 
 
 def signals(url: str, title: str, frames: tuple[str, ...] = ()) -> PageSignals:
     return PageSignals(url, title, 200, frames, (), AbckState.ABSENT, "Welcome", 7)
+
+
+def blocked_signals(url: str, status: int | None) -> PageSignals:
+    return PageSignals(
+        url,
+        BLOCKED_TITLE,
+        status,
+        (),
+        ("datadome",),
+        AbckState.ABSENT,
+        BLOCKED_BODY,
+        len(BLOCKED_BODY),
+    )
 
 
 async def stuck(load: DriverPageLoad) -> PageSignals:
@@ -61,6 +77,8 @@ class ChallengeDriver(FakeDriver):
         self.checkbox_click = self.click_checkbox
 
     async def after_the_fact(self, load: DriverPageLoad) -> PageSignals:
+        if "/blocked" in load.url:
+            return blocked_signals(load.url, load.status)
         return signals(load.url, "Home")
 
     async def scripted(self, tab_id: str) -> PageSignals:
@@ -76,7 +94,9 @@ class ChallengeDriver(FakeDriver):
             return signals(url, "Just a moment...", (CLOUDFLARE_WIDGET,))
         if url.endswith("/puzzle"):
             return signals(url, "Security check", (HCAPTCHA_FRAME,))
-        return signals(url, "Home")
+        if "/blocked" in url:
+            return blocked_signals(url, None)
+        return replace(signals(url, "Home"), status=None)
 
     async def click_checkbox(self, tab_id: str) -> bool:
         self.clicked.add(tab_id)
@@ -86,7 +106,9 @@ class ChallengeDriver(FakeDriver):
         tab = DriverTab(tab_id, url, "Landed")
         self.tabs[tab_id] = tab
         self.landed_at[tab_id] = asyncio.get_running_loop().time()
-        self.queue_page_load(tab_id, url, 403 if "/auto" in url else 200)
+        self.queue_page_load(
+            tab_id, url, 403 if "/auto" in url or "/blocked" in url else 200
+        )
         return tab
 
     async def navigate(
@@ -286,6 +308,45 @@ class ChallengeBrokerTests(unittest.TestCase):
 
         self.assertEqual("succeeded", terminal["status"])
         self.assertEqual(["tab-1"], driver.checkbox_clicks)
+
+    def test_a_blocked_page_fails_the_open_with_only_its_site_and_reopen_time(
+        self,
+    ) -> None:
+        driver = ChallengeDriver()
+        with RunningBroker(self.broker(driver)):
+            error = self.error_of(self.open_page("blocked/private-path?token=abc"))
+            refused = self.error_of(self.open_page("clean"))
+
+        self.assertEqual("site_blocked", error["code"])
+        self.assertEqual(
+            "shield.example blocked this load and offers nothing to solve; "
+            "automated navigation reopens at 2026-03-01T12:10:00Z",
+            error["detail"],
+        )
+        for secret in (BLOCKED_TITLE, BLOCKED_BODY, "private-path", "token", "4242"):
+            self.assertNotIn(secret, error["detail"])
+        self.assertEqual("site_cooling_down", refused["code"])
+        self.assertEqual([], driver.checkbox_clicks)
+        [event] = self.journaled_loads()
+        self.assertEqual(
+            (PageClass.BLOCKED, "datadome_cookie_forbidden", 403),
+            (event.page_class, event.rule, event.http_status),
+        )
+        self.assertEqual(["shield.example"], list(self.saved_breakers()))
+
+    def test_a_landing_status_is_never_paired_with_another_document(
+        self,
+    ) -> None:
+        driver = ChallengeDriver()
+
+        async def moved_on(tab_id: str) -> PageSignals:
+            return blocked_signals(f"{SITE}/elsewhere", None)
+
+        driver.current_signals = moved_on
+        with RunningBroker(self.broker(driver)):
+            terminal = self.open_page("blocked")
+
+        self.assertEqual("succeeded", terminal["status"])
 
     def test_an_unreadable_page_is_left_to_the_end_of_request_classification(
         self,

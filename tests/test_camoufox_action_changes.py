@@ -170,7 +170,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
         self.session_result(session, "wait", "--text", ready)
         return session
 
-    def open_page(self, admin_path: Path) -> tuple[Path, dict[str, str]]:
+    def open_page(self, admin_path: Path) -> tuple[str, dict[str, str]]:
         self.start_browser(admin_path)
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.action_changes_url)

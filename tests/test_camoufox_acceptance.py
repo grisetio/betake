@@ -6,7 +6,6 @@ import socket
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import cast
 
 from tests.broker_test_support import (
@@ -27,7 +26,7 @@ from tests.camoufox_live_support import (
     f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
 )
 class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
-    def wait_for_popup(self, session: Path) -> dict[str, object]:
+    def wait_for_popup(self, session: str) -> dict[str, object]:
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             tabs = self.session_result(session, "tab", "list")["tabs"]
@@ -108,10 +107,10 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "tab", "new", self.pages.bounds_url)
             bounded_read = self.session_result(session, "read")
             self.assertTrue(bounded_read["truncated"])
-            self.assertLessEqual(int(bounded_read["returned_bytes"]), 16_384)
+            self.assertLessEqual(cast("int", bounded_read["returned_bytes"]), 16_384)
             self.assertGreater(
-                int(bounded_read["total_bytes"]),
-                int(bounded_read["returned_bytes"]),
+                cast("int", bounded_read["total_bytes"]),
+                cast("int", bounded_read["returned_bytes"]),
             )
             self.assertTrue(bounded_read["recovery"])
             full_read = self.session_result(session, "read", "--full")
@@ -123,18 +122,20 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertTrue(bounded_snapshot["truncated"])
             full_snapshot = self.session_result(session, "snapshot", "--full")
             self.assertFalse(full_snapshot.get("truncated", False))
-            self.assertIn('button "Bounded button 139', full_snapshot["content"])
+            self.assertIn(
+                'button "Bounded button 139', cast("str", full_snapshot["content"])
+            )
 
             bounded_find = self.session_result(session, "find", "role", "button")
-            self.assertEqual(100, len(bounded_find["matches"]))
+            self.assertEqual(100, len(cast("list[object]", bounded_find["matches"])))
             self.assertTrue(bounded_find["has_more"])
             limited_find = self.session_result(
                 session, "find", "role", "button", "--limit", "2"
             )
-            self.assertEqual(2, len(limited_find["matches"]))
+            self.assertEqual(2, len(cast("list[object]", limited_find["matches"])))
             self.assertTrue(limited_find["has_more"])
             full_find = self.session_result(session, "find", "role", "button", "--full")
-            self.assertEqual(140, len(full_find["matches"]))
+            self.assertEqual(140, len(cast("list[object]", full_find["matches"])))
 
             self.session_result(session, "tab", "new", self.pages.hard_bounds_url)
             oversized = self.session_error(session, "read", "--full")
@@ -159,9 +160,10 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             original = self.session_result(session, "tab", "new", self.pages.rich_url)
             original_tab = str(original["tab_id"])
             self.session_result(session, "wait", "--text", "frames ready")
-            email_matches = self.session_result(session, "find", "label", "Email")[
-                "matches"
-            ]
+            email_matches = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "find", "label", "Email")["matches"],
+            )
             self.assertEqual(1, len(email_matches))
             email_ref = str(email_matches[0]["ref"])
             self.session_result(session, "fill", email_ref, "dogfood@example.test")
@@ -172,9 +174,12 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", f"@{child_ref}")
             self.session_result(session, "wait", "--text", "child clicked")
-            clicked_matches = self.session_result(
-                session, "find", "text", "child clicked"
-            )["matches"]
+            clicked_matches = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "find", "text", "child clicked")[
+                    "matches"
+                ],
+            )
             self.assertEqual(1, len(clicked_matches))
             self.assertEqual("child clicked", clicked_matches[0]["text"])
             self.assertEqual(
@@ -199,9 +204,10 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "url"),
             )
 
-            final_email_matches = self.session_result(
-                session, "find", "label", "Email"
-            )["matches"]
+            final_email_matches = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "find", "label", "Email")["matches"],
+            )
             self.assertEqual(1, len(final_email_matches))
             self.assertEqual(
                 {"value": "dogfood@example.test"},
@@ -445,7 +451,7 @@ class CamoufoxDisabledAddonsTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "tab", "close", tab_id)
             tabs = self.session_result(session, "tab", "list")["tabs"]
             self.assertIsInstance(tabs, list)
-            self.assertEqual(1, len(tabs))
+            self.assertEqual(1, len(cast("list[object]", tabs)))
             current = cast("list[dict[str, object]]", tabs)[0]
             self.assertTrue(current["current"])
             self.assertEqual("about:blank", current["url"])

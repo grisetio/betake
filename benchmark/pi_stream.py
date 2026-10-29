@@ -12,7 +12,12 @@ DIRECT_FETCH_PATTERN = re.compile(
 LIVE_WEB_PATTERN = re.compile(r"(?<![\w./-])live-web(?![\w-])")
 SKILL_READ_PATTERN = re.compile(r"^\s*(cat|head|sed|bat|less)\b[^;&|]*\bSKILL\.md\s*$")
 COMMAND_SEPARATOR_PATTERN = re.compile(r"[\n;|&]+")
-LOOK_IMAGE_PATTERN = re.compile(r"/looks/[0-9a-f]{32}\.png\Z")
+OWN_ARTIFACT_PATTERN = re.compile(
+    r"/(?:looks/[0-9a-f]{32}\.png|capture/[0-9a-f]{32}"
+    r"|downloads/[0-9a-f]{32}-[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)"
+    r"(?![\w./-])"
+)
+URL_PATTERN = re.compile(r"\b[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 SKILL_FILE_PATTERN = re.compile(r"(?:\A|/)SKILL\.md\Z")
 READ_PREFIX = "read "
 
@@ -77,16 +82,29 @@ class PiRun:
 def classify_bypass(command: str) -> str | None:
     if command.startswith(READ_PREFIX):
         path = command.removeprefix(READ_PREFIX)
-        if LOOK_IMAGE_PATTERN.search(path) or SKILL_FILE_PATTERN.search(path):
+        if _is_own_artifact(path) or SKILL_FILE_PATTERN.search(path):
             return None
         return "no_live_web"
     if SKILL_READ_PATTERN.match(command) is not None:
         return None
     if LIVE_WEB_PATTERN.search(command) is None:
-        return "no_live_web"
+        return None if _reads_only_own_artifacts(command) else "no_live_web"
     if DIRECT_FETCH_PATTERN.search(_before_live_web(command)) is not None:
         return "direct_fetch"
     return None
+
+
+def _is_own_artifact(path: str) -> bool:
+    match = OWN_ARTIFACT_PATTERN.search(path)
+    return match is not None and match.end() == len(path)
+
+
+def _reads_only_own_artifacts(command: str) -> bool:
+    return (
+        OWN_ARTIFACT_PATTERN.search(command) is not None
+        and DIRECT_FETCH_PATTERN.search(command) is None
+        and URL_PATTERN.search(command) is None
+    )
 
 
 def _before_live_web(command: str) -> str:

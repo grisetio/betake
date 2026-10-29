@@ -44,6 +44,8 @@ def tool_end(call_id: str, text: str, exit_code: int) -> dict[str, object]:
     }
 
 
+SAVED = "/tmp/lwb-x/data/downloads/" + "a" * 32 + "-statement-2026-03.csv"
+CAPTURED = "/tmp/lwb-x/data/capture/" + "c" * 32
 SAMPLE_EVENTS = [
     {"type": "session", "version": 3, "id": "session-id"},
     {"type": "agent_start"},
@@ -104,7 +106,7 @@ class ParseEventsTests(unittest.TestCase):
         self.assertEqual([None, "no_live_web"], [call.bypass for call in run.calls])
         self.assertEqual(1, len(run.bypasses))
 
-    def test_reading_a_look_image_or_the_skill_is_not_a_bypass(self) -> None:
+    def test_reading_a_live_web_file_or_the_skill_is_not_a_bypass(self) -> None:
         def read_call(call_id: str, path: str) -> dict[str, object]:
             return {
                 "type": "toolCall",
@@ -120,7 +122,9 @@ class ParseEventsTests(unittest.TestCase):
                     [
                         read_call("call-1", look),
                         read_call("call-2", "/tmp/skill/live-web/SKILL.md"),
-                        read_call("call-3", "/tmp/fixtures/configurator.json"),
+                        read_call("call-3", SAVED),
+                        read_call("call-4", CAPTURED),
+                        read_call("call-5", "/tmp/fixtures/configurator.json"),
                     ],
                     {"input": 1, "output": 1},
                     "toolUse",
@@ -133,7 +137,8 @@ class ParseEventsTests(unittest.TestCase):
             [call.command for call in run.calls[:2]],
         )
         self.assertEqual(
-            [None, None, "no_live_web"], [call.bypass for call in run.calls]
+            [None, None, None, None, "no_live_web"],
+            [call.bypass for call in run.calls],
         )
 
     def test_records_the_model_and_thinking_level_pi_reports(self) -> None:
@@ -206,6 +211,31 @@ class ClassifyBypassTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(classify_bypass(command))
         self.assertIsNotNone(classify_bypass("cat SKILL.md; cat secrets"))
+
+    def test_shell_reads_of_live_web_files_are_not_bypasses(self) -> None:
+        for command in (
+            f"cat {SAVED}",
+            f"sips -g pixelWidth -g pixelHeight '{SAVED}'",
+            f"python3 -c \"from PIL import Image; print(Image.open('{SAVED}').size)\"",
+            f"head -c 200 {CAPTURED} | od -c",
+            f"file /tmp/lwb-x/data/looks/{'b' * 32}.png",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(classify_bypass(command))
+
+    def test_live_web_files_beside_the_network_or_other_paths_are_bypasses(
+        self,
+    ) -> None:
+        for command in (
+            f"cat {SAVED}; curl -s http://x.test/",
+            f"python3 -c 'import urllib.request' {SAVED}",
+            f"diff {SAVED} <(cat https://x.test/statement.csv)",
+            "cat /tmp/lwb-x/data/downloads/statement.csv",
+            f"cat /tmp/lwb-x/data/downloads/{'a' * 32}-statement.csv.bak/x",
+            "ls /tmp/lwb-x/data/downloads/",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual("no_live_web", classify_bypass(command))
 
     def test_fetcher_names_inside_live_web_arguments_are_not_bypasses(self) -> None:
         self.assertIsNone(classify_bypass("live-web open 'http://x.test/curl'"))

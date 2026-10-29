@@ -3057,6 +3057,51 @@ def _raise_if_timeout(error: BaseException) -> None:
         raise DeadlineExpired from error
 
 
+async def _evaluates(element: CamoufoxElement) -> bool:
+    try:
+        await element.evaluate("element => element.isConnected")
+    except Exception as error:  # noqa: BLE001
+        _raise_if_timeout(error)
+        return False
+    return True
+
+
+async def _evaluate_live(
+    scope: _AriaRefScope,
+    script: str,
+    lists: Mapping[str, Sequence[CamoufoxElement]],
+    options: Mapping[str, object],
+) -> tuple[object, dict[str, list[int]]]:
+    try:
+        value = await scope.evaluate(script, {**lists, **options})
+    except Exception as error:
+        _raise_if_timeout(error)
+        kept = {
+            name: [
+                index
+                for index, live in enumerate(
+                    await asyncio.gather(*(_evaluates(item) for item in elements))
+                )
+                if live
+            ]
+            for name, elements in lists.items()
+        }
+        if all(len(kept[name]) == len(lists[name]) for name in lists):
+            raise
+        value = await scope.evaluate(
+            script,
+            {
+                **{
+                    name: [lists[name][index] for index in indices]
+                    for name, indices in kept.items()
+                },
+                **options,
+            },
+        )
+        return value, kept
+    return value, {name: list(range(len(elements))) for name, elements in lists.items()}
+
+
 def _viewport_box(value: object) -> DriverBox:
     if (
         not isinstance(value, list)
@@ -4685,7 +4730,8 @@ class CamoufoxDriver:
             if not known_indices or not found_indices:
                 continue
             try:
-                positions = await scope.evaluate(
+                positions, kept = await _evaluate_live(
+                    scope,
                     _SAME_ELEMENTS_SCRIPT,
                     {
                         "known": [
@@ -4697,15 +4743,18 @@ class CamoufoxDriver:
                             for index in found_indices
                         ],
                     },
+                    {},
                 )
             except Exception as error:  # noqa: BLE001
                 _raise_if_timeout(error)
                 continue
-            if not isinstance(positions, list) or len(positions) != len(found_indices):
+            live_known = [known_indices[index] for index in kept["known"]]
+            live_found = [found_indices[index] for index in kept["found"]]
+            if not isinstance(positions, list) or len(positions) != len(live_found):
                 continue
-            for index, position in zip(found_indices, positions, strict=True):
-                if type(position) is int and 0 <= position < len(known_indices):
-                    matches[index] = known_indices[position]
+            for index, position in zip(live_found, positions, strict=True):
+                if type(position) is int and 0 <= position < len(live_known):
+                    matches[index] = live_known[position]
         return tuple(matches)
 
     async def finish_animations(
@@ -4738,22 +4787,24 @@ class CamoufoxDriver:
             scopes.setdefault(id(scope), (scope, []))[1].append(index)
         for scope, indices in scopes.values():
             try:
-                found = await scope.evaluate(
+                found, kept = await _evaluate_live(
+                    scope,
                     _ROW_TEXT_SCRIPT,
                     {
                         "elements": [
                             cast("_CamoufoxTarget", targets[index]).element
                             for index in indices
-                        ],
-                        "limit": _ROW_TEXT_SCAN_CHARS,
+                        ]
                     },
+                    {"limit": _ROW_TEXT_SCAN_CHARS},
                 )
             except Exception as error:  # noqa: BLE001
                 _raise_if_timeout(error)
                 continue
-            if not isinstance(found, list) or len(found) != len(indices):
+            live = [indices[index] for index in kept["elements"]]
+            if not isinstance(found, list) or len(found) != len(live):
                 continue
-            for index, text in zip(indices, found, strict=True):
+            for index, text in zip(live, found, strict=True):
                 if isinstance(text, str):
                     texts[index] = text
         return tuple(texts)
@@ -4774,16 +4825,16 @@ class CamoufoxDriver:
         for scope, indices in scopes.values():
             framed = scope is not page
             try:
-                value = await scope.evaluate(
+                value, kept = await _evaluate_live(
+                    scope,
                     _GEOMETRY_SCRIPT,
                     {
                         "elements": [
                             cast("_CamoufoxTarget", targets[index]).element
                             for index in indices
-                        ],
-                        "framed": framed,
-                        "shown": shown,
+                        ]
                     },
+                    {"framed": framed, "shown": shown},
                 )
             except Exception as error:  # noqa: BLE001
                 _raise_if_timeout(error)
@@ -4792,6 +4843,7 @@ class CamoufoxDriver:
                 raise ProtocolError(
                     OBSERVATION_FAILED, "the page's geometry could not be read"
                 ) from None
+            indices = [indices[index] for index in kept["elements"]]
             valid = (
                 isinstance(value, list)
                 and len(value) == 3

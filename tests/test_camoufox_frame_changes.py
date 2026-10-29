@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import os
+import re
+import unittest
+from typing import cast
+
+from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+
+CHALLENGE = (
+    "<html><body><p id=prompt>Pick every tile</p><div id=tiles>"
+    + "".join(f"<button type=button>Tile {index}</button>" for index in range(1, 4))
+    + "<button type=button id=finish>Finish</button></div><script>"
+    "document.addEventListener('click',event=>{"
+    "if(event.target.id==='finish')location.href='frame-done.html';});"
+    "</script></body></html>"
+)
+DONE = "<html><body><p>Verified</p><button type=button>Done</button></body></html>"
+
+
+def marker_ref(content: str, label: str) -> str:
+    match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
+    if match is None:
+        raise AssertionError(f"no marker for {label!r} in {content!r}")
+    return match.group(1)
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox frame change tests",
+)
+class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
+    def fixture_url(self, name: str, source: str) -> str:
+        (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
+        return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
+
+    def open_gate(self, frame: str, ready: str) -> str:
+        frame_url = self.fixture_url("frame.html", frame).replace(
+            "//127.0.0.1:", "//localhost:"
+        )
+        gate_url = self.fixture_url(
+            "gate.html",
+            "<html><head><title>Gate</title></head><body style='margin:0'>"
+            "<h1>Gate</h1><button type=button>Outer</button><br>"
+            f'<iframe width="480" height="240" src="{frame_url}"></iframe>'
+            "</body></html>",
+        )
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        self.start_browser(admin_path)
+        session = self.session_name()
+        self.session_result(session, "tab", "new", gate_url)
+        self.session_result(session, "wait", "--text", ready)
+        return session
+
+    def test_a_control_a_navigated_frame_shows_keeps_its_ref(self) -> None:
+        self.fixture_url("frame-done.html", DONE)
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_gate(CHALLENGE, "Pick every tile")
+            content = str(self.session_result(session, "read")["content"])
+
+            report = self.session_result(
+                session, "click", marker_ref(content, "Finish")
+            )
+
+            appeared = cast("list[dict[str, str]]", report["appeared"])
+            self.assertEqual(
+                [("button", "Done")], [(row["role"], row["name"]) for row in appeared]
+            )
+            done_ref = appeared[0]["ref"]
+            read = str(self.session_result(session, "read")["content"])
+            self.assertEqual(done_ref, marker_ref(read, "Done"))
+            snapshot = str(self.session_result(session, "snapshot", "-i")["content"])
+            self.assertIn(f'button "Done" [ref={done_ref.removeprefix("@")}]', snapshot)
+
+
+if __name__ == "__main__":
+    unittest.main()

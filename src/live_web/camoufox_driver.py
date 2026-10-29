@@ -3144,6 +3144,24 @@ def _placement(value: object) -> DriverPlacement | None:
     )
 
 
+async def _frame_offset(
+    elements: Sequence[CamoufoxElement],
+    placements: Sequence[DriverPlacement | None],
+) -> DriverPoint | None:
+    for element, placement in zip(elements, placements, strict=True):
+        if placement is None:
+            continue
+        try:
+            box = await element.bounding_box()
+        except Exception as error:  # noqa: BLE001
+            _raise_if_timeout(error)
+            continue
+        if box is None:
+            continue
+        return DriverPoint(box["x"] - placement.view.x, box["y"] - placement.view.y)
+    return None
+
+
 def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
     if value is None:
         return None
@@ -4860,9 +4878,30 @@ class CamoufoxDriver:
             if not framed:
                 scroll = _scroll_point(geometry[0])
                 viewport = _scroll_point(geometry[2])
-            measured = cast("list[object]", geometry[1])
+            measured = [
+                _placement(placement) for placement in cast("list[object]", geometry[1])
+            ]
+            if framed:
+                offset = await _frame_offset(
+                    [
+                        cast("_CamoufoxTarget", targets[index]).element
+                        for index in indices
+                    ],
+                    measured,
+                )
+                measured = [
+                    None
+                    if placement is None or offset is None
+                    else dataclasses.replace(
+                        placement,
+                        view=DriverPoint(
+                            placement.view.x + offset.x, placement.view.y + offset.y
+                        ),
+                    )
+                    for placement in measured
+                ]
             for index, placement in zip(indices, measured, strict=True):
-                placements[index] = _placement(placement)
+                placements[index] = placement
         assert scroll is not None
         return DriverGeometry(scroll, tuple(placements), viewport)
 

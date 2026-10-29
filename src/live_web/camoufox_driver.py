@@ -12,8 +12,15 @@ import math
 import random
 import re
 import sys
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from contextlib import AbstractContextManager, asynccontextmanager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -41,6 +48,8 @@ from .device_identity import (
     DEVICE_OS,
     DEVICE_PREFERENCES,
     IDENTITY_VERSION,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
     new_identity,
 )
 from .downloads import DownloadedFile
@@ -61,6 +70,7 @@ from .driver import (
     DriverElementValueInspection,
     DriverEmbeddedScript,
     DriverFailureError,
+    DriverFrame,
     DriverGeometry,
     DriverInertness,
     DriverMedia,
@@ -79,7 +89,10 @@ from .driver import (
     ElementInspectionKind,
     ElementWaitState,
     EmbeddedDataKind,
+    ForwardedInput,
+    FrameHandler,
     HistoryDirection,
+    KeyPress,
     LaunchConfiguration,
     LoadState,
     MediaKind,
@@ -87,10 +100,14 @@ from .driver import (
     NavigationHandler,
     PageClosedHandler,
     PageOpenedHandler,
+    PointerMove,
+    PointerPress,
     SanitizedCause,
     ScrollDirection,
     ScrollStop,
+    TextEntry,
     VisibleInputMarker,
+    WheelTurn,
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
@@ -172,6 +189,7 @@ _DISTRIBUTION_PINS: tuple[tuple[str, str], ...] = (
 
 
 BROWSER_MODE = BrowserMode.HEADLESS
+STREAM_FRAME_QUALITY: Final = 70
 
 
 @dataclass(frozen=True)
@@ -388,6 +406,53 @@ class CamoufoxPage(Protocol):
     def get_by_text(self, text: str | re.Pattern[str]) -> CamoufoxLocator: ...
 
     def locator(self, selector: str) -> CamoufoxLocator: ...
+
+
+class CamoufoxScreencastFrame(Protocol):
+    def __getitem__(self, key: str, /) -> Any: ...
+
+
+class CamoufoxScreencast(Protocol):
+    async def start(
+        self,
+        *,
+        on_frame: Callable[[Any], object],
+        quality: int,
+        size: Mapping[str, int],
+    ) -> object: ...
+
+    async def stop(self) -> None: ...
+
+
+class CamoufoxForwardingMouse(Protocol):
+    async def move(self, x: float, y: float) -> None: ...
+
+    async def down(self, *, button: str, click_count: int) -> None: ...
+
+    async def up(self, *, button: str, click_count: int) -> None: ...
+
+    async def wheel(self, delta_x: float, delta_y: float) -> None: ...
+
+
+class CamoufoxForwardingKeyboard(Protocol):
+    async def down(self, key: str) -> None: ...
+
+    async def up(self, key: str) -> None: ...
+
+    async def insert_text(self, text: str) -> None: ...
+
+
+class CamoufoxStreamedPage(Protocol):
+    @property
+    def screencast(self) -> CamoufoxScreencast: ...
+
+    @property
+    def mouse(self) -> CamoufoxForwardingMouse: ...
+
+    @property
+    def keyboard(self) -> CamoufoxForwardingKeyboard: ...
+
+    def is_closed(self) -> bool: ...
 
 
 class CamoufoxContext(Protocol):
@@ -4044,9 +4109,54 @@ class CamoufoxDriver:
         return await self._read_title(self._page(tab_id))
 
     async def close_tab(self, tab_id: str) -> None:
-
         page = self._page(tab_id)
         await self._forget_tab(tab_id, page)
+
+    @asynccontextmanager
+    async def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AsyncIterator[None]:
+        page = cast("CamoufoxStreamedPage", self._page(tab_id))
+
+        def deliver(frame: CamoufoxScreencastFrame) -> None:
+            on_frame(
+                DriverFrame(
+                    bytes(frame["data"]),
+                    int(frame["viewportWidth"]),
+                    int(frame["viewportHeight"]),
+                )
+            )
+
+        await page.screencast.start(
+            on_frame=deliver,
+            quality=STREAM_FRAME_QUALITY,
+            size={"width": SCREEN_WIDTH, "height": SCREEN_HEIGHT},
+        )
+        try:
+            yield
+        finally:
+            if not page.is_closed():
+                with contextlib.suppress(Exception):
+                    await page.screencast.stop()
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        page = cast("CamoufoxStreamedPage", self._page(tab_id))
+        if isinstance(event, PointerMove):
+            await page.mouse.move(event.point.x, event.point.y)
+        elif isinstance(event, PointerPress):
+            await page.mouse.move(event.point.x, event.point.y)
+            press = page.mouse.down if event.pressed else page.mouse.up
+            await press(button=event.button.value, click_count=event.clicks)
+        elif isinstance(event, WheelTurn):
+            await page.mouse.move(event.point.x, event.point.y)
+            await page.mouse.wheel(event.delta.x, event.delta.y)
+        elif isinstance(event, KeyPress):
+            if event.pressed:
+                await page.keyboard.down(event.key)
+            else:
+                await page.keyboard.up(event.key)
+        elif isinstance(event, TextEntry):
+            await page.keyboard.insert_text(event.text)
 
     async def wait_for_element(
         self,

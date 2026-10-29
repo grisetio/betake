@@ -5,7 +5,7 @@ import contextlib
 import dataclasses
 import itertools
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from .camoufox_driver import (
@@ -35,6 +35,8 @@ from .driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    ForwardedInput,
+    FrameHandler,
     HistoryDirection,
     LaunchConfiguration,
     LoadState,
@@ -237,6 +239,16 @@ class PrivateBrowsing:
         finally:
             self._private_ids.discard(tab_id)
             self._note_private_closed()
+
+    def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AbstractAsyncContextManager[None]:
+        return self._driver(tab_id).stream_tab(tab_id, on_frame)
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        return await self._run(
+            tab_id, lambda driver: driver.forward_input(tab_id, event)
+        )
 
     def _driver(self, tab_id: str) -> SemanticDriver:
         return self._private if tab_id in self._private_ids else self._main

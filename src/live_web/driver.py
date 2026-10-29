@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Protocol
@@ -151,6 +151,52 @@ class DriverPoint:
 
 
 PAGE_ORIGIN: Final = DriverPoint(0.0, 0.0)
+
+
+@dataclass(frozen=True)
+class DriverFrame:
+    jpeg: bytes = field(repr=False)
+    width: int
+    height: int
+
+
+class PointerButton(StrEnum):
+    LEFT = "left"
+    MIDDLE = "middle"
+    RIGHT = "right"
+
+
+@dataclass(frozen=True)
+class PointerMove:
+    point: DriverPoint
+
+
+@dataclass(frozen=True)
+class PointerPress:
+    point: DriverPoint
+    button: PointerButton
+    pressed: bool
+    clicks: int = 1
+
+
+@dataclass(frozen=True)
+class WheelTurn:
+    point: DriverPoint
+    delta: DriverPoint
+
+
+@dataclass(frozen=True)
+class KeyPress:
+    key: str = field(repr=False)
+    pressed: bool
+
+
+@dataclass(frozen=True)
+class TextEntry:
+    text: str = field(repr=False)
+
+
+ForwardedInput = PointerMove | PointerPress | WheelTurn | KeyPress | TextEntry
 
 
 @dataclass(frozen=True)
@@ -329,6 +375,7 @@ DocumentChangedHandler = Callable[[str], None]
 NavigationHandler = Callable[[str, str], None]
 PageClosedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
+FrameHandler = Callable[[DriverFrame], None]
 
 
 class ObservationLookupKind(StrEnum):
@@ -674,3 +721,9 @@ class SemanticDriver(Protocol):
     ) -> DriverScroll | None: ...
 
     async def close_tab(self, tab_id: str) -> None: ...
+
+    def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AbstractAsyncContextManager[None]: ...
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None: ...

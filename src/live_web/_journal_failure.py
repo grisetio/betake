@@ -56,6 +56,7 @@ class _FailureInjectionJournal:
         self._records: list[CommittedEvent] = []
         self._attempts = {"append": 0, "commit": 0, "query": 0}
         self._breakers: dict[str, SiteBreaker] = {}
+        self._refusals: dict[str, int] = {}
         self._failed = False
         self._closed = False
 
@@ -111,6 +112,14 @@ class _FailureInjectionJournal:
     def save_breaker(self, site: str, breaker: SiteBreaker) -> None:
         self._require_open()
         self._breakers[site] = breaker
+
+    def refused_sites(self) -> dict[str, int]:
+        self._require_open()
+        return dict(self._refusals)
+
+    def save_refusal(self, site: str, refused_at: int) -> None:
+        self._require_open()
+        self._refusals.setdefault(site, refused_at)
 
     def record_pacing_wait(self, site: str, wait_ms: int) -> None:
         self._require_open()

@@ -4,7 +4,9 @@ import itertools
 import os
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from live_web.browser_processes import launched_profile
 from live_web.camoufox_driver import (
@@ -35,10 +37,10 @@ BROWSER_PID = 7_001
 class FakeBrowser:
     def __init__(self) -> None:
         self.contexts: list[FakeContext] = []
-        self.handlers: dict[str, list[object]] = {}
+        self.handlers: dict[str, list[Callable[[Any], object]]] = {}
         self.context_options: list[dict[str, object]] = []
 
-    def on(self, event: str, handler: object) -> None:
+    def on(self, event: str, handler: Callable[[Any], object]) -> None:
         self.handlers.setdefault(event, []).append(handler)
 
     async def new_context(self, **options: object) -> FakeContext:
@@ -49,7 +51,7 @@ class FakeBrowser:
 
     def disconnect(self) -> None:
         for handler in self.handlers.get("disconnected", ()):
-            handler(self)  # type: ignore[operator]
+            handler(self)
 
 
 class FakePrivateTransport:

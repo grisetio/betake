@@ -771,12 +771,11 @@ _SAVEABLE_MEDIA_SCRIPT = (
 )
 _RENDERED_PARTS_SCRIPT = (
     r"""
-(root, { controls, media }) => {
+(root, { controls, media, frames }) => {
   if (!root.isConnected) throw new Error('detached');
 """
     + _MEDIA_HELPERS
     + r"""
-  const frames = Array.from(root.querySelectorAll('iframe, frame'));
   const controlIndex = new Map(controls.map((control, index) => [control, index]));
   const mediaIndex = new Map();
   saveableMedia(media, controls, root).forEach((saveable, index) => {
@@ -5322,14 +5321,15 @@ class CamoufoxDriver:
         scoped_controls = [control for control in controls if control.scope is scope]
         scoped_media = [target for target in media if target.scope is scope]
         marked = [*scoped_controls, *scoped_media]
+        frame_elements = await root.query_selector_all("iframe, frame")
         raw_parts = await root.evaluate(
             _RENDERED_PARTS_SCRIPT,
             {
                 "controls": [control.element for control in scoped_controls],
                 "media": [item.element for item in scoped_media],
+                "frames": frame_elements,
             },
         )
-        frame_elements = await root.query_selector_all("iframe, frame")
         if not isinstance(raw_parts, list):
             raise TypeError("browser returned invalid rendered text")
         parts: list[DriverTextChunk | DriverControlMark | DriverChildFrame] = []

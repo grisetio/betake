@@ -135,6 +135,17 @@ UNSAVED = (
 )
 
 
+CROSS_ORIGIN_BOX = (
+    "<html><body><label>"
+    '<input id="box" type="checkbox" style="width:28px;height:28px">'
+    ' I am not a robot</label><p id="status">unchecked</p><script>'
+    "document.getElementById('box').addEventListener('change',event=>{"
+    "document.getElementById('status').textContent="
+    "event.target.checked?'robot checked':'unchecked';});"
+    "</script></body></html>"
+)
+
+
 def marker_ref(content: str, label: str) -> str:
     match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
     if match is None:
@@ -581,6 +592,37 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertRegex(content, r"\[frame 1\]\nChild action \[@e\d+\]\n")
             self.session_result(session, "click", action_ref)
             self.session_result(session, "wait", "--text", "child clicked")
+
+    def test_a_checkbox_in_a_cross_origin_frame_after_a_shadow_frame_is_marked(
+        self,
+    ) -> None:
+        frame_url = self.fixture_url("robot-box.html", CROSS_ORIGIN_BOX).replace(
+            "//127.0.0.1:", "//localhost:"
+        )
+        gate_url = self.fixture_url(
+            "robot-gate.html",
+            "<html><head><title>Gate</title></head><body><p>Prove it.</p>"
+            '<div id="widget"></div>'
+            f'<iframe width="320" height="120" src="{frame_url}"></iframe><script>'
+            "document.getElementById('widget').attachShadow({mode:'open'})"
+            ".innerHTML='<iframe srcdoc=\"<button>Shadow widget</button>\"></iframe>';"
+            "</script></body></html>",
+        )
+        admin_path = seed_credential_file(
+            self.root / "admin.credential", self.admin_credential
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+            self.session_result(session, "tab", "new", gate_url)
+            self.session_result(session, "wait", "--text", "unchecked")
+
+            content = str(self.session_result(session, "read")["content"])
+            box = re.search(r"\[(@e\d+) checkbox\] I am not a robot", content)
+            if box is None:
+                self.fail(content)
+            self.session_result(session, "click", box.group(1))
+            self.session_result(session, "wait", "--text", "robot checked")
 
 
 if __name__ == "__main__":

@@ -34,8 +34,11 @@ GUIDANCE: Final[str] = (
     "Each page load can still trip them, so get what you need from a page you "
     "already fetched, with another --find, before loading more from that site. "
     "When a command fails or warns, it says why and what to run next. Never "
-    "retry a site that blocked or challenged you before it reopens, and tell "
-    "the user when a check needs a human."
+    "retry a site that blocked or challenged you before it reopens.\n\n"
+    "When a sign-in, a code sent to the user, or a check needs a person, run "
+    "handoff: the user drives the tab from their browser, then hands it back. "
+    "They can click, type, and paste, but not use passkeys or browser pop-ups. "
+    "Read again after."
 )
 
 

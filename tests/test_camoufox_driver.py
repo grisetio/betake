@@ -2325,7 +2325,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(".bring_to_front(", source)
 
     async def requested_media(
-        self, drawn: bool, responses: list[object]
+        self, drawn: bool, responses: list[object], seen: tuple[object, ...] = ()
     ) -> tuple[FakePage, DriverMediaBody | ProtocolError]:
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -2335,6 +2335,8 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             await driver.start()
             tab = await driver.create_tab()
             page = self._page_for(driver, tab.tab_id)
+            for response in seen:
+                page.emit("response", response)
             page.image_drawn = drawn
             page.image_responses = responses
             try:
@@ -2369,6 +2371,17 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         _, refused = await self.requested_media(
             True, [FakeResponse(AVATAR_URL, b"", status=304)]
+        )
+
+        assert isinstance(refused, ProtocolError)
+        self.assertEqual(NOT_FOUND, refused.code)
+        self.assertIn("confirmed it unchanged", refused.detail)
+
+    async def test_media_drawn_without_a_response_after_the_tab_saw_it_revalidated_is_refused_with_the_reason(
+        self,
+    ) -> None:
+        _, refused = await self.requested_media(
+            True, [], seen=(FakeResponse(AVATAR_URL, b"", status=304),)
         )
 
         assert isinstance(refused, ProtocolError)

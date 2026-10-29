@@ -309,6 +309,57 @@ class ModalGuardTests(unittest.TestCase):
         self.assertIsNotNone(check.open)
         self.assertEqual([], page.actions)
 
+    def test_a_command_acting_inside_a_promotion_leaves_it_to_that_command(
+        self,
+    ) -> None:
+        page = promotion()
+        modals, _, _ = guard(page)
+
+        check = asyncio.run(
+            modals.before(WORKSPACE, TAB, acting_on=page.dialog.children[2].target)
+        )
+
+        assert check.open is not None
+        self.assertEqual("Fastfolio has a Discord", check.open.name)
+        self.assertEqual((), check.dismissed)
+        self.assertEqual([], page.actions)
+
+    def test_a_target_inside_a_dismissed_promotion_names_it(self) -> None:
+        page = promotion()
+        modals, _, _ = guard(page)
+        close = page.dialog.children[2].target
+
+        dismissing = asyncio.run(modals.before(WORKSPACE, TAB))
+        later = asyncio.run(modals.before(WORKSPACE, TAB, acting_on=close))
+        elsewhere = asyncio.run(
+            modals.before(WORKSPACE, TAB, acting_on=page.behind.target)
+        )
+
+        self.assertIsNone(dismissing.holding)
+        assert later.holding is not None
+        self.assertEqual("Fastfolio has a Discord", later.holding.name)
+        self.assertIsNone(elsewhere.holding)
+        modals.forget_tab(TAB)
+        self.assertIsNone(
+            asyncio.run(modals.before(WORKSPACE, TAB, acting_on=close)).holding
+        )
+
+    def test_a_promotion_that_opens_again_is_no_longer_counted_dismissed(
+        self,
+    ) -> None:
+        page = promotion()
+        modals, _, _ = guard(page)
+        close = page.dialog.children[2].target
+        asyncio.run(modals.before(WORKSPACE, TAB))
+        page.open = True
+
+        reopened = asyncio.run(modals.before(WORKSPACE, TAB, dismiss=False))
+        page.open = False
+        after = asyncio.run(modals.before(WORKSPACE, TAB, acting_on=close))
+
+        self.assertIsNotNone(reopened.open)
+        self.assertIsNone(after.holding)
+
     def test_a_dismissal_that_fails_is_not_retried(self) -> None:
         page = promotion(closes=False)
         modals, _, _ = guard(page)

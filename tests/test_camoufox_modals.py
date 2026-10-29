@@ -497,6 +497,68 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "contact,about,projects")
             self.stop_browser(admin_path)
 
+    def test_the_close_a_drag_report_prints_closes_the_promotion(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab(
+                "timed.html", TIMED, "about,projects,contact"
+            )
+            listed = self.listed(self.session_result(session, "look"))
+            interrupted = self.session_result(
+                session, "drag", listed["Contact"], listed["About"]
+            )
+            close = cast("dict[str, object]", interrupted["modal"])["close"]
+            assert isinstance(close, str)
+
+            started = time.monotonic()
+            closing = self.cli(session, "click", close)
+            closed = self.session_result(session, "look")
+            elapsed = time.monotonic() - started
+
+            self.assertEqual(0, closing.returncode, closing.stderr)
+            self.assertLess(elapsed, 5.0)
+            self.assertIn('dialog "Join our community" closed', closing.stdout)
+            self.assertNotIn("dismissed", closing.stdout)
+            self.assertNotIn("modal", closed)
+            self.assertNotIn("modal_dismissed", closed)
+            moved = self.session_result(
+                session, "drag", listed["Contact"], listed["About"]
+            )
+            self.assertIn("moved", moved)
+            self.session_result(session, "wait", "--text", "contact,about,projects")
+            self.stop_browser(admin_path)
+
+    def test_a_ref_inside_a_dismissed_promotion_fails_at_once_and_names_it(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab(
+                "timed.html", TIMED, "about,projects,contact"
+            )
+            listed = self.listed(self.session_result(session, "look"))
+            interrupted = self.session_result(
+                session, "drag", listed["Contact"], listed["About"]
+            )
+            close = cast("dict[str, object]", interrupted["modal"])["close"]
+            assert isinstance(close, str)
+            look = self.session_result(session, "look")
+            self.assertEqual(
+                [{"role": "dialog", "name": "Join our community"}],
+                look["modal_dismissed"],
+            )
+
+            started = time.monotonic()
+            error = self.session_error(session, "click", close, "--timeout", "20s")
+            elapsed = time.monotonic() - started
+
+            self.assertEqual("stale_ref", error["code"])
+            self.assertLess(elapsed, 5.0)
+            self.assertEqual(
+                'ref is stale: live-web dismissed dialog "Join our community", '
+                "which held it",
+                error["detail"],
+            )
+            self.stop_browser(admin_path)
+
 
 if __name__ == "__main__":
     unittest.main()

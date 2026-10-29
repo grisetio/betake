@@ -195,6 +195,14 @@ def dismissed_notice(row: Mapping[str, object]) -> str:
     )
 
 
+def dismissed_holder_notice(row: Mapping[str, object]) -> str:
+    role, name = row.get("role"), row.get("name")
+    named = (
+        "" if not isinstance(name, str) else " " + json.dumps(name, ensure_ascii=False)
+    )
+    return f"ref is stale: live-web dismissed {role}{named}, which held it"
+
+
 def unanswered_dialog_notice(dialog: Mapping[str, object]) -> str:
     kind, message = dialog.get("kind"), dialog.get("message")
     return (

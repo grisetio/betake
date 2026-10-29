@@ -8,7 +8,7 @@ import unittest
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Final
+from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
 from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
@@ -19,6 +19,34 @@ ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-eng
 SLOW_SECONDS = 1.0
 EMPTY_RESULTS = b"<html><body><p>Nothing matched.</p></body></html>"
 CONSENT_WALL_SECONDS = SEARCH_LIMITS.render_wait_ms / 1000 + 1.0
+
+
+class SearchResult(TypedDict):
+    title: str
+    url: str
+    snippet: str
+
+
+FetchedPage = TypedDict(
+    "FetchedPage",
+    {
+        "url": str,
+        "title": str,
+        "extraction": str,
+        "content": str,
+        "truncated": bool,
+        "continue": str,
+        "error": dict[str, str],
+    },
+)
+
+
+def search_results(result: dict[str, object]) -> list[SearchResult]:
+    return cast("list[SearchResult]", result["results"])
+
+
+def fetched_pages(result: dict[str, object]) -> list[FetchedPage]:
+    return cast("list[FetchedPage]", result["pages"])
 
 
 def consent_wall(destination: str) -> bytes:
@@ -252,7 +280,7 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
                     expected,
                     [
                         (item["title"], item["url"], item["snippet"])
-                        for item in result["results"]
+                        for item in search_results(result)
                     ],
                 )
 
@@ -288,7 +316,7 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
             EXPECTED["bing"],
             [
                 (item["title"], item["url"], item["snippet"])
-                for item in result["results"]
+                for item in search_results(result)
             ],
         )
 
@@ -297,14 +325,14 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
 
         result = self.session_result(session, "search", "duckduckgo", "--limit", "2")
 
-        self.assertEqual(2, len(result["results"]))
+        self.assertEqual(2, len(search_results(result)))
 
     def test_fetch_returns_main_content_without_boilerplate(self) -> None:
         session = self.session_name()
 
-        [page] = self.session_result(session, "fetch", self.web.url("/article"))[
-            "pages"
-        ]
+        [page] = fetched_pages(
+            self.session_result(session, "fetch", self.web.url("/article"))
+        )
 
         self.assertEqual("article", page["extraction"])
         self.assertIn("Paragraph 0 explains", page["content"])
@@ -323,9 +351,9 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     ) -> None:
         session = self.session_name()
 
-        [page] = self.session_result(session, "fetch", self.web.url("/article"))[
-            "pages"
-        ]
+        [page] = fetched_pages(
+            self.session_result(session, "fetch", self.web.url("/article"))
+        )
 
         self.assertIn(
             f"[the widget page]({self.web.url('/products/widget')})", page["content"]
@@ -335,7 +363,9 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_pages_without_an_article_fall_back_to_rendered_text(self) -> None:
         session = self.session_name()
 
-        [page] = self.session_result(session, "fetch", self.web.url("/plain"))["pages"]
+        [page] = fetched_pages(
+            self.session_result(session, "fetch", self.web.url("/plain"))
+        )
 
         self.assertEqual("page", page["extraction"])
         self.assertEqual("Tiny page.", page["content"])
@@ -343,9 +373,9 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_text_the_page_does_not_render_is_never_fetched(self) -> None:
         session = self.session_name()
 
-        [page] = self.session_result(session, "fetch", self.web.url("/hidden-text"))[
-            "pages"
-        ]
+        [page] = fetched_pages(
+            self.session_result(session, "fetch", self.web.url("/hidden-text"))
+        )
 
         self.assertEqual("article", page["extraction"])
         self.assertIn("Paragraph 7 explains", page["content"])
@@ -357,9 +387,9 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     ) -> None:
         session = self.session_name()
 
-        [page] = self.session_result(session, "fetch", self.web.url("/landing"))[
-            "pages"
-        ]
+        [page] = fetched_pages(
+            self.session_result(session, "fetch", self.web.url("/landing"))
+        )
 
         self.assertEqual("page", page["extraction"])
         self.assertIn("Download Fixture 9.9.9", page["content"])
@@ -371,7 +401,7 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         before = self.session_result(session, "tab", "list")
         urls = [self.web.url(f"/slow/{index}") for index in range(4)]
 
-        pages = self.session_result(session, "fetch", *urls)["pages"]
+        pages = fetched_pages(self.session_result(session, "fetch", *urls))
         after = self.session_result(session, "tab", "list")
 
         self.assertEqual(urls, [page["url"] for page in pages])
@@ -386,12 +416,14 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_one_unreachable_url_is_a_line_and_the_rest_still_return(self) -> None:
         session = self.session_name()
 
-        pages = self.session_result(
-            session,
-            "fetch",
-            "http://127.0.0.1:9/unreachable",
-            self.web.url("/article"),
-        )["pages"]
+        pages = fetched_pages(
+            self.session_result(
+                session,
+                "fetch",
+                "http://127.0.0.1:9/unreachable",
+                self.web.url("/article"),
+            )
+        )
 
         self.assertEqual("navigation_failed", pages[0]["error"]["code"])
         self.assertEqual("article", pages[1]["extraction"])
@@ -409,15 +441,15 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         session = self.session_name()
         url = self.web.url("/long")
 
-        [first] = self.session_result(session, "fetch", url)["pages"]
+        [first] = fetched_pages(self.session_result(session, "fetch", url))
         pieces = [first["content"]]
         page = first
         while page.get("truncated"):
             tokens = shlex.split(page["continue"])
             self.assertEqual(["live-web", "fetch", url], tokens[:3])
-            [page] = self.session_result(session, *tokens[1:])["pages"]
+            [page] = fetched_pages(self.session_result(session, *tokens[1:]))
             pieces.append(page["content"])
-        [full] = self.session_result(session, "fetch", url, "--full")["pages"]
+        [full] = fetched_pages(self.session_result(session, "fetch", url, "--full"))
 
         self.assertTrue(first["truncated"])
         self.assertLessEqual(len(first["content"].encode()), FETCH_LIMITS.content_bytes)

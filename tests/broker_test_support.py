@@ -8,8 +8,15 @@ import struct
 import subprocess
 import threading
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
+from contextlib import asynccontextmanager, contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Self, cast
@@ -26,6 +33,7 @@ from live_web.driver import (
     DriverElementMatch,
     DriverElementTextInspection,
     DriverElementValueInspection,
+    DriverFrame,
     DriverGeometry,
     DriverInertness,
     DriverMedia,
@@ -43,6 +51,8 @@ from live_web.driver import (
     DriverView,
     ElementInspectionKind,
     ElementWaitState,
+    ForwardedInput,
+    FrameHandler,
     HistoryDirection,
     LaunchConfiguration,
     LoadState,
@@ -209,6 +219,9 @@ class FakeDriver:
         self.behind_modal: set[object] = set()
         self.scoped_snapshots: dict[object, DriverPageSnapshot] = {}
         self.dismissals: dict[object, DriverPageSnapshot] = {}
+        self.stream_events: list[tuple[str, str]] = []
+        self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
+        self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
@@ -824,6 +837,20 @@ class FakeDriver:
         self.close_called.set()
         self.closed_tabs.append(tab_id)
         self.tabs.pop(tab_id, None)
+
+    @asynccontextmanager
+    async def stream_tab(
+        self, tab_id: str, on_frame: FrameHandler
+    ) -> AsyncIterator[None]:
+        self.stream_events.append(("start", tab_id))
+        on_frame(self.streamed_frame)
+        try:
+            yield
+        finally:
+            self.stream_events.append(("stop", tab_id))
+
+    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
+        self.forwarded_inputs.append((tab_id, event))
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:

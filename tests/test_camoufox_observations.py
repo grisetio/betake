@@ -4,6 +4,7 @@ import json
 import os
 import re
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
@@ -60,7 +61,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(
                 ["Before", "Child link"],
-                [match["name"] for match in ordered["matches"]],
+                [
+                    match["name"]
+                    for match in cast("list[dict[str, object]]", ordered["matches"])
+                ],
             )
             self.assertTrue(ordered["has_more"])
 
@@ -68,9 +72,12 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             rich_tab = str(tab["tab_id"])
             rich_header = f'[tab={rich_tab} url="{self.pages.rich_url}"]'
             self.session_result(session, "wait", "--text", "frames ready", "--json")
-            text_matches = self.session_result(
-                session, "find", "text", "frames ready", "--json"
-            )["matches"]
+            text_matches = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "find", "text", "frames ready", "--json")[
+                    "matches"
+                ],
+            )
             self.assertEqual(1, len(text_matches))
             self.assertEqual("generic", text_matches[0]["role"])
             self.assertIsNone(text_matches[0]["name"])
@@ -86,18 +93,25 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertTrue(links_without_urls["matches"])
             self.assertTrue(
-                all("url" not in match for match in links_without_urls["matches"])
+                all(
+                    "url" not in match
+                    for match in cast(
+                        "list[dict[str, object]]", links_without_urls["matches"]
+                    )
+                )
             )
             snapshot = self.session_result(session, "snapshot", "--json")
             snapshot_ref(str(snapshot["content"]), 'button "Save"')
             self.session_result(session, "read", "--json")
             find = self.session_result(session, "find", "role", "button", "--json")
-            self.assertEqual(2, len(find["matches"]))
+            self.assertEqual(2, len(cast("list[object]", find["matches"])))
             resnapshot = self.session_result(session, "snapshot", "--json")
             save_ref = snapshot_ref(str(resnapshot["content"]), 'button "Save"')
             scoped = self.session_result(session, "snapshot", f"@{save_ref}", "--json")
             self.assertTrue(
-                scoped["content"].startswith(f'{rich_header}\n- button "Save" [ref='),
+                cast("str", scoped["content"]).startswith(
+                    f'{rich_header}\n- button "Save" [ref='
+                ),
                 scoped["content"],
             )
 
@@ -112,7 +126,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             labeled = self.session_result(
                 session, "find", "label", "Password", "--json"
             )
-            self.assertEqual(1, len(labeled["matches"]))
+            self.assertEqual(1, len(cast("list[object]", labeled["matches"])))
             for observed in (snapshot, resnapshot, interactive, find, labeled):
                 self.assertNotIn("seeded-secret", json.dumps(observed))
 
@@ -146,7 +160,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                     ("No destination", None),
                     ("Frame relative", self.pages.frame_target_url),
                 ],
-                [(match["name"], match["url"]) for match in projected["matches"]],
+                [
+                    (match["name"], match["url"])
+                    for match in cast("list[dict[str, object]]", projected["matches"])
+                ],
             )
 
             replacement_tab = self.session_result(
@@ -162,8 +179,9 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 "--tab",
                 replacement_tab_id,
             )
-            self.assertEqual(self.pages.before_target_url, before["matches"][0]["url"])
-            before_ref = str(before["matches"][0]["ref"])
+            before_match = cast("list[dict[str, object]]", before["matches"])[0]
+            self.assertEqual(self.pages.before_target_url, before_match["url"])
+            before_ref = str(before_match["ref"])
             self.session_result(
                 session,
                 "wait",
@@ -189,7 +207,10 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 "--tab",
                 replacement_tab_id,
             )
-            self.assertEqual(self.pages.after_target_url, after["matches"][0]["url"])
+            self.assertEqual(
+                self.pages.after_target_url,
+                cast("list[dict[str, object]]", after["matches"])[0]["url"],
+            )
 
             self.stop_browser(admin_path)
 
@@ -227,10 +248,13 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 without_refs(second_snapshot["content"]),
             )
             self.assertEqual(
-                [(match["role"], match.get("name")) for match in first_find["matches"]],
                 [
                     (match["role"], match.get("name"))
-                    for match in second_find["matches"]
+                    for match in cast("list[dict[str, object]]", first_find["matches"])
+                ],
+                [
+                    (match["role"], match.get("name"))
+                    for match in cast("list[dict[str, object]]", second_find["matches"])
                 ],
             )
             self.assertEqual(

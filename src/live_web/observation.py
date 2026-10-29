@@ -124,6 +124,7 @@ class ObservationDocument:
 class ObservationFrame:
     document: ObservationDocument | None
     target: object | None = None
+    url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +176,7 @@ class PageSurvey:
     url: str
     elements: tuple[DescribedElement, ...]
     token: tuple[int, int, int]
+    frame_urls: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +234,21 @@ def describe_page(
         )
         for node, path in collected
     )
+
+
+def frame_urls(page: ObservationPage) -> tuple[str, ...]:
+    urls: list[str] = []
+    stack: list[ObservationPart] = list(reversed(page.document.parts))
+    while stack:
+        part = stack.pop()
+        if isinstance(part, ObservationFrame):
+            if part.url is not None:
+                urls.append(part.url)
+            if part.document is not None:
+                stack.extend(reversed(part.document.parts))
+            continue
+        stack.extend(reversed(part.children))
+    return tuple(urls)
 
 
 @dataclass(frozen=True, slots=True)
@@ -869,7 +886,10 @@ class ObservationEngine:
         try:
             self._validate_page(page)
             return PageSurvey(
-                page.url, describe_page(page, whole=target is None), token
+                page.url,
+                describe_page(page, whole=target is None),
+                token,
+                frame_urls(page),
             )
         except (ObservationEngineError, DeadlineExpired):
             raise
@@ -1451,6 +1471,7 @@ def _rewrite_document(
                     if part.document is None
                     else _rewrite_document(part.document, old, new),
                     new if part.target is old else part.target,
+                    part.url,
                 )
             )
     return ObservationDocument(tuple(parts))
@@ -1472,4 +1493,5 @@ def _rewrite_part(
     return ObservationFrame(
         None if part.document is None else _rewrite_document(part.document, old, new),
         new if part.target is old else part.target,
+        part.url,
     )

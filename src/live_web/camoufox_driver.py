@@ -2783,6 +2783,7 @@ class _FinishNode:
 class _FinishFrame:
     target: _CamoufoxTarget
     start: int
+    url: str
 
 
 type _ConversionWork = _ConvertEntry | _FinishNode | _FinishFrame
@@ -2818,7 +2819,7 @@ class _ObservationConverter:
                         parts.append(ObservationFrame(None))
                         continue
                     frame_target, frame = resolved
-                    work.append(_FinishFrame(frame_target, len(parts)))
+                    work.append(_FinishFrame(frame_target, len(parts), frame.url))
                     children = _unwrap_anonymous_generic(entry.children)
                     work.extend(
                         _ConvertEntry(child, frame) for child in reversed(children)
@@ -2835,7 +2836,9 @@ class _ObservationConverter:
             if isinstance(operation, _FinishFrame):
                 parts.append(
                     ObservationFrame(
-                        ObservationDocument(children), target=operation.target
+                        ObservationDocument(children),
+                        target=operation.target,
+                        url=operation.url,
                     )
                 )
                 continue

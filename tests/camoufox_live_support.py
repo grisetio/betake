@@ -670,12 +670,14 @@ class FixturePages:
         with self._challenge_lock:
             return list(self._challenge_requests)
 
-    def _challenge_frame(self, widget: str, next_url: str) -> str:
+    def _challenge_frame(
+        self, widget: str, next_url: str, frame_host: str = "localhost"
+    ) -> str:
         host, port = self._server.server_address[:2]
         target = quote(f"http://{host}:{port}{next_url}", safe="")
         return (
             f'<iframe width="320" height="80" '
-            f'src="http://localhost:{port}/challenge/frame?widget={widget}'
+            f'src="http://{frame_host}:{port}/challenge/frame?widget={widget}'
             f'&next={target}"></iframe>'
         )
 
@@ -749,7 +751,9 @@ class FixturePages:
             return 403, (
                 "<html><head><title>Just a moment...</title></head><body>"
                 "<p>Verify you are human by completing the action below.</p>"
-                + self._challenge_frame("cf-turnstile", next_url)
+                + self._challenge_frame(
+                    "cf-turnstile", next_url, "challenges.cloudflare.com.localhost"
+                )
                 + "</body></html>"
             )
         if name == "puzzle":

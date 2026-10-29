@@ -25,6 +25,21 @@ RANGE = (
     "document.getElementById('state').textContent='volume '+volume.value;});"
     "</script></body></html>"
 )
+KNOB = (
+    "<html><head><style>body{margin:0}"
+    "#track{position:relative;width:300px;height:40px;background:#ddd;margin:20px}"
+    "#knob{position:absolute;left:0;top:0;width:40px;height:40px;background:#36c;"
+    "cursor:pointer}</style></head><body><div id=track><div id=knob></div></div>"
+    "<p id=state>slide to verify</p><button type=button>Refresh</button><script>"
+    "const knob=document.getElementById('knob');let from=null;"
+    "knob.addEventListener('pointerdown',event=>{"
+    "from=event.clientX-knob.offsetLeft;knob.setPointerCapture(event.pointerId);});"
+    "knob.addEventListener('pointermove',event=>{if(from===null)return;"
+    "knob.style.left=Math.max(0,Math.min(260,event.clientX-from))+'px';});"
+    "knob.addEventListener('pointerup',()=>{from=null;"
+    "document.getElementById('state').textContent='slid to '+knob.style.left;});"
+    "</script></body></html>"
+)
 DONE = "<html><body><p>Verified</p><button type=button>Done</button></body></html>"
 
 
@@ -103,6 +118,31 @@ class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.assertNotIn("no_effect", report)
             self.assertNotIn("volume 0", str(self.session_result(session, "read")))
+
+    def test_a_drag_of_a_frame_slider_without_a_role_reports_it_moved(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_gate(KNOB, "slide to verify")
+            looked = self.session_result(session, "look")
+            knob = next(
+                row
+                for row in cast("list[dict[str, object]]", looked["refs"])
+                if row["role"] == "clickable"
+            )
+            x, y, width, height = cast("list[int]", knob["box"])
+
+            report = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "120,0",
+            )
+
+            self.assertNotIn("no_effect", report)
+            moved = cast("list[dict[str, object]]", report["moved"])
+            self.assertEqual([knob["ref"]], [row["ref"] for row in moved])
+            self.assertIn("slid to", str(self.session_result(session, "read")))
 
 
 if __name__ == "__main__":

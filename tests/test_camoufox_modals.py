@@ -265,7 +265,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertIn("close it with: live-web click @e", plain.stderr)
 
-            closed = self.session_result(session, "click", snapshot_modal["close"])
+            closed = self.session_result(session, "click", str(snapshot_modal["close"]))
 
             self.assertEqual(
                 {"role": "dialog", "name": "Join the waitlist"}, closed["modal_closed"]

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import unittest
+from typing import cast
 
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
@@ -240,9 +241,12 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
-            navigation = self.session_result(
-                session, "find", "role", "navigation", "--name", "Pages"
-            )["matches"][0]["ref"]
+            navigation = cast(
+                "list[dict[str, str]]",
+                self.session_result(
+                    session, "find", "role", "navigation", "--name", "Pages"
+                )["matches"],
+            )[0]["ref"]
             scoped = str(self.session_result(session, "read", navigation)["content"])
             self.assertRegex(scoped, r"^Next page \[@e\d+\]$")
             self.session_result(session, "click", marker_ref(scoped, "Next page"))
@@ -366,7 +370,7 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "tab", "new", plain_url)
             snapshot = str(self.session_result(session, "snapshot")["content"])
             before = self.session_result(session, "find", "role", "heading")
-            heading_ref = before["matches"][0]["ref"]
+            heading_ref = cast("list[dict[str, str]]", before["matches"])[0]["ref"]
 
             content = self.session_result(session, "read")
 
@@ -534,10 +538,10 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 [("listitem", None, "Delivery in two days")],
                 [
                     (match["role"], match["name"], match["text"])
-                    for match in delivery["matches"]
+                    for match in cast("list[dict[str, object]]", delivery["matches"])
                 ],
             )
-            (paragraph,) = refunds["matches"]
+            (paragraph,) = cast("list[dict[str, object]]", refunds["matches"])
             self.assertEqual("paragraph", paragraph["role"])
             self.assertRegex(
                 str(paragraph["text"]),

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
@@ -150,9 +151,12 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
                         ),
                     )
 
-            meal = self.session_result(
-                session, "find", "role", "checkbox", "--name", "hot meal"
-            )["matches"]
+            meal = cast(
+                "list[dict[str, object]]",
+                self.session_result(
+                    session, "find", "role", "checkbox", "--name", "hot meal"
+                )["matches"],
+            )
             self.assertEqual(1, len(meal))
             self.assertEqual("Hot meal", meal[0]["name"])
             self.assertEqual(
@@ -161,9 +165,12 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
                     session, "get", "attribute", str(meal[0]["ref"]), "name"
                 ),
             )
-            performance = self.session_result(
-                session, "find", "role", "radio", "--name", "Performance 829 €"
-            )["matches"]
+            performance = cast(
+                "list[dict[str, object]]",
+                self.session_result(
+                    session, "find", "role", "radio", "--name", "Performance 829 €"
+                )["matches"],
+            )
             self.assertEqual(["Performance 829 €"], [m["name"] for m in performance])
             self.assertEqual(
                 {"value": "perf"},
@@ -229,14 +236,17 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn('radio "Jante sans nom"', content)
 
-            found = self.session_result(
-                session,
-                "find",
-                "role",
-                "radio",
-                "--name",
-                "Select • Jantes alliage 19''",
-            )["matches"]
+            found = cast(
+                "list[dict[str, object]]",
+                self.session_result(
+                    session,
+                    "find",
+                    "role",
+                    "radio",
+                    "--name",
+                    "Select • Jantes alliage 19''",
+                )["matches"],
+            )
             self.assertEqual(1, len(found))
             self.assertEqual(
                 {"value": "select"},
@@ -244,7 +254,10 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
                     session, "get", "attribute", str(found[0]["ref"]), "data-code"
                 ),
             )
-            radios = self.session_result(session, "find", "role", "radio")["matches"]
+            radios = cast(
+                "list[dict[str, object]]",
+                self.session_result(session, "find", "role", "radio")["matches"],
+            )
             self.assertEqual(
                 [
                     "Style • Phares Full LED • BLIS",
@@ -255,9 +268,12 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
                 ],
                 [match["name"] for match in radios],
             )
-            buttons = self.session_result(
-                session, "find", "role", "button", "--name", "linkedinlinkedin"
-            )["matches"]
+            buttons = cast(
+                "list[dict[str, object]]",
+                self.session_result(
+                    session, "find", "role", "button", "--name", "linkedinlinkedin"
+                )["matches"],
+            )
             self.assertEqual(["LinkedInLinkedIn"], [m["name"] for m in buttons])
             self.assertIsNotNone(buttons[0]["ref"])
             content = str(self.session_result(session, "snapshot", "-i")["content"])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
@@ -59,7 +60,11 @@ class CamoufoxFindMissTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual("not_found", missed["code"])
             self.assertEqual(
-                ["Theme Custom"], [match["name"] for match in found["matches"]]
+                ["Theme Custom"],
+                [
+                    match["name"]
+                    for match in cast("list[dict[str, object]]", found["matches"])
+                ],
             )
             self.stop_browser(admin_path)
 

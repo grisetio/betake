@@ -5,6 +5,7 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from typing import cast
 
 from live_web.registry import SEARCH_ENGINES, SearchEngine
 from tests.broker_test_support import RunningBroker, seed_credential_file
@@ -37,7 +38,7 @@ class PublicSearchEngineTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "search", QUERY, "--timeout", PUBLIC_CHECK_TIMEOUT
             )
         self.assertEqual(name, result["engine"], result)
-        results = result["results"]
+        results = cast("list[dict[str, str]]", result["results"])
         self.assertGreaterEqual(len(results), 3, result)
         for item in results:
             self.assertRegex(item["url"], r"^https?://")

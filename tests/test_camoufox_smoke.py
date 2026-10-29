@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
@@ -305,7 +306,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 "[frame 2 unavailable]\n",
                 read["content"],
             )
-            self.assertNotIn("seeded-secret", read["content"])
+            self.assertNotIn("seeded-secret", cast("str", read["content"]))
 
             self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(

@@ -4,6 +4,7 @@ import os
 import re
 import unittest
 from pathlib import Path
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
@@ -60,7 +61,7 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "find", "role", "button", "--name", "Save"
             )
             dialogs = self.session_result(session, "find", "role", "dialog")
-            save = str(saves["matches"][0]["ref"])
+            save = str(cast("list[dict[str, object]]", saves["matches"])[0]["ref"])
             clicked = self.cli(session, "click", save)
             self.assertEqual(0, clicked.returncode, clicked.stdout + clicked.stderr)
             self.session_result(session, "wait", "--text", "saved")
@@ -69,8 +70,14 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.stop_browser(admin_path)
 
-        self.assertEqual(["Edit Tidewater"], [m["name"] for m in dialogs["matches"]])
-        self.assertEqual([save], [m["ref"] for m in again["matches"]])
+        self.assertEqual(
+            ["Edit Tidewater"],
+            [m["name"] for m in cast("list[dict[str, object]]", dialogs["matches"])],
+        )
+        self.assertEqual(
+            [save],
+            [m["ref"] for m in cast("list[dict[str, object]]", again["matches"])],
+        )
 
     def test_reading_the_same_open_form_twice_keeps_each_field_ref(self) -> None:
         admin_path = self.admin()
@@ -80,7 +87,9 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
             second = self.session_result(session, "read")
             dialog = self.session_result(session, "find", "role", "dialog")
             scoped = self.session_result(
-                session, "read", str(dialog["matches"][0]["ref"])
+                session,
+                "read",
+                str(cast("list[dict[str, object]]", dialog["matches"])[0]["ref"]),
             )
             self.stop_browser(admin_path)
 

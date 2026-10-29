@@ -22,12 +22,12 @@ from urllib.parse import ParseResult, parse_qs, quote, urlparse
 from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.camoufox_driver import (
-    CamoufoxDriver,
     CamoufoxDriverConfig,
     create_or_load_identity,
 )
 from live_web.journal import SQLiteJournal
-from live_web.registry import SearchEngine
+from live_web.private_browsing import camoufox_browsing
+from live_web.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS, SearchEngine
 from tests.broker_test_support import run_cli
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
@@ -872,6 +872,7 @@ class CamoufoxLiveHarness:
     wall_clock: Callable[[], datetime] | None = None
     challenge_wait_seconds: float | None = None
     search_engines: tuple[SearchEngine, ...] | None = None
+    private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -937,7 +938,7 @@ class CamoufoxLiveHarness:
         return payload["error"]
 
     def broker(self) -> Broker:
-        driver = CamoufoxDriver(
+        driver = camoufox_browsing(
             CamoufoxDriverConfig(
                 profile_dir=self.profile_dir,
                 browser_dir=self.browser_dir,
@@ -945,7 +946,8 @@ class CamoufoxLiveHarness:
                 profile_authority_path=self.root / "profile-authority.json",
                 ignore_https_errors=self.ignore_https_errors,
                 disable_addons=self.disable_addons,
-            )
+            ),
+            idle_stop_seconds=self.private_idle_seconds,
         )
         return Broker(
             self.root / "broker.sock",

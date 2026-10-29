@@ -23,6 +23,7 @@ from tests.camoufox_live_support import (
 class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
     journaled = True
     challenge_wait_seconds = 2.0
+    tab_flags: tuple[str, ...] = ()
 
     def setUp(self) -> None:
         super().setUp()
@@ -49,6 +50,15 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             if record["event_type"] == "page.load"
         ]
 
+    def open_tab(self, session: str, *url: str) -> None:
+        self.session_result(session, "tab", "new", *self.tab_flags, *url)
+        tabs = cast(
+            "list[Mapping[str, object]]",
+            self.session_result(session, "tab", "list")["tabs"],
+        )
+        current = next(tab for tab in tabs if tab["current"])
+        self.assertEqual(bool(self.tab_flags), current.get("private", False))
+
     def test_loopback_fixtures_are_classified_once_per_committed_document(
         self,
     ) -> None:
@@ -59,7 +69,7 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.start_browser(admin_path)
             session = self.session_name()
 
-            self.session_result(session, "tab", "new", self.pages.index_url)
+            self.open_tab(session, self.pages.index_url)
             self.assertEqual({"ok": 1}, self.classes(admin_path))
             row = self.report_row(admin_path)
             self.assertEqual("<loopback>", row["site"])
@@ -114,6 +124,8 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)
             session = self.session_name()
+            if self.tab_flags:
+                self.open_tab(session)
 
             unresolved = self.session_error(session, "open", self.pages.challenge_url)
             self.assertEqual("challenge_needs_human", unresolved["code"])
@@ -144,6 +156,10 @@ class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.now += timedelta(minutes=10)
             self.session_result(session, "open", self.pages.index_url)
             self.stop_browser(admin_path)
+
+
+class CamoufoxPrivateDetectionTests(CamoufoxDetectionTests):
+    tab_flags = ("--private",)
 
 
 if __name__ == "__main__":

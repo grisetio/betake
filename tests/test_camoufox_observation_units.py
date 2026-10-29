@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any, cast
 from unittest import mock
 
 
@@ -23,7 +24,11 @@ else:
     _camoufox_playwright_available = True
 
 from live_web import camoufox_driver
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.camoufox_driver import (
+    CamoufoxDriver,
+    CamoufoxDriverConfig,
+    CamoufoxElement,
+)
 from live_web.deadlines import DeadlineExpired
 from live_web.driver import (
     DiagnosticStage,
@@ -33,6 +38,7 @@ from live_web.driver import (
     DriverTextChunk,
     ElementInspectionKind,
     ElementWaitState,
+    ObservationLookupKind,
     SanitizedCause,
 )
 from live_web.observation import (
@@ -40,6 +46,7 @@ from live_web.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationFrame,
+    ObservationMatch,
     ObservationNode,
     target_required,
 )
@@ -50,6 +57,7 @@ from live_web.protocol.errors import (
     STALE_REF,
     WAIT_TIMEOUT,
 )
+from tests.camoufox_fakes import ElementStub, FrameStub, LocatorStub, PageStub
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
@@ -57,14 +65,38 @@ from tests.playwright_fakes import (
 )
 
 
-class FakeElement:
+def node_of(part: ObservationNode | ObservationFrame) -> ObservationNode:
+    assert isinstance(part, ObservationNode)
+    return part
+
+
+def child_nodes(
+    part: ObservationNode | ObservationFrame,
+) -> tuple[ObservationNode, ...]:
+    return tuple(node_of(child) for child in node_of(part).children)
+
+
+def target_of(
+    item: ObservationNode | ObservationFrame | ObservationMatch,
+) -> camoufox_driver._CamoufoxTarget:
+    assert isinstance(item.target, camoufox_driver._CamoufoxTarget)
+    return item.target
+
+
+def element_of(
+    item: ObservationNode | ObservationFrame | ObservationMatch,
+) -> CamoufoxElement:
+    return target_of(item).element
+
+
+class FakeElement(ElementStub):
     def __init__(self) -> None:
         self.frame: FakeScope | None = None
         self.evaluate_result: object = None
         self.evaluate_failure: Exception | None = None
         self.connected_result: object = True
         self.identity_result: object | None = None
-        self.frame_elements: list[FakeElement] = []
+        self.frame_elements: list[CamoufoxElement] = []
 
     async def content_frame(self) -> FakeScope | None:
         return self.frame
@@ -86,7 +118,7 @@ class FakeElement:
             ]
         return self.evaluate_result
 
-    async def query_selector_all(self, selector: str) -> list[FakeElement]:
+    async def query_selector_all(self, selector: str) -> list[CamoufoxElement]:
         assert selector == "iframe, frame"
         return self.frame_elements
 
@@ -98,7 +130,7 @@ class UnreadableElement(FakeElement):
         raise PlaywrightError("Protocol error: the page refused the read")
 
 
-class FakeLocator:
+class FakeLocator(LocatorStub):
     def __init__(
         self,
         element: FakeElement | None = None,
@@ -118,7 +150,7 @@ class FakeLocator:
     async def all(self) -> Sequence[FakeLocator]:
         return self.located
 
-    async def element_handles(self) -> list[FakeElement]:
+    async def element_handles(self) -> list[CamoufoxElement]:
         return [
             located.element for located in self.located if located.element is not None
         ]
@@ -148,12 +180,12 @@ class FakeLocator:
         return self.element
 
 
-class FakeScope:
+class FakeScope(FrameStub):
     def __init__(self, *, timeout_error: type[BaseException] = TimeoutError) -> None:
         self.timeout_error = timeout_error
         self.refs: dict[str, FakeElement] = {}
         self.text_candidates: list[FakeElement] = []
-        self.role_candidates: dict[str, list[FakeElement]] = {}
+        self.role_candidates: dict[str, list[FakeElement | None]] = {}
         self.label_candidates: list[FakeElement] = []
         self.body_locator = FakeLocator(timeout_error=timeout_error)
         self.element_paths: dict[int, str] = {}
@@ -235,7 +267,7 @@ class FakeScope:
         )
 
 
-class FakePage(FakeScope):
+class FakePage(FakeScope, PageStub):
     def __init__(
         self,
         snapshot: str,
@@ -258,7 +290,7 @@ class FakePage(FakeScope):
             raise self.snapshot_failure
         return self.snapshot
 
-    def on(self, event: str, handler: object) -> None:
+    def on(self, event: str, handler: Callable[[Any], object]) -> None:
         pass
 
 
@@ -413,7 +445,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(1, len(observed.document.parts))
         root = observed.document.parts[0]
-        self.assertIsInstance(root, ObservationNode)
+        assert isinstance(root, ObservationNode)
         self.assertEqual("document", root.role)
         self.assertEqual(
             ["heading", "button", "button", "iframe", "heading"],
@@ -422,7 +454,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 for part in root.children
             ],
         )
-        self.assertIs(save, root.children[1].target.element)
+        self.assertIs(save, element_of(root.children[1]))
         self.assertIsNone(root.children[2].target)
         self.assertEqual(ObservationFrame(None), root.children[3])
 
@@ -462,7 +494,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         root = observed.document.parts[0]
-        self.assertIsInstance(root, ObservationNode)
+        assert isinstance(root, ObservationNode)
         self.assertEqual(
             [
                 ("radio", "Style • BLIS"),
@@ -471,11 +503,11 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
                 ("radio", None),
                 ("radio", None),
             ],
-            [(child.role, child.name) for child in root.children],
+            [(child.role, child.name) for child in child_nodes(root)],
         )
         self.assertEqual(
             [elements[ref] for ref in ("style", "select", "moved", "unnamed")],
-            [child.target.element for child in root.children[:4]],
+            [element_of(child) for child in root.children[:4]],
         )
         self.assertEqual(
             sorted(f"xpath=/*/*[2]/{ref}" for ref in elements),
@@ -516,18 +548,20 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         root = observed.document.parts[0]
-        self.assertIsInstance(root, ObservationNode)
-        fees, twins, cleared_group, radio, unmatched = root.children
-        self.assertIs(meal, fees.children[0].target.element)
-        self.assertEqual("", fees.children[0].target.ref)
+        assert isinstance(root, ObservationNode)
+        fees, twins, cleared_group, radio, unmatched = child_nodes(root)
+        self.assertIs(meal, element_of(fees.children[0]))
+        self.assertEqual("", target_of(fees.children[0]).ref)
         self.assertEqual([None, None], [child.target for child in twins.children])
         self.assertIsNone(cleared_group.children[0].target)
-        self.assertIs(propulsion, radio.target.element)
+        self.assertIs(propulsion, element_of(radio))
         self.assertIsNone(unmatched.target)
 
         page.owned = True
         owned = await driver.capture(tab_id)
-        self.assertIsNone(owned.document.parts[0].children[0].children[0].target)
+        self.assertIsNone(
+            node_of(node_of(owned.document.parts[0]).children[0]).children[0].target
+        )
 
     async def test_scoped_capture_does_not_search_outside_the_scope_for_choices(
         self,
@@ -543,7 +577,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         )
 
         node = observed.document.parts[0]
-        self.assertIsInstance(node, ObservationNode)
+        assert isinstance(node, ObservationNode)
         self.assertIsNone(node.children[0].target)
 
     async def test_role_find_matches_recovered_names_and_choice_targets(
@@ -569,15 +603,17 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.role_candidates["radio"] = [select, propulsion]
         driver, tab_id = self.driver_with_page(page)
 
-        named = await driver.find(tab_id, "role", "radio", name="select")
-        listed = await driver.find(tab_id, "role", "radio")
+        named = await driver.find(
+            tab_id, ObservationLookupKind.ROLE, "radio", name="select"
+        )
+        listed = await driver.find(tab_id, ObservationLookupKind.ROLE, "radio")
 
         self.assertEqual([("radio", "Select")], [(m.role, m.name) for m in named])
-        self.assertIs(select, named[0].target.element)
+        self.assertIs(select, element_of(named[0]))
         self.assertEqual(
             ["Select", "Style", "Propulsion"], [match.name for match in listed]
         )
-        self.assertIs(propulsion, listed[2].target.element)
+        self.assertIs(propulsion, element_of(listed[2]))
         self.assertIsNone(listed[1].target)
 
     async def test_capture_scoped_target_preserves_exact_retained_identity(
@@ -593,9 +629,9 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(1, len(observed.document.parts))
         node = observed.document.parts[0]
-        self.assertIsInstance(node, ObservationNode)
+        assert isinstance(node, ObservationNode)
         self.assertEqual("button", node.role)
-        self.assertIs(retained, node.target.element)
+        self.assertIs(retained, element_of(node))
 
     async def test_capture_scoped_target_does_not_rebind_a_connected_replacement(
         self,
@@ -665,18 +701,18 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
         part = observed.document.parts[0]
         for _ in range(depth):
-            self.assertIsInstance(part, ObservationNode)
+            assert isinstance(part, ObservationNode)
             part = part.children[0]
-        self.assertIsInstance(part, ObservationNode)
+        assert isinstance(part, ObservationNode)
         self.assertEqual("button", part.role)
 
         scoped = await driver.capture(
             tab_id, target=camoufox_driver._CamoufoxTarget(target, "save")
         )
-        self.assertEqual("button", scoped.document.parts[0].role)
-        matches = await driver.find(tab_id, "role", "button")
+        self.assertEqual("button", node_of(scoped.document.parts[0]).role)
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
         self.assertEqual(1, len(matches))
-        self.assertIs(target, matches[0].target.element)
+        self.assertIs(target, element_of(matches[0]))
 
     async def test_builtin_locator_timeout_keeps_missing_exact_target_observed_only(
         self,
@@ -687,7 +723,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         node = observed.document.parts[0]
-        self.assertIsInstance(node, ObservationNode)
+        assert isinstance(node, ObservationNode)
         self.assertIsNone(node.target)
 
     @unittest.skipUnless(
@@ -705,7 +741,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         node = observed.document.parts[0]
-        self.assertIsInstance(node, ObservationNode)
+        assert isinstance(node, ObservationNode)
         self.assertIsNone(node.target)
 
     async def test_builtin_locator_timeout_omits_unresolved_find_candidate(
@@ -714,10 +750,10 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page = FakePage('- document:\n  - button "Save" [ref=save]')
         retained = FakeElement()
         page.refs["save"] = retained
-        page.role_candidates["button"] = [None]  # type: ignore[list-item]
+        page.role_candidates["button"] = [None]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "button")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
 
         self.assertEqual(("button", "Save"), (matches[0].role, matches[0].name))
         self.assertIsNone(matches[0].target)
@@ -732,10 +768,10 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         retained = FakeElement()
         page.refs["save"] = retained
-        page.role_candidates["button"] = [None]  # type: ignore[list-item]
+        page.role_candidates["button"] = [None]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "button")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
 
         self.assertEqual(("button", "Save"), (matches[0].role, matches[0].name))
         self.assertIsNone(matches[0].target)
@@ -749,7 +785,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         root = observed.document.parts[0]
-        self.assertIsInstance(root, ObservationNode)
+        assert isinstance(root, ObservationNode)
         self.assertEqual((ObservationFrame(None),), root.children)
 
     async def test_missing_tab_is_a_closed_observation_failure(self) -> None:
@@ -830,14 +866,14 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.role_candidates["button"] = [after, before]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "button")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
 
         self.assertEqual(
             ["Before", "Observed only", "After"], [match.name for match in matches]
         )
-        self.assertIs(before, matches[0].target.element)
+        self.assertIs(before, element_of(matches[0]))
         self.assertIsNone(matches[1].target)
-        self.assertIs(after, matches[2].target.element)
+        self.assertIs(after, element_of(matches[2]))
 
     async def test_named_role_find_without_a_match_returns_other_names_unresolved(
         self,
@@ -854,8 +890,12 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         driver, tab_id = self.driver_with_page(page)
 
         with mock.patch.object(page, "locator", wraps=page.locator) as located:
-            missing = await driver.find(tab_id, "role", "button", name="Theme")
-        found = await driver.find(tab_id, "role", "button", name="theme custom")
+            missing = await driver.find(
+                tab_id, ObservationLookupKind.ROLE, "button", name="Theme"
+            )
+        found = await driver.find(
+            tab_id, ObservationLookupKind.ROLE, "button", name="theme custom"
+        )
 
         self.assertEqual(
             [("button", "Theme Custom", None, True), ("button", "Publish", None, True)],
@@ -863,7 +903,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         located.assert_not_called()
         self.assertEqual(["Theme Custom"], [match.name for match in found])
-        self.assertIs(custom, found[0].target.element)
+        self.assertIs(custom, element_of(found[0]))
         self.assertFalse(found[0].name_mismatch)
 
     async def test_find_returns_targetless_resolved_ref_identity_mismatches(
@@ -876,7 +916,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.role_candidates["link"] = [replacement]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "link")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "link")
 
         self.assertEqual(("link", "Docs"), (matches[0].role, matches[0].name))
         self.assertIsNone(matches[0].target)
@@ -889,8 +929,8 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         driver, tab_id = self.driver_with_page(page)
 
-        labeled = await driver.find(tab_id, "label", "Email")
-        text = await driver.find(tab_id, "text", "first item")
+        labeled = await driver.find(tab_id, ObservationLookupKind.LABEL, "Email")
+        text = await driver.find(tab_id, ObservationLookupKind.TEXT, "first item")
 
         self.assertEqual(
             (("textbox", "Email"),), tuple((m.role, m.name) for m in labeled)
@@ -926,7 +966,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         driver, tab_id = self.driver_with_page(page)
 
         with self.assertRaises(ObservationAdapterError) as caught:
-            await driver.find(tab_id, "role", "button")
+            await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
 
         self.assertEqual(
             ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
@@ -954,12 +994,12 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         frame.role_candidates["link"] = [child]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "link")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "link")
 
         self.assertEqual(
             ["Before", "Child", "After"], [match.name for match in matches]
         )
-        self.assertIs(child, matches[1].target.element)
+        self.assertIs(child, element_of(matches[1]))
 
     async def test_find_applies_limit_after_cross_frame_ordering(self) -> None:
         page = FakePage(
@@ -989,7 +1029,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         frame.role_candidates["link"] = [child_one, child_two]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "link", limit=3)
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "link", limit=3)
 
         self.assertEqual(
             ["Before", "Observed only", "Child one", "Child two"],
@@ -1069,7 +1109,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         driver, tab_id = self.driver_with_page(page)
 
         with self.assertRaises(ObservationAdapterError) as caught:
-            await driver.find(tab_id, "role", "link")
+            await driver.find(tab_id, ObservationLookupKind.ROLE, "link")
 
         self.assertEqual(
             ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
@@ -1080,7 +1120,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         driver, tab_id = self.driver_with_page(FakePage("- document:"))
 
         with self.assertRaises(ObservationAdapterError) as caught:
-            await driver.find(tab_id, "unknown", "value")
+            await driver.find(tab_id, cast("ObservationLookupKind", "unknown"), "value")
 
         self.assertEqual(
             ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure
@@ -1096,11 +1136,11 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.text_candidates = [carrier]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "text", "frames ready")
+        matches = await driver.find(tab_id, ObservationLookupKind.TEXT, "frames ready")
 
         self.assertEqual(1, len(matches))
         self.assertEqual("generic", matches[0].role)
-        self.assertIs(carrier, matches[0].target.element)
+        self.assertIs(carrier, element_of(matches[0]))
         self.assertEqual("frames ready", matches[0].text)
 
     async def test_find_text_reads_text_from_children_in_order(self) -> None:
@@ -1121,8 +1161,8 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         page.text_candidates = [paragraph, save]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "text", "in")
-        roles = await driver.find(tab_id, "role", "button")
+        matches = await driver.find(tab_id, ObservationLookupKind.TEXT, "in")
+        roles = await driver.find(tab_id, ObservationLookupKind.ROLE, "button")
 
         self.assertEqual(
             [("paragraph", "Ships in two days from Lyon Note"), ("button", "Save")],
@@ -1231,9 +1271,11 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         observed = await driver.capture(tab_id)
 
         root = observed.document.parts[0]
-        self.assertIsInstance(root, ObservationNode)
-        self.assertEqual(["heading", "button"], [child.role for child in root.children])
-        self.assertIs(button, root.children[1].target.element)
+        assert isinstance(root, ObservationNode)
+        self.assertEqual(
+            ["heading", "button"], [child.role for child in child_nodes(root)]
+        )
+        self.assertIs(button, element_of(root.children[1]))
 
     async def test_role_matches_keep_cross_frame_document_order(self) -> None:
         page = FakePage(
@@ -1256,7 +1298,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         frame.role_candidates["link"] = [child]
         driver, tab_id = self.driver_with_page(page)
 
-        matches = await driver.find(tab_id, "role", "link")
+        matches = await driver.find(tab_id, ObservationLookupKind.ROLE, "link")
 
         self.assertEqual(
             ["Before", "Child", "After"], [match.name for match in matches]
@@ -1273,7 +1315,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         driver, tab_id = self.driver_with_page(page)
 
         with self.assertRaises(ObservationAdapterError) as caught:
-            await driver.find(tab_id, "role", "link")
+            await driver.find(tab_id, ObservationLookupKind.ROLE, "link")
 
         self.assertEqual(
             ObservationAdapterFailure.MALFORMED_CAPTURE, caught.exception.failure

@@ -78,7 +78,8 @@ RECORDING_PAGE = (
     "#spot{position:absolute;left:0;top:0;width:240px;height:140px;"
     "background:#cde}"
     "#controls{position:absolute;left:280px;top:20px;width:320px}"
-    "#controls>*{display:block;margin:6px 0}"
+    "#controls>*,#choices>*{display:block;margin:6px 0}"
+    "#choices{position:absolute;left:640px;top:20px;width:240px}"
     "#handle{position:absolute;left:40px;top:220px;width:120px;height:80px;"
     "background:#9ad;cursor:grab;user-select:none;touch-action:none}"
     "#pane{position:absolute;left:280px;top:330px;width:240px;height:160px;"
@@ -92,10 +93,17 @@ RECORDING_PAGE = (
     '<label for="fill-field">Fill field</label><input id="fill-field" value="seed">'
     '<label for="press-field">Press field</label><input id="press-field">'
     "</div>"
+    '<div id="choices">'
+    '<label><input id="check-target" type="checkbox">Check target</label>'
+    '<button id="upload-target" type="button">Upload target</button>'
+    '<input id="upload-file" type="file" hidden>'
+    "</div>"
     '<div id="handle"></div>'
     '<div id="pane" role="region" aria-label="Scroll pane" tabindex="0">'
     '<div id="pane-content">pane content</div></div>'
     "<script>(()=>{"
+    "document.getElementById('upload-target').addEventListener('click',()=>"
+    "document.getElementById('upload-file').showPicker());"
     "const load=new URLSearchParams(location.search).get('load');"
     "const name=node=>node===window?'window':node&&node.id?node.id:"
     "node&&node.nodeName?node.nodeName.toLowerCase():String(node);"
@@ -131,6 +139,7 @@ RECORDING_PAGE = (
     "pointer:event.pointerType===undefined?null:event.pointerType,"
     "key:event.key===undefined?null:event.key,"
     "code:event.code===undefined?null:event.code,"
+    "editing:event instanceof InputEvent,"
     "inputType:event.inputType===undefined?null:event.inputType});"
     "if(timer===null)timer=setTimeout(flush,20);};"
     f"for(const type of {json.dumps(RECORDED_EVENTS)})"
@@ -198,7 +207,9 @@ def missing_marks(event: Event) -> list[str]:
         ),
         (
             "input type",
-            event["type"] not in {"beforeinput", "input"} or bool(event["inputType"]),
+            event["type"] not in {"beforeinput", "input"}
+            or (event["type"] == "input" and event["editing"] is False)
+            or bool(event["inputType"]),
         ),
     )
     return [mark for mark, present in checks if not present]
@@ -353,9 +364,14 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
                 ("type", 'textbox "Type field"'),
                 ("fill", 'textbox "Fill field"'),
                 ("press", 'textbox "Press field"'),
+                ("check", 'checkbox "Check target"'),
+                ("upload", 'button "Upload target"'),
                 ("pane", 'region "Scroll pane"'),
             )
         }
+        upload = self.root / "uploads" / "note.txt"
+        upload.parent.mkdir(exist_ok=True)
+        _ = upload.write_text("note")
         handle = next(
             listed["ref"]
             for listed in looked_refs(self.session_result(session, "look"))
@@ -373,6 +389,22 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
             (
                 ("click", "--at", "20,20"),
                 (("mousemove", "spot"), *((kind, "spot") for kind in PRESS)),
+                1,
+            ),
+            (
+                ("check", refs["check"]),
+                (
+                    ("mousemove", "check-target"),
+                    *((kind, "check-target") for kind in PRESS),
+                ),
+                1,
+            ),
+            (
+                ("upload", refs["upload"], str(upload)),
+                (
+                    ("mousemove", "upload-target"),
+                    *((kind, "upload-target") for kind in PRESS),
+                ),
                 1,
             ),
             (

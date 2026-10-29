@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest import mock
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import DriverScroll, ScrollDirection, ScrollStop
 from live_web.protocol import ProtocolError
+from tests.camoufox_fakes import ElementStub, HandleStub, MouseStub, PageStub
 
 FAST_TIMING = {
     "_SCROLL_EVENT_GAP_SECONDS": (0.0, 0.0),
@@ -63,7 +65,7 @@ class LaggingScroller(Scroller):
         return [shown, self.limit, self.size]
 
 
-class FakeMouse:
+class FakeMouse(MouseStub):
     def __init__(self, events: list[tuple[object, ...]], scroller: Scroller) -> None:
         self.events = events
         self.scroller = scroller
@@ -76,11 +78,12 @@ class FakeMouse:
         self.scroller.wheel(delta_x or delta_y)
 
 
-class FakePage:
+class FakePage(PageStub):
     def __init__(
         self, events: list[tuple[object, ...]], scroller: Scroller, *, routed: bool
     ) -> None:
         self.url = "https://example.test/"
+        self.events = events
         self.mouse = FakeMouse(events, scroller)
         self.scroller = scroller
         self.routed = routed
@@ -88,12 +91,12 @@ class FakePage:
     def is_closed(self) -> bool:
         return False
 
-    def on(self, event: str, handler: object) -> None:
+    def on(self, event: str, handler: Callable[[Any], object]) -> None:
         pass
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._PAGE_SCROLL_POINT_SCRIPT:
-            self.mouse.events.append(("page-scroll-point",))
+            self.events.append(("page-scroll-point",))
             if not self.routed:
                 raise RuntimeError(
                     "page has no visible point routed to the document scroller"
@@ -104,7 +107,7 @@ class FakePage:
         raise AssertionError(f"unexpected page script {expression[:40]!r}")
 
 
-class FakeScrollerElement:
+class FakeScrollerElement(ElementStub):
     def __init__(self, scroller: Scroller) -> None:
         self.scroller = scroller
 
@@ -116,7 +119,7 @@ class FakeScrollerElement:
         raise AssertionError(f"unexpected scroller script {expression[:40]!r}")
 
 
-class FakeHandle:
+class FakeHandle(HandleStub):
     def __init__(
         self, events: list[tuple[object, ...]], element: FakeScrollerElement | None
     ) -> None:
@@ -130,7 +133,7 @@ class FakeHandle:
         self.events.append(("dispose",))
 
 
-class FakeElement:
+class FakeElement(ElementStub):
     def __init__(
         self, events: list[tuple[object, ...]], scroller: Scroller | None
     ) -> None:
@@ -187,12 +190,7 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
     ) -> tuple[DriverScroll | None, list[tuple[object, ...]]]:
         events: list[tuple[object, ...]] = []
         driver = new_driver()
-        tab_id = driver._register(
-            cast(
-                "camoufox_driver.CamoufoxPage",
-                FakePage(events, scroller, routed=routed),
-            )
-        )
+        tab_id = driver._register(FakePage(events, scroller, routed=routed))
         result = await driver.scroll(
             tab_id,
             direction,
@@ -201,8 +199,12 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         )
         return result, events
 
-    def wheels(self, events: list[tuple[object, ...]]) -> list[tuple[object, ...]]:
-        return [event[1:] for event in events if event[0] == "wheel"]
+    def wheels(self, events: list[tuple[object, ...]]) -> list[tuple[float, float]]:
+        return [
+            cast("tuple[float, float]", event[1:])
+            for event in events
+            if event[0] == "wheel"
+        ]
 
     async def test_a_long_page_scroll_moves_the_whole_distance_in_paced_steps(
         self,
@@ -288,14 +290,9 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         events: list[tuple[object, ...]] = []
         driver = new_driver()
         page_scroller = Scroller() if scroller is None else scroller
-        tab_id = driver._register(
-            cast(
-                "camoufox_driver.CamoufoxPage",
-                FakePage(events, page_scroller, routed=True),
-            )
-        )
+        tab_id = driver._register(FakePage(events, page_scroller, routed=True))
         target = camoufox_driver._CamoufoxTarget(
-            cast("camoufox_driver.CamoufoxElement", FakeElement(events, scroller)),
+            FakeElement(events, scroller),
             "target",
         )
         result = await driver.scroll(
@@ -355,17 +352,10 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         ) -> FakeHandle:
             return FakeHandle(events, Unrouted(Scroller()))
 
-        element.evaluate_handle = unrouted_handle  # type: ignore[method-assign]
+        element.evaluate_handle = unrouted_handle
         driver = new_driver()
-        tab_id = driver._register(
-            cast(
-                "camoufox_driver.CamoufoxPage",
-                FakePage(events, Scroller(), routed=True),
-            )
-        )
-        target = camoufox_driver._CamoufoxTarget(
-            cast("camoufox_driver.CamoufoxElement", element), "target"
-        )
+        tab_id = driver._register(FakePage(events, Scroller(), routed=True))
+        target = camoufox_driver._CamoufoxTarget(element, "target")
 
         with self.assertRaises(ProtocolError) as raised:
             await driver.scroll(

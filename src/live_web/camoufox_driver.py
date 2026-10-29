@@ -234,8 +234,6 @@ class CamoufoxElement(Protocol):
         self, *, type: str, scale: str, timeout: float | None = None
     ) -> bytes: ...
 
-    async def hover(self, *, timeout: float | None = None) -> None: ...
-
     async def is_checked(self) -> bool: ...
 
     async def wait_for_element_state(
@@ -1206,21 +1204,6 @@ _NEAR_ANIMATIONS_SCRIPT = r"""
       resolve(true);
     });
 })
-"""
-
-_UNCOVERED_SCRIPT = r"""
-(element) => {
-  const rect = element.getBoundingClientRect();
-  const left = Math.max(rect.left, 0);
-  const top = Math.max(rect.top, 0);
-  const right = Math.min(rect.right, window.innerWidth);
-  const bottom = Math.min(rect.bottom, window.innerHeight);
-  if (right <= left || bottom <= top) return false;
-  const root = element.getRootNode();
-  const probe = typeof root.elementFromPoint === 'function' ? root : document;
-  const hit = probe.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-  return hit !== null && (element.contains(hit) || hit.contains(element));
-}
 """
 
 _POINTER_AIM_SCRIPT = r"""
@@ -3518,7 +3501,10 @@ async def _saveable_media(
 
 async def _uncovered_box(element: CamoufoxElement, area: DriverBox) -> DriverBox | None:
     try:
-        if await element.evaluate(_UNCOVERED_SCRIPT) is not True:
+        aimed = await element.evaluate(
+            _POINTER_AIM_SCRIPT, [_CENTRE_AIM.x, _CENTRE_AIM.y]
+        )
+        if _aim_fractions(aimed) is None:
             return None
         box = _intersect(_driver_box(await element.bounding_box()), area)
     except Exception as error:  # noqa: BLE001
@@ -4177,6 +4163,8 @@ class CamoufoxDriver:
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         page = cast("CamoufoxStreamedPage", self._page(tab_id))
+        if isinstance(event, PointerMove | PointerPress | WheelTurn):
+            self._pointers[tab_id] = Point(event.point.x, event.point.y)
         if isinstance(event, PointerMove):
             await page.mouse.move(event.point.x, event.point.y)
         elif isinstance(event, PointerPress):
@@ -5246,6 +5234,12 @@ class CamoufoxDriver:
         await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
         await page.mouse.up()
 
+    async def _move_pointer(
+        self, tab_id: str, page: CamoufoxPage, point: Point
+    ) -> None:
+        await page.mouse.move(point.x, point.y)
+        self._pointers[tab_id] = point
+
     def _aim(self) -> Point:
         return aim_inside(_WHOLE_BOX, self._pointer_rng)
 
@@ -5277,12 +5271,22 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
+        page = self._page(tab_id)
+        aim = _CENTRE_AIM
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal aim
+            aim = await _wait_until_pointer_ready(
+                element, *_HOVER_INPUT_STATES, aim=self._aim()
+            )
+
+        async def approach(element: CamoufoxElement) -> None:
+            await self._glide_to(
+                tab_id, page, await _point_in(page, element, None, aim)
+            )
+
         await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: _wait_until_pointer_ready(element, *_HOVER_INPUT_STATES),
-            lambda element: element.hover(timeout=engine_timeout_ms()),
+            tab_id, target, mark_visible_input, prepare, approach
         )
 
     async def check(
@@ -5477,7 +5481,7 @@ class CamoufoxDriver:
         if target is None:
             point = await _page_scroll_point(page, horizontal, sign)
             mark_visible_input()
-            await page.mouse.move(point.x, point.y)
+            await self._move_pointer(tab_id, page, Point(point.x, point.y))
             scrolled = await self._dialogs.until_dialog(
                 tab_id,
                 self._wheel_scroll(
@@ -5506,7 +5510,7 @@ class CamoufoxDriver:
             if route is None:
                 results.append(DriverScroll(0, ScrollStop.UNSCROLLABLE))
                 return
-            await page.mouse.move(route.point.x, route.point.y)
+            await self._move_pointer(tab_id, page, Point(route.point.x, route.point.y))
             results.append(
                 await self._wheel_scroll(
                     page,

@@ -97,9 +97,6 @@ class FakeElement:
     async def bounding_box(self) -> dict[str, float]:
         return {"x": 10.0, "y": 20.0, "width": 100.0, "height": 40.0}
 
-    async def hover(self, *, timeout: float | None = None) -> None:
-        self.events.append(("hover",))
-
     async def is_checked(self) -> bool:
         self.events.append(("checked",))
         return self.checked
@@ -241,10 +238,10 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 ("scroll",),
                 ("hit",),
                 ("mark",),
-                ("hover",),
             ],
-            events,
+            without_moves(events),
         )
+        self.assertEqual("move", events[-1][0])
 
     async def test_checking_waits_for_actionability_before_marking_input(self) -> None:
         for method_name in ("check", "uncheck"):

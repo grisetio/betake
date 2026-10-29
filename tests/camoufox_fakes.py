@@ -38,9 +38,6 @@ class ElementStub:
     ) -> bytes:
         raise NotImplementedError
 
-    async def hover(self, *, timeout: float | None = None) -> None:
-        raise NotImplementedError
-
     async def is_checked(self) -> bool:
         raise NotImplementedError
 

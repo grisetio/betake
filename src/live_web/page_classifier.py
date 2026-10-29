@@ -761,6 +761,20 @@ def classify(signals: PageSignals) -> Classification:
     return Classification(PageClass.OK, flags=flags)
 
 
+def challenge_frame_vendor(frame_url: str) -> str | None:
+    return next(
+        (
+            rule.vendor
+            for rule in CONTENT_RULES
+            if rule.page_class is PageClass.CHALLENGE
+            and rule.zone is Zone.ANY
+            and rule.pattern is not None
+            and rule.pattern.search(frame_url) is not None
+        ),
+        None,
+    )
+
+
 async def classify_within_budget(
     read_signals: Callable[[], Awaitable[PageSignals]], budget_seconds: float
 ) -> Classification:

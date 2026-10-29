@@ -17,6 +17,7 @@ from live_web.observation import (
     DescribedElement,
     ObservationDocument,
     ObservationEngine,
+    ObservationFrame,
     ObservationMatch,
     ObservationNode,
     ObservationPage,
@@ -37,7 +38,7 @@ class Target:
 
 
 def node(
-    role: str, name: str | None = None, *children: ObservationNode
+    role: str, name: str | None = None, *children: ObservationNode | ObservationFrame
 ) -> ObservationNode:
     return ObservationNode(
         role,
@@ -71,7 +72,7 @@ class ModalOptions(TypedDict, total=False):
 class ModalPage(FakeDriver):
     def __init__(
         self,
-        *contents: ObservationNode,
+        *contents: ObservationNode | ObservationFrame,
         role: str = "dialog",
         name: str | None = None,
         escapable: bool = False,
@@ -262,6 +263,28 @@ class ModalGuardTests(unittest.TestCase):
         assert check.open is not None
         self.assertTrue(check.open.consent)
         self.assertEqual([], page.actions)
+
+    def test_a_dialog_holding_a_vendor_challenge_frame_is_left_open(self) -> None:
+        for url, kept in (
+            ("https://newassets.hcaptcha.com/captcha/v1/frame/challenge", True),
+            ("https://static.geetest.com/v4/geetest_box.html", True),
+            ("https://www.youtube.com/embed/clip", False),
+        ):
+            with self.subTest(url=url):
+                page = ModalPage(
+                    node("heading", "Verify"),
+                    ObservationFrame(
+                        ObservationDocument((node("button", "Skip"),)), url=url
+                    ),
+                    node("button", "Close"),
+                )
+                modals, _, _ = guard(page)
+
+                check = asyncio.run(modals.before(WORKSPACE, TAB))
+
+                self.assertEqual(kept, check.open is not None)
+                self.assertEqual(kept, page.open)
+                self.assertEqual(not kept, bool(check.dismissed))
 
     def test_a_native_modal_without_a_close_control_is_dismissed_with_escape(
         self,

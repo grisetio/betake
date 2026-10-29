@@ -129,7 +129,11 @@ def invite(
     backdrop: bool = True,
     title: str = "Join our community",
     controls: str = CLOSE_BUTTON,
+    after_ms: int = 0,
 ) -> str:
+    opens = "promo.hidden=false;" + block
+    if after_ms:
+        opens = f"setTimeout(()=>{{{opens}}},{after_ms});"
     placed = "inset:0;background:rgba(0,0,0,.4)" if backdrop else "right:0;bottom:0"
     return (
         "<html><head><title>Invite</title><style>"
@@ -148,7 +152,10 @@ def invite(
         "document.getElementById('add').addEventListener('click',()=>{"
         "document.getElementById('status').textContent='widget added';});"
         "document.getElementById('invite').addEventListener('click',()=>{"
-        "promo.hidden=false;" + block + "});"
+        + opens
+        + "});"
+        "document.getElementById('promo-close')?.addEventListener('click',()=>{"
+        "promo.hidden=true;shell.inert=false;});"
         "</script></body></html>"
     )
 
@@ -272,6 +279,44 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             listed = self.listed(self.session_result(session, "look"))
             for name in COVERED:
                 self.assertIn(name, listed)
+            self.stop_browser(admin_path)
+
+    def test_a_dialog_holding_a_vendor_challenge_frame_stays_open(self) -> None:
+        frame_url = self.fixture_url(
+            "puzzle-frame.html",
+            '<html><body><button type="button">Slide to verify</button></body></html>',
+        ).replace("127.0.0.1", "localhost")
+        controls = (
+            f'<iframe src="{frame_url}?widget=geetest_v4" width="300" '
+            f'height="120"></iframe>{CLOSE_BUTTON}'
+        )
+        puzzle = invite(
+            "shell.inert=true;",
+            title="Verify you are human",
+            controls=controls,
+            after_ms=1500,
+        )
+        with RunningBroker(self.broker(), start_browser=False):
+            admin_path, session = self.open_tab("puzzle.html", puzzle, "editor ready")
+            listed = self.listed(self.session_result(session, "look"))
+            self.session_result(session, "click", listed["Invite"])
+            self.session_result(session, "wait", "--text", "Verify you are human")
+
+            look = self.session_result(session, "look")
+            snapshot = self.session_result(session, "snapshot", "-i")
+
+            self.assertNotIn("modal_dismissed", look)
+            self.assertNotIn("modal_dismissed", snapshot)
+            look_modal = cast("dict[str, object]", look["modal"])
+            self.assertEqual("Verify you are human", look_modal["name"])
+            self.assertIn("close", look_modal)
+            content = cast("str", snapshot["content"])
+            self.assertIn('button "Slide to verify"', content)
+            snapshot_modal = cast("dict[str, object]", snapshot["modal"])
+            self.assertEqual("Verify you are human", snapshot_modal["name"])
+            self.assertEqual(
+                f"@{snapshot_ref(content, 'button "Close"')}", snapshot_modal["close"]
+            )
             self.stop_browser(admin_path)
 
     def test_the_look_after_a_modal_closes_waits_for_the_page_behind_it(

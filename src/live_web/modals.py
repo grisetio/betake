@@ -16,6 +16,7 @@ from .observation import (
     PreparedFind,
     PreparedSnapshot,
 )
+from .page_classifier import challenge_frame_vendor
 from .read_refs import FIELD_ROLES
 from .registry import MODAL_POLL_MS, MODAL_RELEASE_MS
 
@@ -43,6 +44,7 @@ class Modal:
     consent: bool
     token: tuple[int, int, int]
     inside: tuple[DescribedElement, ...] = ()
+    challenge_vendor: str | None = None
 
     @property
     def identity(self) -> ModalIdentity:
@@ -53,6 +55,7 @@ class Modal:
         return (
             not self.holds_fields
             and not self.consent
+            and self.challenge_vendor is None
             and (self.close is not None or self.escapable)
         )
 
@@ -334,4 +337,7 @@ def _modal(
         consent=any(text is not None and CONSENT_WORDS.search(text) for text in names),
         token=survey.token,
         inside=inside.elements,
+        challenge_vendor=next(
+            filter(None, map(challenge_frame_vendor, inside.frame_urls)), None
+        ),
     )

@@ -13,15 +13,16 @@ from .authority import ensure_administrator_authority
 from .broker import Broker
 from .camoufox_driver import (
     PINNED_BROWSER_BUILD,
-    CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxTransport,
+    PrivateCamoufoxTransport,
     create_or_load_identity,
     executable_path,
     read_browser_build,
 )
 from .journal import SQLiteJournal
 from .page_classifier import registrable_site
+from .private_browsing import camoufox_browsing
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -299,9 +300,10 @@ def create_production_broker(
     paths: InstallationPaths,
     *,
     transport: CamoufoxTransport | None = None,
+    private_transport: PrivateCamoufoxTransport | None = None,
 ) -> Broker:
 
-    driver = CamoufoxDriver(
+    driver = camoufox_browsing(
         CamoufoxDriverConfig(
             profile_dir=paths.profile_dir,
             browser_dir=paths.browser_dir,
@@ -311,6 +313,7 @@ def create_production_broker(
             disable_addons=paths.disable_addons,
         ),
         transport=transport,
+        private_transport=private_transport,
     )
     return Broker(
         socket_path,

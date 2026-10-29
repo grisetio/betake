@@ -9,7 +9,12 @@ from urllib.parse import urlsplit
 
 from .driver import DriverPageOpened, DriverTab, LoadState, SemanticDriver
 from .protocol import ProtocolError
-from .protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, TAB_LIMIT_REACHED
+from .protocol.errors import (
+    BROWSER_STATE_CHANGED,
+    INVALID_TARGET,
+    NOT_FOUND,
+    TAB_LIMIT_REACHED,
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,7 @@ class TabSnapshot:
     owner: str | None
     tab: DriverTab
     current: bool
+    private: bool = False
 
 
 class TabLoad(Enum):
@@ -54,6 +60,7 @@ class WorkspaceTab:
     tab: DriverTab
     current: bool
     loaded: bool
+    private: bool = False
 
 
 RestoreNavigation = Callable[[str, DriverTab, str], Awaitable[DriverTab]]
@@ -67,6 +74,7 @@ class _TabRecord:
     restoring: bool = False
     last_url: str = ""
     temporary: bool = False
+    private: bool = False
 
     def __post_init__(self) -> None:
         if not self.last_url:
@@ -126,6 +134,7 @@ class TabState:
         close_page = False
         warn_at_limit = False
         opener_is_temporary = False
+        opener_is_private = False
         async with self._lock:
             if not self._accepting_pages:
                 return None
@@ -137,8 +146,13 @@ class TabState:
                 if opener is not None:
                     owner = opener.owner
                     opener_is_temporary = opener.temporary
+                    opener_is_private = opener.private
 
-            if opener_is_temporary:
+            if (
+                opener_is_temporary
+                or event.private != opener_is_private
+                or (event.private and owner is None)
+            ):
                 close_page = True
                 self._expected_page_closes.add(event.tab.tab_id)
             elif owner is None:
@@ -148,7 +162,9 @@ class TabState:
                 warn_at_limit = True
                 self._expected_page_closes.add(event.tab.tab_id)
             else:
-                self._records[event.tab.tab_id] = _TabRecord(owner, event.tab)
+                self._records[event.tab.tab_id] = _TabRecord(
+                    owner, event.tab, private=event.private
+                )
                 self._workspace_tab_ids.setdefault(owner, []).append(event.tab.tab_id)
 
         if not close_page:
@@ -200,7 +216,9 @@ class TabState:
                         "browser context changed before page creation",
                     )
                 url = record.last_url
-            opened = await self._driver.create_tab(tab_id=tab_id)
+            opened = await self._driver.create_tab(
+                tab_id=tab_id, jar=workspace_id if record.private else None
+            )
             try:
                 async with self._lock:
                     record.tab = opened
@@ -363,15 +381,18 @@ class TabState:
                     self._records[tab_id].tab,
                     tab_id == current_id,
                     self._records[tab_id].loaded,
+                    self._records[tab_id].private,
                 )
                 for tab_id in self._workspace_tab_ids[workspace_id]
             )
 
-    async def create(self, workspace_id: str) -> DriverTab:
+    async def create(self, workspace_id: str, *, private: bool = False) -> DriverTab:
         async with self._creation_lock:
-            return await self._create_locked(workspace_id)
+            return await self._create_locked(workspace_id, private=private)
 
-    async def _create_locked(self, workspace_id: str) -> DriverTab:
+    async def _create_locked(
+        self, workspace_id: str, *, private: bool = False
+    ) -> DriverTab:
         while True:
             async with self._lock:
                 if not self._accepting_pages:
@@ -384,7 +405,9 @@ class TabState:
                     self._reserved_creations.get(workspace_id, 0) + 1
                 )
             try:
-                tab = await self._driver.create_tab()
+                tab = await self._driver.create_tab(
+                    jar=workspace_id if private else None
+                )
             except BaseException:
                 async with self._lock:
                     self._release_reservation(workspace_id)
@@ -401,7 +424,9 @@ class TabState:
                     self._release_reservation(workspace_id)
                     reservation_released = True
                     if not closed:
-                        self._records[tab.tab_id] = _TabRecord(workspace_id, tab)
+                        self._records[tab.tab_id] = _TabRecord(
+                            workspace_id, tab, private=private
+                        )
                         self._workspace_tab_ids.setdefault(workspace_id, []).append(
                             tab.tab_id
                         )
@@ -470,14 +495,18 @@ class TabState:
                     return tab
 
     @asynccontextmanager
-    async def temporary(self, workspace_id: str) -> AsyncIterator[DriverTab]:
-        tab = await self._open_temporary(workspace_id)
+    async def temporary(
+        self, workspace_id: str, *, private: bool = False
+    ) -> AsyncIterator[DriverTab]:
+        tab = await self._open_temporary(workspace_id, private=private)
         try:
             yield tab
         finally:
             await self._close_temporary(tab.tab_id)
 
-    async def _open_temporary(self, workspace_id: str) -> DriverTab:
+    async def _open_temporary(
+        self, workspace_id: str, *, private: bool = False
+    ) -> DriverTab:
         async with self._creation_lock:
             while True:
                 async with self._lock:
@@ -486,7 +515,9 @@ class TabState:
                             BROWSER_STATE_CHANGED,
                             "browser context changed before page creation",
                         )
-                tab = await self._driver.create_tab()
+                tab = await self._driver.create_tab(
+                    jar=workspace_id if private else None
+                )
                 recorded = False
                 closed = False
                 try:
@@ -495,7 +526,7 @@ class TabState:
                         self._closed_before_recording.discard(tab.tab_id)
                         if not closed:
                             self._records[tab.tab_id] = _TabRecord(
-                                workspace_id, tab, temporary=True
+                                workspace_id, tab, temporary=True, private=private
                             )
                             recorded = True
                 except BaseException:
@@ -573,6 +604,7 @@ class TabState:
                                 and self._current_tabs.get(record.owner)
                                 == record.tab.tab_id
                             ),
+                            private=record.private,
                         )
                         for record in self._records.values()
                         if record.loaded and not record.temporary
@@ -771,6 +803,10 @@ class TabState:
                     record = self._records.get(tab_id)
                     if record is None or record.owner is None or record.temporary:
                         raise ProtocolError(NOT_FOUND, "owned tab was not found")
+                    if record.private:
+                        raise ProtocolError(
+                            INVALID_TARGET, "a private tab stays with its session"
+                        )
                     owner = record.owner
                     if record.loaded:
                         record.owner = None

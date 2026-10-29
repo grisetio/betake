@@ -115,6 +115,7 @@ class DriverDialog:
 class DriverPageOpened:
     tab: DriverTab
     opener_tab_id: str | None
+    private: bool = False
 
 
 @dataclass(frozen=True)

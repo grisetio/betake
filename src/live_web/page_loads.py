@@ -4,6 +4,7 @@ import asyncio
 import functools
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 from urllib.parse import urldefrag
 
@@ -19,11 +20,13 @@ from .journal import (
 from .page_classifier import (
     BODY_PREFIX_LIMIT,
     CLASSIFICATION_BUDGET_SECONDS,
+    CLEARED_OUTCOMES,
     AbckState,
     ChallengeOutcome,
     Classification,
     PageSignals,
     abck_state,
+    classify,
     classify_within_budget,
     protection_cookie_names,
     registrable_site,
@@ -109,14 +112,24 @@ async def read_current_signals(
     )
 
 
+def status_only_signals(load: DriverPageLoad) -> PageSignals:
+    return PageSignals(load.url, "", load.status, (), (), AbckState.ABSENT, "", 0)
+
+
 async def read_page_signals(
     page: Any,
     cookies_for: Callable[[str], Any],
     load: DriverPageLoad,
 ) -> PageSignals:
     if _document_key(page.url) != _document_key(load.url):
-        return PageSignals(load.url, "", load.status, (), (), AbckState.ABSENT, "", 0)
+        return status_only_signals(load)
     return await read_current_signals(page, cookies_for, load.status)
+
+
+@dataclass(slots=True)
+class _HeldLoad:
+    load: DriverPageLoad
+    resolution: ChallengeResolution | None = None
 
 
 class PageLoadRecorder:
@@ -131,11 +144,37 @@ class PageLoadRecorder:
         self._record = record
         self.launch_config = UNKNOWN_LAUNCH_CONFIG
         self._resolutions: dict[str, deque[ChallengeResolution]] = {}
+        self._held: dict[str, deque[_HeldLoad]] = {}
+        self._landings: dict[str, _HeldLoad] = {}
+
+    def landed(self, tab_id: str) -> DriverPageLoad | None:
+        self._landings.pop(tab_id, None)
+        held = self._hold(tab_id, self._driver.take_page_loads(tab_id))
+        if not held:
+            return None
+        self._landings[tab_id] = held[-1]
+        return held[-1].load
 
     def resolved(self, tab_id: str, resolution: ChallengeResolution) -> None:
-        self._resolutions.setdefault(
-            tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
-        ).append(resolution)
+        landing = self._landings.pop(tab_id, None)
+        if landing is None:
+            self._resolutions.setdefault(
+                tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
+            ).append(resolution)
+            return
+        landing.resolution = resolution
+        if resolution.outcome in CLEARED_OUTCOMES:
+            self._hold(tab_id, self._driver.take_page_loads(tab_id)[-1:])
+
+    def _hold(
+        self, tab_id: str, loads: tuple[DriverPageLoad, ...]
+    ) -> tuple[_HeldLoad, ...]:
+        held = tuple(_HeldLoad(load) for load in loads)
+        if held:
+            self._held.setdefault(
+                tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
+            ).extend(held)
+        return held
 
     def _claim(self, tab_id: str, url: str) -> ChallengeResolution | None:
         queue = self._resolutions.get(tab_id)
@@ -166,24 +205,35 @@ class PageLoadRecorder:
     ) -> None:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CLASSIFICATION_BUDGET_SECONDS
-        pending: list[tuple[str, DriverPageLoad]] = []
-        for tab_id in self._driver.page_load_tab_ids():
-            if await self._owner_of(tab_id) == workspace_id:
-                pending.extend(
-                    (tab_id, load) for load in self._driver.take_page_loads(tab_id)
-                )
-        for tab_id, load in pending:
+        pending: list[tuple[str, _HeldLoad, bool]] = []
+        tab_ids = dict.fromkeys((*self._held, *self._driver.page_load_tab_ids()))
+        for tab_id in tab_ids:
+            if await self._owner_of(tab_id) != workspace_id:
+                continue
+            self._landings.pop(tab_id, None)
+            held = (
+                *self._held.pop(tab_id, ()),
+                *map(_HeldLoad, self._driver.take_page_loads(tab_id)),
+            )
+            pending.extend(
+                (tab_id, entry, index == len(held) - 1)
+                for index, entry in enumerate(held)
+            )
+        for tab_id, entry, current in pending:
+            load = entry.load
             site = registrable_site(load.url)
             if site is None:
                 continue
-            resolution = self._claim(tab_id, load.url)
-            if resolution is None:
+            resolution = entry.resolution or self._claim(tab_id, load.url)
+            if resolution is not None:
+                classification = resolution.classification
+            elif current:
                 classification = await classify_within_budget(
                     functools.partial(self._driver.read_page_signals, tab_id, load),
                     max(0.0, deadline - loop.time()),
                 )
             else:
-                classification = resolution.classification
+                classification = classify(status_only_signals(load))
             self._append(
                 context,
                 site,

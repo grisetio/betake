@@ -26,7 +26,9 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         super().setUp()
         self.wall_clock = lambda: datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
 
-    def challenge_loads(self, admin_path: Path) -> list[Mapping[str, object]]:
+    def loads_of_class(
+        self, admin_path: Path, page_class: str
+    ) -> list[Mapping[str, object]]:
         completed = self.admin_cli(admin_path, "logs", "--full")
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         records = json.loads(completed.stdout)["result"]["records"]
@@ -34,8 +36,11 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
             record
             for record in reversed(records)
             if record["event_type"] == "page.load"
-            and record["page_class"] == "challenge"
+            and record["page_class"] == page_class
         ]
+
+    def challenge_loads(self, admin_path: Path) -> list[Mapping[str, object]]:
+        return self.loads_of_class(admin_path, "challenge")
 
     def cooldown_sites(self, admin_path: Path) -> list[str]:
         completed = self.admin_cli(admin_path, "detection", "report")
@@ -66,6 +71,31 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
             [load] = self.challenge_loads(admin_path)
             self.assertEqual("cleared_automatically", load["challenge_outcome"])
             self.assertEqual("cloudflare_challenge_title", load["rule"])
+            self.stop_browser(admin_path)
+
+    def test_a_check_that_reloads_its_own_address_is_journaled_as_cleared(
+        self,
+    ) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            opened = self.session_result(
+                session, "open", self.pages.challenge_cookie_clears_url
+            )
+            self.assertEqual("Welcome", opened["title"])
+            self.assertEqual(
+                self.pages.challenge_cookie_clears_url, opened["final_url"]
+            )
+            self.session_result(session, "open", self.pages.index_url)
+            self.assertEqual([], self.cooldown_sites(admin_path))
+            [load] = self.challenge_loads(admin_path)
+            self.assertEqual(
+                ("cloudflare_challenge_title", 403, "cleared_automatically"),
+                (load["rule"], load["http_status"], load["challenge_outcome"]),
+            )
+            self.assertEqual([], self.loads_of_class(admin_path, "blocked"))
             self.stop_browser(admin_path)
 
     def test_an_automatic_check_that_never_clears_needs_a_human(self) -> None:

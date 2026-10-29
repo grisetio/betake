@@ -289,7 +289,8 @@ class PageLoadRecorderTests(RecorderHarness):
 
         self.driver.page_signals = slow
         for index in range(5):
-            self.driver.queue_page_load("tab-1", f"{SECRET_URL}/{index}", 200)
+            self.owners[f"tab-{index}"] = "workspace-1"
+            self.driver.queue_page_load(f"tab-{index}", f"{SECRET_URL}/{index}", 200)
         started = asyncio.get_running_loop().time()
         await self.recorder.record_pending(CONTEXT, "workspace-1")
         self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
@@ -322,6 +323,38 @@ class PageLoadRecorderTests(RecorderHarness):
         self.assertEqual(("tab-2", "tab-3"), self.driver.page_load_tab_ids())
         await self.recorder.record_pending(CONTEXT, None)
         self.assertEqual(("tab-2",), self.driver.page_load_tab_ids())
+
+
+class ReplacedDocumentTests(RecorderHarness):
+    async def test_a_replaced_document_is_classified_from_its_own_status_only(
+        self,
+    ) -> None:
+        reads: list[DriverPageLoad] = []
+
+        async def cleared_page(load: DriverPageLoad) -> PageSignals:
+            reads.append(load)
+            return PageSignals(
+                load.url,
+                "Home",
+                load.status,
+                (),
+                ("cf_clearance",),
+                AbckState.ABSENT,
+                SECRET_BODY,
+                18,
+            )
+
+        self.driver.page_signals = cleared_page
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.driver.queue_page_load("tab-1", SECRET_URL, 200)
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        self.assertEqual([DriverPageLoad(SECRET_URL, 200)], reads)
+        self.assertEqual(
+            [("http_403_status", 403), (None, 200)],
+            [(event.rule, event.http_status) for event in self.recorded()],
+        )
 
 
 class ChallengeResolutionRecordingTests(RecorderHarness):
@@ -373,6 +406,67 @@ class ChallengeResolutionRecordingTests(RecorderHarness):
         (event,) = self.recorded()
         self.assertIs(ChallengeOutcome.UNRESOLVED, event.challenge_outcome)
         self.assertIsNone(event.http_status)
+
+    async def test_a_cleared_challenge_is_journaled_once_and_never_as_a_block(
+        self,
+    ) -> None:
+        async def cleared(load: DriverPageLoad) -> PageSignals:
+            return signals(load.url, load.status, "Home")
+
+        self.driver.page_signals = cleared
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        landing = self.recorder.landed("tab-1")
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.driver.queue_page_load("tab-1", SECRET_URL, 200)
+        self.recorder.resolved(
+            "tab-1",
+            self.resolution(
+                f"{SECRET_URL}&__cf_chl_rt_tk=x",
+                ChallengeOutcome.CLEARED_AUTOMATICALLY,
+            ),
+        )
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        self.assertEqual(DriverPageLoad(SECRET_URL, 403), landing)
+        self.assertEqual(
+            [
+                (PageClass.CHALLENGE, 403, ChallengeOutcome.CLEARED_AUTOMATICALLY),
+                (PageClass.OK, 200, None),
+            ],
+            [
+                (event.page_class, event.http_status, event.challenge_outcome)
+                for event in self.recorded()
+            ],
+        )
+
+    async def test_an_unresolved_challenge_keeps_every_later_load(self) -> None:
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.recorder.landed("tab-1")
+        self.driver.queue_page_load("tab-1", f"{SECRET_URL}&round=2", 403)
+        self.driver.queue_page_load("tab-1", f"{SECRET_URL}&round=3", 403)
+        self.recorder.resolved(
+            "tab-1", self.resolution(SECRET_URL, ChallengeOutcome.UNRESOLVED)
+        )
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        self.assertEqual(
+            [ChallengeOutcome.UNRESOLVED, None, None],
+            [event.challenge_outcome for event in self.recorded()],
+        )
+
+    async def test_a_landing_without_a_load_leaves_the_resolution_to_its_url(
+        self,
+    ) -> None:
+        self.assertIsNone(self.recorder.landed("tab-1"))
+        self.driver.queue_page_load("tab-1", SECRET_URL, 403)
+        self.recorder.resolved("tab-1", self.resolution(SECRET_URL))
+
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+
+        (event,) = self.recorded()
+        self.assertIs(ChallengeOutcome.CLEARED_BY_CLICK, event.challenge_outcome)
 
     async def test_resolutions_wait_for_the_scope_that_owns_the_tab(self) -> None:
         self.owners["tab-2"] = "workspace-2"

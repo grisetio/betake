@@ -3,9 +3,14 @@ from __future__ import annotations
 import os
 import unittest
 from pathlib import Path
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import (
+    SMOKE_ENV,
+    CamoufoxLiveHarness,
+    looked_refs,
+)
 
 STUDIO = (
     "<html><head><title>Studio</title><style>"
@@ -167,11 +172,13 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             image_path = Path(str(result["path"]))
             with Image.open(image_path) as opened:
                 image = opened.convert("RGB")
-            width, height = int(result["width"]), int(result["height"])
+            width, height = cast("int", result["width"]), cast("int", result["height"])
 
             self.assertEqual((width, height), image.size)
             self.assertLessEqual(max(width, height), 1280)
-            red, green, blue = image.getpixel((width // 2, height // 2))
+            red, green, blue = cast(
+                "tuple[int, int, int]", image.getpixel((width // 2, height // 2))
+            )
             self.assertGreater(red, 180)
             self.assertLess(max(green, blue), 60)
 
@@ -267,13 +274,13 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(page, dict)
             tile = next(
                 str(listed["ref"])
-                for listed in page["refs"]
+                for listed in looked_refs(page)
                 if listed["name"] == "Experiments tile"
             )
 
             scoped = self.session_result(session, "look", tile)
             assert isinstance(scoped, dict)
-            listed = {str(entry["name"]): entry for entry in scoped["refs"]}
+            listed = {str(entry["name"]): entry for entry in looked_refs(scoped)}
             self.session_result(session, "click", str(listed["Hide"]["ref"]))
             self.session_result(session, "wait", "--text", "hidden")
 
@@ -301,7 +308,7 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(second, dict)
             tile = next(
                 str(entry["ref"])
-                for entry in first["refs"]
+                for entry in looked_refs(first)
                 if entry["name"] == "Experiments tile"
             )
             scoped = self.session_result(session, "look", tile)
@@ -310,12 +317,12 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(again, dict)
 
         self.assertEqual(
-            [(entry["ref"], entry["name"]) for entry in first["refs"]],
-            [(entry["ref"], entry["name"]) for entry in second["refs"]],
+            [(entry["ref"], entry["name"]) for entry in looked_refs(first)],
+            [(entry["ref"], entry["name"]) for entry in looked_refs(second)],
         )
         self.assertEqual(
-            [(entry["ref"], entry["name"]) for entry in scoped["refs"]],
-            [(entry["ref"], entry["name"]) for entry in again["refs"]],
+            [(entry["ref"], entry["name"]) for entry in looked_refs(scoped)],
+            [(entry["ref"], entry["name"]) for entry in looked_refs(again)],
         )
 
     def test_look_waits_for_a_closing_panel_to_finish(self) -> None:

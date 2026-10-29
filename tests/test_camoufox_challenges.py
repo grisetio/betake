@@ -45,6 +45,12 @@ class ChallengeHarness(CamoufoxLiveHarness):
             cooldown["site"] for cooldown in cast("list[dict[str, str]]", cooldowns)
         ]
 
+    def refused_sites(self, admin_path: Path) -> list[str]:
+        completed = self.admin_cli(admin_path, "detection", "report")
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        refusals = json.loads(completed.stdout)["result"]["refusals"]
+        return [refusal["site"] for refusal in cast("list[dict[str, str]]", refusals)]
+
     def seed_admin(self) -> Path:
         return seed_credential_file(
             self.root / "admin.credential", self.admin_credential
@@ -192,6 +198,58 @@ class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
             self.assertEqual(
                 ("datadome_cookie_forbidden", 403), (load["rule"], load["http_status"])
             )
+            self.stop_browser(admin_path)
+
+    def test_a_page_refusing_ai_agents_stops_the_site_across_restarts(
+        self,
+    ) -> None:
+        admin_path = self.seed_admin()
+        refusal = {
+            "code": "site_refuses_agents",
+            "detail": "<loopback> refuses AI agents acting for a user, so "
+            "live-web will not continue there; tell the user",
+        }
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            error = self.session_error(
+                session, "open", self.pages.challenge_agents_refused_url
+            )
+            self.assertEqual(refusal, error)
+            again = self.session_error(session, "open", self.pages.index_url)
+            self.assertEqual(refusal, again)
+            self.assertEqual(["<loopback>"], self.refused_sites(admin_path))
+            self.assertEqual([], self.cooldown_sites(admin_path))
+            [load] = self.loads_of_class(admin_path, "refused")
+            self.assertEqual(
+                ("amazon_unauthorized_agent_text", 200),
+                (load["rule"], load["http_status"]),
+            )
+            self.stop_browser(admin_path)
+        requests = len(self.pages.challenge_requests())
+
+        with RunningBroker(self.broker(), start_browser=False):
+            after_restart = self.session_error(
+                self.session_name(), "open", self.pages.challenge_cleared_url
+            )
+
+        self.assertEqual(refusal, after_restart)
+        self.assertEqual(requests, len(self.pages.challenge_requests()))
+
+    def test_an_article_quoting_an_agent_refusal_opens_normally(self) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            opened = self.session_result(
+                session, "open", self.pages.challenge_agent_refusal_article_url
+            )
+            self.assertEqual("Amazon blocks Muse", opened["title"])
+            self.session_result(session, "open", self.pages.index_url)
+            self.assertEqual([], self.refused_sites(admin_path))
+            self.assertEqual([], self.loads_of_class(admin_path, "refused"))
             self.stop_browser(admin_path)
 
     def test_a_puzzle_is_never_attempted_and_goes_to_the_human(self) -> None:

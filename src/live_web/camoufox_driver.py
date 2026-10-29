@@ -308,6 +308,10 @@ class CamoufoxFrame(CamoufoxSemanticLocators, Protocol):
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object: ...
 
+    async def evaluate_handle(
+        self, expression: str, arg: object | None = None
+    ) -> CamoufoxHandle: ...
+
 
 class CamoufoxMouse(Protocol):
     async def move(self, x: float, y: float) -> None: ...
@@ -1168,6 +1172,7 @@ _UNCOVERED_SCRIPT = r"""
 """
 
 _CLICKABLE_SCAN_BUDGET: Final = 20000
+_LOOK_FRAME_LIMIT: Final = 16
 _MIN_MARK_SIDE: Final = 4.0
 _DRAG_HOLD_SECONDS: Final = (0.55, 0.75)
 _DRAG_DROP_PAUSE_SECONDS: Final = (0.2, 0.35)
@@ -3145,12 +3150,9 @@ def _placement(value: object) -> DriverPlacement | None:
 
 
 async def _frame_offset(
-    elements: Sequence[CamoufoxElement],
-    placements: Sequence[DriverPlacement | None],
+    measured: Sequence[tuple[CamoufoxElement, DriverPoint]],
 ) -> DriverPoint | None:
-    for element, placement in zip(elements, placements, strict=True):
-        if placement is None:
-            continue
+    for element, view in measured:
         try:
             box = await element.bounding_box()
         except Exception as error:  # noqa: BLE001
@@ -3158,7 +3160,7 @@ async def _frame_offset(
             continue
         if box is None:
             continue
-        return DriverPoint(box["x"] - placement.view.x, box["y"] - placement.view.y)
+        return DriverPoint(box["x"] - view.x, box["y"] - view.y)
     return None
 
 
@@ -3252,16 +3254,19 @@ async def _require_page_look_view(
 
 
 async def _unreferenced_clickables(
-    page: CamoufoxPage,
+    scope: _AriaRefScope,
     area: DriverBox,
     marks: Sequence[CamoufoxElement],
     root: CamoufoxElement | None,
+    limit: int = LOOK_CLICKABLE_LIMIT,
+    *,
+    framed: bool = False,
 ) -> tuple[tuple[DriverClickable, ...], frozenset[int]]:
-    found = await page.evaluate_handle(
+    found = await scope.evaluate_handle(
         _CLICKABLES_SCRIPT,
         {
             "marks": list(marks),
-            "limit": LOOK_CLICKABLE_LIMIT,
+            "limit": limit,
             "budget": _CLICKABLE_SCAN_BUDGET,
             "root": root,
         },
@@ -3287,26 +3292,60 @@ async def _unreferenced_clickables(
         raise ProtocolError(
             OBSERVATION_FAILED, "the browser returned invalid clickable elements"
         )
-    clickables: list[DriverClickable] = []
+    listed: list[tuple[CamoufoxElement, DriverBox, object]] = []
     for element, detail in zip(elements, details, strict=True):
         if element is None or not isinstance(detail, list) or len(detail) != 5:
             continue
         x, y, width, height, name = detail
         if not all(type(value) in (int, float) for value in (x, y, width, height)):
             continue
+        listed.append(
+            (element, DriverBox(float(x), float(y), float(width), float(height)), name)
+        )
+    offset = PAGE_ORIGIN
+    if listed and framed:
+        measured = await _frame_offset(
+            [(element, DriverPoint(box.x, box.y)) for element, box, _ in listed]
+        )
+        if measured is None:
+            return (), frozenset()
+        offset = measured
+    clickables: list[DriverClickable] = []
+    for element, local, name in listed:
         box = _intersect(
-            DriverBox(float(x), float(y), float(width), float(height)), area
+            DriverBox(
+                local.x + offset.x, local.y + offset.y, local.width, local.height
+            ),
+            area,
         )
         if box is None:
             continue
         clickables.append(
             DriverClickable(
-                target=_CamoufoxTarget(element, "", page),
+                target=_CamoufoxTarget(element, "", scope),
                 box=DriverBox(box.x - area.x, box.y - area.y, box.width, box.height),
                 name=name if isinstance(name, str) and name else None,
             )
         )
     return tuple(clickables), frozenset(absorbed)
+
+
+async def _frames_within(page: CamoufoxPage, area: DriverBox) -> list[CamoufoxFrame]:
+    frames: list[CamoufoxFrame] = []
+    pending: list[CamoufoxLocator] = [page.locator("iframe, frame")]
+    while pending and len(frames) < _LOOK_FRAME_LIMIT:
+        for holder in await pending.pop(0).element_handles():
+            try:
+                shown = _intersect(_driver_box(await holder.bounding_box()), area)
+                frame = None if shown is None else await holder.content_frame()
+            except Exception as error:  # noqa: BLE001
+                _raise_if_timeout(error)
+                continue
+            if frame is None:
+                continue
+            frames.append(frame)
+            pending.append(frame.locator("iframe, frame"))
+    return frames[:_LOOK_FRAME_LIMIT]
 
 
 async def _no_box() -> None:
@@ -4277,6 +4316,33 @@ class CamoufoxDriver:
                 for index in (*absorbed, *itself)
                 if index < len(candidates)
             }
+            if scoped_target is None:
+                for frame in await _frames_within(page, area):
+                    if len(clickables) >= LOOK_CLICKABLE_LIMIT:
+                        break
+                    framed = [
+                        index
+                        for index, (mark, box) in enumerate(
+                            zip(mark_targets, boxes, strict=True)
+                        )
+                        if box is not None and mark.scope is frame
+                    ]
+                    try:
+                        found, swallowed = await _unreferenced_clickables(
+                            frame,
+                            area,
+                            [mark_targets[index].element for index in framed],
+                            None,
+                            LOOK_CLICKABLE_LIMIT - len(clickables),
+                            framed=True,
+                        )
+                    except Exception as error:  # noqa: BLE001
+                        _raise_if_timeout(error)
+                        continue
+                    clickables = (*clickables, *found)
+                    hidden.update(
+                        framed[index] for index in swallowed if index < len(framed)
+                    )
             boxes = [
                 None if index in hidden else box for index, box in enumerate(boxes)
             ]
@@ -4884,10 +4950,13 @@ class CamoufoxDriver:
             if framed:
                 offset = await _frame_offset(
                     [
-                        cast("_CamoufoxTarget", targets[index]).element
-                        for index in indices
-                    ],
-                    measured,
+                        (
+                            cast("_CamoufoxTarget", targets[index]).element,
+                            placement.view,
+                        )
+                        for index, placement in zip(indices, measured, strict=True)
+                        if placement is not None
+                    ]
                 )
                 measured = [
                     None

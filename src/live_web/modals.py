@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Final
@@ -28,6 +29,7 @@ CLOSE_NAME: Final = re.compile(
 CONSENT_WORDS: Final = re.compile(r"cookie|consent|privacy|gdpr", re.IGNORECASE)
 CLOSE_ROLES: Final = ("button", "link")
 RELEASE_RESERVE_MS: Final = 500
+REMEMBERED_DISMISSALS: Final = 4
 
 type TabKey = tuple[str, str]
 type ModalIdentity = tuple[str, str | None]
@@ -64,6 +66,7 @@ class Modal:
 class ModalCheck:
     open: Modal | None = None
     dismissed: tuple[Modal, ...] = ()
+    holding: Modal | None = None
 
 
 def describe_modal(modal: Modal, close_ref: str | None) -> dict[str, object]:
@@ -108,6 +111,7 @@ class ModalGuard:
         self._kept: dict[TabKey, set[ModalIdentity]] = {}
         self._held_under: dict[TabKey, dict[ModalIdentity, frozenset[str]]] = {}
         self._checked: dict[str, tuple[str, Modal | None]] = {}
+        self._dismissed: dict[TabKey, deque[Modal]] = {}
 
     def keep(self, workspace_id: str, tab_id: str, modal: Modal) -> None:
         self._kept.setdefault((workspace_id, tab_id), set()).add(modal.identity)
@@ -133,6 +137,8 @@ class ModalGuard:
             del self._kept[key]
         for key in [key for key in self._held_under if key[1] == tab_id]:
             del self._held_under[key]
+        for key in [key for key in self._dismissed if key[1] == tab_id]:
+            del self._dismissed[key]
         for workspace_id in [
             workspace_id
             for workspace_id, (known_tab, _) in self._checked.items()
@@ -146,22 +152,31 @@ class ModalGuard:
             del self._kept[key]
         for key in [key for key in self._held_under if key[0] == workspace_id]:
             del self._held_under[key]
+        for key in [key for key in self._dismissed if key[0] == workspace_id]:
+            del self._dismissed[key]
         self._checked.pop(workspace_id, None)
 
     async def before(
-        self, workspace_id: str, tab_id: str, *, dismiss: bool = True
+        self,
+        workspace_id: str,
+        tab_id: str,
+        *,
+        dismiss: bool = True,
+        acting_on: object | None = None,
     ) -> ModalCheck:
         key = (workspace_id, tab_id)
         self._checked[workspace_id] = (tab_id, None)
         modal = await self.inspect(workspace_id, tab_id)
         if modal is None:
             await self.release(workspace_id, tab_id)
-            return ModalCheck()
+            return ModalCheck(holding=await self._holder(key, acting_on))
+        self._reopened(key, modal)
         self._checked[workspace_id] = (tab_id, modal)
         if (
             not dismiss
             or not modal.dismissible
             or modal.identity in self._kept.get(key, set())
+            or (acting_on is not None and await self._holds(tab_id, modal, acting_on))
         ):
             return ModalCheck(open=modal)
         self.keep(workspace_id, tab_id, modal)
@@ -176,9 +191,43 @@ class ModalGuard:
         if not await self._released(tab_id, modal.dialog.target):
             return ModalCheck(open=modal)
         self._kept.get(key, set()).discard(modal.identity)
+        self._dismissed.setdefault(key, deque(maxlen=REMEMBERED_DISMISSALS)).append(
+            modal
+        )
         remaining = await self.inspect(workspace_id, tab_id)
         self._checked[workspace_id] = (tab_id, remaining)
-        return ModalCheck(open=remaining, dismissed=(modal,))
+        return ModalCheck(
+            open=remaining,
+            dismissed=(modal,),
+            holding=None
+            if remaining is not None
+            else await self._holder(key, acting_on),
+        )
+
+    def _reopened(self, key: TabKey, modal: Modal) -> None:
+        remembered = self._dismissed.get(key)
+        if remembered is None:
+            return
+        kept = [known for known in remembered if known.identity != modal.identity]
+        remembered.clear()
+        remembered.extend(kept)
+
+    async def _holder(self, key: TabKey, target: object | None) -> Modal | None:
+        if target is None:
+            return None
+        for modal in reversed(self._dismissed.get(key, ())):
+            if await self._holds(key[1], modal, target):
+                return modal
+        return None
+
+    async def _holds(self, tab_id: str, modal: Modal, target: object) -> bool:
+        inside = [
+            element.target
+            for element in (modal.dialog, *modal.inside)
+            if element.target is not None
+        ]
+        matches = await self._driver.same_elements(tab_id, inside, [target])
+        return bool(matches) and matches[0] is not None
 
     async def hides(self, tab_id: str, modal: Modal, target: object) -> bool:
         if modal.dialog.target is None:

@@ -190,6 +190,7 @@ from .protocol.warning_codes import (
 from .read_refs import read_text
 from .reference import (
     bounded_output_recovery,
+    dismissed_holder_notice,
     modal_notice,
     no_matches_notice,
     unanswered_dialog_notice,
@@ -3983,7 +3984,12 @@ class Broker:
         return {}
 
     async def _check_modals(
-        self, workspace_id: str, tab_id: str, *, dismiss: bool = True
+        self,
+        workspace_id: str,
+        tab_id: str,
+        *,
+        dismiss: bool = True,
+        acting_on: object | None = None,
     ) -> ModalCheck:
         if self._driver.open_dialog(tab_id) is not None:
             return ModalCheck()
@@ -3992,12 +3998,25 @@ class Broker:
         )
         try:
             return await self._modals.before(
-                workspace_id, tab_id, dismiss=dismiss and allowed
+                workspace_id,
+                tab_id,
+                dismiss=dismiss and allowed,
+                acting_on=acting_on,
             )
         except DeadlineExpired:
             raise
         except Exception:  # noqa: BLE001
             return ModalCheck()
+
+    def _ref_target(
+        self, workspace_id: str, tab_id: str, public_ref: str | None
+    ) -> object | None:
+        if public_ref is None:
+            return None
+        try:
+            return self._observations.resolve(workspace_id, tab_id, public_ref)
+        except ObservationEngineError:
+            return None
 
     async def _modal_close_ref(
         self, workspace_id: str, tab_id: str, modal: Modal
@@ -4969,7 +4988,17 @@ class Broker:
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
-            modals = await self._check_modals(workspace_id, tab_id)
+            modals = await self._check_modals(
+                workspace_id,
+                tab_id,
+                acting_on=self._ref_target(workspace_id, tab_id, public_ref),
+            )
+            if modals.holding is not None and public_ref is not None:
+                self._observations.expire_ref(workspace_id, tab_id, public_ref)
+                raise ProtocolError(
+                    STALE_REF,
+                    dismissed_holder_notice(describe_dismissed(modals.holding)),
+                )
             covering = (
                 None
                 if modals.open is None

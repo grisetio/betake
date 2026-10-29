@@ -219,21 +219,16 @@ class CamoufoxElement(Protocol):
         self,
         *,
         timeout: float | None = None,
-        trial: bool | None = None,
         position: Mapping[str, float] | None = None,
     ) -> None: ...
 
-    async def hover(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None: ...
+    async def hover(self, *, timeout: float | None = None) -> None: ...
 
-    async def check(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None: ...
+    async def check(self, *, timeout: float | None = None) -> None: ...
 
-    async def uncheck(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None: ...
+    async def uncheck(self, *, timeout: float | None = None) -> None: ...
+
+    async def is_checked(self) -> bool: ...
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -2017,6 +2012,8 @@ _NATIVE_SELECT_SCRIPT = r"""
 
 _EDITABLE_INPUT_STATES = ("visible", "enabled", "editable")
 _ENABLED_INPUT_STATES = ("visible", "enabled")
+_POINTER_INPUT_STATES = ("visible", "enabled", "stable")
+_HOVER_INPUT_STATES = ("visible", "stable")
 _ELEMENT_SCROLL_STATES = ("visible", "stable")
 _UNCHANGED_CHOICE_DETAIL = "pressing Space did not change the control's state"
 
@@ -2053,6 +2050,17 @@ async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> No
 
     for state in states:
         await element.wait_for_element_state(state, timeout=engine_timeout_ms())
+
+
+async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> None:
+    await _wait_for_element_states(element, *states)
+    await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + engine_timeout_ms() / 1000
+    while await element.evaluate(_UNCOVERED_SCRIPT) is not True:
+        if loop.time() >= deadline:
+            raise DeadlineExpired
+        await asyncio.sleep(_WAIT_POLL_SECONDS)
 
 
 async def _prepare_select(element: CamoufoxElement) -> None:
@@ -5116,7 +5124,7 @@ class CamoufoxDriver:
             tab_id,
             target,
             mark_visible_input,
-            lambda element: element.hover(trial=True, timeout=engine_timeout_ms()),
+            lambda element: _wait_until_pointer_ready(element, *_HOVER_INPUT_STATES),
             lambda element: element.hover(timeout=engine_timeout_ms()),
         )
 
@@ -5147,34 +5155,27 @@ class CamoufoxDriver:
     ) -> None:
         hidden: str | None = None
 
-        async def act(element: CamoufoxElement, *, trial: bool) -> None:
-            method = (
-                element.click
-                if checked is None
-                else element.check
-                if checked
-                else element.uncheck
-            )
-            if trial:
-                await method(trial=True, timeout=engine_timeout_ms())
-            else:
-                await method(timeout=engine_timeout_ms())
-
         async def prepare(element: CamoufoxElement) -> None:
             nonlocal hidden
             hidden = await _hidden_choice(element)
             if hidden is None:
-                await act(element, trial=True)
+                if checked is not None and await element.is_checked() is checked:
+                    return
+                await _wait_until_pointer_ready(element, *_POINTER_INPUT_STATES)
                 return
             if hidden == "radio" and checked is False:
                 raise invalid_target(_INVALID_CHECK_TARGET_DETAIL)
             await _wait_for_element_states(element, "enabled")
 
         async def send(element: CamoufoxElement) -> None:
-            if hidden is None:
-                await act(element, trial=False)
-                return
-            await _press_choice(element, checked)
+            if hidden is not None:
+                await _press_choice(element, checked)
+            elif checked is None:
+                await element.click(timeout=engine_timeout_ms())
+            elif checked:
+                await element.check(timeout=engine_timeout_ms())
+            else:
+                await element.uncheck(timeout=engine_timeout_ms())
 
         await self._run_element_input(
             tab_id,
@@ -5275,7 +5276,7 @@ class CamoufoxDriver:
             nonlocal file_input
             file_input = await element.evaluate(_FILE_INPUT_SCRIPT) is True
             if not file_input:
-                await element.click(trial=True, timeout=engine_timeout_ms())
+                await _wait_until_pointer_ready(element, *_POINTER_INPUT_STATES)
 
         async def choose(element: CamoufoxElement) -> None:
             if file_input:

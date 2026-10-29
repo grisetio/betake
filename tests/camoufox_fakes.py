@@ -42,24 +42,20 @@ class ElementStub:
         self,
         *,
         timeout: float | None = None,
-        trial: bool | None = None,
         position: Mapping[str, float] | None = None,
     ) -> None:
         raise NotImplementedError
 
-    async def hover(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
+    async def hover(self, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 
-    async def check(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
+    async def check(self, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 
-    async def uncheck(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
+    async def uncheck(self, *, timeout: float | None = None) -> None:
+        raise NotImplementedError
+
+    async def is_checked(self) -> bool:
         raise NotImplementedError
 
     async def wait_for_element_state(

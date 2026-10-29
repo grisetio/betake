@@ -4230,7 +4230,9 @@ class CamoufoxDriver:
         return DriverMedia(kind, url, data_url_body(url))
 
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
-        return await self._media.received(self._page(tab_id), url)
+        return await self._media.received(
+            self._page(tab_id), url, timeout_s=_MEDIA_RESPONSE_WAIT_SECONDS
+        )
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         page = self._page(tab_id)
@@ -5608,9 +5610,11 @@ class CamoufoxDriver:
         if started:
             self._activity.request_started(page, request)
             self._bodies.requested(page, request)
+            self._media.requested(page, request)
         else:
             self._activity.request_ended(page, request)
             self._bodies.request_ended(page, request)
+            self._media.request_ended(page, request)
 
     def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
         self._bodies.response(page, response)

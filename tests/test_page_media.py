@@ -20,8 +20,9 @@ BASE = "https://shop.test/gallery/"
 
 
 class FakeRequest:
-    def __init__(self, resource_type: str) -> None:
+    def __init__(self, resource_type: str, url: str = "") -> None:
         self.resource_type = resource_type
+        self.url = url
 
     @property
     def headers(self) -> dict[str, str]:
@@ -42,7 +43,7 @@ class FakeResponse:
         self.status = status
         self._body = body
         self.headers = {"content-type": content_type, "set-cookie": "sid=1"}
-        self.request = FakeRequest(resource_type)
+        self.request = FakeRequest(resource_type, url)
 
     async def body(self) -> bytes:
         return self._body
@@ -261,6 +262,52 @@ class MediaResponsesTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(response, await asyncio.wait_for(arrived, 1))
         media.unexpect(PAGE, "https://a.test/big.png")
+
+    async def test_media_the_tab_is_still_loading_is_read_back_once_it_arrives(
+        self,
+    ) -> None:
+        media = MediaResponses()
+        response = FakeResponse("https://a.test/cover.png", b"png")
+        media.requested(PAGE, response.request)
+
+        async def arrive() -> None:
+            await asyncio.sleep(0.05)
+            media.response(PAGE, response)
+            media.request_ended(PAGE, response.request)
+
+        arriving = asyncio.ensure_future(arrive())
+        received = await media.received(
+            PAGE, "https://a.test/cover.png#view", timeout_s=5
+        )
+        await arriving
+
+        self.assertEqual(DriverMediaBody(b"png", "image/png"), received)
+
+    async def test_media_the_tab_fails_to_load_stops_the_wait_without_a_body(
+        self,
+    ) -> None:
+        media = MediaResponses()
+        request = FakeRequest("image", "https://a.test/cover.png")
+        media.requested(PAGE, request)
+        asyncio.get_running_loop().call_soon(media.request_ended, PAGE, request)
+
+        received = await asyncio.wait_for(
+            media.received(PAGE, "https://a.test/cover.png", timeout_s=30), 1
+        )
+
+        self.assertIsNone(received)
+
+    async def test_only_media_the_tab_is_loading_is_waited_for(self) -> None:
+        media = MediaResponses()
+        media.requested(PAGE, FakeRequest("fetch", "https://a.test/cover.png"))
+        media.requested(PAGE, FakeRequest("image", "https://a.test/other.png"))
+        media.requested(object(), FakeRequest("image", "https://a.test/cover.png"))
+
+        received = await asyncio.wait_for(
+            media.received(PAGE, "https://a.test/cover.png", timeout_s=30), 1
+        )
+
+        self.assertIsNone(received)
 
     async def test_forgetting_a_tab_drops_its_handles_and_waiters(self) -> None:
         media = MediaResponses()

@@ -135,6 +135,28 @@ class MediaResponses:
         self._held: dict[object, OrderedDict[str, Any]] = {}
         self._revalidated: dict[object, OrderedDict[str, None]] = {}
         self._waiters: dict[object, dict[str, asyncio.Future[Any]]] = {}
+        self._loading: dict[object, dict[object, str]] = {}
+        self._settled: dict[object, dict[str, asyncio.Future[None]]] = {}
+
+    def requested(self, page: object, request: Any) -> None:
+        try:
+            url = urldefrag(str(request.url)).url
+            resource = request.resource_type
+        except Exception:  # noqa: BLE001
+            return
+        if resource in _MEDIA_RESOURCES:
+            self._loading.setdefault(page, {})[request] = url
+
+    def request_ended(self, page: object, request: object) -> None:
+        loading = self._loading.get(page, {})
+        url = loading.pop(request, None)
+        if not loading:
+            self._loading.pop(page, None)
+        if url is None or url in loading.values():
+            return
+        settled = self._settled.get(page, {}).pop(url, None)
+        if settled is not None and not settled.done():
+            settled.set_result(None)
 
     def response(self, page: object, response: Any) -> None:
         try:
@@ -181,21 +203,38 @@ class MediaResponses:
     def revalidated(self, page: object, url: str) -> bool:
         return urldefrag(url).url in self._revalidated.get(page, {})
 
-    async def received(self, page: object, url: str) -> DriverMediaBody | None:
-        response = self._held.get(page, {}).get(urldefrag(url).url)
+    async def received(
+        self, page: object, url: str, *, timeout_s: float = 0.0
+    ) -> DriverMediaBody | None:
+        key = urldefrag(url).url
+        if timeout_s > 0 and key in self._loading.get(page, {}).values():
+            settled = self._settled.setdefault(page, {}).get(key)
+            if settled is None:
+                settled = asyncio.get_running_loop().create_future()
+                self._settled[page][key] = settled
+            await asyncio.wait((settled,), timeout=timeout_s)
+        response = self._held.get(page, {}).get(key)
         return None if response is None else await media_body(response)
 
     def forget(self, page: object) -> None:
         self._held.pop(page, None)
         self._revalidated.pop(page, None)
+        self._loading.pop(page, None)
         for waiter in self._waiters.pop(page, {}).values():
             waiter.cancel()
+        for settled in self._settled.pop(page, {}).values():
+            settled.cancel()
 
     def reset(self) -> None:
         for waiters in self._waiters.values():
             for waiter in waiters.values():
                 waiter.cancel()
+        for settling in self._settled.values():
+            for settled in settling.values():
+                settled.cancel()
         self._waiters.clear()
+        self._settled.clear()
+        self._loading.clear()
         self._held.clear()
         self._revalidated.clear()
 

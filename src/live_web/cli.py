@@ -880,6 +880,16 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     _render_geometry_changes(result, out)
     _render_element_changes(result, "appeared", "+", out)
     _render_element_changes(result, "disappeared", "-", out)
+    for row in _mappings(result, "replaced"):
+        frame, count = row.get("frame"), row.get("controls")
+        if type(frame) is not int or type(count) is not int:
+            raise RuntimeError("broker returned an invalid action result")
+        replacement = (
+            "1 control with a new one of the same name"
+            if count == 1
+            else f"{count} controls with new ones of the same names"
+        )
+        out.write(f"frame {frame} replaced {replacement}\n")
     unobserved_near = result.get("unobserved_near")
     if unobserved_near is not None:
         if not isinstance(unobserved_near, str):

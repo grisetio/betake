@@ -96,6 +96,15 @@ def _identity(element: DescribedElement) -> Identity:
     return (element.descriptor.role, element.descriptor.name)
 
 
+def _frame_of(element: DescribedElement) -> int | None:
+    frames = [
+        int(name)
+        for role, name in element.descriptor.path or ()
+        if role == "iframe" and name is not None and name.isdigit()
+    ]
+    return frames[-1] if frames else None
+
+
 def changed_identities(
     before: Sequence[DescribedElement], after: Sequence[DescribedElement]
 ) -> frozenset[Identity]:
@@ -913,7 +922,59 @@ class ActionChangeReporter:
             changes["disappeared"] = rows[: limits.max_elements]
             if len(rows) > limits.max_elements:
                 changes["more_disappeared"] = len(rows) - limits.max_elements
+        replaced = await self._replaced(tab_id, before.elements, after.elements)
+        if replaced:
+            changes["replaced"] = [
+                {"frame": frame + 1, "controls": count}
+                for frame, count in sorted(replaced.items())
+            ][: limits.max_elements]
         return changes
+
+    async def _replaced(
+        self,
+        tab_id: str,
+        before: Sequence[DescribedElement],
+        after: Sequence[DescribedElement],
+    ) -> Counter[int]:
+        def framed(elements: Sequence[DescribedElement]) -> list[int]:
+            return [
+                index
+                for index, element in enumerate(elements)
+                if element.reportable
+                and element.target is not None
+                and _frame_of(element) is not None
+            ]
+
+        known, found = framed(before), framed(after)
+        replaced: Counter[int] = Counter()
+        if not known or not found:
+            return replaced
+        try:
+            matches = await self._bounded(
+                self._driver.same_elements(
+                    tab_id,
+                    [before[index].target for index in known],
+                    [after[index].target for index in found],
+                ),
+                share=8,
+            )
+        except Exception:  # noqa: BLE001
+            return replaced
+        if len(matches) != len(found):
+            return replaced
+        kept = {match for match in matches if match is not None}
+        gone = Counter(
+            (_frame_of(before[index]), _identity(before[index]))
+            for position, index in enumerate(known)
+            if position not in kept
+        )
+        for index, match in zip(found, matches, strict=True):
+            frame = _frame_of(after[index])
+            key = (frame, _identity(after[index]))
+            if match is None and frame is not None and gone[key] > 0:
+                gone[key] -= 1
+                replaced[frame] += 1
+        return replaced
 
     async def _inside(
         self, tab_id: str, modal: Modal, after: PageSurvey

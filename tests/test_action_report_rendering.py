@@ -292,6 +292,29 @@ class ActionReportRenderingTests(unittest.TestCase):
             ),
         )
 
+    def test_controls_a_frame_replaced_read_as_one_line_per_frame(self) -> None:
+        self.assertEqual(
+            (
+                0,
+                (
+                    "frame 1 replaced 9 controls with new ones of the same names\n"
+                    "frame 3 replaced 1 control with a new one of the same name\n"
+                ),
+                "",
+            ),
+            render(
+                "click",
+                "@e4",
+                result={
+                    "changed": True,
+                    "replaced": [
+                        {"frame": 1, "controls": 9},
+                        {"frame": 3, "controls": 1},
+                    ],
+                },
+            ),
+        )
+
     def test_controls_moved_onto_a_hovered_ref_are_named(self) -> None:
         code, out, err = render(
             "hover",
@@ -335,6 +358,7 @@ class ActionReportRenderingTests(unittest.TestCase):
             {"appeared": "none"},
             {"changed": True, "moved": [{"ref": "@e8", "by": [0, 1], "onto": "@e4"}]},
             {"changed": False, "unobserved_near": 4},
+            {"changed": True, "replaced": [{"frame": "1", "controls": 2}]},
         )
         for result in malformed:
             code, out, err = render("click", "@e1", result=result)

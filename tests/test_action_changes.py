@@ -795,6 +795,42 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual([("dialog", None), ("button", "@e1")], roles)
 
+    async def test_controls_a_frame_replaced_under_the_same_names_are_counted(
+        self,
+    ) -> None:
+        verify = button("Verify")
+        fixture = Fixture(
+            page(
+                button("Outer"),
+                ObservationFrame(ObservationDocument((button("Skip"),)), object()),
+                ObservationFrame(
+                    ObservationDocument((button("Tile"), button("Tile"), verify)),
+                    object(),
+                ),
+            )
+        )
+        outer, skip = page_children(fixture)[:2]
+
+        report = await fixture.act(
+            page(
+                outer,
+                skip,
+                ObservationFrame(
+                    ObservationDocument((button("Tile"), button("Tile"), verify)),
+                    object(),
+                ),
+            )
+        )
+
+        self.assertEqual(
+            {"changed": True, "replaced": [{"frame": 2, "controls": 2}]}, report
+        )
+
+    async def test_controls_rerendered_outside_frames_are_not_counted(self) -> None:
+        fixture = Fixture(page(button("Save")))
+
+        self.assertEqual({"changed": False}, await fixture.act(page(button("Save"))))
+
 
 def hidden(placement: DriverPlacement) -> DriverPlacement:
     return replace(placement, shown=False)

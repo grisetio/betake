@@ -11,9 +11,15 @@ from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 CHALLENGE = (
     "<html><body><p id=prompt>Pick every tile</p><div id=tiles>"
     + "".join(f"<button type=button>Tile {index}</button>" for index in range(1, 4))
-    + "<button type=button id=finish>Finish</button></div><script>"
-    "document.addEventListener('click',event=>{"
-    "if(event.target.id==='finish')location.href='frame-done.html';});"
+    + "<button type=button id=redraw>Redraw</button>"
+    "<button type=button id=next>Next challenge</button>"
+    "<button type=button id=finish>Finish</button></div><script>"
+    "const tiles=document.getElementById('tiles');"
+    "document.addEventListener('click',event=>{const id=event.target.id;"
+    "if(id==='redraw'){tiles.innerHTML=tiles.innerHTML;"
+    "document.getElementById('prompt').textContent='Pick every redrawn tile';}"
+    "if(id==='next')location.href='frame.html?round=2';"
+    "if(id==='finish')location.href='frame-done.html';});"
     "</script></body></html>"
 )
 RANGE = (
@@ -143,6 +149,24 @@ class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             moved = cast("list[dict[str, object]]", report["moved"])
             self.assertEqual([knob["ref"]], [row["ref"] for row in moved])
             self.assertIn("slid to", str(self.session_result(session, "read")))
+
+    def test_a_click_that_replaces_a_frames_controls_reports_it(self) -> None:
+        replaced = {"changed": True, "replaced": [{"frame": 1, "controls": 6}]}
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_gate(CHALLENGE, "Pick every tile")
+            content = str(self.session_result(session, "read")["content"])
+
+            redrawn = self.session_result(
+                session, "click", marker_ref(content, "Redraw")
+            )
+            self.session_result(session, "wait", "--text", "redrawn tile")
+            content = str(self.session_result(session, "read")["content"])
+            reloaded = self.session_result(
+                session, "click", marker_ref(content, "Next challenge")
+            )
+
+        self.assertEqual(replaced, redrawn)
+        self.assertEqual(replaced, reloaded)
 
 
 if __name__ == "__main__":

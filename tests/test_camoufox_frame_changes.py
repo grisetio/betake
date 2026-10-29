@@ -16,6 +16,15 @@ CHALLENGE = (
     "if(event.target.id==='finish')location.href='frame-done.html';});"
     "</script></body></html>"
 )
+RANGE = (
+    "<html><body style='margin:0'><label style='display:block;margin:20px'>Volume "
+    "<input id=volume type=range min=0 max=100 value=0 "
+    "style='width:200px;margin:0;padding:0'></label><p id=state>volume 0</p><script>"
+    "const volume=document.getElementById('volume');"
+    "volume.addEventListener('input',()=>{"
+    "document.getElementById('state').textContent='volume '+volume.value;});"
+    "</script></body></html>"
+)
 DONE = "<html><body><p>Verified</p><button type=button>Done</button></body></html>"
 
 
@@ -74,6 +83,26 @@ class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(done_ref, marker_ref(read, "Done"))
             snapshot = str(self.session_result(session, "snapshot", "-i")["content"])
             self.assertIn(f'button "Done" [ref={done_ref.removeprefix("@")}]', snapshot)
+
+    def test_a_point_drag_on_a_slider_in_a_frame_is_not_called_ineffective(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.open_gate(RANGE, "volume 0")
+            looked = self.session_result(session, "look")
+            slider = next(
+                row
+                for row in cast("list[dict[str, object]]", looked["refs"])
+                if row["role"] == "slider"
+            )
+            x, y, _width, height = cast("list[int]", slider["box"])
+
+            report = self.session_result(
+                session, "drag", "--from", f"{x + 4},{y + height // 2}", "--by", "90,0"
+            )
+
+            self.assertNotIn("no_effect", report)
+            self.assertNotIn("volume 0", str(self.session_result(session, "read")))
 
 
 if __name__ == "__main__":

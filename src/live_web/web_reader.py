@@ -82,9 +82,15 @@ class WebReader:
             keep_seconds=FETCH_LIMITS.reuse_seconds,
             capacity=FETCH_LIMITS.reused_pages,
         )
+        self._private_recent = RecentPages(
+            clock.time,
+            keep_seconds=FETCH_LIMITS.reuse_seconds,
+            capacity=FETCH_LIMITS.reused_pages,
+        )
 
     def forget(self, workspace_id: str) -> None:
         self._recent.forget(workspace_id)
+        self._private_recent.forget(workspace_id)
 
     async def search(
         self,
@@ -92,13 +98,15 @@ class WebReader:
         query: str,
         limit: int,
         record_loads: LoadRecorder,
+        *,
+        private: bool = False,
     ) -> Mapping[str, object]:
         skipped: list[tuple[str, str, str]] = []
         rendered_empty: str | None = None
         for engine in self._engines:
             try:
                 results = await self._query_within_budget(
-                    workspace_id, engine, query, limit, record_loads
+                    workspace_id, engine, query, limit, record_loads, private=private
                 )
             except ProtocolError as error:
                 if error.code not in PAGE_FAILURE_CODES:
@@ -140,13 +148,14 @@ class WebReader:
         full: bool,
         record_loads: LoadRecorder,
         find: str | None = None,
+        private: bool = False,
     ) -> Mapping[str, object]:
         permits = asyncio.Semaphore(FETCH_LIMITS.concurrency)
 
         async def fetch_one(url: str) -> Mapping[str, object]:
             async with permits:
                 return await self._fetch_within_budget(
-                    workspace_id, url, start, full, find, record_loads
+                    workspace_id, url, start, full, find, record_loads, private=private
                 )
 
         tasks = [asyncio.ensure_future(fetch_one(url)) for url in urls]
@@ -171,6 +180,8 @@ class WebReader:
         query: str,
         limit: int,
         record_loads: LoadRecorder,
+        *,
+        private: bool,
     ) -> tuple[SearchResult, ...]:
         deadline = Deadline(
             self._clock, engine_timeout_ms(SEARCH_LIMITS.engine_timeout_ms)
@@ -178,7 +189,14 @@ class WebReader:
         try:
             with engine_deadline(deadline):
                 return await deadline.run(
-                    self._query(workspace_id, engine, query, limit, record_loads)
+                    self._query(
+                        workspace_id,
+                        engine,
+                        query,
+                        limit,
+                        record_loads,
+                        private=private,
+                    )
                 )
         except DeadlineExpired:
             raise ProtocolError(
@@ -192,10 +210,12 @@ class WebReader:
         query: str,
         limit: int,
         record_loads: LoadRecorder,
+        *,
+        private: bool,
     ) -> tuple[SearchResult, ...]:
         url = search_url(engine, query)
         self._ensure_open(url)
-        async with self._tabs.temporary(workspace_id) as tab:
+        async with self._tabs.temporary(workspace_id, private=private) as tab:
             try:
                 await self._load(tab, url, record_loads)
                 raw = await self._extract_results(tab, engine)
@@ -257,12 +277,22 @@ class WebReader:
         full: bool,
         find: str | None,
         record_loads: LoadRecorder,
+        *,
+        private: bool,
     ) -> Mapping[str, object]:
         deadline = Deadline(self._clock, engine_timeout_ms(FETCH_LIMITS.url_timeout_ms))
         try:
             with engine_deadline(deadline):
                 return await deadline.run(
-                    self._read(workspace_id, url, start, full, find, record_loads)
+                    self._read(
+                        workspace_id,
+                        url,
+                        start,
+                        full,
+                        find,
+                        record_loads,
+                        private=private,
+                    )
                 )
         except DeadlineExpired:
             return _failed_page(
@@ -281,15 +311,20 @@ class WebReader:
         full: bool,
         find: str | None,
         record_loads: LoadRecorder,
+        *,
+        private: bool,
     ) -> Mapping[str, object]:
-        loaded = self._recent.get(workspace_id, url)
+        recent = self._private_recent if private else self._recent
+        loaded = recent.get(workspace_id, url)
         reused = loaded is not None
         downloads: tuple[DownloadedFile, ...] = ()
         if loaded is None:
-            loaded, downloads = await self._load_page(workspace_id, url, record_loads)
+            loaded, downloads = await self._load_page(
+                workspace_id, url, record_loads, private=private
+            )
             if loaded is None:
                 return {"url": url, "downloads": self._kept(downloads)}
-            self._recent.put(workspace_id, (url, loaded.final_url), loaded)
+            recent.put(workspace_id, (url, loaded.final_url), loaded)
         text = loaded.text
         matches: int | None = None
         if find:
@@ -338,10 +373,15 @@ class WebReader:
         )
 
     async def _load_page(
-        self, workspace_id: str, url: str, record_loads: LoadRecorder
+        self,
+        workspace_id: str,
+        url: str,
+        record_loads: LoadRecorder,
+        *,
+        private: bool,
     ) -> tuple[LoadedPage | None, tuple[DownloadedFile, ...]]:
         self._ensure_open(url)
-        async with self._tabs.temporary(workspace_id) as tab:
+        async with self._tabs.temporary(workspace_id, private=private) as tab:
             try:
                 await self._load(tab, url, record_loads)
                 downloads = await self._take_downloads(tab)

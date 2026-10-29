@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
 from http.server import (
@@ -18,7 +18,7 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from live_web.authority import AdministratorCredential
@@ -1084,3 +1084,14 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
 
     def session_name(self, label: str = "agent") -> str:
         return f"camoufox-{label}"
+
+
+class LookedRef(TypedDict):
+    ref: str
+    role: str
+    name: str | None
+    box: list[int]
+
+
+def looked_refs(looked: Mapping[str, object]) -> list[LookedRef]:
+    return cast("list[LookedRef]", looked["refs"])

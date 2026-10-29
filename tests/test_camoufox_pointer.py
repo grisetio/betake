@@ -3,9 +3,14 @@ from __future__ import annotations
 import os
 import re
 import unittest
+from typing import TypedDict, cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import (
+    SMOKE_ENV,
+    CamoufoxLiveHarness,
+    looked_refs,
+)
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"
@@ -202,6 +207,11 @@ CENTRE_IN_VIEW = FREE.replace(
 CENTRE_BELOW_VIEW = CENTRE_IN_VIEW.replace("100vh - 100px", "100vh - 40px")
 
 
+class MovedRef(TypedDict):
+    ref: str
+    by: list[int]
+
+
 @unittest.skipUnless(
     os.environ.get(SMOKE_ENV) == "1",
     f"set {SMOKE_ENV}=1 to run the live Camoufox pointer tests",
@@ -259,7 +269,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
             self.assertEqual("invalid_target", refused["code"])
-            self.assertIn("click point is outside the viewport", refused["detail"])
+            self.assertIn("click point is outside the viewport", str(refused["detail"]))
 
     def test_a_drag_onto_another_tile_reorders_the_grid(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
@@ -282,7 +292,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                     listed["box"][0] + listed["box"][2] // 2,
                     listed["box"][1] + listed["box"][3] // 2,
                 )
-                for listed in looked["refs"]
+                for listed in looked_refs(looked)
             }
             start, end = centers["Contact"], centers["About"]
 
@@ -306,7 +316,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(looked, dict)
             self.assertNotEqual(1, looked["zoom"])
             tile = next(
-                listed for listed in looked["refs"] if listed["role"] == "clickable"
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
             )
             x, y, width, height = tile["box"]
 
@@ -317,7 +329,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(relooked, dict)
             box = next(
                 listed["box"]
-                for listed in relooked["refs"]
+                for listed in looked_refs(relooked)
                 if listed["ref"] == tile["ref"]
             )
             start = (box[0] + box[2] // 2, box[1] + box[3] // 2)
@@ -336,7 +348,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         for report, expected in ((by_ref, (200, 120)), (by_points, (-150, -60))):
             with self.subTest(expected=expected):
                 self.assertEqual(looked["zoom"], report["zoom"])
-                moved = report["moved"]
+                moved = cast("list[MovedRef]", report["moved"])
                 self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
                 for got, wanted in zip(moved[0]["by"], expected, strict=True):
                     self.assertAlmostEqual(wanted, got, delta=1)
@@ -348,7 +360,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(looked, dict)
             x, y, width, _height = next(
                 listed["box"]
-                for listed in looked["refs"]
+                for listed in looked_refs(looked)
                 if listed["role"] == "clickable"
             )
 
@@ -371,14 +383,16 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             tile = next(
-                listed for listed in looked["refs"] if listed["role"] == "clickable"
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
             )
             x, _y, width, _height = tile["box"]
             by_point = self.session_result(
                 session,
                 "drag",
                 "--from",
-                f"{x + width // 2},{looked['height'] - 4}",
+                f"{x + width // 2},{cast('int', looked['height']) - 4}",
                 "--by",
                 "0,-200",
             )
@@ -389,7 +403,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             assert isinstance(again, dict)
             ref = next(
                 str(listed["ref"])
-                for listed in again["refs"]
+                for listed in looked_refs(again)
                 if listed["role"] == "clickable"
             )
             by_ref = self.session_result(session, "drag", ref, "--by", "0,-200")
@@ -399,8 +413,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             by_point,
         )
         self.assertNotIn("no_effect", by_ref)
-        self.assertEqual([ref], [row["ref"] for row in by_ref["moved"]])
-        self.assertAlmostEqual(-200, by_ref["moved"][0]["by"][1], delta=1)
+        moved = cast("list[MovedRef]", by_ref["moved"])
+        self.assertEqual([ref], [row["ref"] for row in moved])
+        self.assertAlmostEqual(-200, moved[0]["by"][1], delta=1)
 
     def test_a_ref_drag_with_both_ends_in_view_moves_a_partly_visible_tile_in_place(
         self,
@@ -410,7 +425,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             tile = next(
-                listed for listed in looked["refs"] if listed["role"] == "clickable"
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
             )
             _x, y, width, height = tile["box"]
             self.assertEqual(looked["height"], y + height)
@@ -422,8 +439,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "click", "--at", "4,4")
 
         self.assertNotIn("scrolled", dragged)
-        self.assertEqual([tile["ref"]], [row["ref"] for row in dragged["moved"]])
-        self.assertAlmostEqual(-300, dragged["moved"][0]["by"][1], delta=1)
+        moved = cast("list[MovedRef]", dragged["moved"])
+        self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
+        self.assertAlmostEqual(-300, moved[0]["by"][1], delta=1)
 
     def test_a_drag_refused_after_scrolling_its_ref_into_view_says_so(
         self,
@@ -433,7 +451,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             tile = next(
-                listed for listed in looked["refs"] if listed["role"] == "clickable"
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
             )
 
             refused = self.session_error(
@@ -446,9 +466,10 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         assert scrolled is not None, refused
         self.assertGreater(int(scrolled.group(1)), 0)
         self.assertIn(
-            "points from the previous page image no longer apply", refused["detail"]
+            "points from the previous page image no longer apply",
+            str(refused["detail"]),
         )
-        self.assertIn("run look again", stale_point["detail"])
+        self.assertIn("run look again", str(stale_point["detail"]))
 
     def test_a_slider_drag_by_an_offset_sets_its_value(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
@@ -520,7 +541,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "scroll", "down", "300")
             scrolled = self.session_error(session, "click", "--at", "20,20")
             self.assertEqual("invalid_target", scrolled["code"])
-            self.assertIn("run look again", scrolled["detail"])
+            self.assertIn("run look again", str(scrolled["detail"]))
 
             self.session_result(session, "look")
             self.session_result(session, "click", "--at", "20,20")
@@ -534,11 +555,12 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             refs = {
-                str(listed["name"]): str(listed["ref"]) for listed in looked["refs"]
+                str(listed["name"]): str(listed["ref"])
+                for listed in looked_refs(looked)
             }
             tile, handle = (
                 str(listed["ref"])
-                for listed in looked["refs"]
+                for listed in looked_refs(looked)
                 if listed["role"] == "clickable"
             )
 
@@ -550,7 +572,9 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             relooked = self.session_result(session, "look")
             assert isinstance(relooked, dict)
             x, y, width, height = next(
-                listed["box"] for listed in relooked["refs"] if listed["ref"] == handle
+                listed["box"]
+                for listed in looked_refs(relooked)
+                if listed["ref"] == handle
             )
             dragged = self.session_result(
                 session,
@@ -585,7 +609,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertEqual({"changed": True, "scrolled": [0, 330]}, dragged)
         for refused in (stale_point, scrolled_point):
             self.assertEqual("invalid_target", refused["code"])
-            self.assertIn("run look again", refused["detail"])
+            self.assertIn("run look again", str(refused["detail"]))
 
     def test_geometry_behind_a_held_dialog_is_reported_when_it_is_answered(
         self,
@@ -595,11 +619,12 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             looked = self.session_result(session, "look")
             assert isinstance(looked, dict)
             refs = {
-                str(listed["name"]): str(listed["ref"]) for listed in looked["refs"]
+                str(listed["name"]): str(listed["ref"])
+                for listed in looked_refs(looked)
             }
             tile = next(
                 str(listed["ref"])
-                for listed in looked["refs"]
+                for listed in looked_refs(looked)
                 if listed["role"] == "clickable"
             )
 
@@ -624,4 +649,4 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             answered,
         )
         self.assertEqual("invalid_target", refused["code"])
-        self.assertIn("run look again", refused["detail"])
+        self.assertIn("run look again", str(refused["detail"]))

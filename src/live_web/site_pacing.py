@@ -16,7 +16,12 @@ from .page_classifier import (
     ChallengeOutcome,
     PageClass,
 )
-from .protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN, ProtocolError
+from .protocol.errors import (
+    PACING_TIMEOUT,
+    SITE_BLOCKED,
+    SITE_COOLING_DOWN,
+    ProtocolError,
+)
 from .registry import (
     ACCOUNT_SITE_PACING,
     ACCOUNT_TIER_SITES,
@@ -78,6 +83,17 @@ class SiteCoolingDown(ProtocolError):
             SITE_COOLING_DOWN,
             f"{site} {cause}; automated navigation reopens at "
             f"{format_reopen_time(reopens_at)}",
+        )
+        self.site = site
+        self.reopens_at = reopens_at
+
+
+class SiteBlocked(ProtocolError):
+    def __init__(self, site: str, reopens_at: int) -> None:
+        super().__init__(
+            SITE_BLOCKED,
+            f"{site} blocked this load and offers nothing to solve; "
+            f"automated navigation reopens at {format_reopen_time(reopens_at)}",
         )
         self.site = site
         self.reopens_at = reopens_at

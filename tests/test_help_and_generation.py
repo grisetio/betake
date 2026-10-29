@@ -211,6 +211,18 @@ class RecoveryContractTests(unittest.TestCase):
             format_recovery("browser_cannot_start", detail, "page.snapshot"),
         )
 
+    def test_a_blocked_site_offers_no_continuation(self) -> None:
+        detail = (
+            "example.com blocked this load and offers nothing to solve; "
+            "automated navigation reopens at 2026-01-20T12:10:00Z"
+        )
+        self.assertIn(("site_blocked", None), RECOVERY_RULES)
+
+        self.assertEqual(
+            f"site_blocked: {detail}\n",
+            format_recovery("site_blocked", detail, "page.open"),
+        )
+
     def test_recovery_never_exposes_administrator_syntax(self) -> None:
         for code in (
             "output_too_large",

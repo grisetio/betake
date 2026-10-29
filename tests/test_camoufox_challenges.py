@@ -170,6 +170,30 @@ class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
             self.assertEqual("unresolved", first["challenge_outcome"])
             self.stop_browser(admin_path)
 
+    def test_a_blocked_page_fails_the_open_and_the_site_cools_down(self) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            error = self.session_error(
+                session, "open", self.pages.challenge_ip_restricted_url
+            )
+            self.assertEqual("site_blocked", error["code"])
+            self.assertEqual(
+                "<loopback> blocked this load and offers nothing to solve; "
+                f"automated navigation reopens at {REOPENS}",
+                error["detail"],
+            )
+            refused = self.session_error(session, "open", self.pages.index_url)
+            self.assertEqual("site_cooling_down", refused["code"])
+            self.assertEqual(["<loopback>"], self.cooldown_sites(admin_path))
+            [load] = self.loads_of_class(admin_path, "blocked")
+            self.assertEqual(
+                ("datadome_cookie_forbidden", 403), (load["rule"], load["http_status"])
+            )
+            self.stop_browser(admin_path)
+
     def test_a_puzzle_is_never_attempted_and_goes_to_the_human(self) -> None:
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):

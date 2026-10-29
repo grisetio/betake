@@ -12,7 +12,7 @@ from live_web.challenges import (
     SettledPage,
 )
 from live_web.deadlines import Deadline, engine_deadline
-from live_web.driver import DriverTab
+from live_web.driver import DriverPageLoad, DriverTab
 from live_web.page_classifier import (
     CONTENT_RULES,
     AbckState,
@@ -95,11 +95,13 @@ class Scenario:
     ) -> ChallengeResolution | None:
         return (await self.settle(timeout_ms)).resolution
 
-    async def settle(self, timeout_ms: int | None = None) -> SettledPage:
+    async def settle(
+        self, timeout_ms: int | None = None, landing: DriverPageLoad | None = None
+    ) -> SettledPage:
         if timeout_ms is None:
-            return await self.handler.settle(TAB)
+            return await self.handler.settle(TAB, landing)
         with engine_deadline(Deadline(self.clock, timeout_ms)):
-            return await self.handler.settle(TAB)
+            return await self.handler.settle(TAB, landing)
 
 
 def clears_after(seconds: float, challenge: PageSignals) -> Scenario:
@@ -373,6 +375,35 @@ class PuzzleChallengeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("bot_check_title", resolution.classification.rule)
         self.assertIs(ChallengeOutcome.UNRESOLVED, resolution.outcome)
         self.assertEqual([], scenario.driver.checkbox_clicks)
+
+
+class BlockedLandingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_page_blocked_on_landing_is_reported_without_a_wait(
+        self,
+    ) -> None:
+        scenario = Scenario(lambda clock, clicks: BLOCKED)
+
+        self.assertEqual(SettledPage(None, False, True), await scenario.settle())
+        self.assertEqual(0.0, scenario.waited)
+
+    async def test_the_landing_status_joins_the_signals_of_its_own_document(
+        self,
+    ) -> None:
+        protected = PageSignals(
+            URL, "", None, (), ("datadome",), AbckState.ABSENT, "", 0
+        )
+        scenario = Scenario(lambda clock, clicks: protected)
+
+        unknown = await scenario.settle()
+        landed = await scenario.settle(landing=DriverPageLoad(f"{URL}#top", 403))
+        elsewhere = await scenario.settle(
+            landing=DriverPageLoad("https://example.com/earlier", 403)
+        )
+
+        self.assertEqual(
+            [False, True, False],
+            [settled.blocked for settled in (unknown, landed, elsewhere)],
+        )
 
 
 class ChallengeNeedsHumanTests(unittest.TestCase):

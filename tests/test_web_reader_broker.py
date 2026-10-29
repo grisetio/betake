@@ -698,7 +698,7 @@ class BlockedPageTests(ReaderBrokerTestCase):
             search_engines=ENGINES,
         )
 
-    def test_a_blocked_fetch_reports_cooling_down_and_later_urls_are_refused(
+    def test_a_blocked_fetch_reports_the_block_and_later_urls_are_refused(
         self,
     ) -> None:
         self.driver.blocked_hosts.add("walled.test")
@@ -710,9 +710,9 @@ class BlockedPageTests(ReaderBrokerTestCase):
             opened = self.driver.create_tab_calls
             second = self.pages_of(self.fetch("https://walled.test/again"))
 
-        self.assertEqual("site_cooling_down", error_of_page(first[0])["code"])
+        self.assertEqual("site_blocked", error_of_page(first[0])["code"])
         self.assertIn(
-            "walled.test blocked or challenged this load",
+            "walled.test blocked this load and offers nothing to solve",
             error_of_page(first[0])["detail"],
         )
         self.assertEqual("article", first[1]["extraction"])
@@ -734,7 +734,7 @@ class BlockedPageTests(ReaderBrokerTestCase):
 
         self.assertEqual("bing", result["engine"])
         self.assertEqual(
-            [{"engine": "duckduckgo", "reason": "site_cooling_down"}],
+            [{"engine": "duckduckgo", "reason": "site_blocked"}],
             result["skipped"],
         )
         self.assert_no_temporary_tabs()

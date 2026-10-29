@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
+from urllib.parse import urldefrag
 
 from .deadlines import DeadlineClock, engine_timeout_ms
-from .driver import SemanticDriver
+from .driver import DriverPageLoad, SemanticDriver
 from .page_classifier import (
     CHALLENGE_KIND_SEVERITY,
     CONSENT_WALL_RULES,
@@ -13,6 +14,7 @@ from .page_classifier import (
     ChallengeOutcome,
     Classification,
     PageClass,
+    PageSignals,
     classify_within_budget,
 )
 from .protocol.errors import CHALLENGE_NEEDS_HUMAN, ProtocolError
@@ -45,6 +47,7 @@ class ChallengeResolution:
 class SettledPage:
     resolution: ChallengeResolution | None
     left_consent_wall: bool
+    blocked: bool = False
 
 
 class ChallengeNeedsHuman(ProtocolError):
@@ -76,12 +79,18 @@ class ChallengeHandler:
         self._wait_seconds = wait_seconds
         self._poll_seconds = poll_seconds
 
-    async def settle(self, tab_id: str) -> SettledPage:
-        landing = await self._classify(tab_id)
+    async def settle(
+        self, tab_id: str, landing_load: DriverPageLoad | None = None
+    ) -> SettledPage:
+        landing = await self._classify(tab_id, landing_load)
         walled = _is_consent_wall(landing)
         if walled:
             landing = await self._leave_consent_wall(tab_id)
-        return SettledPage(await self._resolve(tab_id, landing), walled)
+        return SettledPage(
+            await self._resolve(tab_id, landing),
+            walled,
+            landing.page_class is PageClass.BLOCKED,
+        )
 
     async def _resolve(
         self, tab_id: str, landing: Classification
@@ -140,11 +149,19 @@ class ChallengeHandler:
             max(0, engine_timeout_ms() - CHALLENGE_DEADLINE_RESERVE_MS) / 1000,
         )
 
-    async def _classify(self, tab_id: str) -> Classification:
-        return await classify_within_budget(
-            lambda: self._driver.read_current_page_signals(tab_id),
-            CHALLENGE_READ_BUDGET_SECONDS,
-        )
+    async def _classify(
+        self, tab_id: str, landing_load: DriverPageLoad | None = None
+    ) -> Classification:
+        async def read() -> PageSignals:
+            signals = await self._driver.read_current_page_signals(tab_id)
+            if (
+                landing_load is None
+                or urldefrag(signals.url).url != urldefrag(landing_load.url).url
+            ):
+                return signals
+            return replace(signals, status=landing_load.status)
+
+        return await classify_within_budget(read, CHALLENGE_READ_BUDGET_SECONDS)
 
     async def _click(self, tab_id: str) -> bool:
         try:

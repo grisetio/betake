@@ -631,6 +631,10 @@ class FixturePages:
         return self._challenge_url("cookie-clears")
 
     @property
+    def challenge_ip_restricted_url(self) -> str:
+        return self._challenge_url("ip-restricted")
+
+    @property
     def challenge_turnstile_clears_url(self) -> str:
         return self._challenge_url("turnstile-clears")
 
@@ -683,6 +687,11 @@ class FixturePages:
     def _challenge_page(
         self, name: str, query: dict[str, list[str]], cookies: str
     ) -> tuple[int, str] | None:
+        if name == "ip-restricted":
+            return 403, (
+                "<html><head><title>Example shop</title></head>"
+                "<body><p>Example shop</p></body></html>"
+            )
         if name in {"turnstile-clears", "turnstile-stuck"}:
             return 403, (
                 "<html><head><title>Just a moment...</title></head><body>"
@@ -779,7 +788,12 @@ class FixturePages:
         body = document.encode()
         handler.send_response(status)
         if status == 403:
-            handler.send_header("Set-Cookie", "__cf_bm=fixture; Path=/challenge")
+            vendor_cookie = (
+                "datadome" if parsed.path.endswith("/ip-restricted") else "__cf_bm"
+            )
+            handler.send_header(
+                "Set-Cookie", f"{vendor_cookie}=fixture; Path=/challenge"
+            )
         handler.send_header("Content-Type", "text/html; charset=utf-8")
         handler.send_header("Content-Length", str(len(body)))
         handler.end_headers()

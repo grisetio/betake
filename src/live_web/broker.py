@@ -216,7 +216,13 @@ from .registry import (
 )
 from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
-from .site_pacing import SiteBreaker, SitePacer, format_reopen_time, opens_breaker
+from .site_pacing import (
+    SiteBlocked,
+    SiteBreaker,
+    SitePacer,
+    format_reopen_time,
+    opens_breaker,
+)
 from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
@@ -3559,10 +3565,15 @@ class Broker:
 
     async def _clear_challenge(
         self, tab: DriverTab
-    ) -> tuple[DriverTab, ChallengeNeedsHuman | None]:
-        self._page_loads.landed(tab.tab_id)
-        settled = await self._challenges.settle(tab.tab_id)
+    ) -> tuple[DriverTab, ProtocolError | None]:
+        landing = self._page_loads.landed(tab.tab_id)
+        settled = await self._challenges.settle(tab.tab_id, landing)
         resolution = settled.resolution
+        blocked_site = registrable_site(tab.url) if settled.blocked else None
+        if blocked_site is not None:
+            return tab, SiteBlocked(
+                blocked_site, self._pacing.challenged(blocked_site).reopens_at
+            )
         if resolution is None:
             if not settled.left_consent_wall:
                 return tab, None

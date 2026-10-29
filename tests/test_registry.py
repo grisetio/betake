@@ -438,9 +438,10 @@ class RegistryContractTests(unittest.TestCase):
             "admin.login",
         }
         waits = {"page.wait_ref", "page.wait_url", "page.wait_text"}
+        paced = {"page.type"}
         for command in REGISTRY:
             with self.subTest(operation=command.operation):
-                if command.operation in navigation | waits:
+                if command.operation in navigation | waits | paced:
                     self.assertEqual(30_000, command.timeout_default_ms)
                 elif command.operation == "tab.handoff":
                     self.assertEqual(

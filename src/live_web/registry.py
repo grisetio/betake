@@ -1041,12 +1041,12 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("type",),
         "page.type",
-        "Type after a field's current value.",
+        "Type slowly after a field's value.",
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
-        timeout_default_ms=10_000,
+        timeout_default_ms=30_000,
     ),
     _session(
         ("press",),

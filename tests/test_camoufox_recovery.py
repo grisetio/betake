@@ -30,7 +30,7 @@ def refused_loopback_url() -> str:
     f"set {SMOKE_ENV}=1 to run the live Camoufox recovery tests",
 )
 class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
-    def tab_ids(self, session: Path) -> list[str]:
+    def tab_ids(self, session: str) -> list[str]:
         tabs = self.session_result(session, "tab", "list")["tabs"]
         return [
             cast("dict[str, str]", tab)["tab_id"] for tab in cast("list[object]", tabs)

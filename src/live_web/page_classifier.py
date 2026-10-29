@@ -30,6 +30,7 @@ _SUFFIX_LIST: Final[PublicSuffixList] = PublicSuffixList()
 
 class PageClass(StrEnum):
     OK = "ok"
+    REFUSED = "refused"
     CHALLENGE = "challenge"
     BLOCKED = "blocked"
     CONSENT = "consent"
@@ -70,6 +71,7 @@ class AbckState(StrEnum):
 
 
 CLASS_PRECEDENCE: Final[tuple[PageClass, ...]] = (
+    PageClass.REFUSED,
     PageClass.BLOCKED,
     PageClass.CHALLENGE,
     PageClass.VERIFICATION,
@@ -174,7 +176,51 @@ def _status(
     )
 
 
+_SPACE: Final[str] = "[ \\t]+"
+_AGENTS: Final[str] = (
+    "(?:unauthori[sz]ed )?(?:automated|AI|artificial intelligence|third.party AI) "
+    "agents?(?: (?:or|and) (?:AI )?(?:assistants|bots))?"
+)
+_PLACE: Final[str] = "(?:this|our) (?:site|website|service|store|app|platform)"
+_NOTICE_END: Final[str] = "[ \\t]*[.!]?[ \\t]*$"
+
+
+def _notice_line(*sentences: str) -> str:
+    return "|".join(
+        f"^[ \\t]*{sentence.replace(' ', _SPACE)}{_NOTICE_END}"
+        for sentence in sentences
+    )
+
+
 CONTENT_RULES: Final[tuple[Rule, ...]] = (
+    _content(
+        "amazon_unauthorized_agent_text",
+        "amazon",
+        PageClass.REFUSED,
+        Zone.BODY,
+        _notice_line(
+            "(?:Continued )?access by an? unauthori[sz]ed AI agents? violates "
+            "Amazon.s Conditions of Use"
+        ),
+        flags="im",
+        max_block_chars=4000,
+    ),
+    _content(
+        "agent_refusal_text",
+        "site",
+        PageClass.REFUSED,
+        Zone.BODY,
+        _notice_line(
+            f"{_AGENTS} (?:are|is) not (?:permitted|allowed)"
+            f"(?: (?:on|to use|to access) {_PLACE})?",
+            f"(?:Continued )?(?:access|use) (?:(?:to|of) {_PLACE} )?by (?:an? )?"
+            f"{_AGENTS} (?:is|are) (?:not permitted|not allowed|prohibited)",
+            f"We do not (?:permit|allow) {_AGENTS}"
+            '(?: to [^\\n.,;:!?|"\u201c\u201d\u2013\u2014\u00b7]{1,80}\\.)?',
+        ),
+        flags="im",
+        max_block_chars=2500,
+    ),
     _content(
         "google_sorry_url",
         "google",

@@ -1535,6 +1535,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),
     ("site_blocked", None): (),
+    ("site_refuses_agents", None): (),
     ("challenge_needs_human", None): ("hand_off",),
 }
 

@@ -11,7 +11,11 @@ from live_web.page_classifier import (
     PageClass,
     registrable_site,
 )
-from live_web.protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN
+from live_web.protocol.errors import (
+    PACING_TIMEOUT,
+    SITE_COOLING_DOWN,
+    SITE_REFUSES_AGENTS,
+)
 from live_web.registry import (
     ACCOUNT_SITE_PACING,
     ACCOUNT_TIER_SITES,
@@ -23,6 +27,7 @@ from live_web.site_pacing import (
     SiteBreaker,
     SiteCoolingDown,
     SitePacer,
+    SiteRefusesAgents,
     opens_breaker,
 )
 
@@ -74,6 +79,7 @@ class PacerCase(unittest.IsolatedAsyncioTestCase):
         self.clock = ManualClock()
         self.breakers: list[tuple[str, SiteBreaker]] = []
         self.waits: list[tuple[str, int]] = []
+        self.refusals: list[tuple[str, int]] = []
         self.starts: list[tuple[str, float]] = []
 
     def pacer(self, account_sites: tuple[str, ...] = ()) -> SitePacer:
@@ -83,6 +89,7 @@ class PacerCase(unittest.IsolatedAsyncioTestCase):
             account_sites=account_sites,
             on_breaker=lambda site, breaker: self.breakers.append((site, breaker)),
             on_wait=lambda site, wait_ms: self.waits.append((site, wait_ms)),
+            on_refusal=lambda site, at: self.refusals.append((site, at)),
         )
 
     async def navigate(
@@ -494,6 +501,86 @@ class BreakerTests(PacerCase):
 
         with self.assertRaises(SiteCoolingDown):
             await self.navigate(pacer, LOOPBACK_SITE)
+
+
+class RefusalTests(PacerCase):
+    async def test_a_refused_site_stops_every_navigation_with_its_own_error(
+        self,
+    ) -> None:
+        pacer = self.pacer()
+        pacer.refused("example.com")
+
+        with self.assertRaises(SiteRefusesAgents) as raised:
+            await self.navigate(pacer, "example.com")
+        with self.assertRaises(SiteRefusesAgents):
+            pacer.ensure_open("example.com")
+        await self.navigate(pacer, "example.org")
+
+        self.assertEqual(SITE_REFUSES_AGENTS, raised.exception.code)
+        self.assertEqual(
+            "example.com refuses AI agents acting for a user, so live-web will "
+            "not continue there; tell the user",
+            raised.exception.detail,
+        )
+        self.assertEqual(["example.org"], [site for site, _ in self.starts])
+
+    async def test_a_refusal_outlasts_any_cooldown_and_opens_no_breaker(
+        self,
+    ) -> None:
+        pacer = self.pacer()
+        pacer.refused("example.com")
+
+        await self.clock.advance(365 * DAY)
+
+        with self.assertRaises(SiteRefusesAgents):
+            await self.navigate(pacer, "example.com")
+        self.assertEqual([], self.breakers)
+        self.assertEqual((), pacer.open_cooldowns())
+
+    async def test_a_refusal_is_reported_once_with_its_domain_and_time(
+        self,
+    ) -> None:
+        pacer = self.pacer()
+        pacer.refused("example.com")
+        await self.clock.advance(60)
+        pacer.refused("example.com")
+
+        self.assertEqual([("example.com", EPOCH)], self.refusals)
+        self.assertEqual((("example.com", EPOCH),), pacer.refusals())
+
+    async def test_a_refusal_beats_a_cooldown_on_the_same_site(self) -> None:
+        pacer = self.pacer()
+        pacer.challenged("example.com")
+        pacer.refused("example.com")
+
+        with self.assertRaises(SiteRefusesAgents):
+            await self.navigate(pacer, "example.com")
+
+    async def test_restored_refusals_keep_stopping_navigation(self) -> None:
+        self.pacer().refused("example.com")
+
+        restarted = self.pacer()
+        restarted.restore({}, dict(self.refusals))
+
+        with self.assertRaises(SiteRefusesAgents):
+            await self.navigate(restarted, "example.com")
+
+    async def test_a_refusal_found_while_waiting_stops_the_navigation(self) -> None:
+        pacer = self.pacer()
+        release = asyncio.Event()
+        holder = self.start(pacer, "example.com", release=release)
+        await settle()
+        waiting = self.start(pacer, "example.com")
+        await settle()
+        pacer.refused("example.com")
+        release.set()
+        await holder
+
+        with self.assertRaises(SiteRefusesAgents):
+            await waiting
+
+    def test_a_refusal_does_not_open_the_breaker(self) -> None:
+        self.assertFalse(opens_breaker(PageClass.REFUSED, None))
 
 
 if __name__ == "__main__":

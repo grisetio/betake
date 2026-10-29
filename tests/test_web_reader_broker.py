@@ -53,6 +53,11 @@ def signals(url: str, title: str) -> PageSignals:
     return PageSignals(url, title, 200, (), (), AbckState.ABSENT, "body", 4)
 
 
+def refusal_signals(url: str) -> PageSignals:
+    body = "Automated agents are not permitted."
+    return PageSignals(url, "Shop", 200, (), (), AbckState.ABSENT, body, len(body))
+
+
 def error_of_page(page: dict[str, object]) -> dict[str, str]:
     return cast("dict[str, str]", page["error"])
 
@@ -81,6 +86,7 @@ class ReaderDriver(FakeDriver):
         self.popup_on_navigation = False
         self.script_failures: dict[str, int] = {}
         self.blocked_hosts: set[str] = set()
+        self.refusing_hosts: set[str] = set()
         self.page_signals = self.loaded_signals
         self.active = 0
         self.peak = 0
@@ -91,6 +97,8 @@ class ReaderDriver(FakeDriver):
         host = url.split("/")[2]
         if host in self.challenged_hosts:
             return signals(url, "Just a moment...")
+        if host in self.refusing_hosts:
+            return refusal_signals(url)
         return signals(url, "Home")
 
     async def navigate(
@@ -111,9 +119,13 @@ class ReaderDriver(FakeDriver):
         self.tabs[tab_id] = tab
         if url.split("/")[2] in self.blocked_hosts:
             self.queue_page_load(tab_id, url, 403)
+        if url.split("/")[2] in self.refusing_hosts:
+            self.queue_page_load(tab_id, url, 200)
         return tab
 
     async def loaded_signals(self, load: DriverPageLoad) -> PageSignals:
+        if load.url.split("/")[2] in self.refusing_hosts:
+            return refusal_signals(load.url)
         if load.url.split("/")[2] in self.blocked_hosts:
             return PageSignals(
                 load.url,
@@ -721,6 +733,29 @@ class BlockedPageTests(ReaderBrokerTestCase):
             "walled.test is cooling down after a block or challenge",
             error_of_page(second[0])["detail"],
         )
+        self.assertEqual(opened, self.driver.create_tab_calls)
+        self.assert_no_temporary_tabs()
+
+    def test_a_refusing_site_fails_its_fetch_and_every_later_one(self) -> None:
+        self.driver.refusing_hosts.add("refusing.test")
+        self.driver.articles["https://ok.test/page"] = article("Fine " * 200)
+        with RunningBroker(self.broker()):
+            first = self.pages_of(
+                self.fetch("https://refusing.test/page", "https://ok.test/page")
+            )
+            opened = self.driver.create_tab_calls
+            second = self.pages_of(self.fetch("https://refusing.test/again"))
+
+        for page in (first[0], second[0]):
+            self.assertEqual(
+                {
+                    "code": "site_refuses_agents",
+                    "detail": "refusing.test refuses AI agents acting for a user, "
+                    "so live-web will not continue there; tell the user",
+                },
+                error_of_page(page),
+            )
+        self.assertEqual("article", first[1]["extraction"])
         self.assertEqual(opened, self.driver.create_tab_calls)
         self.assert_no_temporary_tabs()
 

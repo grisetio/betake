@@ -44,6 +44,7 @@ AUTOMATIC = page("Just a moment...")
 CHECKBOX = page("Just a moment...", frames=(CLOUDFLARE_WIDGET,))
 PUZZLE = page(frames=("https://newassets.hcaptcha.com/captcha/v1/hcaptcha.html",))
 BLOCKED = page(body="Sorry, you have been blocked")
+REFUSED = page(body="AI agents are not permitted on this site.")
 CONSENT_WALL = PageSignals(
     "https://consent.google.com/d?continue=https://www.google.com/search?q%3Dx",
     "Personalization settings & cookies",
@@ -385,6 +386,29 @@ class BlockedLandingTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(SettledPage(None, False, True), await scenario.settle())
         self.assertEqual(0.0, scenario.waited)
+
+    async def test_a_refusal_on_landing_is_reported_without_a_wait_or_click(
+        self,
+    ) -> None:
+        scenario = Scenario(lambda clock, clicks: REFUSED)
+
+        self.assertEqual(
+            SettledPage(None, False, refused=True), await scenario.settle()
+        )
+        self.assertEqual(0.0, scenario.waited)
+        self.assertEqual([], scenario.driver.checkbox_clicks)
+
+    async def test_a_challenge_that_turns_into_a_refusal_stops_as_refused(
+        self,
+    ) -> None:
+        scenario = Scenario(
+            lambda clock, clicks: CHECKBOX if clock.now == scenario.started else REFUSED
+        )
+
+        settled = await scenario.settle()
+
+        self.assertEqual(SettledPage(None, False, refused=True), settled)
+        self.assertLess(scenario.waited, 1.0)
 
     async def test_the_landing_status_joins_the_signals_of_its_own_document(
         self,

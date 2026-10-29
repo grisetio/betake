@@ -25,7 +25,8 @@ from .protocol.errors import STABLE_ERROR_CODES
 from .registry import command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 7
+SCHEMA_VERSION: Final[int] = 8
+CHALLENGE_SCHEMA_VERSION: Final[int] = 7
 PACING_SCHEMA_VERSION: Final[int] = 6
 DETECTION_SCHEMA_VERSION: Final[int] = 5
 PRE_DETECTION_SCHEMA_VERSION: Final[int] = 4
@@ -913,6 +914,14 @@ _PACING_TABLES: Final[tuple[str, ...]] = (
     ) WITHOUT ROWID
     """,
 )
+_REFUSAL_TABLES: Final[tuple[str, ...]] = (
+    """
+    CREATE TABLE site_refusal (
+        site TEXT PRIMARY KEY,
+        refused_at INTEGER NOT NULL
+    ) WITHOUT ROWID
+    """,
+)
 _UNEXPORTED_FIELDS: Final[frozenset[str]] = frozenset({"site"})
 _JOURNAL_FIELDS: Final[tuple[str, ...]] = (
     "operation",
@@ -1648,6 +1657,10 @@ class OperationalJournal(Protocol):
 
     def save_breaker(self, site: str, breaker: SiteBreaker) -> None: ...
 
+    def refused_sites(self) -> dict[str, int]: ...
+
+    def save_refusal(self, site: str, refused_at: int) -> None: ...
+
     def record_pacing_wait(self, site: str, wait_ms: int) -> None: ...
 
     def query(self, scope: QueryScope, query: JournalQuery) -> QueryPage: ...
@@ -1803,7 +1816,7 @@ class SQLiteJournal:
             CREATE TRIGGER journal_events_immutable
                 BEFORE UPDATE ON journal_events
                 BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END;
-            {";".join(_DETECTION_TABLES + _PACING_TABLES)};
+            {";".join(_DETECTION_TABLES + _PACING_TABLES + _REFUSAL_TABLES)};
             COMMIT;
             """
         )
@@ -1868,6 +1881,24 @@ class SQLiteJournal:
                 )
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (CHALLENGE_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_refusal_schema(connection: sqlite3.Connection) -> None:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for statement in _REFUSAL_TABLES:
+                connection.execute(statement)
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -1897,6 +1928,9 @@ class SQLiteJournal:
             row = (PACING_SCHEMA_VERSION,)
         if row is not None and row[0] == PACING_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_challenge_schema(connection)
+            row = (CHALLENGE_SCHEMA_VERSION,)
+        if row is not None and row[0] == CHALLENGE_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_refusal_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")
@@ -1917,6 +1951,7 @@ class SQLiteJournal:
                 "launch_configurations",
                 "site_breaker",
                 "pacing_wait_daily",
+                "site_refusal",
             }
             <= tables
         ):
@@ -2075,6 +2110,25 @@ class SQLiteJournal:
         except sqlite3.Error as error:
             self._failed = True
             raise JournalError("journal breaker write failed") from error
+
+    def refused_sites(self) -> dict[str, int]:
+        try:
+            return dict(
+                self._connection.execute("SELECT site, refused_at FROM site_refusal")
+            )
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal refusal query failed") from error
+
+    def save_refusal(self, site: str, refused_at: int) -> None:
+        try:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO site_refusal (site, refused_at) VALUES (?, ?)",
+                (site, refused_at),
+            )
+        except sqlite3.Error as error:
+            self._failed = True
+            raise JournalError("journal refusal write failed") from error
 
     def record_pacing_wait(self, site: str, wait_ms: int) -> None:
         try:

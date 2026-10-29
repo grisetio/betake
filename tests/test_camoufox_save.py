@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Self
+from typing import Self, cast
 
 from benchmark.checks import Evidence, judge_all
 from benchmark.media_fixtures import (
@@ -350,7 +350,7 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
             image = opened.convert("RGB")
         width, height = image.size
         answer = "#{:02x}{:02x}{:02x}".format(
-            *image.getpixel((width // 2, height // 2))
+            *cast("tuple[int, int, int]", image.getpixel((width // 2, height // 2)))
         )
         task = next(task for task in KNOWN_TASKS if task.id == "swatch-hex")
         passed, failures = judge_all(task.checks, Evidence(answer, (), ()))

@@ -118,7 +118,10 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         self.assertEqual(
             ["Designer at Acme", "Engineer at Globex", "Writer at Initech"],
-            [match["within"] for match in edit_rows["matches"]],
+            [
+                match["within"]
+                for match in cast("list[dict[str, object]]", edit_rows["matches"])
+            ],
         )
         self.assertRegex(unique.stdout, r'^@e\d+\tbutton\t"Add role"\n$')
         self.assertRegex(headings.stdout, r'^@e\d+\theading\t"Roles"\n$')
@@ -166,7 +169,9 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "find", "role", "button", "--name", "Edit project"
             )
             opened = self.session_result(
-                session, "click", str(edit["matches"][0]["ref"])
+                session,
+                "click",
+                str(cast("list[dict[str, object]]", edit["matches"])[0]["ref"]),
             )
             appeared = cast("list[dict[str, object]]", opened.get("appeared", []))
             named = {
@@ -204,7 +209,9 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
                 session, "find", "role", "button", "--name", "Edit project"
             )
             opened = self.session_result(
-                session, "click", str(edit["matches"][0]["ref"])
+                session,
+                "click",
+                str(cast("list[dict[str, object]]", edit["matches"])[0]["ref"]),
             )
             cancel = next(
                 row

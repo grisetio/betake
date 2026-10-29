@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
 from live_web.browser_processes import PsProcessTable
@@ -243,7 +243,10 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
 
         private = self.new_private_jar(first)
         self.assertEqual("cookies: storage:", self.title(first))
-        listed = self.session_result(first, "tab", "list")["tabs"]
+        listed = cast(
+            "list[dict[str, object]]",
+            self.session_result(first, "tab", "list")["tabs"],
+        )
         self.assertEqual(
             {private: True},
             {tab["tab_id"]: tab["private"] for tab in listed if tab.get("private")},
@@ -253,7 +256,7 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
         )
 
         main_tab = next(
-            tab["tab_id"] for tab in listed if not tab.get("private", False)
+            str(tab["tab_id"]) for tab in listed if not tab.get("private", False)
         )
         self.session_result(first, "tab", "select", main_tab)
         self.assertEqual("cookies:jar_main storage:jar_main", self.open_jar(first))
@@ -323,12 +326,16 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
         session = self.session_name()
         self.session_result(session, "open", self.site.url("/seed"))
 
-        [signed_in] = self.session_result(session, "fetch", self.site.url("/whoami"))[
-            "pages"
-        ]
-        [private] = self.session_result(
-            session, "fetch", "--private", self.site.url("/whoami")
-        )["pages"]
+        [signed_in] = cast(
+            "list[dict[str, str]]",
+            self.session_result(session, "fetch", self.site.url("/whoami"))["pages"],
+        )
+        [private] = cast(
+            "list[dict[str, str]]",
+            self.session_result(
+                session, "fetch", "--private", self.site.url("/whoami")
+            )["pages"],
+        )
         self.assertIn("Cookie header: [seen=main].", signed_in["content"])
         self.assertIn("Cookie header: [].", private["content"])
 

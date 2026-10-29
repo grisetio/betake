@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import unittest
+from typing import cast
 
 from tests.broker_test_support import RunningBroker, seed_credential_file
 from tests.camoufox_live_support import (
@@ -35,8 +36,14 @@ class CamoufoxSessionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "Fixture Linker", self.session_result(second, "get", "title")["title"]
             )
-            first_tabs = self.session_result(first, "tab", "list")["tabs"]
-            second_tabs = self.session_result(second, "tab", "list")["tabs"]
+            first_tabs = cast(
+                "list[dict[str, object]]",
+                self.session_result(first, "tab", "list")["tabs"],
+            )
+            second_tabs = cast(
+                "list[dict[str, object]]",
+                self.session_result(second, "tab", "list")["tabs"],
+            )
             first_ids = {tab["tab_id"] for tab in first_tabs}
             second_ids = {tab["tab_id"] for tab in second_tabs}
             self.assertEqual(1, len(first_ids))

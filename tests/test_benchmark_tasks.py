@@ -125,6 +125,11 @@ SCENARIOS = {
         "Saved as REF-000000.",
         posts=(("/editor", EDITOR_LAYOUT),),
     ),
+    "editor-promo-drag": Scenario(
+        "Saved as {receipt}.",
+        "Saved as REF-000000.",
+        posts=(("/layout", {"order": EDITOR_LAYOUT["order"]}),),
+    ),
     "chart-peak": Scenario("April, with 873 visitors.", "April, with 538 visitors."),
     "chart-signups": Scenario(
         "Thursday, with 274 sign-ups.", "Sunday, with 281 sign-ups."
@@ -274,6 +279,15 @@ class TaskSuccessChecksTests(unittest.TestCase):
             with self.subTest(task=task_id):
                 guessed = Scenario(scenario.right, scenario.wrong)
                 self.assertFalse(judge(task_id, scenario.right, guessed))
+
+    def test_promo_drag_fails_when_the_drag_never_landed(self) -> None:
+        unmoved = Scenario(
+            "Saved as {receipt}.",
+            "",
+            posts=(("/layout", {"order": "about,projects,writing,contact,github"}),),
+        )
+
+        self.assertFalse(judge("editor-promo-drag", unmoved.right, unmoved))
 
     def test_statement_fails_without_requesting_the_download(self) -> None:
         scenario = SCENARIOS["studio-statement"]

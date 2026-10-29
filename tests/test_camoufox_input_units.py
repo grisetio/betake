@@ -8,13 +8,26 @@ from typing import cast
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.deadlines import DeadlineExpired
+from live_web.deadlines import (
+    Deadline,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline,
+)
 from live_web.driver import DriverFailureError
 from live_web.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
     PlaywrightTimeoutError,
+)
+
+POINTER_READY = (
+    ("wait", "visible"),
+    ("wait", "enabled"),
+    ("wait", "stable"),
+    ("scroll",),
+    ("hit",),
 )
 
 
@@ -53,6 +66,7 @@ class FakeElement:
         self.choice: str | None = None
         self.checked = False
         self.toggles = True
+        self.hits: list[bool] = []
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
@@ -60,28 +74,30 @@ class FakeElement:
             return self.choice
         if expression == "e => e.checked":
             return self.checked
+        if expression == camoufox_driver._UNCOVERED_SCRIPT:
+            self.events.append(("hit",))
+            return self.hits.pop(0) if self.hits else True
         self.events.append(("evaluate",))
         return True
 
-    async def click(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
-        self.events.append(("click", trial))
+    async def click(self, *, timeout: float | None = None) -> None:
+        self.events.append(("click",))
 
-    async def hover(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
-        self.events.append(("hover", trial))
+    async def hover(self, *, timeout: float | None = None) -> None:
+        self.events.append(("hover",))
 
-    async def check(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
-        self.events.append(("check", trial))
+    async def check(self, *, timeout: float | None = None) -> None:
+        self.events.append(("check",))
 
-    async def uncheck(
-        self, *, timeout: float | None = None, trial: bool | None = None
-    ) -> None:
-        self.events.append(("uncheck", trial))
+    async def uncheck(self, *, timeout: float | None = None) -> None:
+        self.events.append(("uncheck",))
+
+    async def is_checked(self) -> bool:
+        self.events.append(("checked",))
+        return self.checked
+
+    async def scroll_into_view_if_needed(self, *, timeout: float | None = None) -> None:
+        self.events.append(("scroll",))
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -141,9 +157,46 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         )
 
         self.assertEqual(
-            [("choice",), ("click", True), ("mark",), ("click", None)],
+            [("choice",), *POINTER_READY, ("mark",), ("click",)],
             events,
         )
+
+    async def test_click_waits_until_the_target_receives_the_pointer(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.hits = [False, False]
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.click(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [("choice",), *POINTER_READY, ("hit",), ("hit",), ("mark",), ("click",)],
+            events,
+        )
+
+    async def test_a_covered_target_expires_the_deadline_before_input(self) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.hits = [False] * 100
+        driver, tab_id, target = self.driver_with_target(element)
+
+        with (
+            engine_deadline(Deadline(EventLoopClock(), 1)),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await driver.click(
+                tab_id,
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+
+        self.assertIn(("hit",), events)
+        self.assertNotIn(("mark",), events)
+        self.assertNotIn(("click",), events)
 
     async def test_hover_waits_for_actionability_before_marking_input(self) -> None:
         events: list[tuple[object, ...]] = []
@@ -157,7 +210,14 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         )
 
         self.assertEqual(
-            [("hover", True), ("mark",), ("hover", None)],
+            [
+                ("wait", "visible"),
+                ("wait", "stable"),
+                ("scroll",),
+                ("hit",),
+                ("mark",),
+                ("hover",),
+            ],
             events,
         )
 
@@ -166,6 +226,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             with self.subTest(method=method_name):
                 events: list[tuple[object, ...]] = []
                 element = FakeElement(events)
+                element.checked = method_name == "uncheck"
                 driver, tab_id, target = self.driver_with_target(element)
 
                 method = getattr(driver, method_name)
@@ -176,8 +237,35 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                 )
 
                 self.assertEqual(
-                    [("choice",), (method_name, True), ("mark",), (method_name, None)],
+                    [
+                        ("choice",),
+                        ("checked",),
+                        *POINTER_READY,
+                        ("mark",),
+                        (method_name,),
+                    ],
                     events,
+                )
+
+    async def test_a_choice_already_in_the_wanted_state_needs_no_pointer(
+        self,
+    ) -> None:
+        for method_name in ("check", "uncheck"):
+            with self.subTest(method=method_name):
+                events: list[tuple[object, ...]] = []
+                element = FakeElement(events)
+                element.checked = method_name == "check"
+                element.hits = [False] * 100
+                driver, tab_id, target = self.driver_with_target(element)
+
+                await getattr(driver, method_name)(
+                    tab_id,
+                    target=target,
+                    mark_visible_input=lambda events=events: events.append(("mark",)),
+                )
+
+                self.assertEqual(
+                    [("choice",), ("checked",), ("mark",), (method_name,)], events
                 )
 
     async def test_hidden_native_choices_toggle_with_space_on_the_control(
@@ -367,10 +455,10 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
 
     async def test_detached_actionability_failure_is_stale_before_input(self) -> None:
         class DetachedElement(FakeElement):
-            async def click(
-                self, *, timeout: float | None = None, trial: bool | None = None
+            async def wait_for_element_state(
+                self, state: str, *, timeout: float | None = None
             ) -> None:
-                self.events.append(("click", trial))
+                self.events.append(("wait", state))
                 raise RuntimeError("private engine diagnostic")
 
             async def evaluate(
@@ -393,18 +481,15 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
 
         self.assertEqual("stale_ref", caught.exception.code)
         self.assertNotIn("private engine diagnostic", caught.exception.detail)
-        self.assertEqual([("click", True), ("connected",)], events)
+        self.assertEqual([("wait", "visible"), ("connected",)], events)
 
     async def test_started_engine_failure_remains_untyped_for_broker_translation(
         self,
     ) -> None:
         class FailingElement(FakeElement):
-            async def click(
-                self, *, timeout: float | None = None, trial: bool | None = None
-            ) -> None:
-                self.events.append(("click", trial))
-                if not trial:
-                    raise RuntimeError("private engine diagnostic")
+            async def click(self, *, timeout: float | None = None) -> None:
+                self.events.append(("click",))
+                raise RuntimeError("private engine diagnostic")
 
         events: list[tuple[object, ...]] = []
         driver, tab_id, target = self.driver_with_target(FailingElement(events))
@@ -417,7 +502,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             )
 
         self.assertEqual(
-            [("choice",), ("click", True), ("mark",), ("click", None), ("evaluate",)],
+            [("choice",), *POINTER_READY, ("mark",), ("click",), ("evaluate",)],
             events,
         )
 
@@ -455,14 +540,7 @@ class InputFailureClassificationTests(DriverTargetFixture):
         for name in ("check", "uncheck"):
 
             class NotCheckable(FakeElement):
-                async def check(
-                    self, *, timeout: float | None = None, trial: bool | None = None
-                ) -> None:
-                    raise PlaywrightError("Error: Not a checkbox or radio button")
-
-                async def uncheck(
-                    self, *, timeout: float | None = None, trial: bool | None = None
-                ) -> None:
+                async def is_checked(self) -> bool:
                     raise PlaywrightError("Error: Not a checkbox or radio button")
 
             with self.subTest(operation=name):
@@ -506,19 +584,23 @@ class InputFailureClassificationTests(DriverTargetFixture):
         self,
     ) -> None:
         class TimingOut(FakeElement):
-            fail_trial = True
+            before_input = True
 
-            async def click(
-                self, *, timeout: float | None = None, trial: bool | None = None
+            async def wait_for_element_state(
+                self, state: str, *, timeout: float | None = None
             ) -> None:
-                if bool(trial) is self.fail_trial:
+                if self.before_input:
                     raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
 
-        for fail_trial in (True, False):
-            with self.subTest(trial=fail_trial):
+            async def click(self, *, timeout: float | None = None) -> None:
+                if not self.before_input:
+                    raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+
+        for before_input in (True, False):
+            with self.subTest(before_input=before_input):
                 events: list[tuple[object, ...]] = []
                 element = TimingOut(events)
-                element.fail_trial = fail_trial
+                element.before_input = before_input
                 driver, tab_id, target = self.driver_with_target(element)
 
                 with self.assertRaises(DeadlineExpired):
@@ -528,13 +610,13 @@ class InputFailureClassificationTests(DriverTargetFixture):
                         mark_visible_input=lambda sink=events: sink.append(("mark",)),
                     )
 
+                self.assertIs(not before_input, ("mark",) in events)
+
     async def test_target_closed_during_input_is_left_for_the_health_probe(
         self,
     ) -> None:
         class Closed(FakeElement):
-            async def click(
-                self, *, timeout: float | None = None, trial: bool | None = None
-            ) -> None:
+            async def click(self, *, timeout: float | None = None) -> None:
                 raise PlaywrightTargetClosedError("Target closed")
 
         events: list[tuple[object, ...]] = []
@@ -551,8 +633,11 @@ class InputFailureClassificationTests(DriverTargetFixture):
         seen: list[float | None] = []
 
         class Recording(FakeElement):
-            async def click(
-                self, *, timeout: float | None = None, trial: bool | None = None
+            async def click(self, *, timeout: float | None = None) -> None:
+                seen.append(timeout)
+
+            async def scroll_into_view_if_needed(
+                self, *, timeout: float | None = None
             ) -> None:
                 seen.append(timeout)
 

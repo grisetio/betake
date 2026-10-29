@@ -35,6 +35,27 @@ BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
 BROWSER_TIMEOUT = "120s"
 PROCESS_TIMEOUT = 180.0
+TURNSTILE_FRAME_PATH = (
+    "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
+    "3x00000000000000000000FF/light/fbE/normal/auto/"
+)
+TURNSTILE_FRAME_DOCUMENT = (
+    '<html><body style="margin:0"><div id="widget"></div><script>'
+    "const next=new URLSearchParams(location.search).get('next');"
+    "const shadow=document.getElementById('widget').attachShadow({mode:'closed'});"
+    "const panel='<div style=\"box-sizing:border-box;height:65px;"
+    "border:1px solid #ccc;display:flex;align-items:center\">';"
+    'shadow.innerHTML=panel+\'<span style="margin-left:16px">'
+    "Verifying...</span></div>';"
+    "setTimeout(function(){"
+    "shadow.innerHTML=panel+'<label style=\"display:flex;align-items:center;"
+    'margin-left:16px"><input type="checkbox" style="width:24px;'
+    "height:24px;margin:0\"><span>Verify you are human</span></label></div>';"
+    "shadow.querySelector('input').addEventListener('change',function(){"
+    "fetch('/challenge/turnstile-clicked').finally(function(){"
+    "if(next){window.top.location.href=next;}});});},400);"
+    "</script></body></html>"
+)
 
 
 def snapshot_ref(snapshot_content: str, needle: str) -> str:
@@ -484,7 +505,7 @@ class FixturePages:
                     self.end_headers()
                     _ = self.wfile.write(response)
                     return
-                elif parsed.path.startswith("/challenge/"):
+                elif parsed.path.startswith(("/challenge/", TURNSTILE_FRAME_PATH)):
                     fixture._serve_challenge(self, parsed)
                     return
                 elif parsed.path == "/redirect":
@@ -610,6 +631,14 @@ class FixturePages:
         return self._challenge_url("cookie-clears")
 
     @property
+    def challenge_turnstile_clears_url(self) -> str:
+        return self._challenge_url("turnstile-clears")
+
+    @property
+    def challenge_turnstile_stuck_url(self) -> str:
+        return self._challenge_url("turnstile-stuck")
+
+    @property
     def challenge_checkbox_clears_url(self) -> str:
         return self._challenge_url("checkbox-clears")
 
@@ -638,9 +667,37 @@ class FixturePages:
             f'&next={target}"></iframe>'
         )
 
+    def _turnstile_frame(self, next_url: str | None) -> str:
+        host, port = self._server.server_address[:2]
+        query = (
+            ""
+            if next_url is None
+            else "?next=" + quote(f"http://{host}:{port}{next_url}", safe="")
+        )
+        return (
+            '<iframe width="300" height="65" style="border:none" '
+            f'src="http://challenges.cloudflare.com.localhost:{port}'
+            f'{TURNSTILE_FRAME_PATH}{query}"></iframe>'
+        )
+
     def _challenge_page(
         self, name: str, query: dict[str, list[str]], cookies: str
     ) -> tuple[int, str] | None:
+        if name in {"turnstile-clears", "turnstile-stuck"}:
+            return 403, (
+                "<html><head><title>Just a moment...</title></head><body>"
+                "<p>Verify you are human by completing the action below.</p>"
+                + self._turnstile_frame(
+                    "/challenge/cleared?from=turnstile"
+                    if name == "turnstile-clears"
+                    else None
+                )
+                + "</body></html>"
+            )
+        if name == TURNSTILE_FRAME_PATH:
+            return 200, TURNSTILE_FRAME_DOCUMENT
+        if name == "turnstile-clicked":
+            return 200, "ok"
         if name == "cookie-clears":
             if "cf_clearance=" in cookies:
                 return 200, (

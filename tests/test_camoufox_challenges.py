@@ -14,13 +14,8 @@ from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 REOPENS = "2026-03-01T12:10:00Z"
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox challenge tests",
-)
-class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
+class ChallengeHarness(CamoufoxLiveHarness):
     journaled = True
-    challenge_wait_seconds = 3.0
 
     def setUp(self) -> None:
         super().setUp()
@@ -54,6 +49,14 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
         return seed_credential_file(
             self.root / "admin.credential", self.admin_credential
         )
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox challenge tests",
+)
+class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
+    challenge_wait_seconds = 3.0
 
     def test_an_automatic_check_that_clears_returns_the_cleared_page(self) -> None:
         admin_path = self.seed_admin()
@@ -188,6 +191,65 @@ class CamoufoxChallengeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 ("hcaptcha", "unresolved"), (load["vendor"], load["challenge_outcome"])
             )
+            self.stop_browser(admin_path)
+
+
+@unittest.skipUnless(
+    os.environ.get(SMOKE_ENV) == "1",
+    f"set {SMOKE_ENV}=1 to run the live Camoufox challenge tests",
+)
+class CamoufoxTurnstileTests(ChallengeHarness, unittest.TestCase):
+    challenge_wait_seconds = 8.0
+
+    def test_a_turnstile_checkbox_out_of_reach_is_clicked_on_its_widget(
+        self,
+    ) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            opened = self.session_result(
+                session, "open", self.pages.challenge_turnstile_clears_url
+            )
+            self.assertEqual(
+                self.pages.challenge_cleared_url + "?from=turnstile",
+                opened["final_url"],
+            )
+            self.assertEqual("Welcome", opened["title"])
+            self.assertEqual(
+                1, self.pages.challenge_requests().count("/challenge/turnstile-clicked")
+            )
+            self.session_result(session, "open", self.pages.index_url)
+            self.assertEqual([], self.cooldown_sites(admin_path))
+            [load] = self.challenge_loads(admin_path)
+            self.assertEqual(
+                ("cloudflare", "cleared_by_click"),
+                (load["vendor"], load["challenge_outcome"]),
+            )
+            self.stop_browser(admin_path)
+
+    def test_a_turnstile_that_never_clears_still_needs_a_human(self) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            error = self.session_error(
+                session, "open", self.pages.challenge_turnstile_stuck_url
+            )
+            self.assertEqual("challenge_needs_human", error["code"])
+            self.assertEqual(
+                "cloudflare checkbox did not clear, needs a human; "
+                f"<loopback> reopens at {REOPENS}",
+                error["detail"],
+            )
+            self.assertEqual(
+                1, self.pages.challenge_requests().count("/challenge/turnstile-clicked")
+            )
+            self.assertEqual(["<loopback>"], self.cooldown_sites(admin_path))
+            [load] = self.challenge_loads(admin_path)
+            self.assertEqual("unresolved", load["challenge_outcome"])
             self.stop_browser(admin_path)
 
 

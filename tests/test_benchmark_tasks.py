@@ -126,6 +126,9 @@ SCENARIOS = {
         posts=(("/editor", EDITOR_LAYOUT),),
     ),
     "chart-peak": Scenario("April, with 873 visitors.", "April, with 538 visitors."),
+    "chart-signups": Scenario(
+        "Thursday, with 274 sign-ups.", "Sunday, with 281 sign-ups."
+    ),
     "press-photo": Scenario("1600 × 1000 pixels.", "800 × 500 pixels."),
     "swatch-hex": Scenario("It is #3A7D5C.", "It is #3a7d5d."),
     "palette-pick": Scenario(

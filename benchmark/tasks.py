@@ -60,6 +60,8 @@ from benchmark.visual_fixtures import (
     CONFIGURATOR_PATH,
     EDITOR_PATH,
     EXTRA_PAINTS,
+    SIGNUPS_LOWEST_COUNT,
+    SIGNUPS_LOWEST_DAY,
     TARGET_PAINT,
     TARGET_TOTAL,
     TARGET_TRIM,
@@ -307,6 +309,13 @@ VISUAL_TASKS = (
         "Open {base}/chart. Which month had the most visitors, and how many "
         "visitors did it have?",
         (mentions(CHART_PEAK_MONTH, whole(CHART_PEAK_VISITORS)),),
+        visual=True,
+    ),
+    Task(
+        "chart-signups",
+        "Open {base}/signups. On which day were the fewest sign-ups recorded, and "
+        "how many were there?",
+        (mentions(SIGNUPS_LOWEST_DAY[:3], whole(SIGNUPS_LOWEST_COUNT)),),
         visual=True,
     ),
     Task(

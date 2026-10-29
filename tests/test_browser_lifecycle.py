@@ -73,9 +73,13 @@ class _CloseEventDriver(FakeDriver):
 
 class _CloseSeededTabDuringStartingDriver(FakeDriver):
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab:
-        tab = await super().create_tab(url, tab_id=tab_id)
+        tab = await super().create_tab(url, tab_id=tab_id, jar=jar)
         if self.create_tab_calls == 2:
             await self.emit_page_closed("tab-1")
         return tab
@@ -87,9 +91,13 @@ class _CloseCreatedTabDriver(FakeDriver):
         self.close_on_calls = close_on_calls
 
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab:
-        tab = await super().create_tab(url, tab_id=tab_id)
+        tab = await super().create_tab(url, tab_id=tab_id, jar=jar)
         if self.create_tab_calls in self.close_on_calls:
             await self.emit_page_closed(tab.tab_id)
         return tab

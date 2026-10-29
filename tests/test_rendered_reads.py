@@ -172,7 +172,11 @@ class RenderedReadContractTests(unittest.TestCase):
     def test_default_list_over_full_ceiling_still_truncates_successfully(self) -> None:
         class LargeTitleDriver(FakeDriver):
             async def create_tab(
-                self, url: str | None = None, *, tab_id: str | None = None
+                self,
+                url: str | None = None,
+                *,
+                tab_id: str | None = None,
+                jar: str | None = None,
             ) -> DriverTab:
                 return self._new_tab("about:blank", "x" * 170_000)
 
@@ -219,7 +223,11 @@ class RenderedReadContractTests(unittest.TestCase):
     ) -> None:
         class OversizedTabDriver(FakeDriver):
             async def create_tab(
-                self, url: str | None = None, *, tab_id: str | None = None
+                self,
+                url: str | None = None,
+                *,
+                tab_id: str | None = None,
+                jar: str | None = None,
             ) -> DriverTab:
                 return self._new_tab("x" * MAX_FRAME_BYTES, "")
 

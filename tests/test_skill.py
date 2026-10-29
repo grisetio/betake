@@ -30,6 +30,19 @@ class GeneratedSkillTests(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertNotIn(word, skill)
 
+    def test_visual_guidance_sends_agents_to_data_only_after_the_image(
+        self,
+    ) -> None:
+        visual = next(
+            paragraph
+            for paragraph in render_skill().split("\n\n")
+            if paragraph.startswith("When meaning is visual")
+        )
+
+        self.assertLess(visual.index("run look first"), visual.index("run data"))
+        self.assertNotIn("Before reading numbers off an image", visual)
+        self.assertIn("Skip data when the image already answered.", visual)
+
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)
 

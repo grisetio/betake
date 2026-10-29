@@ -303,6 +303,33 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual("browser_state_changed", raised.exception.code)
 
+    async def test_a_tab_lists_where_its_own_navigation_took_it(self) -> None:
+        driver = FakeDriver()
+        tabs = TabState(
+            driver,
+            workspace_limit=2,
+            on_tab_invalidated=lambda _owner, _tab: None,
+        )
+        await tabs.open()
+        await tabs.create("workspace-1")
+        await tabs.create("workspace-1")
+        driver.tabs["tab-1"] = DriverTab("tab-1", "https://site.test/next", "")
+        driver.title = "Next page"
+        tabs.navigated("tab-1", "https://site.test/next")
+
+        listed = await tabs.list_workspace_tabs("workspace-1")
+        again = await tabs.list_workspace_tabs("workspace-1")
+
+        self.assertEqual(
+            [
+                ("tab-1", "https://site.test/next", "Next page"),
+                ("tab-2", "about:blank", ""),
+            ],
+            [(entry.tab.tab_id, entry.tab.url, entry.tab.title) for entry in listed],
+        )
+        self.assertEqual(listed, again)
+        self.assertEqual(["tab-1"], driver.get_title_calls)
+
     async def test_suspended_tabs_keep_their_ids_and_reopen_under_them(self) -> None:
         driver = FakeDriver()
         tabs = TabState(

@@ -781,7 +781,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("search",),
         "web.search",
-        "Search the web; lists title, URL, and snippet per result.",
+        "Search the web; lists title, URL, and snippet per result. "
+        "--private searches in a private tab.",
         OBS,
         arguments=(
             TEXT("query", "QUERY"),
@@ -794,6 +795,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
                 default=SEARCH_LIMITS.default_results,
                 maximum=SEARCH_LIMITS.max_results,
             ),
+            FLAG("private", "--private"),
         ),
         declared_common_options=NO_TAB_OPTIONS,
         plain_result=PlainResult.SEARCH_RESULTS,
@@ -810,7 +812,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "'price|cost', or the page itself when no line matches. "
         f"Fetching it again within {FETCH_LIMITS.reuse_seconds // 60} minutes, "
         "to continue or try another pattern, reuses that load unless the "
-        "session has since acted on a page.",
+        "session has since acted on a page. --private reads through private tabs.",
         OBS,
         arguments=(
             Argument(
@@ -827,6 +829,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
                 required=False,
             ),
             OPTION("find", "--find", ArgumentType.TEXT, "PATTERN", required=False),
+            FLAG("private", "--private"),
         ),
         declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
         plain_result=PlainResult.FETCH_PAGES,
@@ -1196,7 +1199,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "list"),
         "tab.list",
-        "List your tabs and mark the current one.",
+        "List your tabs and mark the current and private ones.",
         OBS,
         declared_common_options=NO_TAB_OPTIONS,
         output_bound=OutputBound.LIST,
@@ -1206,9 +1209,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("tab", "new"),
         "tab.new",
-        "Open a new current tab; you can hold eight.",
+        "Open a new current tab; you can hold eight. --private opens a private "
+        "tab, which stays private until closed.",
         ACT,
-        arguments=(URL(False),),
+        arguments=(URL(False), FLAG("private", "--private")),
         declared_common_options=NO_TAB_OPTIONS,
         plain_result_field="tab_id",
         timeout_default_ms=10_000,

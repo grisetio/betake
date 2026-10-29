@@ -1933,6 +1933,16 @@ async def _target_is_detached(page: CamoufoxPage, target: _CamoufoxTarget) -> bo
     return connected is False
 
 
+async def _document_was_replaced(root: CamoufoxElement | None) -> bool:
+    if root is None:
+        return False
+    try:
+        connected = await root.evaluate("element => element.isConnected")
+    except Exception as error:  # noqa: BLE001
+        return _is_page_level_error(error)
+    return connected is not True
+
+
 async def _raise_observation_error(
     error: Exception,
     *,
@@ -2496,6 +2506,7 @@ _SETTLE_SCRIPT = r"""
 """
 
 _WAIT_POLL_SECONDS = 0.1
+_PAGE_TEXT_FAILURE_DETAIL = "rendered page text could not be read"
 _DOWNLOAD_START_GRACE_MS = 2_000
 _PAGE_DATA_WAIT_SECONDS = 1.0
 _MEDIA_RESPONSE_WAIT_SECONDS = 2.0
@@ -4069,8 +4080,21 @@ class CamoufoxDriver:
         await self._wait_until(timeout_ms, "URL", url_matches)
 
     async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
+        page = self._page(tab_id)
+
         async def text_present() -> bool:
-            rendered = await self.read_rendered_text(tab_id)
+            root: CamoufoxElement | None = None
+            try:
+                root = await page.locator("body").element_handle(
+                    timeout=engine_timeout_ms()
+                )
+                rendered = await self._read_rendered_root(root, page)
+            except Exception as error:  # noqa: BLE001
+                if _is_page_level_error(error) and await _document_was_replaced(root):
+                    return False
+                await _raise_observation_error(
+                    error, page=page, failure_detail=_PAGE_TEXT_FAILURE_DETAIL
+                )
             page_text = normalize_rendered_text(render_page_text(rendered))
             return text in page_text
 
@@ -4110,9 +4134,7 @@ class CamoufoxDriver:
             )
         except Exception as error:  # noqa: BLE001
             await _raise_observation_error(
-                error,
-                page=page,
-                failure_detail="rendered page text could not be read",
+                error, page=page, failure_detail=_PAGE_TEXT_FAILURE_DETAIL
             )
 
     async def run_page_script(

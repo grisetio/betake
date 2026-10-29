@@ -44,7 +44,12 @@ from live_web.observation import (
     target_required,
 )
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import BROWSER_CRASHED, STALE_REF, WAIT_TIMEOUT
+from live_web.protocol.errors import (
+    BROWSER_CRASHED,
+    OBSERVATION_FAILED,
+    STALE_REF,
+    WAIT_TIMEOUT,
+)
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
@@ -84,6 +89,13 @@ class FakeElement:
     async def query_selector_all(self, selector: str) -> list[FakeElement]:
         assert selector == "iframe, frame"
         return self.frame_elements
+
+
+class UnreadableElement(FakeElement):
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if expression == "element => element.isConnected":
+            return self.connected_result
+        raise PlaywrightError("Protocol error: the page refused the read")
 
 
 class FakeLocator:
@@ -1283,6 +1295,41 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError) as caught:
             await driver.wait_for_url(tab_id, "*/missing", timeout_ms=0)
         self.assertEqual(WAIT_TIMEOUT, caught.exception.code)
+
+    async def test_text_wait_keeps_polling_the_document_that_replaced_the_one_read(
+        self,
+    ) -> None:
+        page = FakePage("- document:")
+        replaced = FakeElement()
+        replaced.evaluate_failure = PlaywrightError(
+            "Execution context was destroyed, most likely because of a navigation"
+        )
+        arrived = FakeElement()
+        arrived.evaluate_result = [{"text": "arrived ready"}]
+        page.body_locator.element = replaced
+        driver, tab_id = self.driver_with_page(page)
+
+        async def navigate(_delay: float) -> None:
+            page.body_locator.element = arrived
+
+        with mock.patch.object(asyncio, "sleep", side_effect=navigate) as sleep:
+            await driver.wait_for_text(tab_id, "arrived ready", timeout_ms=100)
+        sleep.assert_awaited_once_with(camoufox_driver._WAIT_POLL_SECONDS)
+
+    async def test_text_wait_reports_a_failed_read_of_a_document_still_shown(
+        self,
+    ) -> None:
+        page = FakePage("- document:")
+        page.body_locator.element = UnreadableElement()
+        driver, tab_id = self.driver_with_page(page)
+
+        with self.assertRaises(DriverFailureError) as caught:
+            await driver.wait_for_text(tab_id, "arrived ready", timeout_ms=100)
+
+        self.assertEqual(OBSERVATION_FAILED, caught.exception.code)
+        self.assertEqual(
+            "rendered page text could not be read", caught.exception.detail
+        )
 
     async def test_frame_body_lookup_uses_the_owned_timeout_constant(self) -> None:
         root = FakeElement()

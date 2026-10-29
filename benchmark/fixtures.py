@@ -49,6 +49,7 @@ from benchmark.visual_fixtures import (
     CONFIGURATOR_DATA_PATH,
     CONFIGURATOR_PATH,
     EDITOR_PATH,
+    GESTURE_PROMO_EDITOR_PATH,
     JSON_CONTENT_TYPE,
     SIGNUPS_COUNTS_PATH,
     SIGNUPS_PATH,
@@ -189,6 +190,7 @@ FORM_PATHS = (
     SHIPPING_PATH,
     CONFIGURATOR_PATH,
     EDITOR_PATH,
+    GESTURE_PROMO_EDITOR_PATH,
     PALETTE_PATH,
     TOOLBAR_PATH,
     FORMAT_BAR_PATH,
@@ -722,6 +724,9 @@ class FixtureSite:
                 200, configurator_data(), JSON_CONTENT_TYPE
             ),
             EDITOR_PATH: Response(200, editor_page()),
+            GESTURE_PROMO_EDITOR_PATH: Response(
+                200, editor_page(GESTURE_PROMO_EDITOR_PATH, promo_on_gesture=True)
+            ),
             CHART_PATH: Response(200, chart_page()),
             CHART_DATA_PATH: Response(200, chart_data(), JSON_CONTENT_TYPE),
             SIGNUPS_PATH: Response(200, signups_page()),

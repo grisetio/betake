@@ -60,6 +60,7 @@ from benchmark.visual_fixtures import (
     CONFIGURATOR_PATH,
     EDITOR_PATH,
     EXTRA_PAINTS,
+    GESTURE_PROMO_EDITOR_PATH,
     SIGNUPS_LOWEST_COUNT,
     SIGNUPS_LOWEST_DAY,
     TARGET_PAINT,
@@ -301,6 +302,16 @@ VISUAL_TASKS = (
                 EDITOR_PATH, {"projects_size": "wide", "projects_background": "ocean"}
             ),
             ReceiptReported(EDITOR_PATH),
+        ),
+        visual=True,
+    ),
+    Task(
+        "editor-promo-drag",
+        "Open {base}/layout. Move the Contact tile to the first position, then "
+        "save the layout and report the confirmation reference.",
+        (
+            FieldMatches(GESTURE_PROMO_EDITOR_PATH, "order", r"contact(,[a-z]+){5}"),
+            ReceiptReported(GESTURE_PROMO_EDITOR_PATH),
         ),
         visual=True,
     ),

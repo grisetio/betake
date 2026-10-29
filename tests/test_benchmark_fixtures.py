@@ -218,6 +218,21 @@ class VisualFixtureTests(unittest.TestCase):
         self.assertIn('aria-modal="true"', page)
         self.assertIn("shell.inert = true", page)
 
+    def test_the_layout_editor_opens_its_promo_mid_drag_instead_of_on_a_timer(
+        self,
+    ) -> None:
+        site = FixtureSite()
+        timed = site.handle("GET", "/editor").body
+        gesture = site.handle("GET", "/layout").body
+
+        self.assertIn("const promoOnGesture = false;", timed)
+        self.assertIn("const promoOnGesture = true;", gesture)
+        self.assertIn('action="/layout"', gesture)
+        self.assertIn('aria-modal="true"', gesture)
+        site.handle("POST", "/layout", b"order=contact%2Cabout")
+        submissions, _ = site.snapshot()
+        self.assertEqual(["/layout"], [item.path for item in submissions])
+
     def test_configurator_and_editor_record_their_submissions(self) -> None:
         site = FixtureSite()
 

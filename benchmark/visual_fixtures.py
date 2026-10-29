@@ -7,6 +7,7 @@ from dataclasses import dataclass
 CONFIGURATOR_PATH = "/configurator"
 CONFIGURATOR_DATA_PATH = "/configurator/options.json"
 EDITOR_PATH = "/editor"
+GESTURE_PROMO_EDITOR_PATH = "/layout"
 CHART_PATH = "/chart"
 CHART_DATA_PATH = "/chart/data.json"
 SIGNUPS_PATH = "/signups"
@@ -297,6 +298,10 @@ grid.addEventListener('pointerdown', (event) => {
 grid.addEventListener('pointermove', (event) => {
   if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) {
     press.moved = true;
+    if (promoOnGesture && !promoShown) {
+      press = null;
+      openPromo();
+    }
   }
 });
 grid.addEventListener('pointerup', (event) => {
@@ -340,7 +345,10 @@ document.getElementById('layout').addEventListener('submit', (event) => {
     add(`${tile.id}_size`, state[tile.id].size);
   }
 });
-setTimeout(() => {
+const promoOnGesture = __PROMO_ON_GESTURE__;
+let promoShown = false;
+const openPromo = () => {
+  promoShown = true;
   const promo = document.getElementById('promo');
   promo.hidden = false;
   shell.inert = true;
@@ -348,12 +356,15 @@ setTimeout(() => {
     promo.hidden = true;
     shell.inert = false;
   });
-}, __PROMO_DELAY__);
+};
+if (!promoOnGesture) setTimeout(openPromo, __PROMO_DELAY__);
 render();
 """
 
 
-def editor_page() -> str:
+def editor_page(
+    path: str = EDITOR_PATH, *, promo_on_gesture: bool = False
+) -> str:
     backgrounds = "".join(
         f'<option value="{value}">{label}</option>'
         for value, label, _ in TILE_BACKGROUNDS
@@ -365,7 +376,7 @@ def editor_page() -> str:
     body = (
         '<div id="shell" class="shell"><main><h1>Your portfolio</h1>'
         '<div id="grid" class="grid"></div>'
-        f'<form id="layout" action="{EDITOR_PATH}" method="post">'
+        f'<form id="layout" action="{path}" method="post">'
         '<p><button type="submit">Save layout</button></p></form></main>'
         '<aside id="inspector" class="inspector" hidden><h2>Tile</h2>'
         '<p id="selected-title"></p>'
@@ -384,6 +395,7 @@ def editor_page() -> str:
         )
         .replace("__TILES__", json.dumps([vars(tile) for tile in TILES]))
         .replace("__PROMO_DELAY__", str(EDITOR_PROMO_DELAY_MS))
+        .replace("__PROMO_ON_GESTURE__", json.dumps(promo_on_gesture))
     )
     return _document("Portfolio editor", EDITOR_STYLE, body, script)
 

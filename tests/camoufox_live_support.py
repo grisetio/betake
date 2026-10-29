@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import unittest
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
@@ -17,6 +18,7 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from live_web.authority import AdministratorCredential
@@ -27,7 +29,12 @@ from live_web.camoufox_driver import (
 )
 from live_web.journal import SQLiteJournal
 from live_web.private_browsing import camoufox_browsing
-from live_web.registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS, SearchEngine
+from live_web.registry import (
+    CHALLENGE_WAIT_SECONDS,
+    PRIVATE_BROWSER_IDLE_STOP_SECONDS,
+    SEARCH_ENGINES,
+    SearchEngine,
+)
 from tests.broker_test_support import run_cli
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
@@ -959,7 +966,13 @@ class HttpsLoginFixture:
         self._thread.join(5)
 
 
-class CamoufoxLiveHarness:
+if TYPE_CHECKING:
+    _LiveHarnessBase = unittest.TestCase
+else:
+    _LiveHarnessBase = object
+
+
+class CamoufoxLiveHarness(_LiveHarnessBase):
     admin_credential = ADMIN_CREDENTIAL
     disable_addons = False
     ignore_https_errors = False
@@ -1059,15 +1072,13 @@ class CamoufoxLiveHarness:
                 else None
             ),
             wall_clock=self.wall_clock,
-            **(
-                {}
+            challenge_wait_seconds=(
+                CHALLENGE_WAIT_SECONDS
                 if self.challenge_wait_seconds is None
-                else {"challenge_wait_seconds": self.challenge_wait_seconds}
+                else self.challenge_wait_seconds
             ),
-            **(
-                {}
-                if self.search_engines is None
-                else {"search_engines": self.search_engines}
+            search_engines=(
+                SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
         )
 

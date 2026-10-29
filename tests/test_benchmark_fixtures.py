@@ -48,6 +48,9 @@ from benchmark.visual_fixtures import (
     CHART_PEAK_VISITORS,
     DEFAULT_PAINT,
     PAINTS,
+    SIGNUP_DAYS,
+    SIGNUPS_LOWEST_COUNT,
+    SIGNUPS_LOWEST_DAY,
     TARGET_PAINT,
     TARGET_TOTAL,
     TARGET_TRIM,
@@ -185,6 +188,28 @@ class VisualFixtureTests(unittest.TestCase):
         self.assertEqual(
             (CHART_PEAK_MONTH, CHART_PEAK_VISITORS), (peak["month"], peak["visitors"])
         )
+
+    def test_signup_counts_reach_the_page_only_as_binary(self) -> None:
+        site = FixtureSite()
+
+        page = cast("str", site.handle("GET", "/signups").body)
+        response = site.handle("GET", "/signups/counts.bin")
+
+        self.assertIsInstance(response.body, bytes)
+        counts = cast("bytes", response.body)
+        self.assertEqual("application/octet-stream", response.content_type)
+        with self.assertRaises(ValueError):
+            json.loads(counts)
+        for _, count in SIGNUP_DAYS:
+            self.assertNotIn(str(count), page)
+            self.assertNotIn(str(count).encode(), counts)
+        decoded = [
+            int.from_bytes(counts[index : index + 2])
+            for index in range(0, len(counts), 2)
+        ]
+        self.assertEqual([count for _, count in SIGNUP_DAYS], decoded)
+        self.assertEqual(1, decoded.count(SIGNUPS_LOWEST_COUNT))
+        self.assertIn(f'"{SIGNUPS_LOWEST_DAY[:3]}"', page)
 
     def test_editor_tiles_are_disabled_buttons_behind_a_delayed_modal(self) -> None:
         page = FixtureSite().handle("GET", "/editor").body

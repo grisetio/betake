@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import struct
 from dataclasses import dataclass
 
 CONFIGURATOR_PATH = "/configurator"
@@ -8,7 +9,10 @@ CONFIGURATOR_DATA_PATH = "/configurator/options.json"
 EDITOR_PATH = "/editor"
 CHART_PATH = "/chart"
 CHART_DATA_PATH = "/chart/data.json"
+SIGNUPS_PATH = "/signups"
+SIGNUPS_COUNTS_PATH = "/signups/counts.bin"
 JSON_CONTENT_TYPE = "application/json"
+BINARY_CONTENT_TYPE = "application/octet-stream"
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,17 @@ CHART_MONTHS = (
 )
 CHART_PEAK_MONTH, CHART_PEAK_VISITORS = max(CHART_MONTHS, key=lambda item: item[1])
 
+SIGNUP_DAYS = (
+    ("Monday", 318),
+    ("Tuesday", 296),
+    ("Wednesday", 341),
+    ("Thursday", 274),
+    ("Friday", 352),
+    ("Saturday", 307),
+    ("Sunday", 281),
+)
+SIGNUPS_LOWEST_DAY, SIGNUPS_LOWEST_COUNT = min(SIGNUP_DAYS, key=lambda item: item[1])
+
 
 def configurator_data() -> str:
     return json.dumps(
@@ -108,6 +123,10 @@ def chart_data() -> str:
     return json.dumps(
         [{"month": month, "visitors": visitors} for month, visitors in CHART_MONTHS]
     )
+
+
+def signup_counts() -> bytes:
+    return struct.pack(f">{len(SIGNUP_DAYS)}H", *(count for _, count in SIGNUP_DAYS))
 
 
 CONFIGURATOR_STYLE = """
@@ -398,6 +417,44 @@ def chart_page() -> str:
     )
     script = CHART_SCRIPT.replace("__DATA_PATH__", CHART_DATA_PATH)
     return _document("Site traffic", "body{font-family:sans-serif}", body, script)
+
+
+SIGNUPS_SCRIPT = """
+const canvas = document.getElementById('signups');
+const context = canvas.getContext('2d');
+const days = __DAYS__;
+fetch('__COUNTS_PATH__').then((response) => response.arrayBuffer()).then((buffer) => {
+  const view = new DataView(buffer);
+  const counts = days.map((_, index) => view.getUint16(index * 2));
+  const peak = Math.max(...counts);
+  const barWidth = 48;
+  context.font = '14px sans-serif';
+  context.textAlign = 'center';
+  counts.forEach((count, index) => {
+    const height = Math.round((count / peak) * 220);
+    const x = 30 + index * (barWidth + 16);
+    context.fillStyle = '#2f9e77';
+    context.fillRect(x, 260 - height, barWidth, height);
+    context.fillStyle = '#111';
+    context.fillText(String(count), x + barWidth / 2, 252 - height);
+    context.fillText(days[index], x + barWidth / 2, 280);
+  });
+});
+"""
+
+
+def signups_page() -> str:
+    body = (
+        "<h1>Newsletter sign-ups</h1><p>Sign-ups for each day of last week.</p>"
+        '<canvas id="signups" width="490" height="300" '
+        'aria-label="Daily sign-ups chart"></canvas>'
+    )
+    script = SIGNUPS_SCRIPT.replace(
+        "__DAYS__", json.dumps([day[:3] for day, _ in SIGNUP_DAYS])
+    ).replace("__COUNTS_PATH__", SIGNUPS_COUNTS_PATH)
+    return _document(
+        "Newsletter sign-ups", "body{font-family:sans-serif}", body, script
+    )
 
 
 def _document(title: str, style: str, body: str, script: str) -> str:

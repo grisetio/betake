@@ -43,17 +43,22 @@ from benchmark.studio_fixtures import (
     statements_page,
 )
 from benchmark.visual_fixtures import (
+    BINARY_CONTENT_TYPE,
     CHART_DATA_PATH,
     CHART_PATH,
     CONFIGURATOR_DATA_PATH,
     CONFIGURATOR_PATH,
     EDITOR_PATH,
     JSON_CONTENT_TYPE,
+    SIGNUPS_COUNTS_PATH,
+    SIGNUPS_PATH,
     chart_data,
     chart_page,
     configurator_data,
     configurator_page,
     editor_page,
+    signup_counts,
+    signups_page,
 )
 
 LISTING_PAGE_SIZE = 7
@@ -719,6 +724,8 @@ class FixtureSite:
             EDITOR_PATH: Response(200, editor_page()),
             CHART_PATH: Response(200, chart_page()),
             CHART_DATA_PATH: Response(200, chart_data(), JSON_CONTENT_TYPE),
+            SIGNUPS_PATH: Response(200, signups_page()),
+            SIGNUPS_COUNTS_PATH: Response(200, signup_counts(), BINARY_CONTENT_TYPE),
             PALETTE_PATH: Response(200, palette_page()),
             TOOLBAR_PATH: Response(200, toolbar_page()),
             FORMAT_BAR_PATH: Response(200, format_bar_page()),

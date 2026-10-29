@@ -317,6 +317,7 @@ class ActionChangeReporter:
         tab_ids: frozenset[str] = frozenset()
         try:
             self._driver.take_dialogs(tab_id)
+            self._driver.take_unanswered_file_chooser(tab_id)
             tab_ids = await self._workspace_tab_ids(workspace_id)
             survey = await self._bounded(
                 self._observations.survey(workspace_id, tab_id), share=4
@@ -501,6 +502,8 @@ class ActionChangeReporter:
                 }
                 for dialog in dialogs
             ]
+        if self._driver.take_unanswered_file_chooser(tab_id):
+            changes["file_chooser"] = "unanswered"
 
         opened = await self._opened_tabs(baseline)
         if opened:

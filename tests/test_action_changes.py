@@ -773,6 +773,23 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual({"changed": False}, await fixture.act())
 
+    async def test_a_file_chooser_the_action_opened_is_reported_unanswered(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Upload")))
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.driver.unanswered_file_choosers.add(TAB)
+
+        report = await fixture.reporter.finish(baseline)
+
+        self.assertEqual({"changed": True, "file_chooser": "unanswered"}, report)
+
+    async def test_a_file_chooser_from_before_the_action_is_discarded(self) -> None:
+        fixture = Fixture(page(button("Upload")))
+        fixture.driver.unanswered_file_choosers.add(TAB)
+
+        self.assertEqual({"changed": False}, await fixture.act())
+
     async def test_an_unobservable_page_says_so_without_failing(self) -> None:
         fixture = Fixture(page(button("Open")))
         baseline = await fixture.reporter.begin(WORKSPACE, TAB)

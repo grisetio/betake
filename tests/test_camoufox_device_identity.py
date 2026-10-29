@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -106,6 +107,8 @@ class LoopbackServer:
     f"set {SMOKE_ENV}=1 to run the live Camoufox device identity tests",
 )
 class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
+    private = False
+
     def setUp(self) -> None:
         browser_value = os.environ.get(BROWSER_DIR_ENV)
         if browser_value is None:
@@ -150,17 +153,36 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
             return launch_options(**{**options, "firefox_user_prefs": preferences})
 
         transport = AsyncCamoufoxTransport()
+        launch = self.launch_for(identity, profile)
+        if self.private:
+            with mock.patch(
+                "camoufox.utils.launch_options", launch_with_extra_preferences
+            ):
+                browser = await transport.launch_browser(
+                    dataclasses.replace(launch, user_data_dir=None)
+                )
+            try:
+                await browser.new_context(ignore_https_errors=False)
+                context = await browser.new_context(ignore_https_errors=False)
+                return await self.probe(context, script, inspect_processes)
+            finally:
+                await transport.shutdown_browser()
         with mock.patch("camoufox.utils.launch_options", launch_with_extra_preferences):
-            context = await transport.launch(self.launch_for(identity, profile))
+            context = await transport.launch(launch)
         try:
-            page = await context.new_page()
-            await page.goto(self.server.url)
-            report = await page.evaluate(RUN_PROBE_IN_PAGE, script)
-            if inspect_processes:
-                report["browserCommands"] = browser_commands()
-            return report
+            return await self.probe(context, script, inspect_processes)
         finally:
             await transport.shutdown(context)
+
+    async def probe(
+        self, context: Any, script: str, inspect_processes: bool
+    ) -> dict[str, object]:
+        page = await context.new_page()
+        await page.goto(self.server.url)
+        report = await page.evaluate(RUN_PROBE_IN_PAGE, script)
+        if inspect_processes:
+            report["browserCommands"] = browser_commands()
+        return report
 
     async def test_two_launches_of_one_identity_expose_identical_device_outputs(
         self,
@@ -290,6 +312,23 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(commands)
         for command in commands:
             self.assertIn("-headless", command.split())
+
+
+class CamoufoxPrivateDeviceIdentityTests(CamoufoxDeviceIdentityTests):
+    private = True
+
+    async def test_a_private_jar_presents_the_signed_in_device(self) -> None:
+        profile = self.root / "profile"
+        identity = create_or_load_identity(profile / "identity.json")
+
+        private = await self.read_device(identity, profile)
+        self.private = False
+        signed_in = await self.read_device(identity, profile)
+
+        for output in (*STABLE_OUTPUTS, "screen", "window", "languages", "timeZone"):
+            with self.subTest(output=output):
+                self.assertTrue(private[output])
+                self.assertEqual(signed_in[output], private[output])
 
 
 def browser_commands() -> list[str]:

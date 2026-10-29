@@ -5,9 +5,11 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from live_web.camoufox_driver import (
     AsyncCamoufoxTransport,
+    CamoufoxContext,
     CamoufoxLaunch,
     CamoufoxPage,
     create_or_load_identity,
@@ -22,6 +24,9 @@ from tests.addon_support import (
     instrumented_ublock,
 )
 from tests.camoufox_live_support import BROWSER_DIR_ENV, SMOKE_ENV
+
+if TYPE_CHECKING:
+    from playwright.async_api import Response
 
 PAGES_PER_PROCESS = 16
 NAVIGATION_TIMEOUT_MS = 20_000
@@ -76,12 +81,19 @@ class CamoufoxAddonLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def navigate(self, page: CamoufoxPage, path: str) -> None:
         hits = self.server.count(path)
-        response = await page.goto(self.server.url(path), timeout=NAVIGATION_TIMEOUT_MS)
+        response = cast(
+            "Response | None",
+            await page.goto(
+                self.server.url(path), wait_until="load", timeout=NAVIGATION_TIMEOUT_MS
+            ),
+        )
         assert response is not None
         self.assertEqual(200, response.status, path)
         self.assertEqual(hits + 1, self.server.count(path), path)
 
-    async def start_browser_process(self) -> tuple[AsyncCamoufoxTransport, object]:
+    async def start_browser_process(
+        self,
+    ) -> tuple[AsyncCamoufoxTransport, CamoufoxContext]:
         starts = self.server.count("/addon/start")
         ready = self.server.count("/addon/ready")
         consent_starts = self.server.count("/addon/consent-start")

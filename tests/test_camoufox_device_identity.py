@@ -9,7 +9,7 @@ import unittest
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 from live_web.browser_processes import PsProcessTable
@@ -285,11 +285,13 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
             extra_preferences={"media.navigator.permission.disabled": True},
         )
 
+        labels = cast("list[str]", device["labels"])
         self.assertEqual(
-            ["audioinput", "audiooutput", "videoinput"], sorted(device["kinds"])
+            ["audioinput", "audiooutput", "videoinput"],
+            sorted(cast("list[str]", device["kinds"])),
         )
-        self.assertEqual(3, len(device["labels"]))
-        self.assertTrue(all(device["labels"]))
+        self.assertEqual(3, len(labels))
+        self.assertTrue(all(labels))
 
     async def test_frames_never_exceed_the_external_display_refresh_rate(
         self,
@@ -299,7 +301,9 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
 
         device = await self.read_device(identity, profile, script=FRAME_RATE_SCRIPT)
 
-        self.assertLessEqual(device["framesPerSecond"], MAX_FRAMES_PER_SECOND)
+        self.assertLessEqual(
+            cast("float", device["framesPerSecond"]), MAX_FRAMES_PER_SECOND
+        )
 
     async def test_the_browser_runs_headless(self) -> None:
         profile = self.root / "profile"

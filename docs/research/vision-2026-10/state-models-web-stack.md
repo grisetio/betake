@@ -6,7 +6,7 @@ The nine vision reports ([#219](https://github.com/grisetio/live-web/pull/219)�
 
 ## Method
 
-- Discovery through live-web in private mode until the search engines cooled down at 19:45 UTC. After that, only the HN Algolia, GitHub, PyPI, Hugging Face, Mozilla product-details and Chrome Status APIs, and direct `live-web fetch --private` of primary pages. Every query is listed at the end.
+- Discovery through live-web in private mode. From 19:45 to 20:00 UTC live-web wrongly reported search as blocked ([#230](https://github.com/grisetio/live-web/issues/230)), so that stretch used only the HN Algolia, GitHub, PyPI, Hugging Face, Mozilla product-details and Chrome Status APIs, and direct `live-web fetch --private` of primary pages. The skipped searches ran after 20:00 UTC. Every query is listed at the end.
 - **P** means read in a primary source today: vendor documentation, release notes, model cards, issue trackers or package indexes. **S** means secondary only: press, blogs, trackers or HN titles. Benchmark figures are the publishers' own unless stated otherwise.
 - No #102 target and no bot-protection vendor page was visited. No signed-in session was used.
 
@@ -20,7 +20,7 @@ Newest first. Dates are publication or release dates.
 | 2026-10-27 | Firefox 159 was released. Marionette now applies its recommended preferences as default values, not user values, so they no longer stay in `prefs.js` after an unclean shutdown. `--remote-allow-system-access` was replaced by the `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS` environment variable. BiDi gained `emulation.setMediaFeaturesOverride`. | P | [MDN Firefox 159](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/159), [product-details](https://product-details.mozilla.org/1.0/firefox_history_major_releases.json) |
 | 2026-10-27 | MCP Apps (`ext-apps`) reached v2.0.4. Claude Code reached v2.1.312 and Codex rust-v0.165.0. | P | GitHub releases |
 | 2026-10-27 | CloakBrowser shipped Chromium 155 "pro" builds. | P | [CloakHQ/CloakBrowser releases](https://github.com/CloakHQ/CloakBrowser/releases) |
-| 2026-10-26 | OpenAI released GPT-6.1 Terra. | S | [explainx](https://explainx.ai/blog/gpt-6-1-terra-launch-1-5-dollar-pricing-computer-use-benchmarks-2026) |
+| 2026-10-26 | OpenAI released GPT-6.1 Terra, priced at $1 / $5 per million tokens per #226's read of OpenAI pricing. | S (date) | [explainx](https://explainx.ai/blog/gpt-6-1-terra-launch-1-5-dollar-pricing-computer-use-benchmarks-2026), [OpenAI pricing](https://platform.openai.com/docs/pricing.md) |
 | 2026-10-22 | Playwright 1.64.1 reached PyPI. It was tagged on GitHub on 2026-10-14. | P | [PyPI](https://pypi.org/pypi/playwright/json) |
 | 2026-10-21 | Anthropic API version 2026-10-21 shipped with SDK 2.0, now Apache-2.0. Pi 1.4 shipped. Pi 1.1–1.4 added classifier models through OpenAI's Decisions API and Kimi cache preservation. | P | [migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21), [Pi releases](https://github.com/earendil-works/pi/releases) |
 | 2026-10-19 | Camoufox v158.0-beta.40 was published as a prerelease. Its Juggler input code vendors cursory-js 2.1.0, which replays recorded human trajectories. | P | [camoufox releases](https://github.com/daijro/camoufox/releases), [#911](https://github.com/daijro/camoufox/pull/911) |
@@ -37,7 +37,7 @@ Newest first. Dates are publication or release dates.
 | 2026-10-01 | Pi 1.0.0. Codemode tool definitions are about 40% smaller. Figma restricted its MCP server to allowlisted clients, which excludes Pi. | P (Pi), S (Figma) | [Pi codemode](https://github.com/earendil-works/pi/blob/v1.0.0/packages/coding-agent/docs/codemode.md), [Figma post](https://twitter.com/GayaniFigma/status/2105295629941350454) |
 | 2026-09-30 | Gemini 4 Argon in the API. "You said no MCP": Pi added MCP to its core, called through codemode. | P | [Google](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-argon/), [Earendil](https://earendil.com/posts/you-said-no-mcp/) |
 | 2026-09-29 | OpenAI DevDay: GPT-6.1 Sol, computer use in the Agents API, the Decisions API (Luna-based classifiers), plugin extensions, and MCP Events for plugin automations. Meta announced WebMCP for Ray-Ban Display web apps. | P (recap), S (details) | [OpenAI recap](https://openai.com/index/devday-2026-recap/), [Meta](https://wearables.developer.meta.com/docs/develop/webapps/agent-tools) |
-| 2026-09-28 | Chrome Status for WebMCP was updated. Its overall status is still "Proposed", with an origin trial stage for Chrome 149–156. | P | [Chrome Status](https://chromestatus.com/feature/5117755740913664) |
+| 2026-09-28 | **Chrome extended the WebMCP origin trial to Chrome 162**, ending 2027-03-30 per a secondary tracker. Chrome Status's overall status is still "Proposed". | P (extension to 162), S (end date) | [Chrome Status](https://chromestatus.com/feature/5117755740913664), [webmcp.com tracker](https://webmcp.com/ecosystem-tracker) |
 | 2026-09-28 | Claude Sonnet 5.5 at $2 / $10. | P | [Sonnet 5.5](https://platform.claude.com/docs/en/models/sonnet-5-5/overview) |
 | 2026-09-24 | H Company published Holo4. Holo4-35B-A3B is Apache-2.0, and its q4_k_m GGUF is 21.3 GB plus a 0.9 GB projector. Holo4-27B is **CC BY-NC-4.0**, with a 16.9 GB q4 file. Holotron4-30B-A3B is under the NVIDIA Open Model Agreement and reports OSWorld 76.3. Stagehand published its harness evals (HN, "the harness matters as much as the model"). llms-txt 0.0.7. | P | [Holo4-35B-A3B](https://huggingface.co/Hcompany/Holo4-35B-A3B), [Holo4-27B](https://huggingface.co/Hcompany/Holo4-27B), [Holotron4](https://huggingface.co/Hcompany/Holotron4-30B-A3B), [Stagehand evals](https://www.stagehand.dev/evals) |
 | 2026-09-22 | Claude Opus 5.5 at $4 / $20. It requires `computer_toolset_20260801`. GPT-6 Sol and GPT-6 Luna were released. | P | [Opus 5.5](https://platform.claude.com/docs/en/models/opus-5-5/overview), [OpenAI models](https://developers.openai.com/api/docs/models) |
@@ -46,14 +46,14 @@ Newest first. Dates are publication or release dates.
 | 2026-09-15 | Firefox 156: exit code 69 when the remote server cannot start, and action event timing closer to 16 ms. Firefox 157 followed on a two-week cadence. | P | [MDN Firefox 156](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/156) |
 | 2026-09-04 | Playwright 1.63.0, with Firefox 155 and `ariaSnapshotJSON`. | P | [playwright releases](https://github.com/microsoft/playwright/releases) |
 | 2026-09-03 | GPT-6 Astra. Stagehand's hardbench: Opus 5.5 in Claude Code 89.0% at $0.51 a task, GPT-6 Astra in Codex 87% at $3.07, Gemini 4 Argon in Pi 87%, GPT-6.1 Sol in Codex 79% at $0.305, Sonnet 5.5 79%, Haiku 5.5 74% at $0.068, GPT-6 Luna 74% at $0.0225. | P (evals page) | [Stagehand evals](https://www.stagehand.dev/evals) |
-| 2026-09-02 | Background computer use in Claude Code and Cowork on macOS. Gemini 3.8 Flash. Microsoft VibeVoice-ASR-Streaming 1.5B and 7B. | S (Claude), P (others) | [9to5Mac](https://9to5mac.com/2026/09/02/anthropic-upgrades-claude-codes-computer-use-to-run-in-the-background-on-mac/), Hugging Face `microsoft` |
+| 2026-09-02 | Background computer use in Claude Code and Cowork: on macOS 15 or later Claude works in background windows without taking the pointer or keyboard, asks before each app, and is in beta for Pro and Max on macOS and Windows. Gemini 3.8 Flash. Microsoft VibeVoice-ASR-Streaming 1.5B and 7B. | P (behaviour), S (date) | [Claude support](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork), [9to5Mac](https://9to5mac.com/2026/09/02/anthropic-upgrades-claude-codes-computer-use-to-run-in-the-background-on-mac/), Hugging Face `microsoft` |
 | 2026-09-01 | Firefox 155: the downloads panel is disabled under automation, and BiDi unsubscribe by contexts was removed. Claude Fable 5.1 and Mythos 5.1. | P | [MDN Firefox 155](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/155) |
 | 2026-08-31 | Firefox meta bug 2018306, "Implement a prototype WebMCP API", last changed. It is still NEW. | P | [bug 2018306](https://bugzilla.mozilla.org/show_bug.cgi?id=2018306) |
 | 2026-08-30 | ChatGPT Work: a cloud Chrome. It asks before each new site (Always ask, Auto approve or Always allow) and always confirms consequential actions. Sign-in goes through a secure form whose values the model cannot see, or on the page. The user can take over, and a phishing-review model runs. It has no access to the user's own browser, and it can run JS against the DOM. | P | [ChatGPT browser docs](https://learn.chatgpt.com/docs/browser?surface=web), [Willison](https://simonwillison.net/2026/Aug/30/understanding-chatgpt-work/) |
 | 2026-08-26 | ChatGPT Desktop supports WebMCP. OpenAI ran a WebMCP Challenge. acceptmarkdown.com proposes serving Markdown to agents on `Accept: text/markdown`. UI-Venus-2-9B was released, with a 6.0 GB MLX 4-bit build. | P | [WebMCP implementation status](https://github.com/webmachinelearning/webmcp/blob/main/implementation-status.md), [OpenAI](https://openai.com/webmcp-challenge/), [acceptmarkdown](https://acceptmarkdown.com/) |
 | 2026-08-25 | xlangai/Qwen-CUA: 397B-A17B, Apache-2.0, OSWorld-Verified 86.2 as a system. About 807 GB of BF16 weights, so not local. GLM-5.3 and GLM-5.3-Flash (vision). | P | [Qwen-CUA](https://huggingface.co/xlangai/Qwen-CUA), Hugging Face `zai-org` |
 | 2026-08-22 | New MCP roadmap: agent-to-agent messaging, HTTP transport, agent identity (DPoP, workload identity), progressive discovery and Server Cards. | P | [MCP roadmap](https://blog.modelcontextprotocol.io/posts/2026-mcp-roadmap/) |
-| 2026-08-20 | Qwen-UI-Agent released. Its technical report (2607.28227) is dated 2026-07-30. Secondary sources give 7B and 27B sizes. Whether the weights are open could not be confirmed. Claude's browser and computer toolsets reached Google Cloud. | S (sizes), P (report) | [project page](https://tongyi-mai.github.io/Qwen-UI-Agent/), [arXiv 2607.28227](https://arxiv.org/abs/2607.28227) |
+| 2026-08-20 | Qwen-UI-Agent released. Its technical report (2607.28227) is dated 2026-07-30. Its code is Apache-2.0, but no model weights were published with it, and Hugging Face search finds none. Claude's browser and computer toolsets reached Google Cloud. | S (licence), P (report, no weights on Hugging Face) | [project page](https://tongyi-mai.github.io/Qwen-UI-Agent/), [arXiv 2607.28227](https://arxiv.org/abs/2607.28227) |
 | 2026-08-19 | Anthropic launched the browser use tool (`browser_toolset_20260801`). Computer use went GA, with zoom on by default and batched actions. | P | [browser use tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/browser-use-tool), [computer use tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool) |
 | 2026-08-14 | "Firefox is now the last major browser that still supports uBlock Origin" (HN, 1,765 points). | S | [PCWorld](https://www.pcworld.com/article/3212428/firefox-is-now-the-last-major-browser-that-still-supports-ublock-origin.html) |
 | 2026-08-11 | NLWeb's last push. It has no releases. | P | [nlweb-ai/NLWeb](https://github.com/nlweb-ai/NLWeb) |
@@ -77,7 +77,7 @@ Newest first. Dates are publication or release dates.
 
 **Tools the vendors ship.** All three vendors now ship a structured browser tool next to a pixel computer tool: Anthropic's `browser_toolset_20260801` and `computer_toolset_20260801`, OpenAI's `BrowserToolset` and `ComputerToolset` ([guide](https://developers.openai.com/api/docs/guides/tools-computer-use)), and Gemini's screenshot-only computer use. #219's table of these is current.
 
-**Small local models on a 24 GiB Mac.** No open computer-use model that matters fits alongside a 1.3–1.5 GiB browser and the user's own work. Holo4-35B-A3B needs 22.2 GB at Q4. The models that fit are 4–9B: Fara1.5-4B (9.1 GB bf16), MolmoWeb-4B (19.4 GB bf16) and UI-Venus-2-9B (6.0 GB MLX 4-bit). They are pixel-only agents scored on their own harnesses. UI-TARS and OpenCUA have had no new release from their publishers since June. Speech is different: SpeechAnalyzer is a system framework with no model file in the app. Its assets are downloaded once from Apple and managed by the system ([AssetInventory](https://developer.apple.com/documentation/speech/assetinventory)), for about 30 locales.
+**Small local models on a 24 GiB Mac.** No open computer-use model that matters fits alongside a 1.3–1.5 GiB browser and the user's own work. Holo4-35B-A3B needs 22.2 GB at Q4. The models that fit are 4–9B: Fara1.5-4B (9.1 GB bf16), MolmoWeb-4B (19.4 GB bf16) and UI-Venus-2-9B (6.0 GB MLX 4-bit). They are pixel-only agents scored on their own harnesses. Qwen3.8-27B (Apache-2.0, natively multimodal, 2026-08-14, S) is a general VLM of the same size class as Holo4-27B, so it is too large beside the browser at 4 bits. UI-TARS and OpenCUA have had no new release from their publishers since June. Speech is different: SpeechAnalyzer is a system framework with no model file in the app. Its assets are downloaded once from Apple and managed by the system ([AssetInventory](https://developer.apple.com/documentation/speech/assetinventory)), for about 30 locales.
 
 **Perception research since June.** Hugging Face papers API, abstracts only:
 
@@ -92,11 +92,12 @@ Newest first. Dates are publication or release dates.
 **Agent-facing web.**
 
 - WebMCP:
-  - Chromium origin trials: Chrome 149–156 and Edge 150.
+  - Chromium origin trials: Chrome 149–162, extended on 2026-09-28, and Edge 150.
   - Firefox: a prototype bug, unimplemented. WebKit opposes it.
   - Supported clients: ChatGPT Desktop, Brave Leo (experimental) and, coming, Meta Ray-Ban Display.
   - Drivers: Playwright `page.webmcp` and the CDP `WebMCP` domain, both Chromium only. Juggler still has no equivalent.
-  - Chrome Stable is 157.0.8103.26 ([chromiumdash](https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Mac&num=3)), so the trial's stated window has passed. No extension or shipping milestone was found.
+  - Chrome Stable is 157.0.8103.26 ([chromiumdash](https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Mac&num=3)), inside the extended trial. No shipping milestone is set.
+  - Site adoption: knowngood.sh reports 580 of 647 tested sites implementing WebMCP (2026-08-31), but its sample is self-selected, not a crawl. Public registries and directories exist. No crawl-based count was found (S).
 - MCP 2026-07-28 is the current specification.
 - OpenAI's Apps SDK URL now redirects to **Plugins**: skills, MCP servers and optional UI, for ChatGPT and Codex ([plugins](https://developers.openai.com/plugins)). OpenAI accepts Claude Code plugins with little change ([guide](https://developers.openai.com/plugins/guides/submit-claude-plugin)).
 - A2A has had no release since v1.0.1 (2026-05-28). NLWeb is quiet.
@@ -115,12 +116,12 @@ Newest first. Dates are publication or release dates.
 
 | Report | Claim | True now | Source |
 | --- | --- | --- | --- |
-| #220 action | WebMCP in Chrome: "Early preview behind flags … no origin trial and no shipping milestone" | An origin trial opened on 2026-06-09 for Chrome 149–156, and Edge 150 has one. "Proposed" and no shipping milestone are correct. | [Chrome blog](https://developer.chrome.com/blog/ai-webmcp-origin-trial), [Chrome Status](https://chromestatus.com/feature/5117755740913664) |
+| #220 action | WebMCP in Chrome: "Early preview behind flags … no origin trial and no shipping milestone" | An origin trial opened on 2026-06-09 for Chrome 149–156 and was extended to 162 on 2026-09-28. Edge 150 has one too. "Proposed" and no shipping milestone are correct. | [Chrome blog](https://developer.chrome.com/blog/ai-webmcp-origin-trial), [Chrome Status](https://chromestatus.com/feature/5117755740913664) |
 | #220 action | Mozilla position "closed 2026-08-26"; WebKit "closed 2026-06-17" | Mozilla closed it as neutral on 2026-08-05. WebKit closed it as oppose on 2026-06-11. The stances are right. | [#1412](https://github.com/mozilla/standards-positions/issues/1412), [#670](https://github.com/WebKit/standards-positions/issues/670) |
 | #220 action | WebMCP adoption unverified; "Firefox does not expose the API" | Firefox still does not. Adoption is visible on the client side: ChatGPT Desktop, Brave Leo, Playwright 1.64 and Meta glasses. Site-side counts are still unmeasured apart from Cloudflare's commerce injection (#222). | [implementation status](https://github.com/webmachinelearning/webmcp/blob/main/implementation-status.md) |
-| #219 perception | WebMCP "in an origin trial in Chrome 149 and Edge 150, and has a pending standards position at Mozilla" | The trial is right, but it is scoped to 149–156, and Chrome 157 is stable. Mozilla's position is decided (neutral), with a prototype bug still NEW. | as above, [bug 2018306](https://bugzilla.mozilla.org/show_bug.cgi?id=2018306) |
+| #219 perception | WebMCP "in an origin trial in Chrome 149 and Edge 150, and has a pending standards position at Mozilla" | The trial is right. It now runs from 149 to 162. Mozilla's position is decided (neutral), with a prototype bug still NEW. | as above, [bug 2018306](https://bugzilla.mozilla.org/show_bug.cgi?id=2018306) |
 | #219 perception | 1280×800 `look` costs about 1,200 visual tokens for GPT-6.x (32 px × 1.2) | Only `gpt-6-astra` has a published 1.2 multiplier. The figure is unverified for `gpt-6.1-sol` and `gpt-6-luna`. The 1,334 Claude figure holds on both tiers. | [OpenAI images](https://developers.openai.com/api/docs/guides/images-vision), [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) |
-| #219 perception | Holo4, Fara1.5 and Qwen-UI-Agent figures unverified | Holo4 and Fara1.5 figures match their model cards. Qwen-UI-Agent's weights and sizes are confirmed only by secondary sources. | model cards above |
+| #219 perception | Holo4, Fara1.5 and Qwen-UI-Agent figures unverified | Holo4 and Fara1.5 figures match their model cards. Qwen-UI-Agent published code under Apache-2.0 but no weights, so its figures cannot be reproduced locally. | model cards above |
 | #226 scale | Holo4-27B and Holo4-35B-A3B are both Apache-2.0 | Holo4-27B is CC BY-NC-4.0, so it is non-commercial. Only 35B-A3B is Apache-2.0. The Hugging Face repositories were created on 2026-09-24. | [Holo4-27B](https://huggingface.co/Hcompany/Holo4-27B) |
 | #226 scale | Claude screenshots: 1920×1080 costs 1,560 tokens, "up to 1,568 on the standard tier" | That is the standard tier. Opus 5.5, Sonnet 5.5 and Haiku 5.5 use the high-resolution tier, where 1920×1080 costs 2,691 and the cap is 4,784. The 1440×814 `look` figure of about 1,560 holds, because it is under both tiers' downscale threshold. | [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) |
 | #226 scale | "The gpt-6.x multipliers were not in the table and are unverified" | `gpt-6-astra` is listed at 1.2. `gpt-6.1-*`, Sol and Luna are not. | [OpenAI images](https://developers.openai.com/api/docs/guides/images-vision) |
@@ -136,7 +137,7 @@ Newest first. Dates are publication or release dates.
 | #227 challenges | Firefox support for WebMCP is **U** | Unimplemented. Only a prototype bug, NEW since 2026-08-31. hCaptcha's WebMCP `requires_human` path cannot reach Camoufox. | [bug 2018306](https://bugzilla.mozilla.org/show_bug.cgi?id=2018306) |
 | #227 challenges | SpeechAnalyzer: offline guarantee **U** | Assets are downloaded once from Apple's servers, then managed by the system. A secondary benchmark beats Whisper Small on English. Apple's documentation still does not state in so many words that audio never leaves the device. | [AssetInventory](https://developer.apple.com/documentation/speech/assetinventory), [Lyonesse](https://lyonesse.app/blog/apple-speech-api-benchmark.html) |
 | #222 reach | fingerprint-chromium has no macOS build since 148 | Confirmed. 150.0.7871.186 (2026-10-02) has Linux and Windows assets only. | [releases](https://github.com/adryfish/fingerprint-chromium/releases) |
-| #228 synthesis | WebMCP status: the reports disagree | Settled: Chromium origin trial 149–156, Firefox unimplemented, WebKit oppose. The synthesis's conclusion stands: no effect on ranking while on Camoufox. | as above |
+| #228 synthesis | WebMCP status: the reports disagree | Settled: Chromium origin trial 149–162, Firefox unimplemented, WebKit oppose. The synthesis's conclusion stands: no effect on ranking while on Camoufox. | as above |
 | #228 synthesis | Marionette leaves `dom.disable_open_during_load` and `remote.prefs.recommended.applied` in `prefs.js` with recommended preferences on | True of the pinned build. Firefox 159 applies recommended preferences as defaults, so a Camoufox on 159 or later should leave none. That needs re-testing on the new pin. | [MDN Firefox 159](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/159) |
 | #228 synthesis | The Marionette port is a risk "if an agent's sandbox allows loopback TCP" | In Claude Code's macOS sandbox, loopback TCP needs `allowLocalBinding`, which is off by default. Codex and unsandboxed harnesses were not checked for loopback TCP. | [settings reference](https://code.claude.com/docs/en/settings-reference) |
 | #228 synthesis | Rank 5, the channel: the pin "is three Firefox majors behind on a two-week cadence" | Also: the pin has a live Juggler tell (`chrome://juggler`) that hCaptcha probes, and the fix ships only in prereleases until the 2026-11-01 train. | [#847](https://github.com/daijro/camoufox/issues/847), [#852](https://github.com/daijro/camoufox/pull/852), [#864](https://github.com/daijro/camoufox/pull/864) |
@@ -170,13 +171,13 @@ Newest first. Dates are publication or release dates.
   - Systima's 33k-token Claude Code overhead and Pi's 40% leaner codemode support #226: the harness context is the largest lever after model choice.
 - **WebMCP stays deferred.** Nothing in Firefox moves before the Chromium switch. If the switch happens, Playwright `page.webmcp` gives a driver path with no injected script. ChatGPT Desktop and Brave show that clients, not only sites, are adopting it.
 - **Perception, rank 8.** Program-state-first research (ASIL, StateAct) and zoom grounding (InnerZoom, LookAgain) support #219 A's design. Vendors' high-resolution tiers make arbitrary-region zoom cheaper than full high-resolution frames: 1,334 tokens per 1280×800 crop, against 2,691 for a full 1080p frame. No ranking change.
-- **Competitor framing.** ChatGPT Work confirms consequential actions and keeps sign-in values out of the model's view, as Gemini in Chrome does per #223. This makes ranks 1–2 table stakes, not differentiators. ChatGPT Work cannot use the user's own browser, which is live-web's distinguishing reach.
+- **Competitor framing.** ChatGPT Work confirms consequential actions and keeps sign-in values out of the model's view, as Gemini in Chrome does per #223. This makes ranks 1–2 table stakes, not differentiators. ChatGPT Work cannot use the user's own browser, which is live-web's distinguishing reach. Claude's background computer use can, by driving the user's own apps in hidden windows, but it asks per app and is a desktop beta, not a headless broker with pacing and handoff.
 
 ## 4. Queries run
 
 All live-web calls used `--private`. Searches ran through `live-web search`. Searches and fetches are listed in the order they ran.
 
-**Searches (8, before the cooldown)**
+**Searches before the false block (8)**
 
 1. `computer use model release October 2026`
 2. `Anthropic Claude computer use September 2026`
@@ -187,7 +188,14 @@ All live-web calls used `--private`. Searches ran through `live-web search`. Sea
 7. `WebMCP origin trial extended Chrome 157`
 8. `WebMCP Firefox Nightly prototype September 2026`
 
-A ninth, `WebMCP adoption sites October 2026`, was refused. At 19:45 UTC live-web reported `site_cooling_down` for DuckDuckGo and Bing. Five research agents share one egress. No further search-engine query was made.
+A ninth, `WebMCP adoption sites October 2026`, was refused. At 19:45 UTC live-web reported `site_cooling_down` for DuckDuckGo and Bing. The cause was a live-web classification bug, not the engines: a results page that mentioned a bot-protection vendor's name was taken for that vendor's puzzle ([#230](https://github.com/grisetio/live-web/issues/230)). Searching stopped until the cooldown expired at about 20:00 UTC.
+
+**Searches after the cooldown, at most one a minute, with no bot-protection vendor names**
+
+9. `WebMCP origin trial extended beyond Chrome 156`
+10. `WebMCP sites registerTool adoption count October 2026`
+11. `Qwen-UI-Agent weights license Hugging Face 7B 27B`
+12. `Anthropic background computer use Claude Code Cowork announcement`, then a fetch of the Claude support article on computer use in Cowork (`--find background|macOS|Windows|beta`)
 
 **Fetches (`live-web fetch --private`, with `--find` where noted)**
 
@@ -229,8 +237,7 @@ A ninth, `WebMCP adoption sites October 2026`, was refused. At 19:45 UTC live-we
 
 ## Unverified
 
-- Qwen-UI-Agent's weight licence and sizes, Gemini 4 Carbon's benchmarks, GPT-6.1 Terra's pricing, and the Claude background computer-use date rest on secondary sources.
-- Whether Chrome extended the WebMCP origin trial past 156.
+- Gemini 4 Carbon's benchmarks, GPT-6.1 Terra's release date, and the Claude background computer-use date rest on secondary sources.
 - Whether `ChatGPT-User` traffic is signed anywhere OpenAI did not document.
 - No model was run locally, and no benchmark figure here was reproduced.
 - The hCaptcha rejection in #847 is one reporter's site plus the maintainers' diagnosis. live-web's own journal was not consulted.

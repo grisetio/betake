@@ -39,6 +39,7 @@ from .challenge_input import (
     PRESS_DELAY_SECONDS,
     SETTLE_DELAY_SECONDS,
     Point,
+    aim_inside,
     approach_start,
     click_checkbox_with_pointer,
     glide,
@@ -233,18 +234,7 @@ class CamoufoxElement(Protocol):
         self, *, type: str, scale: str, timeout: float | None = None
     ) -> bytes: ...
 
-    async def click(
-        self,
-        *,
-        timeout: float | None = None,
-        position: Mapping[str, float] | None = None,
-    ) -> None: ...
-
     async def hover(self, *, timeout: float | None = None) -> None: ...
-
-    async def check(self, *, timeout: float | None = None) -> None: ...
-
-    async def uncheck(self, *, timeout: float | None = None) -> None: ...
 
     async def is_checked(self) -> bool: ...
 
@@ -1233,6 +1223,31 @@ _UNCOVERED_SCRIPT = r"""
 }
 """
 
+_POINTER_AIM_SCRIPT = r"""
+(element, aim) => {
+  const rect = element.getBoundingClientRect();
+  const left = Math.max(rect.left, 0);
+  const top = Math.max(rect.top, 0);
+  const right = Math.min(rect.right, window.innerWidth);
+  const bottom = Math.min(rect.bottom, window.innerHeight);
+  if (right <= left || bottom <= top) return null;
+  const root = element.getRootNode();
+  const probe = typeof root.elementFromPoint === 'function' ? root : document;
+  const reaches = ([x, y]) => {
+    const hit = probe.elementFromPoint(x, y);
+    return hit !== null && (element.contains(hit) || hit.contains(element));
+  };
+  const spot = [
+    [left + (right - left) * aim[0], top + (bottom - top) * aim[1]],
+    [(left + right) / 2, (top + bottom) / 2],
+  ].find(reaches);
+  return spot === undefined ? null
+    : [(spot[0] - rect.left) / rect.width, (spot[1] - rect.top) / rect.height];
+}
+"""
+_CENTRE_AIM: Final = Point(0.5, 0.5)
+_WHOLE_BOX: Final = {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}
+
 _CLICKABLE_SCAN_BUDGET: Final = 20000
 _LOOK_FRAME_LIMIT: Final = 16
 _MIN_MARK_SIDE: Final = 4.0
@@ -2081,6 +2096,7 @@ _POINTER_INPUT_STATES = ("visible", "enabled", "stable")
 _HOVER_INPUT_STATES = ("visible", "stable")
 _ELEMENT_SCROLL_STATES = ("visible", "stable")
 _UNCHANGED_CHOICE_DETAIL = "pressing Space did not change the control's state"
+_UNCHANGED_PRESSED_CHOICE_DETAIL = "clicking did not change the control's state"
 
 _HIDDEN_CHOICE_SCRIPT = r"""
 (element) => {
@@ -2117,15 +2133,32 @@ async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> No
         await element.wait_for_element_state(state, timeout=engine_timeout_ms())
 
 
-async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> None:
+def _aim_fractions(result: object) -> Point | None:
+    if (
+        isinstance(result, list)
+        and len(result) == 2
+        and all(isinstance(value, int | float) and 0 <= value <= 1 for value in result)
+    ):
+        return Point(float(result[0]), float(result[1]))
+    return None
+
+
+async def _wait_until_pointer_ready(
+    element: CamoufoxElement, *states: str, aim: Point = _CENTRE_AIM
+) -> Point:
     await _wait_for_element_states(element, *states)
     await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
     loop = asyncio.get_running_loop()
     deadline = loop.time() + engine_timeout_ms() / 1000
-    while await element.evaluate(_UNCOVERED_SCRIPT) is not True:
+    while (
+        reached := _aim_fractions(
+            await element.evaluate(_POINTER_AIM_SCRIPT, [aim.x, aim.y])
+        )
+    ) is None:
         if loop.time() >= deadline:
             raise DeadlineExpired
         await asyncio.sleep(_WAIT_POLL_SECONDS)
+    return reached
 
 
 async def _prepare_select(element: CamoufoxElement) -> None:
@@ -3273,13 +3306,16 @@ def _intersect(box: DriverBox | None, area: DriverBox) -> DriverBox | None:
 
 
 async def _point_in(
-    page: CamoufoxPage, element: CamoufoxElement, point: DriverPoint | None
+    page: CamoufoxPage,
+    element: CamoufoxElement,
+    point: DriverPoint | None,
+    aim: Point = _CENTRE_AIM,
 ) -> Point:
     box = _driver_box(await element.bounding_box())
     if box is None:
         raise invalid_target("the element has no visible box")
     if point is None:
-        return Point(box.x + box.width / 2, box.y + box.height / 2)
+        return Point(box.x + box.width * aim.x, box.y + box.height * aim.y)
     if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
         raise invalid_target("the point is outside the ref")
     return Point(box.x + point.x, box.y + point.y)
@@ -4873,11 +4909,7 @@ class CamoufoxDriver:
             )
 
         async def press_at(element: CamoufoxElement) -> None:
-            spot = await _point_in(page, element, point)
-            await self._glide_to(tab_id, page, spot)
-            await page.mouse.down()
-            await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
-            await page.mouse.up()
+            await self._press_at(tab_id, page, await _point_in(page, element, point))
 
         await self._run_element_input(
             tab_id,
@@ -5133,10 +5165,9 @@ class CamoufoxDriver:
         page = self._page(tab_id)
         await _require_page_look_view(page, scroll, (point,))
         mark_visible_input()
-        await self._glide_to(tab_id, page, Point(point.x, point.y))
-        await page.mouse.down()
-        await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
-        await self._dialogs.until_dialog(tab_id, page.mouse.up())
+        await self._dialogs.until_dialog(
+            tab_id, self._press_at(tab_id, page, Point(point.x, point.y))
+        )
 
     async def drag_at(
         self,
@@ -5173,9 +5204,10 @@ class CamoufoxDriver:
         if (drop_target is None) == (offset is None):
             raise invalid_target("a drag needs a destination ref or an offset")
         planned: list[tuple[Point, Point]] = []
+        source_aim = self._aim()
 
         async def ends(element: CamoufoxElement) -> tuple[Point, Point]:
-            start = await _point_in(page, element, source_point)
+            start = await _point_in(page, element, source_point, source_aim)
             if drop_target is None:
                 assert offset is not None
                 return start, Point(start.x + offset.x, start.y + offset.y)
@@ -5213,6 +5245,21 @@ class CamoufoxDriver:
         self._pointers[tab_id] = end
         await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
         await page.mouse.up()
+
+    def _aim(self) -> Point:
+        return aim_inside(_WHOLE_BOX, self._pointer_rng)
+
+    async def _press_at(self, tab_id: str, page: CamoufoxPage, spot: Point) -> None:
+        await self._glide_to(tab_id, page, spot)
+        await page.mouse.down()
+        await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
+        await page.mouse.up()
+
+    async def _press_element(
+        self, tab_id: str, element: CamoufoxElement, aim: Point
+    ) -> None:
+        page = self._page(tab_id)
+        await self._press_at(tab_id, page, await _point_in(page, element, None, aim))
 
     async def _glide_to(self, tab_id: str, page: CamoufoxPage, end: Point) -> None:
         start = self._pointers.get(tab_id)
@@ -5264,14 +5311,17 @@ class CamoufoxDriver:
         checked: bool | None,
     ) -> None:
         hidden: str | None = None
+        aim: Point | None = None
 
         async def prepare(element: CamoufoxElement) -> None:
-            nonlocal hidden
+            nonlocal hidden, aim
             hidden = await _hidden_choice(element)
             if hidden is None:
                 if checked is not None and await element.is_checked() is checked:
                     return
-                await _wait_until_pointer_ready(element, *_POINTER_INPUT_STATES)
+                aim = await _wait_until_pointer_ready(
+                    element, *_POINTER_INPUT_STATES, aim=self._aim()
+                )
                 return
             if hidden == "radio" and checked is False:
                 raise invalid_target(_INVALID_CHECK_TARGET_DETAIL)
@@ -5280,12 +5330,10 @@ class CamoufoxDriver:
         async def send(element: CamoufoxElement) -> None:
             if hidden is not None:
                 await _press_choice(element, checked)
-            elif checked is None:
-                await element.click(timeout=engine_timeout_ms())
-            elif checked:
-                await element.check(timeout=engine_timeout_ms())
-            else:
-                await element.uncheck(timeout=engine_timeout_ms())
+            elif aim is not None:
+                await self._press_element(tab_id, element, aim)
+                if checked is not None and await element.is_checked() is not checked:
+                    raise invalid_target(_UNCHANGED_PRESSED_CHOICE_DETAIL)
 
         await self._run_element_input(
             tab_id,
@@ -5381,12 +5429,15 @@ class CamoufoxDriver:
         page = cast("Any", self._page(tab_id))
         payload = {"name": file.name, "mimeType": "", "buffer": file.content}
         file_input = False
+        aim = _CENTRE_AIM
 
         async def prepare(element: CamoufoxElement) -> None:
-            nonlocal file_input
+            nonlocal file_input, aim
             file_input = await element.evaluate(_FILE_INPUT_SCRIPT) is True
             if not file_input:
-                await _wait_until_pointer_ready(element, *_POINTER_INPUT_STATES)
+                aim = await _wait_until_pointer_ready(
+                    element, *_POINTER_INPUT_STATES, aim=self._aim()
+                )
 
         async def choose(element: CamoufoxElement) -> None:
             if file_input:
@@ -5397,7 +5448,7 @@ class CamoufoxDriver:
                 async with page.expect_file_chooser(
                     timeout=engine_timeout_ms(_FILE_CHOOSER_WAIT_MS)
                 ) as opened:
-                    await element.click(timeout=engine_timeout_ms())
+                    await self._press_element(tab_id, element, aim)
                     clicked = True
                 chooser = await opened.value
             except Exception as error:

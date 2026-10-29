@@ -38,21 +38,7 @@ class ElementStub:
     ) -> bytes:
         raise NotImplementedError
 
-    async def click(
-        self,
-        *,
-        timeout: float | None = None,
-        position: Mapping[str, float] | None = None,
-    ) -> None:
-        raise NotImplementedError
-
     async def hover(self, *, timeout: float | None = None) -> None:
-        raise NotImplementedError
-
-    async def check(self, *, timeout: float | None = None) -> None:
-        raise NotImplementedError
-
-    async def uncheck(self, *, timeout: float | None = None) -> None:
         raise NotImplementedError
 
     async def is_checked(self) -> bool:

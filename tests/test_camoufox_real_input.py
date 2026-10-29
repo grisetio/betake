@@ -140,7 +140,13 @@ RECORDING_PAGE = (
     "key:event.key===undefined?null:event.key,"
     "code:event.code===undefined?null:event.code,"
     "editing:event instanceof InputEvent,"
-    "inputType:event.inputType===undefined?null:event.inputType});"
+    "inputType:event.inputType===undefined?null:event.inputType,"
+    "time:event.timeStamp,"
+    "x:event.clientX===undefined?null:event.clientX,"
+    "y:event.clientY===undefined?null:event.clientY,"
+    "box:event.type==='pointerdown'&&event.target.getBoundingClientRect?"
+    "(({left,top,width,height})=>[left,top,width,height])("
+    "event.target.getBoundingClientRect()):null});"
     "if(timer===null)timer=setTimeout(flush,20);};"
     f"for(const type of {json.dumps(RECORDED_EVENTS)})"
     "window.addEventListener(type,record,{capture:true,passive:true});"
@@ -152,6 +158,10 @@ RECORDING_PAGE = (
 
 LEFT_PAGE = "<html><head><title>Left</title></head><body><p>left</p></body></html>"
 
+APPROACH_WINDOW_MS = 1000
+APPROACH_MOVES = 5
+MIN_HOLD_MS = 40
+CENTRE_TOLERANCE_PX = 1.0
 QUIET_SECONDS = 0.4
 RECORD_TIMEOUT = 20.0
 PRESS = ("pointerdown", "mousedown", "pointerup", "mouseup", "click")
@@ -217,6 +227,36 @@ def missing_marks(event: Event) -> list[str]:
 
 def count(events: Sequence[Event], kind: str) -> int:
     return sum(1 for event in events if event["type"] == kind)
+
+
+@dataclass(frozen=True)
+class Press:
+    approach_moves: int
+    hold_ms: float
+    off_centre_px: float
+
+
+def only_press(events: Sequence[Event]) -> Press:
+    downs = [event for event in events if event["type"] == "pointerdown"]
+    ups = [event for event in events if event["type"] == "pointerup"]
+    assert len(downs) == 1 and len(ups) == 1, events
+    down, up = downs[0], ups[0]
+    pressed_at = cast("float", down["time"])
+    left, top, width, height = cast("list[float]", down["box"])
+    return Press(
+        approach_moves=sum(
+            1
+            for event in events
+            if event["type"] == "pointermove"
+            and pressed_at - APPROACH_WINDOW_MS <= cast("float", event["time"])
+            and cast("float", event["time"]) <= pressed_at
+        ),
+        hold_ms=cast("float", up["time"]) - pressed_at,
+        off_centre_px=max(
+            abs(cast("float", down["x"]) - (left + width / 2)),
+            abs(cast("float", down["y"]) - (top + height / 2)),
+        ),
+    )
 
 
 class EventRecord:
@@ -505,6 +545,44 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual(
                     count(received, "pointerup"), count(received, "mouseup"), presses
                 )
+
+    def test_element_presses_approach_aim_off_centre_and_hold(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.started()
+            session = self.session_name()
+            self.opened(session, "presses")
+            snapshot = str(self.session_result(session, "snapshot", "-i")["content"])
+            click = "@" + snapshot_ref(snapshot, 'button "Click target"')
+            check = "@" + snapshot_ref(snapshot, 'checkbox "Check target"')
+            presses: list[tuple[tuple[str, ...], Press]] = []
+            for command in (
+                ("click", click),
+                ("check", check),
+                ("click", click),
+                ("uncheck", check),
+                ("click", click),
+                ("check", check),
+                ("uncheck", check),
+            ):
+                start = self.record.count("presses")
+                self.session_result(session, *command)
+                received = self.record.events_after(
+                    "presses",
+                    start,
+                    lambda events: delivered((("pointerup", None),), events),
+                )
+                presses.append((command, only_press(received)))
+
+        for command, press in presses:
+            with self.subTest(command=command):
+                self.assertGreaterEqual(press.approach_moves, APPROACH_MOVES, press)
+                self.assertGreaterEqual(press.hold_ms, MIN_HOLD_MS, press)
+        centred = [
+            command
+            for command, press in presses
+            if press.off_centre_px < CENTRE_TOLERANCE_PX
+        ]
+        self.assertLess(len(centred) * 2, len(presses), presses)
 
     def test_a_session_of_observation_and_actions_adds_nothing_the_page_can_see(
         self,

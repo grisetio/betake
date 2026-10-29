@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -31,15 +32,28 @@ POINTER_READY = (
 )
 
 
+def without_moves(events: list[tuple[object, ...]]) -> list[tuple[object, ...]]:
+    return [event for event in events if event[0] != "move"]
+
+
 class FakeMouse:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.events = events
+        self.released: list[object] = []
 
     async def move(self, x: float, y: float) -> None:
         self.events.append(("move", x, y))
 
     async def wheel(self, delta_x: float, delta_y: float) -> None:
         self.events.append(("wheel", delta_x, delta_y))
+
+    async def down(self) -> None:
+        self.events.append(("down",))
+
+    async def up(self) -> None:
+        self.events.append(("up",))
+        for release in self.released:
+            cast("Callable[[], None]", release)()
 
 
 class FakePage:
@@ -74,23 +88,17 @@ class FakeElement:
             return self.choice
         if expression == "e => e.checked":
             return self.checked
-        if expression == camoufox_driver._UNCOVERED_SCRIPT:
+        if expression == camoufox_driver._POINTER_AIM_SCRIPT:
             self.events.append(("hit",))
-            return self.hits.pop(0) if self.hits else True
+            return arg if not self.hits or self.hits.pop(0) else None
         self.events.append(("evaluate",))
         return True
 
-    async def click(self, *, timeout: float | None = None) -> None:
-        self.events.append(("click",))
+    async def bounding_box(self) -> dict[str, float]:
+        return {"x": 10.0, "y": 20.0, "width": 100.0, "height": 40.0}
 
     async def hover(self, *, timeout: float | None = None) -> None:
         self.events.append(("hover",))
-
-    async def check(self, *, timeout: float | None = None) -> None:
-        self.events.append(("check",))
-
-    async def uncheck(self, *, timeout: float | None = None) -> None:
-        self.events.append(("uncheck",))
 
     async def is_checked(self) -> bool:
         self.events.append(("checked",))
@@ -112,7 +120,11 @@ class FakeElement:
 
     async def press(self, key: str, *, timeout: float | None = None) -> None:
         self.events.append(("press", key))
-        if key == "Space" and self.toggles:
+        if key == "Space":
+            self.toggle()
+
+    def toggle(self) -> None:
+        if self.toggles:
             self.checked = self.choice == "radio" or not self.checked
 
     async def select_option(
@@ -135,9 +147,9 @@ class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
                 profile_authority_path=root / "profile-authority.json",
             )
         )
-        tab_id = driver._register(
-            cast("camoufox_driver.CamoufoxPage", FakePage(element.events))
-        )
+        page = FakePage(element.events)
+        page.mouse.released.append(element.toggle)
+        tab_id = driver._register(cast("camoufox_driver.CamoufoxPage", page))
         target = camoufox_driver._CamoufoxTarget(
             cast("camoufox_driver.CamoufoxElement", element), "target"
         )
@@ -157,9 +169,14 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         )
 
         self.assertEqual(
-            [("choice",), *POINTER_READY, ("mark",), ("click",)],
-            events,
+            [("choice",), *POINTER_READY, ("mark",), ("down",), ("up",)],
+            without_moves(events),
         )
+        spot = events[events.index(("down",)) - 1]
+        self.assertEqual("move", spot[0])
+        self.assertNotEqual((60.0, 40.0), spot[1:])
+        self.assertTrue(10 < cast("float", spot[1]) < 110)
+        self.assertTrue(20 < cast("float", spot[2]) < 60)
 
     async def test_click_waits_until_the_target_receives_the_pointer(self) -> None:
         events: list[tuple[object, ...]] = []
@@ -174,8 +191,16 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         )
 
         self.assertEqual(
-            [("choice",), *POINTER_READY, ("hit",), ("hit",), ("mark",), ("click",)],
-            events,
+            [
+                ("choice",),
+                *POINTER_READY,
+                ("hit",),
+                ("hit",),
+                ("mark",),
+                ("down",),
+                ("up",),
+            ],
+            without_moves(events),
         )
 
     async def test_a_covered_target_expires_the_deadline_before_input(self) -> None:
@@ -196,7 +221,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
 
         self.assertIn(("hit",), events)
         self.assertNotIn(("mark",), events)
-        self.assertNotIn(("click",), events)
+        self.assertNotIn(("down",), events)
 
     async def test_hover_waits_for_actionability_before_marking_input(self) -> None:
         events: list[tuple[object, ...]] = []
@@ -242,10 +267,13 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                         ("checked",),
                         *POINTER_READY,
                         ("mark",),
-                        (method_name,),
+                        ("down",),
+                        ("up",),
+                        ("checked",),
                     ],
-                    events,
+                    without_moves(events),
                 )
+                self.assertIs(method_name == "check", element.checked)
 
     async def test_a_choice_already_in_the_wanted_state_needs_no_pointer(
         self,
@@ -264,9 +292,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                     mark_visible_input=lambda events=events: events.append(("mark",)),
                 )
 
-                self.assertEqual(
-                    [("choice",), ("checked",), ("mark",), (method_name,)], events
-                )
+                self.assertEqual([("choice",), ("checked",), ("mark",)], events)
 
     async def test_hidden_native_choices_toggle_with_space_on_the_control(
         self,
@@ -487,8 +513,8 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
         self,
     ) -> None:
         class FailingElement(FakeElement):
-            async def click(self, *, timeout: float | None = None) -> None:
-                self.events.append(("click",))
+            async def bounding_box(self) -> dict[str, float]:
+                self.events.append(("box",))
                 raise RuntimeError("private engine diagnostic")
 
         events: list[tuple[object, ...]] = []
@@ -502,7 +528,7 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             )
 
         self.assertEqual(
-            [("choice",), *POINTER_READY, ("mark",), ("click",), ("evaluate",)],
+            [("choice",), *POINTER_READY, ("mark",), ("box",), ("evaluate",)],
             events,
         )
 
@@ -592,9 +618,10 @@ class InputFailureClassificationTests(DriverTargetFixture):
                 if self.before_input:
                     raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
 
-            async def click(self, *, timeout: float | None = None) -> None:
+            async def bounding_box(self) -> dict[str, float]:
                 if not self.before_input:
                     raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+                return await super().bounding_box()
 
         for before_input in (True, False):
             with self.subTest(before_input=before_input):
@@ -616,7 +643,7 @@ class InputFailureClassificationTests(DriverTargetFixture):
         self,
     ) -> None:
         class Closed(FakeElement):
-            async def click(self, *, timeout: float | None = None) -> None:
+            async def bounding_box(self) -> dict[str, float]:
                 raise PlaywrightTargetClosedError("Target closed")
 
         events: list[tuple[object, ...]] = []
@@ -633,9 +660,6 @@ class InputFailureClassificationTests(DriverTargetFixture):
         seen: list[float | None] = []
 
         class Recording(FakeElement):
-            async def click(self, *, timeout: float | None = None) -> None:
-                seen.append(timeout)
-
             async def scroll_into_view_if_needed(
                 self, *, timeout: float | None = None
             ) -> None:

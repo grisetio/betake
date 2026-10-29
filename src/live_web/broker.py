@@ -5179,6 +5179,7 @@ class Broker:
                     cast("str", arguments["query"]),
                     cast("int", arguments["limit"]),
                     record_loads,
+                    private=arguments.get("private") is True,
                 )
             return await self._reader.fetch(
                 workspace_id,
@@ -5187,6 +5188,7 @@ class Broker:
                 full=arguments.get("full") is True,
                 find=cast("str | None", arguments.get("find")),
                 record_loads=record_loads,
+                private=arguments.get("private") is True,
             )
         if operation == "tab.new":
             workspace = cast("SessionIdentity", caller)

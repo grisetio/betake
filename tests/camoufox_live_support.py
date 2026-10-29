@@ -606,6 +606,10 @@ class FixturePages:
         return self._challenge_url("auto-clears")
 
     @property
+    def challenge_cookie_clears_url(self) -> str:
+        return self._challenge_url("cookie-clears")
+
+    @property
     def challenge_checkbox_clears_url(self) -> str:
         return self._challenge_url("checkbox-clears")
 
@@ -635,8 +639,24 @@ class FixturePages:
         )
 
     def _challenge_page(
-        self, name: str, query: dict[str, list[str]]
+        self, name: str, query: dict[str, list[str]], cookies: str
     ) -> tuple[int, str] | None:
+        if name == "cookie-clears":
+            if "cf_clearance=" in cookies:
+                return 200, (
+                    "<html><head><title>Welcome</title></head>"
+                    "<body><h1>Welcome</h1></body></html>"
+                )
+            return 403, (
+                "<html><head><title>Just a moment...</title></head><body>"
+                "<p>Verifying you are human.</p><script>"
+                "const landing=location.pathname;"
+                "history.replaceState(null,'',landing+'?__cf_chl_rt_tk=fixture');"
+                "setTimeout(function(){"
+                "document.cookie='cf_clearance=fixture; path=/challenge';"
+                "location.replace(landing);},1000);"
+                "</script></body></html>"
+            )
         if name == "auto-clears":
             return 403, (
                 "<html><head><title>Just a moment...</title></head><body>"
@@ -691,7 +711,9 @@ class FixturePages:
                 parsed.path + (f"?{parsed.query}" if parsed.query else "")
             )
         page = self._challenge_page(
-            parsed.path.removeprefix("/challenge/"), parse_qs(parsed.query)
+            parsed.path.removeprefix("/challenge/"),
+            parse_qs(parsed.query),
+            handler.headers.get("Cookie", ""),
         )
         if page is None:
             handler.send_error(404)
@@ -699,6 +721,8 @@ class FixturePages:
         status, document = page
         body = document.encode()
         handler.send_response(status)
+        if status == 403:
+            handler.send_header("Set-Cookie", "__cf_bm=fixture; Path=/challenge")
         handler.send_header("Content-Type", "text/html; charset=utf-8")
         handler.send_header("Content-Length", str(len(body)))
         handler.end_headers()

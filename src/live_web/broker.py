@@ -3560,6 +3560,7 @@ class Broker:
     async def _clear_challenge(
         self, tab: DriverTab
     ) -> tuple[DriverTab, ChallengeNeedsHuman | None]:
+        self._page_loads.landed(tab.tab_id)
         settled = await self._challenges.settle(tab.tab_id)
         resolution = settled.resolution
         if resolution is None:

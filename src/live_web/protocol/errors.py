@@ -43,6 +43,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "challenge_needs_human",
         "invalid_session",
         "covered_by_modal",
+        "tab_handed_over",
     }
 )
 
@@ -71,6 +72,7 @@ SITE_BLOCKED: Final[str] = "site_blocked"
 SITE_COOLING_DOWN: Final[str] = "site_cooling_down"
 STALE_REF: Final[str] = "stale_ref"
 WAIT_TIMEOUT: Final[str] = "wait_timeout"
+TAB_HANDED_OVER: Final[str] = "tab_handed_over"
 TAB_LIMIT_REACHED: Final[str] = "tab_limit_reached"
 UNKNOWN_OUTCOME: Final[str] = "unknown_outcome"
 UNSUPPORTED_OPERATION: Final[str] = "unsupported_operation"

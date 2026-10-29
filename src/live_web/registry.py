@@ -16,6 +16,9 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 _POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
 _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
+HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
+HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
+HANDOFF_REASON_CHARS: Final = 200
 
 
 class Audience(Enum):
@@ -87,6 +90,7 @@ class PlainResult(Enum):
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
     SAVED = "saved"
+    HANDOFF = "handoff"
 
 
 class CommonOption(Enum):
@@ -467,6 +471,17 @@ class Command:
             raise ValueError("--path needs a SOURCE")
         if self.operation == "page.data" and "path" in values:
             parse_path(cast("str", values["path"]))
+        if self.operation == "tab.handoff":
+            reason = cast("str", values["reason"])
+            if not reason.strip() or len(reason) > HANDOFF_REASON_CHARS:
+                raise ValueError(
+                    f"REASON must be 1 to {HANDOFF_REASON_CHARS} characters"
+                )
+            if cast("int", values.get("timeout_ms", 0)) > HANDOFF_MAX_TIMEOUT_MS:
+                raise ValueError(
+                    f"--timeout must not exceed {HANDOFF_MAX_TIMEOUT_MS // 60_000} "
+                    "minutes for a handoff"
+                )
         if self.operation == "page.click" and not ({"ref", "at"} & values.keys()):
             raise ValueError("click needs a @REF or --at X,Y")
         if self.operation == "page.press" and _REF.fullmatch(
@@ -1238,6 +1253,17 @@ REGISTRY: Final[tuple[Command, ...]] = (
         timeout_default_ms=10_000,
     ),
     _session(
+        ("handoff",),
+        "tab.handoff",
+        "Give the tab to the user until they press Done or Cancel; REASON "
+        "says what to do.",
+        ACT,
+        arguments=(TEXT("reason", "REASON"),),
+        plain_result=PlainResult.HANDOFF,
+        timeout_default_ms=HANDOFF_DEFAULT_TIMEOUT_MS,
+        recovery_tags=frozenset({"hand_off"}),
+    ),
+    _session(
         ("logs",),
         "logs.list",
         "List sanitized operational records newest first.",
@@ -1483,6 +1509,7 @@ def command_for_operation(operation: str) -> Command | None:
 
 RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "confirm_url": frozenset(),
+    "hand_off": frozenset(),
     "fresh_look": frozenset(),
     "fresh_snapshot": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
@@ -1508,6 +1535,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),
     ("site_blocked", None): (),
+    ("challenge_needs_human", None): ("hand_off",),
 }
 
 WARNING_RECOVERY_RULES: Final[dict[str, tuple[str, ...]]] = {

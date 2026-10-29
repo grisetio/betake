@@ -27,6 +27,7 @@ from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
 )
+from live_web.handoff_notice import HandoffNotifier
 from live_web.journal import SQLiteJournal
 from live_web.private_browsing import camoufox_browsing
 from live_web.registry import (
@@ -981,6 +982,7 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
     challenge_wait_seconds: float | None = None
     search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
+    handoff_notifier: HandoffNotifier | None = None
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -1080,6 +1082,7 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
             search_engines=(
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
+            handoff_notifier=self.handoff_notifier,
         )
 
     def session_name(self, label: str = "agent") -> str:

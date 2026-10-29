@@ -1063,6 +1063,14 @@ def _render_success(
             out.write(f"{field}: {value}\n")
         _render_downloads(response.result, out)
         return
+    if parsed.command.plain_result is PlainResult.HANDOFF:
+        fields = ("outcome", "tab_id", "url", "title")
+        values = [response.result.get(field) for field in fields]
+        if not all(isinstance(value, str) for value in values):
+            raise RuntimeError("broker returned an invalid handoff result")
+        for field, value in zip(fields, values, strict=True):
+            out.write(f"{field}: {value}\n")
+        return
     if parsed.command.plain_result is PlainResult.ACTION_CHANGES:
         _render_action_changes(response.result, out)
         return

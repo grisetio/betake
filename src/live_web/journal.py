@@ -104,6 +104,14 @@ class TakeoverPhase(StrEnum):
     RELEASED = "released"
 
 
+class HandoffPhase(StrEnum):
+    STARTED = "started"
+    DONE = "done"
+    CANCELLED = "cancelled"
+    TIMED_OUT = "timed_out"
+    CLOSED = "closed"
+
+
 class OwnershipKind(StrEnum):
     WORKSPACE_CREATED = "workspace_created"
     WORKSPACE_CLOSED = "workspace_closed"
@@ -141,6 +149,7 @@ class StateDomain(StrEnum):
     BROKER = "broker"
     BROWSER = "browser"
     TAKEOVER = "takeover"
+    HANDOFF = "handoff"
     WORKSPACE = "workspace"
     TAB = "tab"
     CAPTURE = "capture"
@@ -221,6 +230,16 @@ _TAKEOVER_TRANSITIONS: Final[dict[TakeoverPhase, StateTransition]] = {
     TakeoverPhase.RELEASED: StateTransition(
         StateDomain.TAKEOVER, StateValue.ACTIVE, StateValue.INACTIVE
     ),
+}
+_HANDOFF_TRANSITIONS: Final[dict[HandoffPhase, StateTransition]] = {
+    phase: (
+        StateTransition(StateDomain.HANDOFF, StateValue.INACTIVE, StateValue.ACTIVE)
+        if phase is HandoffPhase.STARTED
+        else StateTransition(
+            StateDomain.HANDOFF, StateValue.ACTIVE, StateValue.INACTIVE
+        )
+    )
+    for phase in HandoffPhase
 }
 _OWNERSHIP_TRANSITIONS: Final[dict[OwnershipKind, StateTransition]] = {
     OwnershipKind.WORKSPACE_CREATED: StateTransition(
@@ -549,6 +568,28 @@ class TakeoverEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class HandoffEvent:
+    context: EventContext
+    phase: HandoffPhase
+
+    def __post_init__(self) -> None:
+        if type(self.context) is not EventContext:
+            raise JournalValidationError("event context must be typed")
+        if type(self.phase) is not HandoffPhase:
+            raise JournalValidationError("handoff phase must be a declared value")
+        if self.context.scope.kind is not ScopeKind.WORKSPACE:
+            raise JournalValidationError("handoff events belong to a workspace")
+
+    @property
+    def event_type(self) -> str:
+        return f"handoff.{self.phase.value}"
+
+    @property
+    def transition(self) -> StateTransition:
+        return _HANDOFF_TRANSITIONS[self.phase]
+
+
+@dataclass(frozen=True, slots=True)
 class OwnershipEvent:
     context: EventContext
     kind: OwnershipKind
@@ -766,6 +807,7 @@ JournalEvent = (
     | BrokerEvent
     | BrowserEvent
     | TakeoverEvent
+    | HandoffEvent
     | OwnershipEvent
     | CredentialEvent
     | WarningEvent
@@ -776,7 +818,12 @@ JournalEvent = (
 )
 
 _TransitionEvent = (
-    BrokerEvent | BrowserEvent | TakeoverEvent | OwnershipEvent | CaptureEvent
+    BrokerEvent
+    | BrowserEvent
+    | TakeoverEvent
+    | HandoffEvent
+    | OwnershipEvent
+    | CaptureEvent
 )
 _DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("site", "TEXT"),
@@ -996,6 +1043,16 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         operation=lambda event: None,
         outcome=lambda event: None,
         prefix="takeover.",
+    ),
+    HandoffEvent: _EventCodec[HandoffEvent](
+        fields=_transition_fields,
+        payload=lambda event: (event.phase.value,),
+        decode=lambda context, row, discriminator: HandoffEvent(
+            context=context, phase=HandoffPhase(discriminator)
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="handoff.",
     ),
     OwnershipEvent: _EventCodec[OwnershipEvent](
         fields=_transition_fields,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import dataclasses
 import json
@@ -70,6 +71,8 @@ from .driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
+from .handoff import Handoff, HandoffOutcome, HandoffServer
+from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
     MAX_SQLITE_INTEGER,
@@ -84,6 +87,8 @@ from .journal import (
     EventContext,
     EventOutcome,
     EventScope,
+    HandoffEvent,
+    HandoffPhase,
     JournalError,
     JournalEvent,
     JournalQuery,
@@ -133,7 +138,12 @@ from .output_bounds import (
     normalize_rendered_text,
     render_page_text,
 )
-from .page_classifier import ChallengeOutcome, registrable_site
+from .page_classifier import (
+    LOOPBACK_SITE,
+    PRIVATE_SITE,
+    ChallengeOutcome,
+    registrable_site,
+)
 from .page_data import (
     DataLookupError,
     embedded_sources,
@@ -176,6 +186,7 @@ from .protocol.errors import (
     QUEUE_TIMEOUT,
     SENSITIVE_INPUT,
     STALE_REF,
+    TAB_HANDED_OVER,
     UNKNOWN_OUTCOME,
     UNSUPPORTED_OPERATION,
     WAIT_TIMEOUT,
@@ -231,6 +242,7 @@ from .uploads import UploadFile, decode_upload, is_within
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
+_HANDOFF_RETURN_SECONDS = 2.0
 _MAX_WORKSPACE_TABS = 8
 _TAB_LOAD_BY_OPERATION = {
     "page.open": TabLoad.BLANK,
@@ -360,8 +372,27 @@ class _VisibleInputCall(TypedDict):
     mark_visible_input: VisibleInputMarker
 
 
+def _handoff_site(url: str) -> str:
+    site = registrable_site(url)
+    if site is None or site in {LOOPBACK_SITE, PRIVATE_SITE}:
+        return urlsplit(url).hostname or "a blank page"
+    return site
+
+
+class _SessionTurn:
+    def __init__(self, lock: asyncio.Lock) -> None:
+        self._lock = lock
+        self._held = True
+
+    def release(self) -> None:
+        if self._held:
+            self._held = False
+            self._lock.release()
+
+
 @dataclass
 class _RequestProgress:
+    session_turn: _SessionTurn | None = None
     takeover_epoch: int | None = None
     browser_generation: int | None = None
     dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
@@ -416,7 +447,7 @@ class _RequestExecution:
     protocol_minor: int
     queue_deadline: Deadline | None
     accepted_takeover_epoch: int | None
-    workspace_lock: asyncio.Lock | None
+    session_turn: _SessionTurn | None
     journal_request: _JournalRequest | None
 
 
@@ -486,6 +517,7 @@ class Broker:
         look_dir: Path | None = None,
         download_dir: Path | None = None,
         supervision: SupervisionPolicy | None = None,
+        handoff_notifier: HandoffNotifier | None = None,
         account_sites: Iterable[str] = (),
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
@@ -610,6 +642,9 @@ class Broker:
         self._takeover_released = asyncio.Event()
         self._takeover_released.set()
         self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
+        self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
+        self._handoff_server = HandoffServer(driver)
+        self._handoff_notifier = handoff_notifier
         self._queue_deadlines: set[Deadline] = set()
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
@@ -649,6 +684,7 @@ class Broker:
             del self._look_frames[key]
 
     def _page_closed(self, tab_id: str) -> None:
+        self._end_handoffs(lambda key: key.tab_id == tab_id)
         if (
             self._closing
             or self._browser_state
@@ -837,6 +873,7 @@ class Broker:
             del self._dialog_baselines[key]
 
     def _clear_browser_tab_state(self) -> None:
+        self._end_handoffs()
         self._observations.invalidate_all()
         self._dialog_baselines.clear()
         self._takeover_tabs_requiring_observation.clear()
@@ -962,6 +999,7 @@ class Broker:
                 self._desired_running = False
                 self._operator_stopped = True
                 self._failure_streak = 0
+            self._end_handoffs()
             await self._browser_requests_idle.wait()
             page_close_error = await self._drain_page_close_tasks()
             self._clear_browser_tab_state()
@@ -1218,6 +1256,7 @@ class Broker:
         self._failure_streak = 1 if stable else self._failure_streak + 1
         self._browser_generation += 1
         self._browser_state = BrowserState.FAILED
+        self._end_handoffs()
         self._driver_possibly_open = True
         self._record_browser_transition(
             BrowserPhase.FAILED,
@@ -1340,6 +1379,7 @@ class Broker:
         return (
             self._session_activity.busy(session_id)
             or self._workspace_command_lock(session_id).locked()
+            or any(key.workspace_id == session_id for key in self._handoffs)
         )
 
     def _session_is_idle_for(self, session_id: str, seconds: float) -> bool:
@@ -1617,6 +1657,7 @@ class Broker:
             return
         cancelled = False
         self._closing = True
+        self._end_handoffs()
         cancelled = await self._stop_supervisor()
         starting, self._on_demand_start = self._on_demand_start, None
         if starting is not None and not starting.done():
@@ -1650,6 +1691,8 @@ class Broker:
         page_close_error, was_cancelled = await self._await_cleanup(
             self._page_close_drain_task()
         )
+        cancelled = cancelled or was_cancelled
+        _, was_cancelled = await self._await_cleanup(self._handoff_server.close())
         cancelled = cancelled or was_cancelled
         if self._journal_failure_task is not None:
             _, was_cancelled = await self._await_cleanup(
@@ -1998,6 +2041,7 @@ class Broker:
             self._capture_event(operation, CapturePhase.COMPLETED, artifact_id)
 
     async def _close_browser_after_journal_failure(self) -> None:
+        self._end_handoffs()
         await self._browser_requests_idle.wait()
         async with self._browser_lifecycle_lock:
             if self._browser_state is BrowserState.STOPPED:
@@ -2558,7 +2602,7 @@ class Broker:
                             protocol_minor=version.minor,
                             queue_deadline=queue_deadline,
                             accepted_takeover_epoch=accepted_takeover_epoch,
-                            workspace_lock=workspace_lock,
+                            session_turn=_SessionTurn(workspace_lock),
                             journal_request=journal_request,
                         ),
                     )
@@ -2580,7 +2624,7 @@ class Broker:
                         protocol_minor=version.minor,
                         queue_deadline=queue_deadline,
                         accepted_takeover_epoch=accepted_takeover_epoch,
-                        workspace_lock=None,
+                        session_turn=None,
                         journal_request=journal_request,
                     ),
                 )
@@ -2764,13 +2808,14 @@ class Broker:
                 execution.queue_deadline,
                 execution.accepted_takeover_epoch,
                 execution.journal_request,
+                execution.session_turn,
             )
             return self._record_terminal(caller, terminal)
         finally:
             if execution.queue_deadline is not None:
                 self._queue_deadlines.discard(execution.queue_deadline)
-            if execution.workspace_lock is not None:
-                execution.workspace_lock.release()
+            if execution.session_turn is not None:
+                execution.session_turn.release()
             if isinstance(caller, SessionIdentity):
                 self._session_activity.touch(caller.workspace_id)
 
@@ -3051,6 +3096,7 @@ class Broker:
         queue_deadline: Deadline | None,
         accepted_takeover_epoch: int | None,
         journal_request: _JournalRequest | None,
+        session_turn: _SessionTurn | None = None,
     ) -> _EncodedTerminal:
         result: Mapping[str, object] | None = None
         operation_error: ProtocolError | None = None
@@ -3058,7 +3104,7 @@ class Broker:
         probed_generation = self._browser_generation
         command: Command | None = None
         visible_input = _VisibleInputState()
-        progress = _RequestProgress()
+        progress = _RequestProgress(session_turn=session_turn)
         event_context = None if journal_request is None else journal_request.context
         capture_candidate: bytes | None = None
         execution_deadline: Deadline | None = None
@@ -3531,6 +3577,109 @@ class Broker:
         workspace = cast("SessionIdentity", caller)
         return workspace.workspace_id, await self._tabs.resolve(
             workspace.workspace_id, requested_tab_id, load=load
+        )
+
+    def _refuse_handed_over_tab(
+        self, workspace_id: str, command: Command, arguments: Mapping[str, object]
+    ) -> None:
+        if not self._handoffs:
+            return
+        requested = arguments.get("tab_id")
+        if requested is None and CommonOption.TAB in command.accepted_common_options:
+            requested = self._tabs.current_tab_id(workspace_id)
+        if (
+            requested is not None
+            and WorkspaceTabKey(workspace_id, str(requested)) in self._handoffs
+        ):
+            raise ProtocolError(
+                TAB_HANDED_OVER,
+                f"tab {requested} is with the user until its handoff command "
+                "returns; work in another tab meanwhile",
+            )
+
+    def _end_handoffs(
+        self, matches: Callable[[WorkspaceTabKey], bool] = lambda key: True
+    ) -> None:
+        for key, handoff in tuple(self._handoffs.items()):
+            if matches(key):
+                handoff.finish(HandoffOutcome.CLOSED)
+
+    async def _hand_off(
+        self,
+        target: _WorkspaceActionTarget,
+        reason: str,
+        event_context: EventContext | None,
+        progress: _RequestProgress | None,
+    ) -> Mapping[str, object]:
+        key = target.key
+        url = await self._driver.get_url(key.tab_id)
+        handoff = Handoff(key.tab_id, _handoff_site(url), reason)
+        self._handoffs[key] = handoff
+        self._record_handoff(HandoffPhase.STARTED, event_context, key.workspace_id)
+        notice: asyncio.Future[None] | None = None
+        try:
+            address = await self._handoff_server.admit(handoff)
+            wait_seconds = max(
+                0.0, engine_timeout_ms() / 1000 - _HANDOFF_RETURN_SECONDS
+            )
+            if self._handoff_notifier is not None:
+                notice = asyncio.ensure_future(
+                    self._handoff_notifier(
+                        HandoffNotice(
+                            handoff.site, reason, round(wait_seconds), address
+                        )
+                    )
+                )
+            if progress is not None and progress.session_turn is not None:
+                progress.session_turn.release()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(handoff.ending), wait_seconds)
+            handoff.finish(HandoffOutcome.TIMED_OUT)
+        finally:
+            handoff.finish(HandoffOutcome.CLOSED)
+            if notice is not None:
+                notice.cancel()
+                await asyncio.gather(notice, return_exceptions=True)
+            del self._handoffs[key]
+            await self._handoff_server.revoke(handoff)
+            self._return_handed_over_tab(key)
+            outcome = handoff.ending.result()
+            self._record_handoff(
+                HandoffPhase(outcome.value), event_context, key.workspace_id
+            )
+        if outcome is HandoffOutcome.CLOSED:
+            raise ProtocolError(
+                BROWSER_STATE_CHANGED,
+                "the tab closed or the browser stopped during the handoff",
+            )
+        returned = DriverTab(
+            key.tab_id,
+            await self._driver.get_url(key.tab_id),
+            await self._driver.get_title(key.tab_id),
+        )
+        await self._tabs.record_navigation(key.workspace_id, returned)
+        return {
+            "tab_id": key.tab_id,
+            "outcome": outcome.value,
+            "url": returned.url,
+            "title": returned.title,
+        }
+
+    def _return_handed_over_tab(self, key: WorkspaceTabKey) -> None:
+        self._observations.invalidate_tab(key.workspace_id, key.tab_id)
+        self._forget_look_frames(key.tab_id)
+        self._modals.forget_tab(key.tab_id)
+        self._forget_dialog_baselines(lambda baseline: baseline[1] == key.tab_id)
+        self._reader.forget(key.workspace_id)
+        self._takeover_tabs_requiring_observation.add(key)
+
+    def _record_handoff(
+        self, phase: HandoffPhase, base: EventContext | None, workspace_id: str
+    ) -> None:
+        self._record_event(
+            HandoffEvent(
+                self._event_context_for_scope(base, workspace_id=workspace_id), phase
+            )
         )
 
     def _require_post_takeover_observation(self, key: WorkspaceTabKey) -> None:
@@ -4670,6 +4819,8 @@ class Broker:
             and self._browser_state is not BrowserState.RUNNING
         ):
             raise self._browser_gate_error()
+        if isinstance(caller, SessionIdentity):
+            self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
         if (
             isinstance(caller, SessionIdentity)
             and Gate.BROWSER_RUNNING in command.gates
@@ -4689,7 +4840,10 @@ class Broker:
                 arguments.get("tab_id"),
                 _TAB_LOAD_BY_OPERATION.get(operation, TabLoad.RESTORED),
             )
-            if command.input_lane is not InputLane.REQUIRED:
+            if (
+                command.input_lane is not InputLane.REQUIRED
+                and operation != "tab.handoff"
+            ):
                 self._require_post_takeover_observation(workspace_action_target.key)
         if operation == "admin.diagnostics.capture.start":
             selected = cast("str", arguments["operation"])
@@ -5256,6 +5410,14 @@ class Broker:
                 raise unresolved
             return await self._with_downloads(
                 tab.tab_id, {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
+            )
+        if operation == "tab.handoff":
+            assert workspace_action_target is not None
+            return await self._hand_off(
+                workspace_action_target,
+                cast("str", arguments["reason"]),
+                event_context,
+                progress,
             )
         if operation == "tab.select":
             assert workspace_action_target is not None

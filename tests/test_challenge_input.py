@@ -10,6 +10,9 @@ from live_web.challenge_input import (
     PRESS_DELAY_SECONDS,
     SETTLE_DELAY_SECONDS,
     STEP_DELAY_SECONDS,
+    WIDGET_CHECKBOX_INSET,
+    WIDGET_CHECKBOX_SIDE,
+    WIDGET_READY_DELAY_SECONDS,
     Point,
     aim_inside,
     click_checkbox_with_pointer,
@@ -44,14 +47,29 @@ class FakeLocator:
 
 class FakeFrame:
     def __init__(
-        self, found: Mapping[str, Sequence[FakeElement]] | None = None
+        self,
+        found: Mapping[str, Sequence[FakeElement]] | None = None,
+        *,
+        url: str = "http://127.0.0.1:1/",
+        element: FakeElement | None = None,
     ) -> None:
         self.found = {} if found is None else found
         self.selectors: list[str] = []
+        self.url = url
+        self.element = element
 
     def locator(self, selector: str) -> FakeLocator:
         self.selectors.append(selector)
         return FakeLocator(self.found.get(selector, ()))
+
+    async def frame_element(self) -> FakeElement:
+        if self.element is None:
+            raise AssertionError("only widget frames are located by their element")
+        return self.element
+
+    async def wait_for_load_state(self, state: str, *, timeout: float) -> None:
+        assert self.element is not None
+        self.element.log.append(f"loaded:{state}")
 
 
 class FakeMouse:
@@ -86,10 +104,25 @@ class Sleeps:
         self.delays.append(delay)
 
 
+TURNSTILE_URL = (
+    "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/"
+    "ov2/av0/rcv0/0/abc12/3x00000000000000000000FF/light/fbE/normal/auto/"
+)
+WIDGET_BOX = {"x": 8.0, "y": 100.0, "width": 300.0, "height": 65.0}
+
+
 def checkbox(
     log: list[str], box: Mapping[str, float] | None = BOX
 ) -> Mapping[str, Sequence[FakeElement]]:
     return {CHECKBOX_SELECTORS[0]: [FakeElement(box, log)]}
+
+
+def widget(
+    log: list[str],
+    box: Mapping[str, float] | None = WIDGET_BOX,
+    url: str = TURNSTILE_URL,
+) -> FakeFrame:
+    return FakeFrame(url=url, element=FakeElement(box, log))
 
 
 class PointerPathTests(unittest.TestCase):
@@ -234,6 +267,64 @@ class CheckboxClickTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(clicked)
         self.assertEqual([], page.log)
+
+
+class WidgetCheckboxClickTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_widget_without_a_reachable_checkbox_is_clicked_on_its_box(
+        self,
+    ) -> None:
+        log: list[str] = []
+        page = FakePage(log, FakeFrame(), widget(log))
+        sleeps = Sleeps()
+
+        clicked = await click_checkbox_with_pointer(
+            page, rng=random.Random(9), sleep=sleeps
+        )
+
+        self.assertTrue(clicked)
+        left = WIDGET_BOX["x"] + WIDGET_CHECKBOX_INSET
+        top = WIDGET_BOX["y"] + (WIDGET_BOX["height"] - WIDGET_CHECKBOX_SIDE) / 2
+        final = page.mouse.moves[-1]
+        self.assertTrue(left <= final.x <= left + WIDGET_CHECKBOX_SIDE)
+        self.assertTrue(top <= final.y <= top + WIDGET_CHECKBOX_SIDE)
+        self.assertEqual(["loaded:load", "scroll"], log[:2])
+        self.assertEqual(["down", "up"], log[-2:])
+        ready = sleeps.delays[0]
+        self.assertTrue(
+            WIDGET_READY_DELAY_SECONDS[0] <= ready <= WIDGET_READY_DELAY_SECONDS[1]
+        )
+
+    async def test_a_reachable_checkbox_is_preferred_over_the_widget_box(
+        self,
+    ) -> None:
+        log: list[str] = []
+        page = FakePage(log, FakeFrame(), widget(log), FakeFrame(checkbox(log)))
+
+        await click_checkbox_with_pointer(page, rng=random.Random(10), sleep=Sleeps())
+
+        final = page.mouse.moves[-1]
+        self.assertTrue(BOX["x"] <= final.x <= BOX["x"] + BOX["width"])
+        self.assertNotIn("loaded:load", log)
+
+    async def test_other_frames_and_hidden_or_small_widgets_are_not_clicked(
+        self,
+    ) -> None:
+        log: list[str] = []
+        small = {"x": 8.0, "y": 100.0, "width": 30.0, "height": 65.0}
+        page = FakePage(
+            log,
+            FakeFrame(),
+            widget(log, url="https://ads.example/turnstile/if/frame"),
+            widget(log, box=None),
+            widget(log, box=small),
+        )
+
+        clicked = await click_checkbox_with_pointer(
+            page, rng=random.Random(11), sleep=Sleeps()
+        )
+
+        self.assertFalse(clicked)
+        self.assertEqual([], page.mouse.moves)
 
 
 if __name__ == "__main__":

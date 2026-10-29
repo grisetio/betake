@@ -176,6 +176,10 @@ class PrivateBrowsing:
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return (*self._main.take_dialogs(tab_id), *self._private.take_dialogs(tab_id))
 
+    def take_unanswered_file_chooser(self, tab_id: str) -> bool:
+        main = self._main.take_unanswered_file_chooser(tab_id)
+        return self._private.take_unanswered_file_chooser(tab_id) or main
+
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._driver(tab_id).holding_dialogs(tab_id)
 

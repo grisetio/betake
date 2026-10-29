@@ -90,6 +90,31 @@ class ActionReportRenderingTests(unittest.TestCase):
             ),
         )
 
+    def test_an_unanswered_file_chooser_says_upload_gives_it_a_file(self) -> None:
+        self.assertEqual(
+            (
+                0,
+                (
+                    "file chooser opened with nothing chosen; give the control "
+                    "that opened it a file with live-web upload @REF FILE\n"
+                ),
+                "",
+            ),
+            render(
+                "click",
+                "@e1",
+                result={"changed": True, "file_chooser": "unanswered"},
+            ),
+        )
+
+    def test_an_unknown_file_chooser_state_is_refused(self) -> None:
+        code, _out, err = render(
+            "click", "@e1", result={"changed": True, "file_chooser": "answered"}
+        )
+
+        self.assertNotEqual(0, code)
+        self.assertIn("invalid action result", err)
+
     def test_scrolls_moves_and_resizes_read_as_one_line_each(self) -> None:
         code, out, err = render(
             "drag",

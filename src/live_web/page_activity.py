@@ -14,6 +14,7 @@ TRACKED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
 class PageActivityTracker:
     def __init__(self) -> None:
         self._dialogs: dict[str, deque[DriverDialog]] = {}
+        self._unanswered_file_choosers: set[str] = set()
         self._requests: dict[object, set[object]] = {}
 
     def request_started(self, page: object, request: Any) -> None:
@@ -40,11 +41,21 @@ class PageActivityTracker:
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return tuple(self._dialogs.pop(tab_id, ()))
 
+    def file_chooser_opened(self, tab_id: str) -> None:
+        self._unanswered_file_choosers.add(tab_id)
+
+    def take_unanswered_file_chooser(self, tab_id: str) -> bool:
+        opened = tab_id in self._unanswered_file_choosers
+        self._unanswered_file_choosers.discard(tab_id)
+        return opened
+
     def forget(self, page: object, tab_id: str | None) -> None:
         self._requests.pop(page, None)
         if tab_id is not None:
             self._dialogs.pop(tab_id, None)
+            self._unanswered_file_choosers.discard(tab_id)
 
     def reset(self) -> None:
         self._dialogs.clear()
+        self._unanswered_file_choosers.clear()
         self._requests.clear()

@@ -182,6 +182,7 @@ class FakeDriver:
         self.launch: LaunchConfiguration | None = None
         self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
         self.pending_dialogs: dict[str, list[DriverDialog]] = {}
+        self.unanswered_file_choosers: set[str] = set()
         self.open_dialogs: dict[str, DriverDialog] = {}
         self.dialog_holds: Counter[str] = Counter()
         self.dialog_answers: list[tuple[str, bool, str | None]] = []
@@ -225,6 +226,11 @@ class FakeDriver:
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return tuple(self.pending_dialogs.pop(tab_id, ()))
+
+    def take_unanswered_file_chooser(self, tab_id: str) -> bool:
+        opened = tab_id in self.unanswered_file_choosers
+        self.unanswered_file_choosers.discard(tab_id)
+        return opened
 
     @contextmanager
     def holding_dialogs(self, tab_id: str) -> Iterator[None]:

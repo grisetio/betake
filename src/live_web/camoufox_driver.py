@@ -3743,6 +3743,9 @@ class CamoufoxDriver:
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return self._activity.take_dialogs(tab_id)
 
+    def take_unanswered_file_chooser(self, tab_id: str) -> bool:
+        return self._activity.take_unanswered_file_chooser(tab_id)
+
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._dialogs.holding(tab_id)
 
@@ -5290,6 +5293,7 @@ class CamoufoxDriver:
                     raise invalid_target(_NO_FILE_CHOOSER_DETAIL) from None
                 raise
             await chooser.set_files(payload, timeout=engine_timeout_ms())
+            self._activity.take_unanswered_file_chooser(tab_id)
 
         await self._run_element_input(
             tab_id, target, mark_visible_input, prepare, choose
@@ -5594,6 +5598,7 @@ class CamoufoxDriver:
         )
         page.on("response", lambda response: self._on_page_response(page, response))
         page.on("download", lambda download: self._on_download(page, download))
+        page.on("filechooser", lambda _chooser: self._on_file_chooser(page))
         page.on(
             "framenavigated",
             lambda frame: self._on_page_frame_navigated(
@@ -5628,6 +5633,11 @@ class CamoufoxDriver:
             self._downloads.discard(download)
             return
         self._downloads.started(tab_id, page, download)
+
+    def _on_file_chooser(self, page: CamoufoxPage) -> None:
+        tab_id = self._tab_ids.get(page)
+        if tab_id is not None:
+            self._activity.file_chooser_opened(tab_id)
 
     async def _answer_dialog(self, dialog: Any) -> None:
         tab_id = self._tab_ids.get(dialog.page)

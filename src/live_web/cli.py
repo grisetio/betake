@@ -808,6 +808,20 @@ def _render_open_dialog(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
+def _render_file_chooser(result: Mapping[str, object], out: TextIO) -> None:
+    file_chooser = result.get("file_chooser")
+    if file_chooser is None:
+        return
+    if file_chooser != "unanswered":
+        raise RuntimeError("broker returned an invalid action result")
+    upload = command_for_operation("page.upload")
+    assert upload is not None
+    out.write(
+        "file chooser opened with nothing chosen; give the control that opened "
+        f"it a file with {upload.syntax}\n"
+    )
+
+
 _DOWNLOAD_FAILURES = MappingProxyType(
     {
         DownloadFailure.TOO_LARGE: (
@@ -867,6 +881,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
     _render_open_dialog(result, out)
+    _render_file_chooser(result, out)
     _render_downloads(result, out)
     for tab in _mappings(result, "new_tabs"):
         tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")

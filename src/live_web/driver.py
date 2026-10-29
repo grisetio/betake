@@ -446,7 +446,11 @@ class SemanticDriver(Protocol):
     async def check_health(self) -> None: ...
 
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab: ...
 
     async def navigate(

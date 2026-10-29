@@ -217,10 +217,13 @@ class TabStateTests(unittest.IsolatedAsyncioTestCase):
         closed = False
 
         async def create_and_close(
-            url: str | None = None, *, tab_id: str | None = None
+            url: str | None = None,
+            *,
+            tab_id: str | None = None,
+            jar: str | None = None,
         ) -> DriverTab:
             nonlocal closed
-            tab = await original_create(url, tab_id=tab_id)
+            tab = await original_create(url, tab_id=tab_id, jar=jar)
             if not closed:
                 closed = True
                 driver.tabs.pop(tab.tab_id, None)

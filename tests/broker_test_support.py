@@ -113,6 +113,7 @@ class FakeDriver:
         self.health_calls = 0
         self.health_gate: _DriverGate | None = None
         self.create_tab_calls = 0
+        self.create_tab_jars: list[str | None] = []
         self.create_tab_failure_on_call: int | None = None
         self.create_tab_failure_kills_browser = True
         self.create_tab_gate: _DriverGate | None = None
@@ -388,9 +389,14 @@ class FakeDriver:
         return tab
 
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab:
         self.create_tab_calls += 1
+        self.create_tab_jars.append(jar)
         if self.create_tab_calls == self.create_tab_failure_on_call:
             if self.create_tab_failure_kills_browser:
                 self.crash()

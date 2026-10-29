@@ -6,12 +6,13 @@ import dataclasses
 import functools
 import hashlib
 import importlib.metadata
+import itertools
 import json
 import math
 import random
 import re
 import sys
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -19,7 +20,14 @@ from pathlib import Path
 from typing import Any, Final, NoReturn, Protocol, cast
 from urllib.parse import urljoin
 
-from .browser_processes import BrowserProcesses, ShutdownPolicy
+from .browser_processes import (
+    BrowserProcesses,
+    ProcessTable,
+    ProcessTableError,
+    PsProcessTable,
+    ShutdownPolicy,
+    launched_profile,
+)
 from .challenge_input import (
     PRESS_DELAY_SECONDS,
     SETTLE_DELAY_SECONDS,
@@ -181,7 +189,7 @@ class CamoufoxDriverConfig:
 @dataclass(frozen=True)
 class CamoufoxLaunch:
     executable_path: str
-    user_data_dir: Path
+    user_data_dir: Path | None
     identity: Mapping[str, object]
     firefox_version: int | None = None
     addon_paths: tuple[Path, ...] = ()
@@ -394,10 +402,26 @@ class CamoufoxContext(Protocol):
     async def close(self) -> None: ...
 
 
+class CamoufoxBrowser(Protocol):
+    def on(self, event: str, handler: Callable[[Any], object]) -> None: ...
+
+    async def new_context(
+        self, *, ignore_https_errors: bool | None = None
+    ) -> CamoufoxContext: ...
+
+
 class CamoufoxTransport(Protocol):
     async def launch(self, launch: CamoufoxLaunch) -> CamoufoxContext: ...
 
     async def shutdown(self, context: CamoufoxContext) -> None: ...
+
+
+class PrivateCamoufoxTransport(Protocol):
+    async def launch_browser(self, launch: CamoufoxLaunch) -> CamoufoxBrowser: ...
+
+    def driver_pid(self) -> int | None: ...
+
+    async def shutdown_browser(self) -> None: ...
 
 
 class AsyncCamoufoxTransport:
@@ -405,8 +429,31 @@ class AsyncCamoufoxTransport:
         self._context_manager: Any | None = None
 
     async def launch(self, launch: CamoufoxLaunch) -> CamoufoxContext:
+        if launch.user_data_dir is None:
+            raise ValueError("a persistent launch needs a profile directory")
+        options = await self._options(
+            launch,
+            user_data_dir=str(launch.user_data_dir),
+            ignore_https_errors=launch.ignore_https_errors,
+        )
+        return cast("CamoufoxContext", await self._enter(options, persistent=True))
+
+    async def launch_browser(self, launch: CamoufoxLaunch) -> CamoufoxBrowser:
+        if launch.user_data_dir is not None:
+            raise ValueError("a private launch never opens a profile directory")
+        options = await self._options(launch)
+        return cast("CamoufoxBrowser", await self._enter(options, persistent=False))
+
+    def driver_pid(self) -> int | None:
+        from camoufox.utils import driver_pid
+
+        manager = self._context_manager
+        return None if manager is None else driver_pid(manager)
+
+    async def _options(
+        self, launch: CamoufoxLaunch, **context_options: object
+    ) -> dict[str, object]:
         verify_pinned_distributions()
-        from camoufox.async_api import AsyncCamoufox
         from camoufox.utils import launch_options
 
         configured_executable = Path(launch.executable_path)
@@ -439,7 +486,6 @@ class AsyncCamoufoxTransport:
             headless=BROWSER_MODE is BrowserMode.HEADLESS,
             main_world_eval=False,
             i_know_what_im_doing=True,
-            ignore_https_errors=launch.ignore_https_errors,
             firefox_user_prefs={
                 "signon.rememberSignons": False,
                 "signon.autofillForms": False,
@@ -449,17 +495,23 @@ class AsyncCamoufoxTransport:
                 "browser.sessionstore.resume_from_crash": False,
                 **DEVICE_PREFERENCES,
             },
-            user_data_dir=str(launch.user_data_dir),
+            **context_options,
             **_identity_launch_kwargs(launch.identity),
         )
         options["executable_path"] = launch.executable_path
-        self._context_manager = AsyncCamoufox(
-            persistent_context=True, from_options=options
-        )
-        manager = self._context_manager
-        return cast("CamoufoxContext", await manager.__aenter__())
+        return options
+
+    async def _enter(self, options: dict[str, object], *, persistent: bool) -> object:
+        from camoufox.async_api import AsyncCamoufox
+
+        manager = AsyncCamoufox(persistent_context=persistent, from_options=options)
+        self._context_manager = manager
+        return await manager.__aenter__()
 
     async def shutdown(self, context: CamoufoxContext) -> None:
+        await self.shutdown_browser()
+
+    async def shutdown_browser(self) -> None:
         manager, self._context_manager = self._context_manager, None
         if manager is not None:
             await manager.__aexit__(None, None, None)
@@ -3407,6 +3459,7 @@ class CamoufoxDriver:
         *,
         transport: CamoufoxTransport | None = None,
         processes: BrowserProcesses | None = None,
+        tab_numbers: Iterator[int] | None = None,
     ) -> None:
         self._config = config
         self._processes = (
@@ -3417,13 +3470,16 @@ class CamoufoxDriver:
         self._transport: CamoufoxTransport = (
             transport if transport is not None else AsyncCamoufoxTransport()
         )
+        self._profile_lock: ProfileLock | None = None
+        self._init_pages(tab_numbers)
+
+    def _init_pages(self, tab_numbers: Iterator[int] | None) -> None:
         self._handler: PageOpenedHandler | None = None
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._context: CamoufoxContext | None = None
         self._context_lost = False
-        self._profile_lock: ProfileLock | None = None
         self._pages: dict[str, CamoufoxPage] = {}
         self._pointers: dict[str, Point] = {}
         self._pointer_rng = random.Random()
@@ -3435,7 +3491,7 @@ class CamoufoxDriver:
         self._event_tasks: set[asyncio.Task[None]] = set()
         self._cleanup_tasks: set[asyncio.Task[None]] = set()
         self._expected_page_closes: set[CamoufoxPage] = set()
-        self._next_tab_number = 1
+        self._tab_numbers = itertools.count(1) if tab_numbers is None else tab_numbers
         self._page_loads = PageLoadTracker()
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
@@ -3522,11 +3578,20 @@ class CamoufoxDriver:
         except BaseException:
             await self._abandon_context()
             raise
+        self._watch_context(context)
+
+    def _watch_context(self, context: CamoufoxContext) -> None:
         context.on("page", lambda page: self._on_context_page(context, page))
         context.on("request", lambda request: self._track_request(request, True))
         for event in ("requestfinished", "requestfailed"):
             context.on(event, lambda request: self._track_request(request, False))
         context.on("dialog", self._answer_dialog)
+
+    def _context_is_current(self, context: CamoufoxContext) -> bool:
+        return context is self._context
+
+    def _cookie_context(self, tab_id: str) -> CamoufoxContext:
+        return self._require_context()
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         try:
@@ -3550,11 +3615,11 @@ class CamoufoxDriver:
         return self._page_loads.take(tab_id)
 
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
-        context = self._require_context()
+        context = self._cookie_context(tab_id)
         return await read_page_signals(self._page(tab_id), context.cookies, load)
 
     async def read_current_page_signals(self, tab_id: str) -> PageSignals:
-        context = self._require_context()
+        context = self._cookie_context(tab_id)
         return await read_current_signals(self._page(tab_id), context.cookies, None)
 
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
@@ -3724,12 +3789,28 @@ class CamoufoxDriver:
             profile_lock.release()
 
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab:
+        if jar is not None:
+            raise invalid_target("this browser keeps no private jars")
         context = self._require_context()
         if tab_id is not None and tab_id in self._pages:
             raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
-        page = self._take_startup_page()
+        return await self._create_tab_in(
+            context, url, tab_id, self._take_startup_page()
+        )
+
+    async def _create_tab_in(
+        self,
+        context: CamoufoxContext,
+        url: str | None,
+        tab_id: str | None,
+        page: CamoufoxPage | None,
+    ) -> DriverTab:
         if page is None:
             self._explicit_page_creation = True
             creation = asyncio.create_task(context.new_page())
@@ -5311,8 +5392,7 @@ class CamoufoxDriver:
             raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
         context = self._context
         if requested_id is None:
-            tab_id = f"tab-{self._next_tab_number}"
-            self._next_tab_number += 1
+            tab_id = f"tab-{next(self._tab_numbers)}"
         else:
             tab_id = requested_id
         self._pages[tab_id] = page
@@ -5391,7 +5471,7 @@ class CamoufoxDriver:
     def _on_page_closed(
         self, page: CamoufoxPage, context: CamoufoxContext | None = None
     ) -> None:
-        if context is not None and context is not self._context:
+        if context is not None and not self._context_is_current(context):
             return
         tab_id = self._tab_ids.pop(page, None)
         self._page_loads.forget(page, tab_id)
@@ -5413,7 +5493,7 @@ class CamoufoxDriver:
     def _on_context_page(
         self, context: CamoufoxContext, page: CamoufoxPage
     ) -> asyncio.Task[None] | None:
-        if context is not self._context or page.is_closed():
+        if not self._context_is_current(context) or page.is_closed():
             return None
         if page in self._tab_ids or page in self._startup_pages:
             return None
@@ -5443,7 +5523,7 @@ class CamoufoxDriver:
             if page.is_closed():
                 self._on_page_closed(page, context)
                 continue
-            if context is self._context and page not in self._tab_ids:
+            if self._context_is_current(context) and page not in self._tab_ids:
                 self._register(page)
         for page in pages:
             if not page.is_closed():
@@ -5453,7 +5533,7 @@ class CamoufoxDriver:
         self, page: CamoufoxPage, context: CamoufoxContext
     ) -> asyncio.Task[None] | None:
         if (
-            context is not self._context
+            not self._context_is_current(context)
             or page.is_closed()
             or page in self._event_pages
             or page in self._tab_ids
@@ -5518,11 +5598,11 @@ class CamoufoxDriver:
         self, page: CamoufoxPage, context: CamoufoxContext
     ) -> None:
         closed = await self._try_close_page(page)
-        if not closed and self._context is context and not page.is_closed():
+        if not closed and self._context_is_current(context) and not page.is_closed():
             await self._report_page_opened(page, context)
 
     def _page_is_current(self, page: CamoufoxPage, context: CamoufoxContext) -> bool:
-        if context is not self._context:
+        if not self._context_is_current(context):
             return False
         if page.is_closed():
             self._on_page_closed(page, context)
@@ -5565,7 +5645,11 @@ class CamoufoxDriver:
                 closed = await self._try_close_page(page)
                 if page.is_closed():
                     self._forget(tab_id, page)
-                elif not closed and self._context is context and not page.is_closed():
+                elif (
+                    not closed
+                    and self._context_is_current(context)
+                    and not page.is_closed()
+                ):
                     await self._report_page_opened(page, context, True)
         finally:
             self._event_pages.discard(page)
@@ -5698,3 +5782,282 @@ class CamoufoxDriver:
         self._event_pages.clear()
         self._expected_page_closes.clear()
         self._explicit_page_creation = False
+
+
+@dataclass(eq=False)
+class _Jar:
+    context: CamoufoxContext
+    pages: set[CamoufoxPage] = dataclasses.field(default_factory=set)
+    opening: int = 0
+
+
+class PrivateCamoufoxDriver(CamoufoxDriver):
+    def __init__(
+        self,
+        config: CamoufoxDriverConfig,
+        *,
+        transport: PrivateCamoufoxTransport | None = None,
+        process_table: ProcessTable | None = None,
+        tab_numbers: Iterator[int] | None = None,
+    ) -> None:
+        self._config = config
+        self._private_transport: PrivateCamoufoxTransport = (
+            transport if transport is not None else AsyncCamoufoxTransport()
+        )
+        self._process_table = process_table
+        self._private_processes: BrowserProcesses | None = None
+        self._browser: CamoufoxBrowser | None = None
+        self._jars: dict[str, _Jar] = {}
+        self._page_jars: dict[CamoufoxPage, str] = {}
+        self._closing_jars: dict[str, asyncio.Task[None]] = {}
+        self._jar_lock = asyncio.Lock()
+        self._init_pages(tab_numbers)
+
+    @property
+    def running(self) -> bool:
+        return self._browser is not None and not self._context_lost
+
+    async def start(self) -> None:
+        if self.running:
+            raise RuntimeError("the private browser is already started")
+        if self._browser is not None or self._private_processes is not None:
+            await self._teardown_browser(require_exit=True)
+        identity = _read_identity(self._config.identity_path)
+        firefox_version = self._verify_browser_build()
+        browser_executable = executable_path(self._config.browser_dir)
+        launch = CamoufoxLaunch(
+            executable_path=browser_executable,
+            user_data_dir=None,
+            identity=identity,
+            firefox_version=firefox_version,
+            addon_paths=self._config.addon_paths,
+            ignore_https_errors=self._config.ignore_https_errors,
+            disable_addons=self._config.disable_addons,
+        )
+        try:
+            browser = await self._private_transport.launch_browser(launch)
+        except Exception as error:
+            with contextlib.suppress(Exception):
+                await self._private_transport.shutdown_browser()
+            if isinstance(error, ProtocolError):
+                raise
+            raise ProtocolError(
+                BROWSER_CRASHED, "the private browser failed to start"
+            ) from error
+        self._browser = browser
+        self._context_lost = False
+        browser.on("disconnected", lambda _browser: self._browser_lost(browser))
+        try:
+            self._private_processes = await self._launched_processes(browser_executable)
+        except BaseException:
+            await self._teardown_browser(require_exit=False)
+            raise
+
+    async def _launched_processes(self, browser_executable: str) -> BrowserProcesses:
+        table = (
+            self._process_table
+            if self._process_table is not None
+            else (PsProcessTable())
+        )
+        driver_pid = self._private_transport.driver_pid()
+        try:
+            profile = (
+                None
+                if driver_pid is None
+                else await asyncio.to_thread(
+                    launched_profile, table, driver_pid, browser_executable
+                )
+            )
+        except ProcessTableError:
+            profile = None
+        if profile is None:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the private browser's process could not be found"
+            )
+        persistent = self._config.profile_dir
+        if profile.resolve().is_relative_to(persistent.resolve()):
+            raise ProtocolError(
+                PROFILE_IN_USE, "the private browser opened the persistent profile"
+            )
+        processes = BrowserProcesses(
+            profile, table=table, policy=self._config.shutdown_policy
+        )
+        await processes.adopt()
+        return processes
+
+    def _browser_lost(self, browser: CamoufoxBrowser) -> None:
+        if browser is not self._browser:
+            return
+        self._context_lost = True
+        for page in tuple(self._tab_ids):
+            self._on_page_closed(page)
+
+    async def stop(self) -> None:
+        await self._teardown_browser(
+            require_exit=True,
+            shutdown_failure_detail="the private browser failed to close",
+        )
+
+    async def recover(self) -> None:
+        await self._teardown_browser(require_exit=True)
+        await self.start()
+
+    async def check_health(self) -> None:
+        if self._browser is None or self._context_lost:
+            raise ProtocolError(BROWSER_CRASHED, "the private browser is not running")
+        jar = next(iter(self._jars.values()), None)
+        if jar is None:
+            return
+        try:
+            await jar.context.cookies("about:blank")
+        except Exception as error:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the private browser failed its liveness probe"
+            ) from error
+
+    def launch_configuration(self) -> LaunchConfiguration | None:
+        return None
+
+    async def _teardown_browser(
+        self, *, require_exit: bool, shutdown_failure_detail: str | None = None
+    ) -> None:
+        browser, self._browser = self._browser, None
+        await self._cancel_page_events()
+        self._reset_pages()
+        self._jars.clear()
+        self._page_jars.clear()
+        closing = tuple(self._closing_jars.values())
+        self._closing_jars.clear()
+        for task in closing:
+            task.cancel()
+        await asyncio.gather(*closing, return_exceptions=True)
+        processes = self._private_processes
+        shutdown = None if browser is None else self._private_transport.shutdown_browser
+        if processes is None:
+            if shutdown is not None:
+                with contextlib.suppress(Exception):
+                    await shutdown()
+            return
+        outcome = await processes.close(shutdown)
+        if outcome.exited:
+            self._private_processes = None
+        elif require_exit:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the private browser process did not exit"
+            )
+        if shutdown_failure_detail is not None and outcome.shutdown_error is not None:
+            raise ProtocolError(
+                BROWSER_CRASHED, shutdown_failure_detail
+            ) from outcome.shutdown_error
+
+    async def create_tab(
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
+    ) -> DriverTab:
+        if jar is None:
+            raise invalid_target("a private tab needs its session's jar")
+        if tab_id is not None and tab_id in self._pages:
+            raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
+        held = await self._open_jar(jar)
+        try:
+            tab = await self._create_tab_in(held.context, url, tab_id, None)
+            page = self._pages.get(tab.tab_id)
+            if page is not None and not page.is_closed():
+                held.pages.add(page)
+                self._page_jars[page] = jar
+            return tab
+        finally:
+            held.opening -= 1
+            self._release_jar(jar, held)
+
+    async def _open_jar(self, name: str) -> _Jar:
+        async with self._jar_lock:
+            browser = self._browser
+            if browser is None or self._context_lost:
+                raise ProtocolError(
+                    BROWSER_CRASHED, "the private browser is not running"
+                )
+            held = self._jars.get(name)
+            if held is None:
+                closing = self._closing_jars.get(name)
+                if closing is not None:
+                    await asyncio.gather(
+                        asyncio.shield(closing), return_exceptions=True
+                    )
+                try:
+                    context = await browser.new_context(
+                        ignore_https_errors=self._config.ignore_https_errors
+                    )
+                except Exception as error:
+                    raise ProtocolError(
+                        BROWSER_CRASHED, "the private browser could not open a jar"
+                    ) from error
+                if self._browser is not browser:
+                    with contextlib.suppress(Exception):
+                        await context.close()
+                    raise ProtocolError(
+                        BROWSER_CRASHED, "the private browser is not running"
+                    )
+                held = _Jar(context)
+                self._jars[name] = held
+                self._watch_context(context)
+            held.opening += 1
+            return held
+
+    def _release_jar(self, name: str, held: _Jar) -> None:
+        if self._jars.get(name) is not held or held.pages or held.opening:
+            return
+        del self._jars[name]
+        task = asyncio.create_task(self._close_jar(held.context))
+        self._closing_jars[name] = task
+        task.add_done_callback(lambda done: self._jar_closed(name, done))
+
+    def _jar_closed(self, name: str, task: asyncio.Task[None]) -> None:
+        if self._closing_jars.get(name) is task:
+            del self._closing_jars[name]
+
+    @staticmethod
+    async def _close_jar(context: CamoufoxContext) -> None:
+        with contextlib.suppress(Exception):
+            await context.close()
+
+    def private_jars(self) -> tuple[str, ...]:
+        return tuple(self._jars)
+
+    def _context_is_current(self, context: CamoufoxContext) -> bool:
+        return any(held.context is context for held in self._jars.values())
+
+    def _jar_of_context(self, context: CamoufoxContext) -> str | None:
+        for name, held in self._jars.items():
+            if held.context is context:
+                return name
+        return None
+
+    def _cookie_context(self, tab_id: str) -> CamoufoxContext:
+        page = self._page(tab_id)
+        held = self._jars.get(self._page_jars.get(page, ""))
+        if held is None:
+            raise ProtocolError(BROWSER_CRASHED, "the private browser is not running")
+        return held.context
+
+    def _on_context_page(
+        self, context: CamoufoxContext, page: CamoufoxPage
+    ) -> asyncio.Task[None] | None:
+        name = self._jar_of_context(context)
+        if name is not None and not page.is_closed():
+            self._jars[name].pages.add(page)
+            self._page_jars[page] = name
+        return super()._on_context_page(context, page)
+
+    def _on_page_closed(
+        self, page: CamoufoxPage, context: CamoufoxContext | None = None
+    ) -> None:
+        name = self._page_jars.pop(page, None)
+        super()._on_page_closed(page, context)
+        held = None if name is None else self._jars.get(name)
+        if name is not None and held is not None:
+            held.pages.discard(page)
+            self._release_jar(name, held)

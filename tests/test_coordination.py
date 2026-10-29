@@ -74,7 +74,11 @@ class _PageCreationRecordingDriver(FakeDriver):
         return self.creation_gate
 
     async def create_tab(
-        self, url: str | None = None, *, tab_id: str | None = None
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
     ) -> DriverTab:
         number = self.next_tab
         self.creation_order.append(f"create-{number}:start")

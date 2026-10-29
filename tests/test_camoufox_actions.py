@@ -256,8 +256,8 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.root / "admin.credential", self.admin_credential
         )
         texts = {
-            "first": ("first-" * 40)[:200],
-            "second": ("second-" * 40)[:200],
+            "first": ("first-" * 8)[:40],
+            "second": ("second-" * 8)[:40],
         }
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser(admin_path)

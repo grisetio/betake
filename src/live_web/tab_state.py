@@ -376,15 +376,38 @@ class TabState:
         await self.resolve(workspace_id, None, load=TabLoad.DEFERRED)
         async with self._lock:
             current_id = self._current_tabs[workspace_id]
-            return tuple(
-                WorkspaceTab(
-                    self._records[tab_id].tab,
-                    tab_id == current_id,
-                    self._records[tab_id].loaded,
-                    self._records[tab_id].private,
-                )
+            listed = [
+                (self._records[tab_id], tab_id == current_id)
                 for tab_id in self._workspace_tab_ids[workspace_id]
+            ]
+        return tuple(
+            [
+                WorkspaceTab(
+                    await self._current_tab(record),
+                    current,
+                    record.loaded,
+                    record.private,
+                )
+                for record, current in listed
+            ]
+        )
+
+    async def _current_tab(self, record: _TabRecord) -> DriverTab:
+        if not record.loaded or record.restoring or record.last_url == record.tab.url:
+            return record.tab
+        tab_id = record.tab.tab_id
+        try:
+            tab = DriverTab(
+                tab_id,
+                await self._driver.get_url(tab_id),
+                await self._driver.get_title(tab_id),
             )
+        except ProtocolError:
+            return record.tab
+        if self._records.get(tab_id) is record and record.loaded:
+            record.tab = tab
+            record.last_url = tab.url
+        return tab
 
     async def create(self, workspace_id: str, *, private: bool = False) -> DriverTab:
         async with self._creation_lock:

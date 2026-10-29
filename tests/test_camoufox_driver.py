@@ -11,10 +11,10 @@ import tempfile
 import tomllib
 import types
 import unittest
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 from enum import Enum
 from pathlib import Path
-from typing import ClassVar, cast
+from typing import Any, ClassVar, cast
 from unittest import mock
 
 from live_web import camoufox_driver
@@ -25,6 +25,7 @@ from live_web.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxLaunch,
+    CamoufoxPage,
 )
 from live_web.driver import (
     BrowserMode,
@@ -42,12 +43,13 @@ from live_web.protocol.errors import (
     ProtocolError,
 )
 from live_web.tab_state import TabState
+from tests.camoufox_fakes import ContextStub, FrameStub, PageStub
 from tests.test_page_media import FakeResponse
 
 AVATAR_URL = "https://storage.test/avatar.png"
 
 
-class FakeFrame:
+class FakeFrame(FrameStub):
     def __init__(
         self, parent_frame: FakeFrame | None = None, url: str = "about:blank"
     ) -> None:
@@ -55,13 +57,13 @@ class FakeFrame:
         self.url = url
 
 
-class FakePage:
+class FakePage(PageStub):
     def __init__(self, url: str = "about:blank", title: str = "") -> None:
         self.url = url
         self.title_value = title
         self.calls: list[tuple[object, ...]] = []
-        self.close_handlers: list[object] = []
-        self.event_handlers: dict[str, list[object]] = {}
+        self.close_handlers: list[Callable[[Any], object]] = []
+        self.event_handlers: dict[str, list[Callable[[Any], object]]] = {}
         self.opener_page: FakePage | None = None
         self.closed = False
         self.close_failure: Exception | None = None
@@ -119,22 +121,22 @@ class FakePage:
     async def bring_to_front(self) -> None:
         self.calls.append(("bring_to_front",))
 
-    def on(self, event: str, handler: object) -> None:
+    def on(self, event: str, handler: Callable[[Any], object]) -> None:
         self.calls.append(("on", event))
         if event == "close":
             self.close_handlers.append(handler)
         else:
             self.event_handlers.setdefault(event, []).append(handler)
 
-    async def evaluate(self, script: str, argument: object = None) -> object:
-        self.calls.append(("evaluate", argument))
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.calls.append(("evaluate", arg))
         for response in self.image_responses:
             self.emit("response", response)
         return self.image_drawn
 
     def emit(self, event: str, value: object) -> None:
         for handler in self.event_handlers.get(event, ()):
-            handler(value)  # type: ignore[operator]
+            handler(value)
 
     async def close(self) -> None:
         self.calls.append(("close",))
@@ -182,20 +184,21 @@ class PendingClosePage(GatedTitlePage):
             self.first_close_finished.set()
         self.closed = True
         for handler in tuple(self.close_handlers):
-            cast("Callable[[FakePage], object]", handler)(self)
+            handler(self)
 
 
-class FakeContext:
+class FakeContext(ContextStub):
     def __init__(self, *initial_pages: FakePage) -> None:
-        self.pages = list(initial_pages)
-        self.page_handler: object | None = None
+        self.page_list = list(initial_pages)
+        self.pages: Sequence[CamoufoxPage] = self.page_list
+        self.page_handler: Callable[[Any], object] | None = None
         self.calls: list[tuple[object, ...]] = []
-        self.close_handlers: list[object] = []
-        self.event_handlers: dict[str, list[object]] = {}
+        self.close_handlers: list[Callable[[Any], object]] = []
+        self.event_handlers: dict[str, list[Callable[[Any], object]]] = {}
         self.cookies_failure: Exception | None = None
         self.cookies_calls: list[str] = []
 
-    def on(self, event: str, handler: object) -> None:
+    def on(self, event: str, handler: Callable[[Any], object]) -> None:
         self.calls.append(("on", event))
         self.event_handlers.setdefault(event, []).append(handler)
         if event == "page":
@@ -205,7 +208,7 @@ class FakeContext:
 
     def emit_close(self) -> None:
         for handler in tuple(self.close_handlers):
-            handler(self)  # type: ignore[operator]
+            handler(self)
 
     async def cookies(self, urls: str) -> list[object]:
         self.cookies_calls.append(urls)
@@ -216,18 +219,18 @@ class FakeContext:
     async def new_page(self) -> FakePage:
         self.calls.append(("new_page",))
         page = FakePage()
-        self.pages.append(page)
+        self.page_list.append(page)
         if self.page_handler is not None:
-            emitted = self.page_handler(page)  # type: ignore[operator]
+            emitted = self.page_handler(page)
             if emitted is not None:
-                await emitted  # type: ignore[misc]
+                await cast("Awaitable[object]", emitted)
         return page
 
     async def emit_page(self, page: FakePage) -> None:
         assert self.page_handler is not None
-        emitted = self.page_handler(page)  # type: ignore[operator]
+        emitted = self.page_handler(page)
         if emitted is not None:
-            await emitted  # type: ignore[misc]
+            await cast("Awaitable[object]", emitted)
 
     async def close(self) -> None:
         self.calls.append(("close",))
@@ -241,6 +244,11 @@ class FakeTransport:
         self.context: FakeContext | None = None
         self.launch_failure: Exception | None = None
         self.shutdown_failure: Exception | None = None
+
+    @property
+    def launched(self) -> FakeContext:
+        assert self.context is not None
+        return self.context
 
     async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
         if self.launch_failure is not None:
@@ -296,14 +304,12 @@ def install_identity_stub() -> mock._patch_dict:
     fingerprints = types.ModuleType("camoufox.fingerprints")
     locales = types.ModuleType("camoufox.locales")
     webgl = types.ModuleType("camoufox.webgl")
-    fingerprints._generate_random_font_subset = (  # type: ignore[attr-defined]
-        StubIdentityModules.font_subset
+    vars(fingerprints).update(
+        _generate_random_font_subset=StubIdentityModules.font_subset,
+        _generate_random_voice_subset=StubIdentityModules.voice_subset,
     )
-    fingerprints._generate_random_voice_subset = (  # type: ignore[attr-defined]
-        StubIdentityModules.voice_subset
-    )
-    locales.handle_locales = StubIdentityModules.handle_locales  # type: ignore[attr-defined]
-    webgl.sample_webgl_for_screen = StubIdentityModules.sample_webgl  # type: ignore[attr-defined]
+    vars(locales).update(handle_locales=StubIdentityModules.handle_locales)
+    vars(webgl).update(sample_webgl_for_screen=StubIdentityModules.sample_webgl)
     StubIdentityModules.calls.clear()
     return mock.patch.dict(
         sys.modules,
@@ -437,11 +443,11 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")
         utils = types.ModuleType("camoufox.utils")
-        async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
-        utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
-        package.DefaultAddons = StubDefaultAddons  # type: ignore[attr-defined]
-        package.async_api = async_api  # type: ignore[attr-defined]
-        package.utils = utils  # type: ignore[attr-defined]
+        vars(async_api).update(AsyncCamoufox=StubAsyncCamoufox)
+        vars(utils).update(launch_options=stub_launch_options)
+        vars(package).update(
+            DefaultAddons=StubDefaultAddons, async_api=async_api, utils=utils
+        )
         launch = CamoufoxLaunch(
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
@@ -522,11 +528,11 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")
         utils = types.ModuleType("camoufox.utils")
-        async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
-        utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
-        package.DefaultAddons = StubDefaultAddons  # type: ignore[attr-defined]
-        package.async_api = async_api  # type: ignore[attr-defined]
-        package.utils = utils  # type: ignore[attr-defined]
+        vars(async_api).update(AsyncCamoufox=StubAsyncCamoufox)
+        vars(utils).update(launch_options=stub_launch_options)
+        vars(package).update(
+            DefaultAddons=StubDefaultAddons, async_api=async_api, utils=utils
+        )
         launch = CamoufoxLaunch(
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
@@ -577,10 +583,9 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")
         utils = types.ModuleType("camoufox.utils")
-        async_api.AsyncCamoufox = StubAsyncCamoufox  # type: ignore[attr-defined]
-        utils.launch_options = stub_launch_options  # type: ignore[attr-defined]
-        package.async_api = async_api  # type: ignore[attr-defined]
-        package.utils = utils  # type: ignore[attr-defined]
+        vars(async_api).update(AsyncCamoufox=StubAsyncCamoufox)
+        vars(utils).update(launch_options=stub_launch_options)
+        vars(package).update(async_api=async_api, utils=utils)
         executable = Path("/runtime/Camoufox.app/Contents/MacOS/camoufox")
         launch = CamoufoxLaunch(
             executable_path=str(executable),
@@ -640,7 +645,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             tab = await driver.create_tab()
 
             self.assertEqual("tab-1", tab.tab_id)
-            self.assertNotIn(("new_page",), transport.context.calls)
+            self.assertNotIn(("new_page",), transport.launched.calls)
             self.assertNotIn(("close",), initial.calls)
 
     async def test_start_uses_packaged_browser_version_and_addon(self) -> None:
@@ -936,6 +941,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             holder: subprocess.Popen[str] | None = None
 
             async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
+                assert launch.user_data_dir is not None
                 self.holder = await asyncio.to_thread(
                     hold_lock, launch.user_data_dir / ".parentlock"
                 )
@@ -1387,7 +1393,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
 
             tab = await driver.create_tab("https://example.test/start")
 
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
             self.assertEqual(
                 [("goto", "https://example.test/start", "domcontentloaded")],
                 [call for call in page.calls if call[0] == "goto"],
@@ -1404,7 +1410,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             async def failing_new_page() -> FakePage:
                 raise RuntimeError("target closed")
 
-            transport.context.new_page = failing_new_page  # type: ignore[method-assign]
+            transport.context.new_page = failing_new_page
 
             with self.assertRaises(camoufox_driver.ProtocolError) as caught:
                 await driver.create_tab()
@@ -1440,7 +1446,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
                 tab.tab_id, wait_until=LoadState.DOM_CONTENT_LOADED
             )
 
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
             self.assertEqual(
                 [
                     ("goto", "https://example.test/next", "domcontentloaded"),
@@ -1463,7 +1469,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = await self.started_driver(root, transport)
             tab = await driver.create_tab()
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
             page.goto_failure = RuntimeError(
                 "Navigation failed: juggler pipe closed unexpectedly"
             )
@@ -1505,7 +1511,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = await self.started_driver(root, transport)
             tab = await driver.create_tab()
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
 
             await driver.close_tab(tab.tab_id)
 
@@ -1520,7 +1526,7 @@ class CamoufoxNavigationAndTabTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = await self.started_driver(root, transport)
             tab = await driver.create_tab()
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
             page.url = "https://example.test/live"
             page.title_value = "Live title"
 
@@ -1694,14 +1700,14 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             async def delayed_new_page() -> FakePage:
                 page = FakePage("about:blank", "")
                 created.append(page)
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 started.set()
                 await release.wait()
                 return page
 
-            context.new_page = delayed_new_page  # type: ignore[method-assign]
+            context.new_page = delayed_new_page
             creation = asyncio.create_task(driver.create_tab())
             await started.wait()
             creation.cancel()
@@ -1742,17 +1748,17 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                 except asyncio.CancelledError:
                     page = FakePage("about:blank", "")
                     late_pages.append(page)
-                    context.pages.append(page)
+                    context.page_list.append(page)
                     assert context.page_handler is not None
                     asyncio.get_running_loop().call_soon(
-                        context.page_handler,  # type: ignore[arg-type]
+                        context.page_handler,
                         page,
                     )
                     cancelled.set()
                     raise
                 return FakePage("about:blank", "")
 
-            context.new_page = never_new_page  # type: ignore[method-assign]
+            context.new_page = never_new_page
             creation = asyncio.create_task(driver.create_tab())
             await asyncio.wait_for(started.wait(), timeout=0.1)
             creation.cancel()
@@ -1788,9 +1794,9 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page = FakePage("https://closed.test/", "Closed")
 
             async def cancellation_resistant_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 started.set()
                 try:
                     await asyncio.Event().wait()
@@ -1799,7 +1805,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                     return page
                 raise AssertionError("new_page returned without cancellation")
 
-            context.new_page = cancellation_resistant_new_page  # type: ignore[method-assign]
+            context.new_page = cancellation_resistant_new_page
             creation = asyncio.create_task(driver.create_tab())
             await started.wait()
             creation.cancel()
@@ -1829,9 +1835,9 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page = FakePage("https://stale.test/", "Stale")
 
             async def cancellation_resistant_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 started.set()
                 try:
                     await asyncio.Event().wait()
@@ -1840,7 +1846,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                     return page
                 raise AssertionError("new_page returned without cancellation")
 
-            context.new_page = cancellation_resistant_new_page  # type: ignore[method-assign]
+            context.new_page = cancellation_resistant_new_page
             creation = asyncio.create_task(driver.create_tab())
             await started.wait()
             creation.cancel()
@@ -1881,12 +1887,12 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page = GatedTitlePage("about:blank", "")
 
             async def gated_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 return page
 
-            context.new_page = gated_new_page  # type: ignore[method-assign]
+            context.new_page = gated_new_page
             creation = asyncio.create_task(driver.create_tab())
             await page.title_started.wait()
             creation.cancel()
@@ -1915,12 +1921,12 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page.close_failure = RuntimeError("close failed")
 
             async def gated_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 return page
 
-            context.new_page = gated_new_page  # type: ignore[method-assign]
+            context.new_page = gated_new_page
             creation = asyncio.create_task(driver.create_tab())
             await page.title_started.wait()
             creation.cancel()
@@ -1958,12 +1964,12 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page = PendingClosePage("https://cancelled.test/", "Cancelled")
 
             async def gated_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 return page
 
-            context.new_page = gated_new_page  # type: ignore[method-assign]
+            context.new_page = gated_new_page
             creation = asyncio.create_task(driver.create_tab())
             await page.title_started.wait()
             creation.cancel()
@@ -2007,12 +2013,12 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             page = PendingClosePage("https://cancelled.test/", "Cancelled")
 
             async def gated_new_page() -> FakePage:
-                context.pages.append(page)
+                context.page_list.append(page)
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(page))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(page))
                 return page
 
-            context.new_page = gated_new_page  # type: ignore[method-assign]
+            context.new_page = gated_new_page
             creation = asyncio.create_task(driver.create_tab())
             await page.title_started.wait()
             creation.cancel()
@@ -2059,14 +2065,14 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             popup = FakePage("https://popup.test/", "Popup")
 
             async def concurrent_new_page() -> FakePage:
-                context.pages.extend((requested, popup))
+                context.page_list.extend((requested, popup))
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(requested))  # type: ignore[operator]
-                self.assertIsNone(context.page_handler(popup))  # type: ignore[operator]
-                self.assertIsNone(context.page_handler(popup))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(requested))
+                self.assertIsNone(context.page_handler(popup))
+                self.assertIsNone(context.page_handler(popup))
                 return requested
 
-            context.new_page = concurrent_new_page  # type: ignore[method-assign]
+            context.new_page = concurrent_new_page
             created = await driver.create_tab()
             await asyncio.sleep(0)
 
@@ -2096,13 +2102,13 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             openerless = FakePage("https://openerless.test/", "Openerless")
 
             async def failing_new_page() -> FakePage:
-                context.pages.extend((popup, openerless))
+                context.page_list.extend((popup, openerless))
                 assert context.page_handler is not None
-                self.assertIsNone(context.page_handler(popup))  # type: ignore[operator]
-                self.assertIsNone(context.page_handler(openerless))  # type: ignore[operator]
+                self.assertIsNone(context.page_handler(popup))
+                self.assertIsNone(context.page_handler(openerless))
                 raise RuntimeError("target closed")
 
-            context.new_page = failing_new_page  # type: ignore[method-assign]
+            context.new_page = failing_new_page
             with self.assertRaises(camoufox_driver.ProtocolError):
                 await driver.create_tab()
             await asyncio.sleep(0)
@@ -2118,7 +2124,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                 ],
             )
 
-            context.new_page = original_new_page  # type: ignore[method-assign]
+            context.new_page = original_new_page
             created = await driver.create_tab()
             self.assertEqual("tab-4", created.tab_id)
             self.assertEqual(2, len(events))
@@ -2138,7 +2144,11 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                 await tabs.page_opened(event)
 
             driver.set_page_opened_handler(opened)
-            driver.set_page_closed_handler(tabs.begin_external_page_closed)
+
+            def page_closed(tab_id: str) -> None:
+                tabs.begin_external_page_closed(tab_id)
+
+            driver.set_page_closed_handler(page_closed)
             await driver.start()
             await tabs.open()
             opener = await tabs.create("workspace-1")
@@ -2146,8 +2156,9 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             popup.opener_page = self._page_for(driver, opener.tab_id)
 
             assert transport.context is not None
-            task = transport.context.page_handler(popup)  # type: ignore[operator]
-            self.assertIsInstance(task, asyncio.Task)
+            assert transport.context.page_handler is not None
+            task = transport.context.page_handler(popup)
+            assert isinstance(task, asyncio.Task)
             await popup.title_started.wait()
             await popup.close()
             popup.title_release.set()
@@ -2224,7 +2235,9 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             stray = FakePage("https://stray.test/", "Stray")
             assert transport.context is not None
 
-            task = transport.context.page_handler(stray)  # type: ignore[operator]
+            assert transport.context.page_handler is not None
+
+            task = transport.context.page_handler(stray)
             assert isinstance(task, asyncio.Task)
             await task
 
@@ -2251,7 +2264,11 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
                 await tabs.page_opened(event)
 
             driver.set_page_opened_handler(opened)
-            driver.set_page_closed_handler(tabs.begin_external_page_closed)
+
+            def page_closed(tab_id: str) -> None:
+                tabs.begin_external_page_closed(tab_id)
+
+            driver.set_page_closed_handler(page_closed)
             await driver.start()
             await tabs.open()
             opener = await tabs.create("workspace-1")
@@ -2260,8 +2277,10 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             popup.close_failure = RuntimeError("close failed")
             assert transport.context is not None
 
-            task = transport.context.page_handler(popup)  # type: ignore[operator]
-            self.assertIsInstance(task, asyncio.Task)
+            assert transport.context.page_handler is not None
+
+            task = transport.context.page_handler(popup)
+            assert isinstance(task, asyncio.Task)
             await task
 
             self.assertEqual(2, len(attempts))
@@ -2313,7 +2332,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             await driver.close_tab("tab-2")
             await driver.stop()
 
-            touched = [page for page in transport.context.pages]
+            touched = [page for page in transport.context.page_list]
             for page in touched:
                 self.assertEqual(
                     [],

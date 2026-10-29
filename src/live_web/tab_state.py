@@ -364,6 +364,9 @@ class TabState:
         if record is not None and record.loaded and not record.restoring:
             record.last_url = url
 
+    def current_tab_id(self, workspace_id: str) -> str | None:
+        return self._current_tabs.get(workspace_id)
+
     async def list_workspace(
         self, workspace_id: str
     ) -> tuple[tuple[DriverTab, bool], ...]:

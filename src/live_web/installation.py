@@ -20,6 +20,7 @@ from .camoufox_driver import (
     executable_path,
     read_browser_build,
 )
+from .handoff_notice import MacAlert
 from .journal import SQLiteJournal
 from .page_classifier import registrable_site
 from .private_browsing import camoufox_browsing
@@ -325,4 +326,5 @@ def create_production_broker(
         download_dir=paths.download_dir,
         account_sites=paths.account_sites,
         protected_paths=(paths.data_dir, paths.runtime_dir, paths.credential_path),
+        handoff_notifier=MacAlert(),
     )

@@ -7,6 +7,7 @@ from live_web.cli import parse_command
 from live_web.driver import ScrollDirection
 from live_web.protocol import STABLE_WARNING_CODES
 from live_web.registry import (
+    HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
     Audience,
     Authority,
@@ -60,6 +61,7 @@ AGENT_SYNTAXES = {
     "live-web tab select TAB_ID",
     "live-web tab close TAB_ID",
     "live-web request status REQUEST_ID",
+    "live-web handoff REASON",
     "live-web logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
     "live-web logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
 }
@@ -241,6 +243,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.new",
                 "tab.select",
                 "tab.close",
+                "tab.handoff",
             },
             actions,
         )
@@ -439,6 +442,10 @@ class RegistryContractTests(unittest.TestCase):
             with self.subTest(operation=command.operation):
                 if command.operation in navigation | waits:
                     self.assertEqual(30_000, command.timeout_default_ms)
+                elif command.operation == "tab.handoff":
+                    self.assertEqual(
+                        HANDOFF_DEFAULT_TIMEOUT_MS, command.timeout_default_ms
+                    )
                 elif command.kind is CommandKind.ACTION:
                     self.assertEqual(10_000, command.timeout_default_ms)
 
@@ -512,6 +519,7 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.list": (PlainResult.TAB_LIST, None),
                 "tab.new": (PlainResult.FIELD, "tab_id"),
                 "tab.select": (PlainResult.FIELD, "tab_id"),
+                "tab.handoff": (PlainResult.HANDOFF, None),
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "admin.logs.list": (PlainResult.LOG_LIST, None),

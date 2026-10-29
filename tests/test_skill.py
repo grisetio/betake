@@ -43,6 +43,12 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertNotIn("Before reading numbers off an image", visual)
         self.assertIn("Skip data when the image already answered.", visual)
 
+    def test_the_skill_says_private_tabs_are_not_anonymous(self) -> None:
+        skill = render_skill()
+
+        self.assertIn("Private is not anonymous", skill)
+        self.assertIn("address and device", skill)
+
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)
 

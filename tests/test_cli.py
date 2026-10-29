@@ -222,6 +222,26 @@ class ParserContractTests(unittest.TestCase):
             parse_command(["fetch", "https://a.example", "--full"]).arguments["full"]
         )
 
+    def test_tab_new_search_and_fetch_take_a_private_flag(self) -> None:
+        for arguments in (
+            ["tab", "new"],
+            ["tab", "new", "https://a.example/"],
+            ["search", "q"],
+            ["fetch", "https://a.example/"],
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertIs(False, parse_command(arguments).arguments["private"])
+                self.assertIs(
+                    True,
+                    parse_command([*arguments, "--private"]).arguments["private"],
+                )
+        self.assertEqual(
+            "https://a.example/",
+            parse_command(["tab", "new", "--private", "https://a.example/"]).arguments[
+                "url"
+            ],
+        )
+
     def test_search_and_fetch_reject_out_of_range_arguments(self) -> None:
         urls = [f"https://site{index}.example/" for index in range(9)]
         for argv in (
@@ -480,6 +500,44 @@ class CliContractTests(unittest.TestCase):
             "tabs: 2/8\n"
             "  tab-1\thttps://a.test/\tA\t(not loaded)\n"
             "* tab-2\tabout:blank\n",
+            stdout.getvalue(),
+        )
+
+    def test_tab_list_marks_private_tabs(self) -> None:
+        tabs = [
+            {
+                "tab_id": "tab-1",
+                "url": "https://a.test/",
+                "title": "A",
+                "current": True,
+                "private": True,
+            },
+            {
+                "tab_id": "tab-2",
+                "url": "https://b.test/",
+                "title": "B",
+                "current": False,
+                "loaded": False,
+                "private": True,
+            },
+            {"tab_id": "tab-3", "url": "about:blank", "title": "", "current": False},
+        ]
+        result = ClientResult("request-1", {"tabs": tabs, "count": 3, "limit": 8}, ())
+        stdout = io.StringIO()
+
+        status = main(
+            ["tab", "list"],
+            dispatch=lambda _command: result,
+            stdout=stdout,
+            stderr=io.StringIO(),
+        )
+
+        self.assertEqual(0, status)
+        self.assertEqual(
+            "tabs: 3/8\n"
+            "* tab-1\thttps://a.test/\tA\t(private)\n"
+            "  tab-2\thttps://b.test/\tB\t(private)\t(not loaded)\n"
+            "  tab-3\tabout:blank\n",
             stdout.getvalue(),
         )
 

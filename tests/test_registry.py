@@ -20,8 +20,8 @@ from live_web.registry import (
 )
 
 AGENT_SYNTAXES = {
-    "live-web search QUERY [--limit N]",
-    "live-web fetch URL [URL...] [--from N] [--find PATTERN] [--full]",
+    "live-web search QUERY [--limit N] [--private]",
+    "live-web fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]",
     "live-web open URL",
     "live-web back",
     "live-web forward",
@@ -56,7 +56,7 @@ AGENT_SYNTAXES = {
     "live-web get value @REF",
     "live-web get attribute @REF NAME",
     "live-web tab list [--full]",
-    "live-web tab new [URL]",
+    "live-web tab new [URL] [--private]",
     "live-web tab select TAB_ID",
     "live-web tab close TAB_ID",
     "live-web request status REQUEST_ID",

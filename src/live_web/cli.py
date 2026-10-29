@@ -1154,18 +1154,21 @@ def _render_success(
             title = tab.get("title")
             current = tab.get("current")
             loaded = tab.get("loaded", True)
+            private = tab.get("private", False)
             if (
                 not isinstance(tab_id, str)
                 or not isinstance(url, str)
                 or not isinstance(title, str)
                 or not isinstance(current, bool)
                 or not isinstance(loaded, bool)
+                or not isinstance(private, bool)
             ):
                 raise RuntimeError("broker returned an invalid tab list result")  # noqa: TRY004
             marker = "* " if current else "  "
             suffix = f"\t{title}" if title else ""
             unloaded = "" if loaded else "\t(not loaded)"
-            out.write(f"{marker}{tab_id}\t{url}{suffix}{unloaded}\n")
+            privacy = "\t(private)" if private else ""
+            out.write(f"{marker}{tab_id}\t{url}{suffix}{privacy}{unloaded}\n")
         return
     if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
         _render_detection_report(response.result, out)

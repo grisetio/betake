@@ -415,6 +415,7 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def open_portfolio_from_earlier(self, session: str, site: CachingSite) -> None:
         self.session_result(session, "tab", "new", site.base_url + "/earlier")
+        self.await_title(session, "Earlier shown")
         self.session_result(session, "click", self.ref(session, 'link "Portfolio"'))
         self.session_result(
             session,
@@ -422,6 +423,7 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
             "select",
             self.opened_tab(session, site.base_url + "/portfolio"),
         )
+        self.session_result(session, "wait", "--text", "Meet Mara")
 
     def save_avatar(self, session: str) -> list[dict[str, object]]:
         snapshot = str(self.session_result(session, "snapshot")["content"])

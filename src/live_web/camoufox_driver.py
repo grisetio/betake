@@ -120,6 +120,7 @@ from .page_data import (
 from .page_downloads import PageDownloads
 from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .page_media import (
+    NOT_MODIFIED,
     MediaResponses,
     data_url_body,
     largest_source,
@@ -2510,7 +2511,6 @@ _PAGE_TEXT_FAILURE_DETAIL = "rendered page text could not be read"
 _DOWNLOAD_START_GRACE_MS = 2_000
 _PAGE_DATA_WAIT_SECONDS = 1.0
 _MEDIA_RESPONSE_WAIT_SECONDS = 2.0
-_NOT_MODIFIED = 304
 _CANCELLED_PAGE_CLOSE_TIMEOUT_SECONDS = 1.0
 _FRAME_READY_TIMEOUT_MS = 1_000
 _REF_RESOLVE_TIMEOUT_MS = 1_000
@@ -4252,18 +4252,20 @@ class CamoufoxDriver:
             )
         finally:
             self._media.unexpect(page, url)
-        if response is None and drawn:
-            raise ProtocolError(
-                NOT_FOUND,
-                "the browser drew the image from its memory cache, and those bytes "
-                "cannot be read without a request the page would not make",
-            )
-        if response is not None and response.status == _NOT_MODIFIED:
+        if (response is not None and response.status == NOT_MODIFIED) or (
+            response is None and drawn and self._media.revalidated(page, url)
+        ):
             raise ProtocolError(
                 NOT_FOUND,
                 "the browser drew the image from its cache after the site confirmed "
                 "it unchanged, and those cached bytes cannot be read without a "
                 "request the page would not make",
+            )
+        if response is None and drawn:
+            raise ProtocolError(
+                NOT_FOUND,
+                "the browser drew the image from its memory cache, and those bytes "
+                "cannot be read without a request the page would not make",
             )
         body = None if response is None else await media_body(response)
         if body is None:

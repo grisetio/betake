@@ -16,6 +16,7 @@ from .driver import DriverMediaBody, MediaKind
 
 MEDIA_RESPONSES_PER_TAB: Final[int] = 256
 MEDIA_FETCHED_SCHEMES: Final = frozenset({"http", "https"})
+NOT_MODIFIED: Final = 304
 _WIDTH: Final = re.compile(r"(\d+)w")
 _DENSITY: Final = re.compile(r"(\d*\.?\d+(?:[eE][+-]?\d+)?)x")
 _MEDIA_RESOURCES: Final = frozenset({"image", "media"})
@@ -132,6 +133,7 @@ class MediaResponses:
     def __init__(self, *, max_entries: int = MEDIA_RESPONSES_PER_TAB) -> None:
         self._max_entries = max_entries
         self._held: dict[object, OrderedDict[str, Any]] = {}
+        self._revalidated: dict[object, OrderedDict[str, None]] = {}
         self._waiters: dict[object, dict[str, asyncio.Future[Any]]] = {}
 
     def response(self, page: object, response: Any) -> None:
@@ -149,6 +151,12 @@ class MediaResponses:
             isinstance(declared, str) and declared.lower().startswith("image/")
         ):
             return
+        revalidated = self._revalidated.setdefault(page, OrderedDict())
+        revalidated.pop(url, None)
+        if status == NOT_MODIFIED:
+            revalidated[url] = None
+            while len(revalidated) > self._max_entries:
+                revalidated.popitem(last=False)
         if not 200 <= status < 300:
             return
         held = self._held.setdefault(page, OrderedDict())
@@ -170,12 +178,16 @@ class MediaResponses:
         if not waiters:
             self._waiters.pop(page, None)
 
+    def revalidated(self, page: object, url: str) -> bool:
+        return urldefrag(url).url in self._revalidated.get(page, {})
+
     async def received(self, page: object, url: str) -> DriverMediaBody | None:
         response = self._held.get(page, {}).get(urldefrag(url).url)
         return None if response is None else await media_body(response)
 
     def forget(self, page: object) -> None:
         self._held.pop(page, None)
+        self._revalidated.pop(page, None)
         for waiter in self._waiters.pop(page, {}).values():
             waiter.cancel()
 
@@ -185,6 +197,7 @@ class MediaResponses:
                 waiter.cancel()
         self._waiters.clear()
         self._held.clear()
+        self._revalidated.clear()
 
 
 async def media_body(response: Any) -> DriverMediaBody | None:

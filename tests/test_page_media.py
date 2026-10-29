@@ -216,6 +216,20 @@ class MediaResponsesTests(unittest.IsolatedAsyncioTestCase):
             await media.received(PAGE, "https://a.test/a.png"),
         )
 
+    async def test_a_tab_remembers_media_whose_latest_response_was_a_revalidation(
+        self,
+    ) -> None:
+        media = MediaResponses()
+        media.response(PAGE, FakeResponse("https://a.test/a.png", b"", status=304))
+        media.response(PAGE, FakeResponse("https://a.test/b.png", b"", status=304))
+        media.response(PAGE, FakeResponse("https://a.test/b.png", b"png"))
+
+        self.assertTrue(media.revalidated(PAGE, "https://a.test/a.png#view"))
+        self.assertFalse(media.revalidated(PAGE, "https://a.test/b.png"))
+        self.assertFalse(media.revalidated(object(), "https://a.test/a.png"))
+        media.forget(PAGE)
+        self.assertFalse(media.revalidated(PAGE, "https://a.test/a.png"))
+
     async def test_urls_match_without_their_fragments(self) -> None:
         media = MediaResponses()
         arrived = media.expect(PAGE, "https://a.test/a.png#load")

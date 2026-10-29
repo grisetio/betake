@@ -5,6 +5,7 @@ import signal
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -22,6 +23,7 @@ from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     DEFAULT_ADMINISTRATOR_CREDENTIAL,
     RunningBroker,
+    error_of,
     open_command_request,
     receive_message,
 )
@@ -58,6 +60,7 @@ class SpawningTransport(FakeTransport):
             self.table.records[item.pid] = item
 
     async def launch(self, launch: CamoufoxLaunch) -> FakeContext:
+        assert launch.user_data_dir is not None
         self.spawn(launch.user_data_dir)
         if self.launch_failure is not None:
             if not self.launch_leaves_process:
@@ -206,7 +209,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
                 survivors_at_launch.append(self.survivors(1))
                 return await original(launch)
 
-            transport.launch = observed_launch  # type: ignore[method-assign]
+            transport.launch = observed_launch
 
             await driver.recover()
 
@@ -239,7 +242,7 @@ class ExitConfirmationTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual([], self.table.sent)
 
 
-LEFTOVER_PIDS = (400, 401, 402)
+LEFTOVER_PIDS: tuple[int, ...] = (400, 401, 402)
 
 
 class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase):
@@ -268,7 +271,7 @@ class LeftoverBrowserStartTests(DriverFixture, unittest.IsolatedAsyncioTestCase)
                 alive_at_launch.append(set(LEFTOVER_PIDS) & set(self.table.records))
                 return await original(launch)
 
-            transport.launch = observed_launch  # type: ignore[method-assign]
+            transport.launch = observed_launch
 
             await asyncio.wait_for(driver.start(), 5)
 
@@ -377,9 +380,9 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
             result = cast("dict[str, dict[str, str]]", receive_message(connection))
         return result["result"]["browser_state"]
 
-    def wait_until(self, condition: object) -> None:
+    def wait_until(self, condition: Callable[[], bool]) -> None:
         deadline = time.monotonic() + 5
-        while not condition():  # type: ignore[operator]
+        while not condition():
             if time.monotonic() > deadline:
                 self.fail("condition was not reached")
             time.sleep(0.005)
@@ -465,7 +468,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                 self.wait_until(lambda: self.status(root) == "running")
 
         self.assertEqual("failed", failed["status"])
-        self.assertEqual("profile_in_use", failed["error"]["code"])
+        self.assertEqual("profile_in_use", error_of(failed)["code"])
         self.assertEqual("failed", state)
         self.assertEqual([], self.table.sent)
         self.assertEqual(1, len(transport.launches))

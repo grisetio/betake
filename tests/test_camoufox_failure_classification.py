@@ -81,7 +81,7 @@ class NavigationClassificationTests(unittest.IsolatedAsyncioTestCase):
         driver = _driver(root, transport)
         await driver.start()
         tab = await driver.create_tab()
-        page = transport.context.pages[-1]  # type: ignore[union-attr]
+        page = transport.launched.page_list[-1]
         return driver, transport, tab.tab_id, page
 
     def navigations(
@@ -142,7 +142,11 @@ class NavigationClassificationTests(unittest.IsolatedAsyncioTestCase):
                 await self.navigations(driver, tab_id)["navigate"]()
             page.navigation_failure = None
 
-            tab = await self.navigations(driver, tab_id)["navigate"]()
+            tab = await driver.navigate(
+                tab_id,
+                "https://example.test/",
+                wait_until=LoadState.DOM_CONTENT_LOADED,
+            )
 
             self.assertEqual(tab_id, tab.tab_id)
 
@@ -151,14 +155,14 @@ class NavigationClassificationTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             driver, transport, tab_id, _ = await self.started(Path(directory))
-            created = transport.context.new_page  # type: ignore[union-attr]
+            created = transport.launched.new_page
 
             async def failing_new_page() -> FakePage:
                 page = await created()
                 page.navigation_failure = PlaywrightError("NS_ERROR_UNKNOWN_HOST")
                 return page
 
-            transport.context.new_page = failing_new_page  # type: ignore[union-attr,method-assign]
+            transport.launched.new_page = failing_new_page
 
             with self.assertRaises(DriverFailureError) as caught:
                 await driver.create_tab("http://nowhere.invalid/")
@@ -193,7 +197,7 @@ class NavigationClassificationTests(unittest.IsolatedAsyncioTestCase):
             with tempfile.TemporaryDirectory() as directory:
                 driver, transport, tab_id, page = await self.started(Path(directory))
                 page.navigation_failure = failure
-                transport.context.emit_close()  # type: ignore[union-attr]
+                transport.launched.emit_close()
                 for name, call in self.navigations(driver, tab_id).items():
                     with (
                         self.subTest(failure=type(failure).__name__, operation=name),
@@ -244,7 +248,7 @@ class EngineDeadlineBindingTests(unittest.IsolatedAsyncioTestCase):
             driver = _driver(Path(directory), transport)
             await driver.start()
             tab = await driver.create_tab()
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
             deadline = Deadline(clock, 4_000)
             clock.now = 1.5
 
@@ -272,7 +276,7 @@ class EngineDeadlineBindingTests(unittest.IsolatedAsyncioTestCase):
             driver = _driver(Path(directory), transport)
             await driver.start()
             tab = await driver.create_tab()
-            page = transport.context.pages[-1]  # type: ignore[union-attr]
+            page = transport.launched.page_list[-1]
 
             await driver.navigate(
                 tab.tab_id,
@@ -324,14 +328,14 @@ class DriverHealthTests(unittest.IsolatedAsyncioTestCase):
 
             await driver.check_health()
 
-            self.assertEqual(["about:blank"], transport.context.cookies_calls)  # type: ignore[union-attr]
+            self.assertEqual(["about:blank"], transport.launched.cookies_calls)
 
     async def test_health_probe_fails_when_the_browser_round_trip_fails(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             transport = FakeTransport()
             driver = _driver(Path(directory), transport)
             await driver.start()
-            transport.context.cookies_failure = PlaywrightTargetClosedError("closed")  # type: ignore[union-attr]
+            transport.launched.cookies_failure = PlaywrightTargetClosedError("closed")
 
             with self.assertRaises(ProtocolError) as caught:
                 await driver.check_health()
@@ -343,13 +347,13 @@ class DriverHealthTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = _driver(Path(directory), transport)
             await driver.start()
-            transport.context.emit_close()  # type: ignore[union-attr]
+            transport.launched.emit_close()
 
             with self.assertRaises(ProtocolError) as caught:
                 await driver.check_health()
 
             self.assertEqual("browser_crashed", caught.exception.code)
-            self.assertEqual([], transport.context.cookies_calls)  # type: ignore[union-attr]
+            self.assertEqual([], transport.launched.cookies_calls)
 
     async def test_health_probe_fails_when_not_started(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -365,7 +369,7 @@ class DriverHealthTests(unittest.IsolatedAsyncioTestCase):
             transport = FakeTransport()
             driver = _driver(Path(directory), transport)
             await driver.start()
-            transport.context.emit_close()  # type: ignore[union-attr]
+            transport.launched.emit_close()
             await driver.recover()
 
             await driver.check_health()

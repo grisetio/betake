@@ -3,8 +3,10 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.driver import DriverDialog
@@ -56,6 +58,15 @@ class ScriptedRequest:
     def __init__(self, resource_type: str, page: object | None) -> None:
         self.resource_type = resource_type
         self.frame = SimpleNamespace(page=page)
+
+
+def dialog_handler(
+    context: FakeContext,
+) -> Callable[[ScriptedDialog], Awaitable[object]]:
+    return cast(
+        "Callable[[ScriptedDialog], Awaitable[object]]",
+        context.event_handlers["dialog"][0],
+    )
 
 
 def request(resource_type: str, page: object | None = None) -> ScriptedRequest:
@@ -116,7 +127,7 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
         await driver.start()
         assert transport.context is not None
         page = ScriptedPage()
-        transport.context.pages.append(page)
+        transport.context.page_list.append(page)
         driver._register(page)
         return driver, page, driver._tab_ids[page], transport.context
 
@@ -125,7 +136,7 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
             driver, page, tab_id, context = await self.scripted(Path(directory))
             dialog = ScriptedDialog(page, "confirm", "Delete everything?")
 
-            await context.event_handlers["dialog"][0](dialog)  # type: ignore[operator]
+            await dialog_handler(context)(dialog)
 
             self.assertEqual(1, dialog.dismissed)
             self.assertEqual(
@@ -142,7 +153,7 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
             confirm = ScriptedDialog(page, "confirm", "Delete everything?")
 
             with driver.holding_dialogs(tab_id):
-                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+                await dialog_handler(context)(confirm)
 
             self.assertEqual(0, confirm.dismissed)
             self.assertEqual(
@@ -157,14 +168,14 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_prompt_takes_its_default_unless_given_text(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             driver, page, tab_id, context = await self.scripted(Path(directory))
-            handler = context.event_handlers["dialog"][0]
+            handler = dialog_handler(context)
             first = ScriptedDialog(page, "prompt", "Name", "Untitled")
             second = ScriptedDialog(page, "prompt", "Name", "Untitled")
 
             with driver.holding_dialogs(tab_id):
-                await handler(first)  # type: ignore[operator]
+                await handler(first)
                 await driver.answer_dialog(tab_id, accept=True)
-                await handler(second)  # type: ignore[operator]
+                await handler(second)
                 await driver.answer_dialog(tab_id, accept=True, text="Atlas")
 
             self.assertEqual(["Untitled"], first.accepted)
@@ -175,7 +186,7 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
             driver, page, tab_id, context = await self.scripted(Path(directory))
             confirm = ScriptedDialog(page, "confirm", "Sure?")
             with driver.holding_dialogs(tab_id):
-                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+                await dialog_handler(context)(confirm)
 
             with self.assertRaises(ProtocolError) as raised:
                 await driver.answer_dialog(tab_id, accept=True, text="yes")
@@ -194,7 +205,7 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
             alert = ScriptedDialog(page, "alert", "Saved")
 
             with driver.holding_dialogs(tab_id):
-                await context.event_handlers["dialog"][0](alert)  # type: ignore[operator]
+                await dialog_handler(context)(alert)
 
             self.assertEqual(1, alert.dismissed)
             self.assertIsNone(driver.open_dialog(tab_id))
@@ -209,10 +220,10 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
             blocked = asyncio.get_running_loop().create_future()
 
             async def evaluate(expression: str, arg: object | None = None) -> object:
-                await context.event_handlers["dialog"][0](confirm)  # type: ignore[operator]
+                await dialog_handler(context)(confirm)
                 return await blocked
 
-            page.evaluate = evaluate  # type: ignore[method-assign]
+            page.evaluate = evaluate
             with driver.holding_dialogs(tab_id):
                 await asyncio.wait_for(
                     driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000), 2
@@ -226,25 +237,27 @@ class DriverSettlementTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             driver, page, tab_id, context = await self.scripted(Path(directory))
             pending = request("fetch", page)
-            context.event_handlers["request"][0](pending)  # type: ignore[operator]
+            context.event_handlers["request"][0](pending)
 
             settling = asyncio.ensure_future(
                 driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
             )
             await asyncio.sleep(0.25)
             self.assertEqual([], page.evaluations)
-            context.event_handlers["requestfinished"][0](pending)  # type: ignore[operator]
+            context.event_handlers["requestfinished"][0](pending)
             await settling
 
             self.assertEqual(1, len(page.evaluations))
-            self.assertEqual(50, page.evaluations[0]["quietMs"])  # type: ignore[index]
+            self.assertEqual(
+                50, cast("dict[str, object]", page.evaluations[0])["quietMs"]
+            )
 
     async def test_settle_gives_up_at_its_timeout_while_requests_stay_pending(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             driver, page, tab_id, context = await self.scripted(Path(directory))
-            context.event_handlers["request"][0](request("xhr", page))  # type: ignore[operator]
+            context.event_handlers["request"][0](request("xhr", page))
 
             started = asyncio.get_running_loop().time()
             await driver.settle(tab_id, quiet_ms=50, timeout_ms=300)

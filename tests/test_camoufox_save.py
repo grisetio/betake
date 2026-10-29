@@ -61,6 +61,7 @@ AVATAR = png_image(64, 64, (180, 90, 30))
 COVER = png_image(160, 120, (30, 90, 180))
 STORED_IMAGES = {"/avatar.png": AVATAR, "/cover.png": COVER}
 STORED_TAG = '"v1"'
+COVER_DELAY_SECONDS = 1.0
 FRESH_FOR_AN_HOUR = "max-age=3600"
 REVALIDATED_EACH_TIME = "no-cache"
 PORTFOLIO_PAGES = {
@@ -120,7 +121,13 @@ class StoredRequest:
 
 
 class CachingSite:
-    def __init__(self, host: str, routes: dict[str, bytes], cache_control: str) -> None:
+    def __init__(
+        self,
+        host: str,
+        routes: dict[str, bytes],
+        cache_control: str,
+        delays: dict[str, float] | None = None,
+    ) -> None:
         self.requests: list[StoredRequest] = []
         self.reports: list[str] = []
         site = self
@@ -143,6 +150,7 @@ class CachingSite:
                     )
                 )
                 body = routes.get(self.path)
+                time.sleep((delays or {}).get(self.path, 0.0))
                 if body is None:
                     self.send_error(404)
                     return
@@ -167,6 +175,14 @@ class CachingSite:
 
     def fetched(self, path: str) -> list[StoredRequest]:
         return [request for request in self.requests if request.path == path]
+
+    def await_request(self, path: str) -> None:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if self.fetched(path):
+                return
+            time.sleep(0.05)
+        raise AssertionError(f"the page never requested {path}: {self.requests}")
 
     def reported(self, kind: str) -> list[str]:
         deadline = time.monotonic() + 5
@@ -193,11 +209,13 @@ class CachingSite:
 
 @contextmanager
 def portfolio_sites(
-    storage_cache_control: str,
+    storage_cache_control: str, storage_delays: dict[str, float] | None = None
 ) -> Iterator[tuple[CachingSite, CachingSite]]:
     pages: dict[str, bytes] = {}
     with (
-        CachingSite("localhost", STORED_IMAGES, storage_cache_control) as storage,
+        CachingSite(
+            "localhost", STORED_IMAGES, storage_cache_control, storage_delays
+        ) as storage,
         CachingSite("127.0.0.1", pages, FRESH_FOR_AN_HOUR) as site,
     ):
         pages.update(
@@ -504,14 +522,18 @@ class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
             all(request.conditional for request in storage.fetched("/avatar.png")[1:])
         )
 
-    def test_a_cover_the_page_loaded_as_a_background_is_saved_from_what_it_received(
+    def test_a_cover_the_page_is_still_loading_as_a_background_is_saved_from_what_it_receives(
         self,
     ) -> None:
         with (
-            portfolio_sites(FRESH_FOR_AN_HOUR) as (site, storage),
+            portfolio_sites(FRESH_FOR_AN_HOUR, {"/cover.png": COVER_DELAY_SECONDS}) as (
+                site,
+                storage,
+            ),
             self.browsing() as (_, session),
         ):
             self.session_result(session, "tab", "new", site.base_url + "/portfolio")
+            storage.await_request("/cover.png")
             cover = self.marked(session, "Tidewater cover")
             saved = [self.session_result(session, "save", cover) for _ in range(2)]
 

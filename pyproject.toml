@@ -33,46 +33,6 @@ required-version = "~=0.16.3"
 
 [tool.basedpyright]
 include = ["src", "tests"]
-exclude = [
-    "tests/camoufox_live_support.py",
-    "tests/test_camoufox_acceptance.py",
-    "tests/test_camoufox_action_changes.py",
-    "tests/test_camoufox_actions.py",
-    "tests/test_camoufox_addon_lifecycle.py",
-    "tests/test_camoufox_capture.py",
-    "tests/test_camoufox_challenges.py",
-    "tests/test_camoufox_choices.py",
-    "tests/test_camoufox_consent.py",
-    "tests/test_camoufox_detection.py",
-    "tests/test_camoufox_device_identity.py",
-    "tests/test_camoufox_dialogs_uploads.py",
-    "tests/test_camoufox_downloads.py",
-    "tests/test_camoufox_driver.py",
-    "tests/test_camoufox_failure_classification.py",
-    "tests/test_camoufox_find_misses.py",
-    "tests/test_camoufox_kept_refs.py",
-    "tests/test_camoufox_look.py",
-    "tests/test_camoufox_manual_login.py",
-    "tests/test_camoufox_modals.py",
-    "tests/test_camoufox_observation_units.py",
-    "tests/test_camoufox_observations.py",
-    "tests/test_camoufox_page_data.py",
-    "tests/test_camoufox_pointer.py",
-    "tests/test_camoufox_private_tabs.py",
-    "tests/test_camoufox_public_search.py",
-    "tests/test_camoufox_read_refs.py",
-    "tests/test_camoufox_recovery.py",
-    "tests/test_camoufox_repeated_names.py",
-    "tests/test_camoufox_save.py",
-    "tests/test_camoufox_scroll.py",
-    "tests/test_camoufox_scroll_units.py",
-    "tests/test_camoufox_search_fetch.py",
-    "tests/test_camoufox_sessions.py",
-    "tests/test_camoufox_smoke.py",
-    "tests/test_driver_exit_confirmation.py",
-    "tests/test_page_settlement.py",
-    "tests/test_private_camoufox_driver.py",
-]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportIgnoreCommentWithoutRule = "error"

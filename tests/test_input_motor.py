@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import math
 import random
 import statistics
@@ -11,8 +12,13 @@ from benchmark.input.motor import (
     MJ_HUMAN,
     MJ_ULTRA,
     Box,
+    fitted_key_plan,
+    fitted_pointer_plan,
+    human_fit,
     key_plan,
+    lognormal_progress,
     minimum_jerk,
+    new_persona,
     new_session,
     pointer_plan,
     sweep_speed,
@@ -147,3 +153,70 @@ class LayoutTests(unittest.TestCase):
         self.assertIs(digraph("a", "s"), Digraph.SAME_HAND)
         self.assertIs(digraph("a", " "), Digraph.SPACE)
         self.assertIs(digraph("E", "d"), Digraph.SAME_FINGER)
+
+
+class HumanFitTests(unittest.TestCase):
+    def test_lognormal_progress_runs_from_zero_to_one_and_peaks_early(self) -> None:
+        values = [lognormal_progress(i / 100, 0.3) for i in range(101)]
+        steps = [b - a for a, b in itertools.pairwise(values)]
+
+        self.assertEqual(values[0], 0.0)
+        self.assertAlmostEqual(values[-1], 1.0)
+        self.assertEqual(values, sorted(values))
+        self.assertLess(steps.index(max(steps)), 50)
+
+    def test_fitted_pointer_lands_inside_on_whole_pixels(self) -> None:
+        rng = random.Random(4)
+        fit = human_fit(1.0)
+        persona = new_persona(fit, rng)
+        box = Box(600, 400, 40, 30)
+        for _ in range(50):
+            plan = fitted_pointer_plan((10.0, 10.0), box, fit, persona, rng)
+            end = plan.samples[-1]
+
+            self.assertTrue(box.x <= end.x <= box.x + box.width)
+            self.assertTrue(box.y <= end.y <= box.y + box.height)
+            self.assertTrue(
+                all(s.x == round(s.x) and s.y == round(s.y) for s in plan.samples)
+            )
+            moves = list(zip(plan.samples, plan.samples[1:]))
+            self.assertTrue(all((a.x, a.y) != (b.x, b.y) for a, b in moves[:-1]))
+            self.assertEqual(
+                [s.at_ms for s in plan.samples], sorted(s.at_ms for s in plan.samples)
+            )
+
+    def test_scale_shortens_fitted_movements_and_typing(self) -> None:
+        def durations(scale: float) -> tuple[float, float]:
+            rng = random.Random(8)
+            fit = human_fit(scale)
+            moves, typing = [], []
+            for _ in range(30):
+                persona = new_persona(fit, rng)
+                plan = fitted_pointer_plan(
+                    (0.0, 0.0), Box(800, 300, 30, 30), fit, persona, rng
+                )
+                moves.append(plan.samples[-1].at_ms)
+                typing.append(
+                    fitted_key_plan("the lazy dog", fit, persona, rng)[-1].at_ms
+                )
+            return statistics.median(moves), statistics.median(typing)
+
+        slow, fast = durations(1.0), durations(0.5)
+
+        self.assertLess(fast[0], slow[0] * 0.7)
+        self.assertLess(fast[1], slow[1] * 0.7)
+
+    def test_fitted_keys_pair_every_press_and_lead_capitals_with_shift(self) -> None:
+        rng = random.Random(2)
+        fit = human_fit(1.0)
+        events = fitted_key_plan("Pack my box.", fit, new_persona(fit, rng), rng)
+        open_keys: dict[str, float] = {}
+        for event in events:
+            if event.down:
+                self.assertNotIn(event.key, open_keys)
+                open_keys[event.key] = event.at_ms
+            else:
+                self.assertGreater(event.at_ms, open_keys.pop(event.key))
+
+        self.assertEqual(open_keys, {})
+        self.assertEqual(events[0].key, "Shift")

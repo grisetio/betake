@@ -276,3 +276,218 @@ def key_plan(text: str, speed: MotorSpeed, rng: random.Random) -> tuple[KeyEvent
     origin = min(event.at_ms for event in events) if events else 0.0
     aligned = (replace(event, at_ms=event.at_ms - origin) for event in events)
     return tuple(sorted(aligned, key=lambda event: (event.at_ms, event.down)))
+
+
+@dataclass(frozen=True, slots=True)
+class HumanFit:
+    name: str
+    scale: float
+    ms_per_bit: float = 140.0
+    persona_sigma: float = 0.25
+    movement_sigma: float = 0.3
+    profile_sigma: float = 0.2
+    profile_spread: float = 0.5
+    correction_dwell_ms: tuple[float, float] = (0.0, 90.0)
+    primary_gain: tuple[float, float] = (0.9, 0.12)
+    primary_lateral: float = 0.03
+    correction_ms: tuple[float, float] = (80.0, 220.0)
+    correction_probability: float = 0.75
+    bend_sigma: float = 0.25
+    tremor_px: float = 0.1
+    clock_ms: float = 8.0
+    settle_ms: float = 60.0
+    settle_sigma: float = 1.0
+    settle_cap_ms: float = 600.0
+    hold_ms: float = 80.0
+    key_hold_ms: float = 96.0
+    key_interval_ms: float = 160.0
+    key_interval_sigma: float = 0.5
+    word_pause_probability: float = 0.12
+    shift_lead_ms: float = 150.0
+    key_hold_sigma: float = 0.24
+    key_hold_memory: float = 0.1
+
+
+@dataclass(frozen=True, slots=True)
+class Persona:
+    ms_per_bit: float
+    hold_ms: float
+    key_hold_ms: float
+    key_interval_ms: float
+
+
+def human_fit(scale: float) -> HumanFit:
+    return HumanFit(f"hf-{scale:.2f}", scale)
+
+
+def new_persona(fit: HumanFit, rng: random.Random) -> Persona:
+    def vary(value: float, sigma: float = fit.persona_sigma) -> float:
+        return value * math.exp(rng.gauss(0, sigma))
+
+    return Persona(
+        vary(fit.ms_per_bit) * fit.scale,
+        vary(fit.hold_ms, 0.15),
+        vary(fit.key_hold_ms, 0.2),
+        vary(fit.key_interval_ms, 0.2) * fit.scale,
+    )
+
+
+def lognormal_progress(fraction: float, sigma: float) -> float:
+    if fraction <= 0:
+        return 0.0
+    centre = -2.33 * sigma
+    full = 0.5 * (1 + math.erf((0 - centre) / (sigma * math.sqrt(2))))
+    value = 0.5 * (1 + math.erf((math.log(fraction) - centre) / (sigma * math.sqrt(2))))
+    return min(1.0, value / full)
+
+
+def _stroke(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    duration_ms: float,
+    offset_ms: float,
+    fit: HumanFit,
+    rng: random.Random,
+    tremor: list[float],
+) -> list[Sample]:
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    distance = math.hypot(dx, dy)
+    normal = (0.0, 0.0) if distance == 0 else (-dy / distance, dx / distance)
+    bend = rng.gauss(0, fit.bend_sigma) * distance
+    sigma = min(
+        max(fit.profile_sigma * math.exp(rng.gauss(0, fit.profile_spread)), 0.12), 0.9
+    )
+    samples: list[Sample] = []
+    elapsed = 0.0
+    while elapsed < duration_ms:
+        elapsed = min(
+            duration_ms,
+            elapsed + fit.clock_ms * (1 + rng.uniform(-CLOCK_JITTER, CLOCK_JITTER)),
+        )
+        progress = lognormal_progress(elapsed / duration_ms, sigma)
+        lateral = bend * 4 * progress * (1 - progress)
+        fade = 1 - progress if elapsed < duration_ms else 0.0
+        tremor[0] = TREMOR_MEMORY * tremor[0] + rng.gauss(0, fit.tremor_px)
+        tremor[1] = TREMOR_MEMORY * tremor[1] + rng.gauss(0, fit.tremor_px)
+        samples.append(
+            Sample(
+                offset_ms + elapsed,
+                start[0] + dx * progress + normal[0] * lateral + tremor[0] * fade,
+                start[1] + dy * progress + normal[1] * lateral + tremor[1] * fade,
+            )
+        )
+    return samples
+
+
+def _pixels(samples: list[Sample]) -> tuple[Sample, ...]:
+    kept: list[Sample] = []
+    for sample in samples:
+        point = Sample(sample.at_ms, float(round(sample.x)), float(round(sample.y)))
+        if not kept or (point.x, point.y) != (kept[-1].x, kept[-1].y):
+            kept.append(point)
+    if samples and kept[-1].at_ms != samples[-1].at_ms:
+        kept[-1] = Sample(samples[-1].at_ms, kept[-1].x, kept[-1].y)
+    return tuple(kept)
+
+
+def fitted_pointer_plan(
+    start: tuple[float, float],
+    box: Box,
+    fit: HumanFit,
+    persona: Persona,
+    rng: random.Random,
+) -> PointerPlan:
+    end = aim(box, rng)
+    distance = math.hypot(end[0] - start[0], end[1] - start[1])
+    bits = math.log2(distance / 32 + 1)
+    duration = max(
+        persona.ms_per_bit * bits * math.exp(rng.gauss(0, fit.movement_sigma)),
+        4 * fit.clock_ms,
+    )
+    gain = rng.gauss(*fit.primary_gain)
+    normal = (
+        (0.0, 0.0)
+        if distance == 0
+        else (-(end[1] - start[1]) / distance, (end[0] - start[0]) / distance)
+    )
+    lateral = rng.gauss(0, fit.primary_lateral) * distance
+    primary = (
+        start[0] + (end[0] - start[0]) * gain + normal[0] * lateral,
+        start[1] + (end[1] - start[1]) * gain + normal[1] * lateral,
+    )
+    tremor = [0.0, 0.0]
+    miss = math.hypot(primary[0] - end[0], primary[1] - end[1])
+    corrected = (
+        miss > min(box.width, box.height) / 3
+        or rng.random() < fit.correction_probability
+    )
+    if corrected:
+        samples = _stroke(start, primary, duration, 0.0, fit, rng, tremor)
+        correction = rng.uniform(*fit.correction_ms) * fit.scale
+        samples += _stroke(
+            primary,
+            end,
+            max(correction, 3 * fit.clock_ms),
+            samples[-1].at_ms,
+            fit,
+            rng,
+            tremor,
+        )
+    else:
+        samples = _stroke(start, end, duration, 0.0, fit, rng, tremor)
+    settle = (
+        min(lognormal(rng, fit.settle_ms, fit.settle_sigma), fit.settle_cap_ms)
+        * fit.scale
+    )
+    return PointerPlan(
+        _pixels(samples), settle, lognormal(rng, persona.hold_ms, HOLD_SIGMA)
+    )
+
+
+FITTED_DIGRAPH_SCALE: Final = {
+    Digraph.ALTERNATE: 0.85,
+    Digraph.SAME_HAND: 1.0,
+    Digraph.SAME_FINGER: 1.0,
+    Digraph.SPACE: 1.1,
+    Digraph.OTHER: 1.1,
+}
+
+
+def fitted_key_plan(
+    text: str, fit: HumanFit, persona: Persona, rng: random.Random
+) -> tuple[KeyEvent, ...]:
+    events: list[KeyEvent] = []
+    clock = 0.0
+    previous: str | None = None
+    released: dict[str, float] = {}
+    drift = 0.0
+    for position, character in enumerate(text):
+        if previous is not None:
+            scale = FITTED_DIGRAPH_SCALE[digraph(previous, character)]
+            clock += lognormal(
+                rng, persona.key_interval_ms * scale, fit.key_interval_sigma
+            )
+            if previous == " " and rng.random() < fit.word_pause_probability:
+                clock += rng.uniform(*WORD_PAUSE_MS) * fit.scale
+        key = "Space" if character == " " else character
+        shifted = needs_shift(character)
+        lead = lognormal(rng, fit.shift_lead_ms * fit.scale, 0.4) if shifted else 0.0
+        clock = max(
+            clock,
+            released.get(key, -math.inf) + 1,
+            released.get("Shift", -math.inf) + lead + 1,
+        )
+        drift = fit.key_hold_memory * drift + rng.gauss(0, fit.key_hold_sigma)
+        hold = persona.key_hold_ms * math.exp(drift)
+        if shifted:
+            events.append(KeyEvent(clock - lead, True, "Shift", position))
+            release = clock + hold + rng.uniform(10, 60)
+            events.append(KeyEvent(release, False, "Shift", position))
+            released["Shift"] = release
+        events.append(KeyEvent(clock, True, key, position))
+        events.append(KeyEvent(clock + hold, False, key, position))
+        released[key] = clock + hold
+        previous = character
+    origin = min(event.at_ms for event in events) if events else 0.0
+    aligned = (replace(event, at_ms=event.at_ms - origin) for event in events)
+    return tuple(sorted(aligned, key=lambda event: (event.at_ms, event.down)))

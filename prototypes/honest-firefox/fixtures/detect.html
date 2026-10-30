@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Environment probe</title></head>
+<body>
+<h1>Environment probe</h1>
+<script>
+(async () => {
+  const out = {};
+  const safe = async (name, fn) => {
+    try { out[name] = await fn(); } catch (error) { out[name] = `throws ${error && error.name}`; }
+  };
+
+  async function digest(text) {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes).slice(0, 8), b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function load(tag, url) {
+    return new Promise(resolve => {
+      const element = document.createElement(tag);
+      const done = result => { element.remove(); resolve(result); };
+      element.onload = () => done("loaded");
+      element.onerror = () => done("error");
+      setTimeout(() => done("timeout"), 1500);
+      if (tag === "link") { element.rel = "stylesheet"; element.href = url; } else { element.src = url; }
+      document.head.appendChild(element);
+    });
+  }
+
+  function worker(url) {
+    return new Promise(resolve => {
+      try {
+        const w = new Worker(url);
+        w.onerror = () => { resolve("error-event"); w.terminate(); };
+        setTimeout(() => { resolve("constructed"); w.terminate(); }, 1000);
+      } catch (error) {
+        resolve(`throws ${error.name}`);
+      }
+    });
+  }
+
+  const probes = [
+    "chrome://juggler/content/content/main.js",
+    "chrome://remote/content/marionette/actors/MarionetteCommandsChild.sys.mjs",
+    "chrome://remote/content/shared/Navigate.sys.mjs",
+    "chrome://marionette/content/marionette.js",
+    "resource://honestfirefox/manifest.json",
+    "moz-extension://honest-firefox@live-web.invalid/manifest.json",
+    "moz-extension://00000000-0000-0000-0000-000000000000/observe.js",
+  ];
+  out.workerProbes = {};
+  out.loadProbes = {};
+  for (const url of probes) {
+    out.workerProbes[url] = await worker(url);
+    out.loadProbes[url] = await load("script", url);
+  }
+  await safe("fetchExtension", async () => (await fetch("moz-extension://honest-firefox@live-web.invalid/manifest.json")).status);
+
+  const n = navigator;
+  out.navigator = {
+    userAgent: n.userAgent, appVersion: n.appVersion, platform: n.platform, oscpu: n.oscpu, buildID: n.buildID,
+    product: n.product, productSub: n.productSub, vendor: n.vendor, language: n.language, languages: n.languages,
+    hardwareConcurrency: n.hardwareConcurrency, deviceMemory: n.deviceMemory, maxTouchPoints: n.maxTouchPoints,
+    webdriver: n.webdriver, pdfViewerEnabled: n.pdfViewerEnabled, cookieEnabled: n.cookieEnabled,
+    doNotTrack: n.doNotTrack, globalPrivacyControl: n.globalPrivacyControl, onLine: n.onLine,
+    plugins: Array.from(n.plugins || [], p => p.name), mimeTypes: Array.from(n.mimeTypes || [], m => m.type),
+    gpu: "gpu" in n, userActivation: "userActivation" in n,
+  };
+  out.webdriverDescriptor = String(Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver") && Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver").get);
+  out.screen = {
+    width: screen.width, height: screen.height, availWidth: screen.availWidth, availHeight: screen.availHeight,
+    availLeft: screen.availLeft, availTop: screen.availTop, colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+    dpr: devicePixelRatio, innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY, mozInnerScreenX: window.mozInnerScreenX,
+  };
+  const queries = [
+    "(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(color-gamut: p3)", "(dynamic-range: high)",
+    "(hover: hover)", "(pointer: fine)", "(any-pointer: coarse)", "(color: 8)", "(color: 10)", "(prefers-contrast: more)",
+    "(forced-colors: active)", "(inverted-colors: inverted)", "(-moz-platform: macos)", "(display-mode: browser)",
+  ];
+  out.media = Object.fromEntries(queries.map(q => [q, matchMedia(q).matches]));
+  out.visibility = document.visibilityState;
+  out.hasFocus = document.hasFocus();
+  out.intl = Intl.DateTimeFormat().resolvedOptions();
+  out.timezoneOffset = new Date().getTimezoneOffset();
+
+  const globals = Object.getOwnPropertyNames(window).sort();
+  out.globalsCount = globals.length;
+  out.globalsDigest = await digest(globals.join(","));
+  out.globals = globals;
+  const navProps = [];
+  for (let proto = Navigator.prototype; proto; proto = Object.getPrototypeOf(proto)) navProps.push(...Object.getOwnPropertyNames(proto));
+  out.navigatorPropsDigest = await digest(navProps.sort().join(","));
+  out.navigatorProps = navProps.sort();
+
+  const cssFeatures = ["display: grid", "container-type: inline-size", "anchor-name: --a", "text-wrap: balance", "field-sizing: content", "interpolate-size: allow-keywords", "view-transition-name: a", "zoom: 2", "reading-flow: normal", "corner-shape: bevel"];
+  out.css = Object.fromEntries(cssFeatures.map(f => [f, CSS.supports(f)]));
+
+  const video = document.createElement("video");
+  const codecs = ['video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/webm; codecs="vp9"', 'video/mp4; codecs="av01.0.05M.08"', 'audio/mp4; codecs="mp4a.40.2"', 'audio/ogg; codecs="opus"', 'audio/mpeg', 'audio/flac'];
+  out.canPlay = Object.fromEntries(codecs.map(c => [c, video.canPlayType(c)]));
+  out.mse = Object.fromEntries(codecs.map(c => [c, typeof MediaSource !== "undefined" && MediaSource.isTypeSupported(c)]));
+  const eme = async keySystem => {
+    try {
+      await navigator.requestMediaKeySystemAccess(keySystem, [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]);
+      return "granted";
+    } catch (error) { return `rejected ${error.name}`; }
+  };
+  out.eme = { widevine: await eme("com.widevine.alpha"), clearkey: await eme("org.w3.clearkey"), playready: await eme("com.microsoft.playready.recommendation") };
+
+  await safe("webgl", () => {
+    const gl = document.createElement("canvas").getContext("webgl");
+    if (!gl) return null;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return { vendor: gl.getParameter(gl.VENDOR), renderer: gl.getParameter(gl.RENDERER),
+      unmaskedVendor: info && gl.getParameter(info.UNMASKED_VENDOR_WEBGL), unmaskedRenderer: info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
+      extensions: (gl.getSupportedExtensions() || []).length };
+  });
+  await safe("voices", () => speechSynthesis.getVoices().length);
+  await safe("fonts", () => ["Helvetica Neue", "Menlo", "SF Pro", "Arial", "Apple Color Emoji"].map(f => `${f}:${document.fonts.check(`12px "${f}"`)}`));
+  await safe("permissions", async () => Object.fromEntries(await Promise.all(["notifications", "geolocation", "camera", "clipboard-read", "persistent-storage"].map(async name => {
+    try { return [name, (await navigator.permissions.query({ name })).state]; } catch (error) { return [name, `throws ${error.name}`]; }
+  }))));
+  await safe("storageEstimateQuota", async () => (await navigator.storage.estimate()).quota);
+  await safe("mediaDevices", async () => (await navigator.mediaDevices.enumerateDevices()).map(d => d.kind));
+
+  const rafTimes = [];
+  await new Promise(resolve => {
+    const tick = time => { rafTimes.push(time); if (rafTimes.length < 61) requestAnimationFrame(tick); else resolve(); };
+    requestAnimationFrame(tick);
+  });
+  const deltas = rafTimes.slice(1).map((t, i) => t - rafTimes[i]).sort((a, b) => a - b);
+  out.rafMedianMs = deltas[Math.floor(deltas.length / 2)];
+
+  out.stackSample = (() => { try { null.x; } catch (error) { return error.stack; } })();
+  const needle = "moz-" + "extension:";
+  out.extensionUrlsInDom = Array.from(document.querySelectorAll("*")).some(node =>
+    node.localName !== "script" && Array.from(node.attributes).some(attribute => attribute.value.includes(needle)));
+  out.extensionResources = performance.getEntriesByType("resource").filter(entry => entry.name.includes(needle)).length;
+  await fetch("/report/detect", { method: "POST", body: JSON.stringify(out) });
+  document.title = "Environment probe done";
+})();
+</script>
+</body>
+</html>

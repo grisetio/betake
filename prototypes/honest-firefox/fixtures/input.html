@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Input probe</title>
+<style>
+  body { font: 14px sans-serif; margin: 20px; }
+  #pad { width: 600px; height: 300px; background: #eef; }
+  #src, #dst { display: inline-block; width: 120px; height: 60px; margin: 10px; background: #fde; }
+  #dst { background: #dfe; }
+  #long { height: 3000px; }
+</style>
+</head>
+<body>
+<h1>Input probe</h1>
+<div id="pad" aria-label="Pad" tabindex="-1"></div>
+<p><button id="btn">Press me</button>
+<input id="text" aria-label="Name" placeholder="Name">
+<textarea id="area" aria-label="Notes"></textarea>
+<select id="pick" aria-label="Choice"><option>One</option><option>Two</option></select>
+<input id="file" type="file" aria-label="Upload">
+<a id="dl" href="/download/report.bin">Download report</a>
+<button id="alert" onclick="window.__alertResult = alert('Hello dialog') ?? 'shown'; window.__confirm = confirm('Proceed?');">Open dialog</button></p>
+<div><div id="src" draggable="true" aria-label="Drag source" tabindex="0">Drag me</div><div id="dst" aria-label="Drop target" tabindex="0">Drop here</div></div>
+<div id="long"><p>Long content for scrolling.</p></div>
+<script>
+(() => {
+  const log = [];
+  const frames = [];
+  let lastFrame = 0;
+  let frameIndex = 0;
+  function frame(time) {
+    lastFrame = time;
+    frameIndex += 1;
+    if (frames.length < 4000) frames.push(time);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  const allElements = Document.prototype.querySelectorAll.bind(document, "*");
+  const traps = {};
+  function trap(proto, name, kind = "value") {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+    if (!descriptor) return;
+    const key = `${proto.constructor.name}.${name}`;
+    traps[key] = 0;
+    if (kind === "get" && descriptor.get) {
+      Object.defineProperty(proto, name, { ...descriptor, get() { traps[key] += 1; return descriptor.get.call(this); } });
+    } else if (typeof descriptor.value === "function") {
+      const original = descriptor.value;
+      Object.defineProperty(proto, name, { ...descriptor, value: function (...args) { traps[key] += 1; return original.apply(this, args); } });
+    }
+  }
+  trap(Element.prototype, "getBoundingClientRect");
+  trap(Element.prototype, "checkVisibility");
+  trap(Element.prototype, "getAttribute");
+  trap(Element.prototype, "matches");
+  trap(Document.prototype, "querySelectorAll");
+  trap(Document.prototype, "querySelector");
+  trap(HTMLElement.prototype, "innerText", "get");
+  trap(HTMLInputElement.prototype, "labels", "get");
+  trap(Node.prototype, "textContent", "get");
+  trap(EventTarget.prototype, "dispatchEvent");
+  trap(EventTarget.prototype, "addEventListener");
+
+  const mutations = [];
+  new MutationObserver(records => {
+    for (const record of records) {
+      if (record.target.id === "long" || record.target.id === "pad") continue;
+      mutations.push({ type: record.type, target: record.target.nodeName, attribute: record.attributeName });
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+
+  const gaps = [];
+  let lastTick = performance.now();
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    const now = performance.now();
+    if (now - lastTick > 20) gaps.push(Math.round(now - lastTick));
+    lastTick = now;
+    setTimeout(() => channel.port2.postMessage(0), 4);
+  };
+  channel.port2.postMessage(0);
+
+  function record(event) {
+    const entry = {
+      type: event.type,
+      trusted: event.isTrusted,
+      target: event.target && event.target.id || event.target.nodeName,
+      t: event.timeStamp,
+      handlerNow: performance.now(),
+      sinceFrame: performance.now() - lastFrame,
+      frame: frameIndex,
+    };
+    if (event instanceof MouseEvent) {
+      Object.assign(entry, {
+        x: event.clientX, y: event.clientY, sx: event.screenX, sy: event.screenY,
+        mx: event.movementX, my: event.movementY, button: event.button, buttons: event.buttons, detail: event.detail,
+      });
+    }
+    if (typeof PointerEvent !== "undefined" && event instanceof PointerEvent) {
+      Object.assign(entry, {
+        pointerType: event.pointerType, pointerId: event.pointerId, pressure: event.pressure,
+        width: event.width, height: event.height, isPrimary: event.isPrimary,
+        coalesced: event.getCoalescedEvents ? event.getCoalescedEvents().length : null,
+        predicted: event.getPredictedEvents ? event.getPredictedEvents().length : null,
+      });
+    }
+    if (event instanceof KeyboardEvent) {
+      Object.assign(entry, { key: event.key, code: event.code, keyCode: event.keyCode, repeat: event.repeat, composing: event.isComposing });
+    }
+    if (event instanceof InputEvent) {
+      Object.assign(entry, { inputType: event.inputType, data: event.data });
+    }
+    if (event instanceof WheelEvent) {
+      Object.assign(entry, { dy: event.deltaY, deltaMode: event.deltaMode });
+    }
+    if (event.type === "click") {
+      entry.userActivation = navigator.userActivation ? navigator.userActivation.isActive : null;
+    }
+    log.push(entry);
+  }
+  const types = [
+    "pointerover", "pointerenter", "pointerdown", "pointermove", "pointerup", "pointercancel", "pointerout", "pointerleave",
+    "mouseover", "mouseenter", "mousedown", "mousemove", "mouseup", "mouseout", "mouseleave", "click", "auxclick", "dblclick", "contextmenu",
+    "keydown", "keypress", "keyup", "beforeinput", "input", "change", "wheel", "scroll", "focusin", "focusout",
+    "dragstart", "drag", "dragenter", "dragover", "drop", "dragend", "selectstart",
+  ];
+  for (const type of types) {
+    window.addEventListener(type, record, { capture: true, passive: true });
+  }
+  document.getElementById("file").addEventListener("cancel", record);
+
+  window.__report = () => {
+    const needles = ["moz-" + "extension:", "resource:" + "//honest"];
+    const attributes = Array.from(allElements(), node => Array.from(node.attributes, attribute => attribute.value)).flat();
+    const extensionUrls = [...attributes, ...performance.getEntriesByType("resource").map(entry => entry.name)]
+      .filter(text => needles.some(needle => text.includes(needle))).length;
+    return {
+      log: log.splice(0),
+      frames: frames.splice(0),
+      traps: { ...traps },
+      mutations: mutations.splice(0),
+      gaps: gaps.splice(0),
+      extensionUrls,
+      webdriver: navigator.webdriver,
+      hasFocus: document.hasFocus(),
+      visibility: document.visibilityState,
+      scrollY: window.scrollY,
+      alertResult: window.__alertResult ?? null,
+      confirm: window.__confirm ?? null,
+      files: Array.from(document.getElementById("file").files, file => `${file.name}:${file.size}`),
+      sentAt: performance.timeOrigin + performance.now(),
+    };
+  };
+  async function flush() {
+    const body = JSON.stringify(window.__report());
+    await fetch("/report/input", { method: "POST", body, keepalive: true }).catch(() => {});
+  }
+  setInterval(flush, 300);
+  window.addEventListener("pagehide", flush);
+})();
+</script>
+</body>
+</html>

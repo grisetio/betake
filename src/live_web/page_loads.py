@@ -33,9 +33,14 @@ from .page_classifier import (
 )
 
 MAX_PENDING_LOADS_PER_TAB: Final[int] = 16
+_CONTROL_SELECTOR: Final[str] = (
+    "button, input:not([type=hidden]), select, textarea, [role=button]"
+)
 _BODY_PROBE: Final[str] = (
     "limit => { const text = document.body ? document.body.innerText : '';"
-    " return [text.slice(0, limit), text.length]; }"
+    " return [text.slice(0, limit), text.length, document.links.length,"
+    f" document.querySelectorAll('{_CONTROL_SELECTOR}').length,"
+    " document.contentType]; }"
 )
 
 
@@ -93,7 +98,7 @@ async def read_current_signals(
         page.evaluate(_BODY_PROBE, BODY_PREFIX_LIMIT),
         cookies_for(current),
     )
-    prefix, length = body
+    prefix, length, links, controls, content_type = body
     frames: Sequence[Any] = page.frames
     names = tuple(str(cookie["name"]) for cookie in cookies)
     abck = next(
@@ -109,6 +114,9 @@ async def read_current_signals(
         abck_state=abck_state(abck),
         body_prefix=str(prefix),
         body_length=int(length),
+        link_count=int(links),
+        control_count=int(controls),
+        content_type=str(content_type),
     )
 
 

@@ -144,11 +144,11 @@ class CachingSite:
 
             def do_GET(self) -> None:
                 tag = self.headers.get("If-None-Match")
-                site.requests.append(
-                    StoredRequest(
-                        self.path, tag is not None, self.headers["Sec-Fetch-Dest"]
+                destination = self.headers.get("Sec-Fetch-Dest")
+                if destination is not None:
+                    site.requests.append(
+                        StoredRequest(self.path, tag is not None, destination)
                     )
-                )
                 body = routes.get(self.path)
                 time.sleep((delays or {}).get(self.path, 0.0))
                 if body is None:

@@ -7,7 +7,7 @@ import random
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import urlencode
@@ -19,10 +19,16 @@ from benchmark.input.motor import (
     MJ_ULTRA,
     Box,
     FittsSession,
+    HumanFit,
     KeyEvent,
     MotorSpeed,
+    PointerPlan,
     Sample,
+    fitted_key_plan,
+    fitted_pointer_plan,
+    human_fit,
     key_plan,
+    new_persona,
     new_session,
     pointer_plan,
     sweep_speed,
@@ -34,6 +40,7 @@ THINK_SECONDS: Final = (0.15, 0.35)
 SECTION_TIMEOUT_SECONDS: Final = 120.0
 RESULT_TIMEOUT_SECONDS: Final = 60.0
 FRAME_CLOCK_MS: Final = 1000 / 60
+HUMAN_FIT_SCALES: Final = (1.0, 0.8, 0.65, 0.5, 0.35)
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +51,7 @@ class Arm:
     speed: MotorSpeed = MJ_FAST
     key_speed: MotorSpeed | None = None
     humanize: bool = False
+    fit: HumanFit | None = None
 
     @property
     def typing_speed(self) -> MotorSpeed:
@@ -71,6 +79,10 @@ def default_arms() -> tuple[Arm, ...]:
             with_clock(MJ_FAST, FRAME_CLOCK_MS),
             with_clock(MJ_FLOOR, FRAME_CLOCK_MS),
         )
+    ]
+    arms += [
+        Arm(fit.name, "hf", "hf", fit=fit)
+        for fit in (human_fit(scale) for scale in HUMAN_FIT_SCALES)
     ]
     return tuple(arms)
 
@@ -131,6 +143,7 @@ class Pointer:
         self.rng = rng
         self.pacing = pacing
         self.session: FittsSession = new_session(rng)
+        self.persona = None if arm.fit is None else new_persona(arm.fit, rng)
         self.position: tuple[float, float] | None = None
 
     async def click(self, locator: Any) -> None:
@@ -153,9 +166,19 @@ class Pointer:
             self.position = (x, y)
             return
         start = await self._start()
-        plan = pointer_plan(start, box, self.arm.speed, self.session, self.rng)
+        plan = self._plan(start, box)
         await play_samples(self.page.mouse, plan.samples, self.pacing)
         self.position = (plan.samples[-1].x, plan.samples[-1].y)
+
+    def _plan(self, start: tuple[float, float], box: Box) -> PointerPlan:
+        if self.arm.fit is not None and self.persona is not None:
+            return fitted_pointer_plan(start, box, self.arm.fit, self.persona, self.rng)
+        return pointer_plan(start, box, self.arm.speed, self.session, self.rng)
+
+    def keys(self, phrase: str) -> tuple[KeyEvent, ...]:
+        if self.arm.fit is not None and self.persona is not None:
+            return fitted_key_plan(phrase, self.arm.fit, self.persona, self.rng)
+        return key_plan(phrase, self.arm.typing_speed, self.rng)
 
     async def _start(self) -> tuple[float, float]:
         if self.position is None:
@@ -208,7 +231,7 @@ class Pointer:
 
     async def _minimum_jerk(self, box: Box) -> None:
         start = await self._start()
-        plan = pointer_plan(start, box, self.arm.speed, self.session, self.rng)
+        plan = self._plan(start, box)
         await play_samples(self.page.mouse, plan.samples, self.pacing)
         self.position = (plan.samples[-1].x, plan.samples[-1].y)
         await asyncio.sleep(plan.settle_ms / 1000)
@@ -288,9 +311,7 @@ async def _type(
             await field_locator.type(phrase)
         else:
             await pointer.click(field_locator)
-            await play_keys(
-                page.keyboard, key_plan(phrase, arm.typing_speed, rng), pacing
-            )
+            await play_keys(page.keyboard, pointer.keys(phrase), pacing)
         await _wait(lambda phrase=phrase: _phrase_changed(page, phrase), 15.0)
 
 
@@ -403,6 +424,7 @@ async def generate_arm(
                     "key_speed": _speed_dict(arm.typing_speed),
                     "pointer": arm.pointer,
                     "keys": arm.keys,
+                    "fit": None if arm.fit is None else asdict(arm.fit),
                     "late_ms_p50": late[len(late) // 2] if late else None,
                     "late_ms_p95": late[int(len(late) * 0.95)] if late else None,
                 }

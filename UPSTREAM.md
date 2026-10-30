@@ -56,3 +56,24 @@ with its license, source repository, pinned version, and local changes.
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
+
+## mozilla-firefox/firefox headless widget and drag patches
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, copied at `licenses/firefox-MPL-2.0.txt`
+- Pinned version: Firefox 159.0 release, commit
+  `2ddd48ebdb95d109fdc666d23a0c5d2330225b39` on `release`, recorded in
+  `engine/firefox/REVISION`. It is the git form of mozilla-release
+  `1f8ec98e42ab90c799bf3f0135134f5783218b72`, buildid 20261026204222, which
+  Mozilla's unbranded add-on-devel build used. It differs from the
+  `FIREFOX_159_0_RELEASE` tag only in Android, l10n and remote-settings files.
+- Adapted, not copied: `engine/firefox/patches/*.patch` modify
+  `widget/headless/HeadlessWidget.{h,cpp}`,
+  `widget/headless/HeadlessScreenHelper.{h,cpp}` and
+  `widget/cocoa/nsDragService.mm`. The drag patch ports the event sequence of
+  `-[ChildView doDragAction:sender:]` and
+  `-draggingSession:endedAtPoint:operation:` in `widget/cocoa/nsCocoaWindow.mm`
+  to the headless widget. Each patch file keeps the upstream MPL-2.0 headers
+  of the files it touches.
+- `engine/firefox/mozconfig` follows the macOS aarch64 `add-on-devel`
+  mozconfig of the same revision, without PGO, LTO or Mozilla's API keys.

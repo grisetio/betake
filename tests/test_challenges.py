@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from live_web.challenges import (
@@ -56,6 +57,7 @@ CONSENT_WALL = PageSignals(
     21,
 )
 COOKIE_BANNER = page("Cookie preferences")
+RICH_AUTOMATIC = replace(page(body="Performing security verification"), link_count=40)
 
 
 class ManualClock:
@@ -179,6 +181,34 @@ class AutomaticChallengeTests(unittest.IsolatedAsyncioTestCase):
         await scenario.resolve(timeout_ms=120_000)
 
         self.assertEqual(CHALLENGE_WAIT_SECONDS, scenario.waited)
+
+    async def test_a_check_confirmed_by_its_status_is_not_cleared_while_it_shows(
+        self,
+    ) -> None:
+        scenario = Scenario(lambda clock, clicks: RICH_AUTOMATIC)
+
+        settled = await scenario.settle(landing=DriverPageLoad(URL, 403))
+
+        assert settled.resolution is not None
+        self.assertEqual(
+            "cloudflare_security_verification_text",
+            settled.resolution.classification.rule,
+        )
+        self.assertIs(ChallengeOutcome.UNRESOLVED, settled.resolution.outcome)
+        self.assertEqual(CHALLENGE_WAIT_SECONDS, scenario.waited)
+
+    async def test_a_check_confirmed_by_its_status_clears_when_its_wording_goes(
+        self,
+    ) -> None:
+        scenario = clears_after(1.0, RICH_AUTOMATIC)
+
+        settled = await scenario.settle(landing=DriverPageLoad(URL, 403))
+
+        assert settled.resolution is not None
+        self.assertIs(
+            ChallengeOutcome.CLEARED_AUTOMATICALLY, settled.resolution.outcome
+        )
+        self.assertGreaterEqual(scenario.waited, 1.0)
 
     async def test_a_page_that_turns_into_a_block_is_unresolved_at_once(self) -> None:
         scenario = Scenario(

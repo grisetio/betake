@@ -220,7 +220,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
                 "width": 1920,
                 "height": 1080,
                 "availWidth": 1920,
-                "availHeight": 1055,
+                "availHeight": 1004,
                 "availLeft": 0,
                 "availTop": 25,
                 "colorDepth": 24,

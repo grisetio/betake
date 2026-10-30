@@ -1,0 +1,14 @@
+diff --git a/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni b/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
+index d8ab289..84f2c48 100644
+--- a/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
++++ b/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
+@@ -102,8 +102,7 @@ declare_args() {
+ # precompiling the internal shaders anyway, which enables prebuilt internal
+ # shaders for iOS as well.
+ metal_internal_shader_compilation_supported =
+-    angle_has_build &&
+-    (angle_metal_toolchain_dir != "" || (!is_ios && target_os == host_os))
++    angle_has_build && angle_metal_toolchain_dir != ""
+ 
+ metal_internal_shaders_header =
+     "$root_gen_dir/angle/mtl_internal_shaders_metallib.h"

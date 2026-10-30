@@ -198,7 +198,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(first[output])
                 self.assertEqual(first[output], second[output])
 
-    async def test_different_identities_may_still_differ(self) -> None:
+    async def test_different_identities_render_the_same_stock_audio(self) -> None:
         first_profile = self.root / "first"
         second_profile = self.root / "second"
         first_identity = create_or_load_identity(first_profile / "identity.json")
@@ -207,7 +207,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
         first = await self.read_device(first_identity, first_profile)
         second = await self.read_device(second_identity, second_profile)
 
-        self.assertNotEqual(first["audio"], second["audio"])
+        self.assertEqual(first["audio"], second["audio"])
 
     async def test_the_page_reads_the_listed_device_values(self) -> None:
         profile = self.root / "profile"
@@ -220,7 +220,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
                 "width": 1920,
                 "height": 1080,
                 "availWidth": 1920,
-                "availHeight": 1055,
+                "availHeight": 1004,
                 "availLeft": 0,
                 "availTop": 25,
                 "colorDepth": 24,

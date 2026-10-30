@@ -12,8 +12,9 @@ with its license, source repository, pinned version, and local changes.
   - Simplified from the CLI's profile/daemon plumbing into one driver-internal
     identity loader that returns a raw JSON mapping for the launch transport.
   - Frozen per-identity values extended: the identity stores the whole device
-    (screen, window, locale, time zone, media devices, fonts, speech voices,
-    WebGL and the `audio:seed` seed), so launches never redraw them.
+    (screen, window, locale, time zone, media devices, fonts, speech voices
+    and WebGL), so launches never redraw them. It draws no audio seed, because
+    the pinned build renders audio as stock Firefox does.
   - The device is a fixed Apple-Silicon Mac rather than a generated host-OS
     fingerprint; only the navigator strings and the camoufox package's own
     font, voice and WebGL draws are used, once, at creation.

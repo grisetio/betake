@@ -16,6 +16,13 @@ LOOPBACK_SITE: Final[str] = "<loopback>"
 PRIVATE_SITE: Final[str] = "<private>"
 MAX_SITE_LENGTH: Final[int] = 253
 BODY_PREFIX_LIMIT: Final[int] = 8_192
+INTERSTITIAL_MAX_LINKS: Final[int] = 8
+INTERSTITIAL_MAX_CONTROLS: Final[int] = 20
+INTERSTITIAL_MAX_CHARS: Final[int] = 2_500
+CONFIRMING_STATUSES: Final[frozenset[int]] = frozenset({403, 405, 429, 503})
+HTML_CONTENT_TYPES: Final[frozenset[str]] = frozenset(
+    {"text/html", "application/xhtml+xml"}
+)
 CLASSIFICATION_BUDGET_SECONDS: Final[float] = 0.25
 _HTTP_SCHEMES: Final[frozenset[str]] = frozenset({"http", "https"})
 _PRIVATE_SUFFIXES: Final[tuple[str, ...]] = (
@@ -30,6 +37,7 @@ _SUFFIX_LIST: Final[PublicSuffixList] = PublicSuffixList()
 
 class PageClass(StrEnum):
     OK = "ok"
+    REFUSED = "refused"
     CHALLENGE = "challenge"
     BLOCKED = "blocked"
     CONSENT = "consent"
@@ -59,7 +67,20 @@ class Zone(StrEnum):
     TITLE = "title"
     URL = "url"
     BODY = "body"
-    ANY = "any"
+    FRAME = "frame"
+
+
+class Evidence(StrEnum):
+    VENDOR = "vendor"
+    WORDING = "wording"
+
+
+_ZONE_EVIDENCE: Final[dict[Zone, Evidence]] = {
+    Zone.TITLE: Evidence.WORDING,
+    Zone.BODY: Evidence.WORDING,
+    Zone.URL: Evidence.VENDOR,
+    Zone.FRAME: Evidence.VENDOR,
+}
 
 
 class AbckState(StrEnum):
@@ -70,11 +91,17 @@ class AbckState(StrEnum):
 
 
 CLASS_PRECEDENCE: Final[tuple[PageClass, ...]] = (
+    PageClass.REFUSED,
     PageClass.BLOCKED,
     PageClass.CHALLENGE,
     PageClass.VERIFICATION,
     PageClass.CONSENT,
     PageClass.ERROR,
+)
+
+
+SUSPECT_CLASSES: Final[frozenset[PageClass]] = frozenset(
+    {PageClass.REFUSED, PageClass.CHALLENGE, PageClass.BLOCKED}
 )
 
 
@@ -95,6 +122,9 @@ class PageSignals:
     abck_state: AbckState
     body_prefix: str
     body_length: int
+    link_count: int = 0
+    control_count: int = 0
+    content_type: str = "text/html"
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +152,7 @@ class Rule:
     cookies: tuple[str, ...] = ()
     abck: AbckState | None = None
     challenge_kind: ChallengeKind | None = None
+    evidence: Evidence = Evidence.VENDOR
 
 
 def _content(
@@ -148,7 +179,12 @@ def _content(
         None if exclude is None else re.compile(exclude, compiled_flags),
         max_block_chars,
         challenge_kind=kind,
+        evidence=_ZONE_EVIDENCE[zone],
     )
+
+
+def _origin(domains: str, path: str = "(?:[/?#]|$)") -> str:
+    return f"^https?://(?:[^/?#]*\\.)?(?:{domains})(?:[.:][^/?#]*)?{path}"
 
 
 def _status(
@@ -170,7 +206,51 @@ def _status(
     )
 
 
+_SPACE: Final[str] = "[ \\t]+"
+_AGENTS: Final[str] = (
+    "(?:unauthori[sz]ed )?(?:automated|AI|artificial intelligence|third.party AI) "
+    "agents?(?: (?:or|and) (?:AI )?(?:assistants|bots))?"
+)
+_PLACE: Final[str] = "(?:this|our) (?:site|website|service|store|app|platform)"
+_NOTICE_END: Final[str] = "[ \\t]*[.!]?[ \\t]*$"
+
+
+def _notice_line(*sentences: str) -> str:
+    return "|".join(
+        f"^[ \\t]*{sentence.replace(' ', _SPACE)}{_NOTICE_END}"
+        for sentence in sentences
+    )
+
+
 CONTENT_RULES: Final[tuple[Rule, ...]] = (
+    _content(
+        "amazon_unauthorized_agent_text",
+        "amazon",
+        PageClass.REFUSED,
+        Zone.BODY,
+        _notice_line(
+            "(?:Continued )?access by an? unauthori[sz]ed AI agents? violates "
+            "Amazon.s Conditions of Use"
+        ),
+        flags="im",
+        max_block_chars=4000,
+    ),
+    _content(
+        "agent_refusal_text",
+        "site",
+        PageClass.REFUSED,
+        Zone.BODY,
+        _notice_line(
+            f"{_AGENTS} (?:are|is) not (?:permitted|allowed)"
+            f"(?: (?:on|to use|to access) {_PLACE})?",
+            f"(?:Continued )?(?:access|use) (?:(?:to|of) {_PLACE} )?by (?:an? )?"
+            f"{_AGENTS} (?:is|are) (?:not permitted|not allowed|prohibited)",
+            f"We do not (?:permit|allow) {_AGENTS}"
+            '(?: to [^\\n.,;:!?|"\u201c\u201d\u2013\u2014\u00b7]{1,80}\\.)?',
+        ),
+        flags="im",
+        max_block_chars=2500,
+    ),
     _content(
         "google_sorry_url",
         "google",
@@ -231,7 +311,8 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "cloudflare",
         PageClass.CHALLENGE,
         Zone.URL,
-        "__cf_chl_(rt_tk|tk|jschl_tk|f_tk)=|/cdn-cgi/challenge-platform|challenges\\.cloudflare\\.com",
+        "[?&]__cf_chl_(rt_tk|tk|jschl_tk|f_tk)=|^https?://[^/?#]+/cdn-cgi/challenge-platform/|"
+        + _origin("challenges\\.cloudflare\\.com"),
         kind=ChallengeKind.AUTOMATIC,
     ),
     _content(
@@ -247,8 +328,8 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "cloudflare_turnstile_widget",
         "cloudflare",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "challenges\\.cloudflare\\.com|cf-turnstile",
+        Zone.FRAME,
+        _origin("challenges\\.cloudflare\\.com"),
         max_block_chars=3000,
         kind=ChallengeKind.CHECKBOX,
     ),
@@ -257,15 +338,15 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "cloudflare",
         PageClass.BLOCKED,
         Zone.BODY,
-        "Sorry, you have been blocked|Error 1020|used Cloudflare to restrict access|Error 1015|You are being rate limited|Error 1010|Error 1006|Error 1005|Error 1012",
+        "Sorry, you have been blocked|used Cloudflare to restrict access|You are being rate limited|Error (code )?(1005|1006|1010|1012|1015|1020)\\b[\\s\\S]*Ray ID: ?[0-9a-f]{16}",
         max_block_chars=6000,
     ),
     _content(
         "datadome_interstitial_frame",
         "datadome",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "captcha-delivery\\.com/interstitial",
+        Zone.FRAME,
+        _origin("captcha-delivery\\.com", "/interstitial"),
         max_block_chars=8000,
         kind=ChallengeKind.AUTOMATIC,
     ),
@@ -273,8 +354,8 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "datadome_captcha_delivery",
         "datadome",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "captcha-delivery\\.com|geo\\.captcha-delivery|dd-captcha|datadome",
+        Zone.FRAME,
+        _origin("captcha-delivery\\.com"),
         max_block_chars=8000,
         exclude="captcha-delivery\\.com/interstitial",
         kind=ChallengeKind.PUZZLE,
@@ -309,7 +390,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "akamai",
         PageClass.BLOCKED,
         Zone.BODY,
-        'Reference #\\d+\\.[0-9a-f]+\\.\\d+\\.[0-9a-f]+|errors\\.edgesuite\\.net|You don.t have permission to access "https?://[^"]*" on this server',
+        'Reference #\\d+\\.[0-9a-f]+\\.\\d+\\.[0-9a-f]+|errors\\.edgesuite\\.net/\\d+\\.[0-9a-f]+\\.\\d+\\.[0-9a-f]+|You don.t have permission to access "https?://[^"]*" on this server',
         max_block_chars=3000,
     ),
     _content(
@@ -324,7 +405,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "imperva",
         PageClass.BLOCKED,
         Zone.BODY,
-        "Pardon Our Interruption|Incapsula incident ID|Request unsuccessful\\. Incapsula",
+        "Pardon Our Interruption|Incapsula incident ID: ?\\d",
         max_block_chars=4000,
     ),
     _content(
@@ -332,38 +413,54 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "imperva",
         PageClass.CHALLENGE,
         Zone.URL,
-        "_Incapsula_Resource",
+        "^https?://[^/?#]+/_Incapsula_Resource",
     ),
     _content(
         "sucuri_text",
         "sucuri",
         PageClass.BLOCKED,
         Zone.BODY,
-        "Sucuri Website Firewall|Access Denied - Sucuri",
+        "Access Denied - Sucuri Website Firewall|Sucuri Website Firewall - Access Denied",
         max_block_chars=4000,
     ),
     _content(
         "kasada_text",
         "kasada",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "KPSDK|x-kpsdk",
+        Zone.FRAME,
+        "[?&](x-kpsdk-[a-z]+|KPSDK)([=&#]|$)",
         max_block_chars=4000,
     ),
     _content(
         "awswaf_captcha",
         "aws_waf",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "awswaf|aws-waf-token|AwsWafIntegration|Solve the puzzle to continue",
+        Zone.BODY,
+        "Solve the puzzle to continue",
+        max_block_chars=6000,
+    ),
+    _content(
+        "awswaf_captcha_frame",
+        "aws_waf",
+        PageClass.CHALLENGE,
+        Zone.FRAME,
+        _origin("awswaf\\.com"),
         max_block_chars=6000,
     ),
     _content(
         "vercel_checkpoint",
         "vercel",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "Vercel Security Checkpoint|We.re verifying your browser",
+        Zone.TITLE,
+        "^Vercel Security Checkpoint$",
+        kind=ChallengeKind.AUTOMATIC,
+    ),
+    _content(
+        "vercel_checkpoint_text",
+        "vercel",
+        PageClass.CHALLENGE,
+        Zone.BODY,
+        "We.re verifying your browser",
         max_block_chars=4000,
         kind=ChallengeKind.AUTOMATIC,
     ),
@@ -372,7 +469,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "anubis",
         PageClass.CHALLENGE,
         Zone.BODY,
-        "Making sure you.re not a bot|Protected by Anubis",
+        "Making sure you.re not a bot",
         max_block_chars=2500,
         kind=ChallengeKind.AUTOMATIC,
     ),
@@ -381,7 +478,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "perimeterx",
         PageClass.CHALLENGE,
         Zone.BODY,
-        "Press (&|&amp;) Hold|px-captcha|It.s Time for a Human Check|Please verify you are a human",
+        "Press (&|&amp;) Hold|It.s Time for a Human Check|Please verify you are a human",
         max_block_chars=2500,
         kind=ChallengeKind.PUZZLE,
     ),
@@ -390,7 +487,7 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "perimeterx",
         PageClass.CHALLENGE,
         Zone.URL,
-        "perimeterx\\.net|px-cdn\\.net|/px/captcha",
+        _origin("perimeterx\\.net|px-cdn\\.net") + "|^https?://[^/?#]+/px/captcha",
         kind=ChallengeKind.PUZZLE,
     ),
     _content(
@@ -407,15 +504,25 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "amazon",
         PageClass.CHALLENGE,
         Zone.URL,
-        "amazon\\.[a-z.]+/(errors/validateCaptcha|ap/cvf|ap/captcha)",
+        "^https?://[^/?#]*amazon\\.[a-z.]+/(errors/validateCaptcha|ap/cvf|ap/captcha)",
         kind=ChallengeKind.PUZZLE,
     ),
     _content(
         "hcaptcha_challenge",
         "hcaptcha",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "hcaptcha challenge|newassets\\.hcaptcha\\.com|Please complete the security check|Select all images",
+        Zone.FRAME,
+        _origin("newassets\\.hcaptcha\\.com"),
+        max_block_chars=2500,
+        exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
+        kind=ChallengeKind.PUZZLE,
+    ),
+    _content(
+        "hcaptcha_challenge_text",
+        "hcaptcha",
+        PageClass.CHALLENGE,
+        Zone.BODY,
+        "Please complete the security check|Select all images",
         max_block_chars=2500,
         exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
         kind=ChallengeKind.PUZZLE,
@@ -444,8 +551,8 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "recaptcha_challenge_frame",
         "recaptcha",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "google\\.[a-z.]+/recaptcha/(api2|enterprise)/(bframe|anchor)",
+        Zone.FRAME,
+        _origin("google\\.[a-z.]+", "/recaptcha/(api2|enterprise)/(bframe|anchor)"),
         max_block_chars=2500,
         exclude='textbox "|combobox "|Message|E-?mail|Password|Mot de passe|Envoyer|Submit',
         kind=ChallengeKind.CHECKBOX,
@@ -454,8 +561,8 @@ CONTENT_RULES: Final[tuple[Rule, ...]] = (
         "geetest_captcha",
         "geetest",
         PageClass.CHALLENGE,
-        Zone.ANY,
-        "geetest_",
+        Zone.FRAME,
+        _origin("geetest\\.com"),
         max_block_chars=3000,
         kind=ChallengeKind.PUZZLE,
     ),
@@ -650,9 +757,15 @@ CONSENT_WALL_RULES: Final[frozenset[str]] = frozenset(
 RULE_NAMES: Final[frozenset[str]] = frozenset(
     rule.name for rule in (*CONTENT_RULES, *STATUS_RULES)
 )
-FLAG_NAMES: Final[frozenset[str]] = frozenset(
+NOTE_NAMES: Final[frozenset[str]] = frozenset(
     rule.name for rule in CONTENT_RULES if rule.page_class is None
 )
+SUSPECT_NAMES: Final[frozenset[str]] = frozenset(
+    rule.name
+    for rule in CONTENT_RULES
+    if rule.evidence is Evidence.WORDING and rule.page_class in SUSPECT_CLASSES
+)
+FLAG_NAMES: Final[frozenset[str]] = NOTE_NAMES | SUSPECT_NAMES
 PROTECTION_COOKIE_PATTERNS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(
         pattern
@@ -705,6 +818,10 @@ def _zone_text(zone: Zone, signals: PageSignals) -> tuple[str, int]:
     return text, length
 
 
+def _child_frame_urls(signals: PageSignals) -> tuple[str, ...]:
+    return tuple(url for url in signals.frame_urls if url != signals.url)
+
+
 def _matches(rule: Rule, signals: PageSignals) -> bool:
     if rule.statuses and signals.status not in rule.statuses:
         return False
@@ -721,13 +838,29 @@ def _matches(rule: Rule, signals: PageSignals) -> bool:
     text, length = _zone_text(rule.zone, signals)
     if (
         rule.max_block_chars is not None
-        and rule.zone in {Zone.BODY, Zone.ANY}
+        and rule.zone in {Zone.BODY, Zone.FRAME}
         and length > rule.max_block_chars
     ):
         return False
-    if rule.pattern.search(text) is None:
+    sources = _child_frame_urls(signals) if rule.zone is Zone.FRAME else (text,)
+    if not any(rule.pattern.search(source) for source in sources):
         return False
     return rule.exclude is None or rule.exclude.search(text) is None
+
+
+def interstitial_shaped(signals: PageSignals) -> bool:
+    return (
+        signals.link_count <= INTERSTITIAL_MAX_LINKS
+        and signals.control_count <= INTERSTITIAL_MAX_CONTROLS
+        and signals.body_length <= INTERSTITIAL_MAX_CHARS
+        and signals.content_type in HTML_CONTENT_TYPES
+    )
+
+
+def confirmed(rule: Rule, signals: PageSignals) -> bool:
+    if rule.evidence is Evidence.VENDOR or rule.page_class not in SUSPECT_CLASSES:
+        return True
+    return signals.status in CONFIRMING_STATUSES or interstitial_shaped(signals)
 
 
 def challenge_kind(first: Rule, matched: list[Rule]) -> ChallengeKind:
@@ -741,16 +874,22 @@ def challenge_kind(first: Rule, matched: list[Rule]) -> ChallengeKind:
 
 def classify(signals: PageSignals) -> Classification:
     matched = [rule for rule in CONTENT_RULES if _matches(rule, signals)]
-    flags = tuple(rule.name for rule in matched if rule.page_class is None)
+    decisive = [
+        rule
+        for rule in matched
+        if rule.page_class is not None and confirmed(rule, signals)
+    ]
+    decisive_names = {rule.name for rule in decisive}
+    flags = tuple(rule.name for rule in matched if rule.name not in decisive_names)
     for page_class in CLASS_PRECEDENCE:
-        for rule in matched:
+        for rule in decisive:
             if rule.page_class is page_class:
                 return Classification(
                     page_class,
                     rule.vendor,
                     rule.name,
                     flags,
-                    challenge_kind(rule, matched)
+                    challenge_kind(rule, decisive)
                     if page_class is PageClass.CHALLENGE
                     else None,
                 )
@@ -767,7 +906,7 @@ def challenge_frame_vendor(frame_url: str) -> str | None:
             rule.vendor
             for rule in CONTENT_RULES
             if rule.page_class is PageClass.CHALLENGE
-            and rule.zone is Zone.ANY
+            and rule.zone is Zone.FRAME
             and rule.pattern is not None
             and rule.pattern.search(frame_url) is not None
         ),

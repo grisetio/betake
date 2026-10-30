@@ -118,6 +118,7 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
     connection.execute("DROP TABLE launch_configurations")
     connection.execute("DROP TABLE site_breaker")
     connection.execute("DROP TABLE pacing_wait_daily")
+    connection.execute("DROP TABLE site_refusal")
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 4 WHERE singleton = 1"
     )
@@ -145,6 +146,7 @@ def write_version_five_journal(directory: Path, clock: Clock) -> CommittedEvent:
     )
     connection.execute("DROP TABLE site_breaker")
     connection.execute("DROP TABLE pacing_wait_daily")
+    connection.execute("DROP TABLE site_refusal")
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 5 WHERE singleton = 1"
     )
@@ -165,8 +167,23 @@ def write_version_six_journal(directory: Path, clock: Clock) -> CommittedEvent:
         "BEFORE UPDATE ON journal_events "
         "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
     )
+    connection.execute("DROP TABLE site_refusal")
     connection.execute(
         "UPDATE journal_metadata SET schema_version = 6 WHERE singleton = 1"
+    )
+    connection.commit()
+    connection.close()
+    return old
+
+
+def write_version_seven_journal(directory: Path, clock: Clock) -> CommittedEvent:
+    journal = SQLiteJournal.open(directory, clock=clock)
+    old = journal.append(load("example.com", PageClass.CHALLENGE, status=403))
+    journal.close()
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.execute("DROP TABLE site_refusal")
+    connection.execute(
+        "UPDATE journal_metadata SET schema_version = 7 WHERE singleton = 1"
     )
     connection.commit()
     connection.close()
@@ -201,6 +218,22 @@ class PageLoadJournalTests(unittest.TestCase):
         committed = journal.append(event)
         page = journal.query(QueryScope.administrator(), JournalQuery())
         self.assertEqual((committed,), page.records)
+        self.assertEqual(event, page.records[0].event)
+
+    def test_an_unconfirmed_suspect_round_trips_as_a_flag_on_an_ok_load(
+        self,
+    ) -> None:
+        journal = self.open()
+        event = PageLoadEvent(
+            CONTEXT,
+            "example.com",
+            PageClass.OK,
+            http_status=200,
+            flags=("cloudflare_blocked_text", "captcha_badge_or_form"),
+            launch_config=HEADED.config_id,
+        )
+        journal.append(event)
+        page = journal.query(QueryScope.administrator(), JournalQuery())
         self.assertEqual(event, page.records[0].event)
 
     def test_matched_classes_require_a_vendor_and_declared_rule(self) -> None:
@@ -448,6 +481,48 @@ class PageLoadJournalTests(unittest.TestCase):
             .fetchone()[0]
         )
         self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_version_seven_journal_gains_an_empty_refusal_table(self) -> None:
+        old = write_version_seven_journal(self.directory, self.clock)
+        database = self.directory / "operational-journal.sqlite3"
+
+        migrated = SQLiteJournal.open(self.directory, clock=self.clock)
+        self.addCleanup(migrated.close)
+        retained = migrated.query(QueryScope.administrator(), JournalQuery()).records
+        self.assertEqual((old,), retained)
+        self.assertEqual({}, migrated.refused_sites())
+        migrated.save_refusal("example.com", 1_800_000_000)
+        self.assertEqual({"example.com": 1_800_000_000}, migrated.refused_sites())
+        migrated.close()
+        version = (
+            sqlite3.connect(database)
+            .execute("SELECT schema_version FROM journal_metadata")
+            .fetchone()[0]
+        )
+        self.assertEqual(SCHEMA_VERSION, version)
+
+    def test_a_refusal_survives_reopening_and_keeps_its_first_time(self) -> None:
+        journal = self.open()
+        journal.save_refusal("example.com", 1_800_000_000)
+        journal.save_refusal("example.com", 1_800_009_999)
+        journal.save_refusal("example.org", 1_800_000_500)
+        journal.close()
+
+        reopened = self.open()
+
+        self.assertEqual(
+            {"example.com": 1_800_000_000, "example.org": 1_800_000_500},
+            reopened.refused_sites(),
+        )
+
+    def test_a_refusal_outlives_journal_retention(self) -> None:
+        journal = self.open()
+        journal.save_refusal("example.com", 1_800_000_000)
+        journal.append(load("example.com"))
+        self.clock.now = NOW + timedelta(days=90)
+        journal.append(load("example.com"))
+
+        self.assertEqual({"example.com": 1_800_000_000}, journal.refused_sites())
 
     def test_each_challenge_outcome_round_trips(self) -> None:
         journal = self.open()

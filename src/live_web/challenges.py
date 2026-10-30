@@ -48,6 +48,7 @@ class SettledPage:
     resolution: ChallengeResolution | None
     left_consent_wall: bool
     blocked: bool = False
+    refused: bool = False
 
 
 class ChallengeNeedsHuman(ProtocolError):
@@ -86,11 +87,13 @@ class ChallengeHandler:
         walled = _is_consent_wall(landing)
         if walled:
             landing = await self._leave_consent_wall(tab_id)
-        return SettledPage(
-            await self._resolve(tab_id, landing),
-            walled,
-            landing.page_class is PageClass.BLOCKED,
-        )
+        resolution = await self._resolve(tab_id, landing)
+        if landing.page_class is PageClass.REFUSED or (
+            resolution is not None
+            and resolution.classification.page_class is PageClass.REFUSED
+        ):
+            return SettledPage(None, walled, refused=True)
+        return SettledPage(resolution, walled, landing.page_class is PageClass.BLOCKED)
 
     async def _resolve(
         self, tab_id: str, landing: Classification
@@ -110,12 +113,17 @@ class ChallengeHandler:
         clicked = False
         while True:
             current = await self._classify(tab_id)
-            if current.page_class in _CLEARED_CLASSES:
+            if (
+                current.page_class in _CLEARED_CLASSES
+                and strongest.rule not in current.flags
+            ):
                 return resolution(
                     ChallengeOutcome.CLEARED_BY_CLICK
                     if clicked
                     else ChallengeOutcome.CLEARED_AUTOMATICALLY
                 )
+            if current.page_class is PageClass.REFUSED:
+                return ChallengeResolution(url, current, ChallengeOutcome.UNRESOLVED)
             if current.page_class is PageClass.BLOCKED:
                 return resolution(ChallengeOutcome.UNRESOLVED)
             if current.page_class is PageClass.CHALLENGE:

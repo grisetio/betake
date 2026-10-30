@@ -285,7 +285,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
         frame_url = self.fixture_url(
             "puzzle-frame.html",
             '<html><body><button type="button">Slide to verify</button></body></html>',
-        ).replace("127.0.0.1", "localhost")
+        ).replace("127.0.0.1", "static.geetest.com.localhost")
         controls = (
             f'<iframe src="{frame_url}?widget=geetest_v4" width="300" '
             f'height="120"></iframe>{CLOSE_BUTTON}'

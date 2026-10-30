@@ -20,6 +20,7 @@ from .protocol.errors import (
     PACING_TIMEOUT,
     SITE_BLOCKED,
     SITE_COOLING_DOWN,
+    SITE_REFUSES_AGENTS,
     ProtocolError,
 )
 from .registry import (
@@ -99,6 +100,16 @@ class SiteBlocked(ProtocolError):
         self.reopens_at = reopens_at
 
 
+class SiteRefusesAgents(ProtocolError):
+    def __init__(self, site: str) -> None:
+        super().__init__(
+            SITE_REFUSES_AGENTS,
+            f"{site} refuses AI agents acting for a user, so live-web will "
+            "not continue there; tell the user",
+        )
+        self.site = site
+
+
 class PacingTimeout(ProtocolError):
     def __init__(self, site: str) -> None:
         super().__init__(
@@ -132,6 +143,7 @@ class SitePacer:
         *,
         account_sites: Iterable[str] = (),
         on_breaker: Callable[[str, SiteBreaker], None] = lambda site, breaker: None,
+        on_refusal: Callable[[str, int], None] = lambda site, refused_at: None,
         on_wait: Callable[[str, int], None] = lambda site, wait_ms: None,
     ) -> None:
         self._clock = clock
@@ -139,6 +151,8 @@ class SitePacer:
         self._account_sites = ACCOUNT_TIER_SITES | frozenset(account_sites)
         self._breakers: dict[str, SiteBreaker] = {}
         self._on_breaker = on_breaker
+        self._refusals: dict[str, int] = {}
+        self._on_refusal = on_refusal
         self._on_wait = on_wait
         self._states: dict[str, _SiteState] = {}
 
@@ -147,8 +161,23 @@ class SitePacer:
             ACCOUNT_SITE_PACING if site in self._account_sites else DEFAULT_SITE_PACING
         )
 
-    def restore(self, breakers: Mapping[str, SiteBreaker]) -> None:
+    def restore(
+        self,
+        breakers: Mapping[str, SiteBreaker],
+        refusals: Mapping[str, int] | None = None,
+    ) -> None:
         self._breakers = dict(breakers)
+        self._refusals = dict(refusals or {})
+
+    def refused(self, site: str) -> None:
+        if site in self._refusals:
+            return
+        refused_at = self._now()
+        self._refusals[site] = refused_at
+        self._on_refusal(site, refused_at)
+
+    def refusals(self) -> tuple[tuple[str, int], ...]:
+        return tuple(sorted(self._refusals.items()))
 
     def challenged(self, site: str) -> SiteBreaker:
         now = self._now()
@@ -244,6 +273,8 @@ class SitePacer:
             raise
 
     def _check(self, site: str) -> None:
+        if site in self._refusals:
+            raise SiteRefusesAgents(site)
         breaker = self._breakers.get(site)
         if breaker is not None and self._now() < breaker.reopens_at:
             raise SiteCoolingDown(site, breaker.reopens_at)

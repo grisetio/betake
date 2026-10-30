@@ -26,6 +26,7 @@ from live_web.broker import Broker
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
+    read_browser_build,
 )
 from live_web.handoff_notice import HandoffNotifier
 from live_web.journal import SQLiteJournal
@@ -43,6 +44,10 @@ BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
 BROWSER_TIMEOUT = "120s"
 PROCESS_TIMEOUT = 180.0
+AGENT_REFUSAL_NOTICE = (
+    "Continued access by an unauthorized AI agent violates Amazon&rsquo;s "
+    "Conditions of Use."
+)
 TURNSTILE_FRAME_PATH = (
     "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
     "3x00000000000000000000FF/light/fbE/normal/auto/"
@@ -643,6 +648,18 @@ class FixturePages:
         return self._challenge_url("ip-restricted")
 
     @property
+    def challenge_agents_refused_url(self) -> str:
+        return self._challenge_url("agents-refused")
+
+    @property
+    def challenge_agent_refusal_article_url(self) -> str:
+        return self._challenge_url("agent-refusal-article")
+
+    @property
+    def challenge_block_mention_url(self) -> str:
+        return self._challenge_url("block-mention")
+
+    @property
     def challenge_turnstile_clears_url(self) -> str:
         return self._challenge_url("turnstile-clears")
 
@@ -670,12 +687,14 @@ class FixturePages:
         with self._challenge_lock:
             return list(self._challenge_requests)
 
-    def _challenge_frame(self, widget: str, next_url: str) -> str:
+    def _challenge_frame(
+        self, widget: str, next_url: str, frame_host: str = "localhost"
+    ) -> str:
         host, port = self._server.server_address[:2]
         target = quote(f"http://{host}:{port}{next_url}", safe="")
         return (
             f'<iframe width="320" height="80" '
-            f'src="http://localhost:{port}/challenge/frame?widget={widget}'
+            f'src="http://{frame_host}:{port}/challenge/frame?widget={widget}'
             f'&next={target}"></iframe>'
         )
 
@@ -699,6 +718,51 @@ class FixturePages:
             return 403, (
                 "<html><head><title>Example shop</title></head>"
                 "<body><p>Example shop</p></body></html>"
+            )
+        if name == "agents-refused":
+            return 200, (
+                "<html><head><title>Example shop</title></head><body>"
+                "<header><a href='/'>Example shop</a> <a href='/cart'>Cart</a>"
+                "</header><main><h1>Sorry</h1>"
+                f"<p>{AGENT_REFUSAL_NOTICE}</p></main>"
+                "<footer><a href='/terms'>Conditions of Use</a></footer>"
+                "</body></html>"
+            )
+        if name == "agent-refusal-article":
+            filler = "<p>" + "Analysts expect more retailers to follow. " * 12
+            return 200, (
+                "<html><head><title>Amazon blocks Muse</title></head><body>"
+                "<h1>Amazon blocks Meta's Muse in new standoff</h1>"
+                f"<p>Shoppers saw a notice: &ldquo;{AGENT_REFUSAL_NOTICE}&rdquo;</p>"
+                f"<blockquote><p>{AGENT_REFUSAL_NOTICE}</p></blockquote>"
+                + filler * 10
+                + "</body></html>"
+            )
+        if name == "block-mention":
+            nav = "".join(
+                f"<a href='/{label.lower()}'>{label}</a> "
+                for label in (
+                    "Community",
+                    "Categories",
+                    "Latest",
+                    "Top",
+                    "About",
+                    "Help",
+                    "Terms",
+                    "Privacy",
+                    "Cookies",
+                    "Contact",
+                    "Related",
+                    "alex_k",
+                )
+            )
+            return 200, (
+                "<html><head><title>Sorry, you have been blocked - Community"
+                "</title></head><body>"
+                f"<header>{nav}<input type='search' aria-label='Search'></header>"
+                "<main><h1>Sorry, you have been blocked</h1>"
+                "<p>That is all I see when I open my bank's site. Is it my VPN?</p>"
+                "<button>Reply</button></main></body></html>"
             )
         if name in {"turnstile-clears", "turnstile-stuck"}:
             return 403, (
@@ -749,7 +813,9 @@ class FixturePages:
             return 403, (
                 "<html><head><title>Just a moment...</title></head><body>"
                 "<p>Verify you are human by completing the action below.</p>"
-                + self._challenge_frame("cf-turnstile", next_url)
+                + self._challenge_frame(
+                    "cf-turnstile", next_url, "challenges.cloudflare.com.localhost"
+                )
                 + "</body></html>"
             )
         if name == "puzzle":
@@ -1053,6 +1119,7 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
                 profile_dir=self.profile_dir,
                 browser_dir=self.browser_dir,
                 identity_path=self.profile_dir / "identity.json",
+                browser_build=read_browser_build(self.browser_dir),
                 profile_authority_path=self.root / "profile-authority.json",
                 ignore_https_errors=self.ignore_https_errors,
                 disable_addons=self.disable_addons,

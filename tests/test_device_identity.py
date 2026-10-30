@@ -49,6 +49,39 @@ class DeviceIdentityTests(unittest.TestCase):
         )
         self.assertEqual(1.0, config["window.devicePixelRatio"])
 
+    def test_available_screen_is_the_one_stock_baseline_protection_reports(
+        self,
+    ) -> None:
+        config = self.config(self.generate())
+
+        self.assertEqual(
+            (0, 25, 1920, 1080 - 76),
+            (
+                config["screen.availLeft"],
+                config["screen.availTop"],
+                config["screen.availWidth"],
+                config["screen.availHeight"],
+            ),
+        )
+
+    def test_window_lies_inside_the_available_screen(self) -> None:
+        config = self.config(self.generate())
+        top = cast("int", config["screen.availTop"])
+        left = cast("int", config["screen.availLeft"])
+
+        self.assertGreaterEqual(cast("int", config["window.screenX"]), left)
+        self.assertGreaterEqual(cast("int", config["window.screenY"]), top)
+        self.assertLessEqual(
+            cast("int", config["window.screenX"])
+            + cast("int", config["window.outerWidth"]),
+            left + cast("int", config["screen.availWidth"]),
+        )
+        self.assertLessEqual(
+            cast("int", config["window.screenY"])
+            + cast("int", config["window.outerHeight"]),
+            top + cast("int", config["screen.availHeight"]),
+        )
+
     def test_identity_leaves_colour_depth_and_resolution_to_gecko_headless(
         self,
     ) -> None:
@@ -89,11 +122,13 @@ class DeviceIdentityTests(unittest.TestCase):
     def test_identity_stores_the_values_that_launches_must_not_redraw(self) -> None:
         config = self.config(self.generate())
 
-        self.assertGreater(cast("int", config["audio:seed"]), 0)
         self.assertTrue(config["fonts"])
         self.assertTrue(config["voices"])
         self.assertTrue(config["webGl:renderer"])
         self.assertNotIn("webGl2Enabled", config)
+
+    def test_identity_leaves_audio_to_stock_rendering(self) -> None:
+        self.assertNotIn("audio:seed", self.config(self.generate()))
 
     def test_identity_launch_kwargs_carry_the_stored_device(self) -> None:
         identity = self.generate()
@@ -114,9 +149,6 @@ class DeviceIdentityTests(unittest.TestCase):
         first = self.generate()
         second = self.generate()
 
-        self.assertNotEqual(
-            self.config(first)["audio:seed"], self.config(second)["audio:seed"]
-        )
         self.assertNotEqual(self.config(first)["fonts"], self.config(second)["fonts"])
         self.assertNotEqual(self.config(first)["voices"], self.config(second)["voices"])
         self.assertNotEqual(

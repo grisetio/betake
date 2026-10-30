@@ -129,7 +129,7 @@ class WheelContractTests(unittest.TestCase):
             },
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
-        self.assertEqual("156.0.1-beta.36", self.wheel.pinned_browser_build())
+        self.assertEqual("158.0.1-beta.41", self.wheel.pinned_browser_build())
 
     def test_wheel_contains_no_journal_runtime_artifacts(self) -> None:
         for member in self.wheel.packaged_files:

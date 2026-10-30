@@ -168,7 +168,7 @@ from .uploads import UploadFile
 
 PINNED_CAMOUFOX_VERSION = "0.5.8"
 PINNED_PLAYWRIGHT_VERSION = "1.62.0"
-PINNED_BROWSER_BUILD = "156.0.1-beta.36"
+PINNED_BROWSER_BUILD = "158.0.1-beta.41"
 
 
 def pinned_browser_build() -> str:

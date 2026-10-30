@@ -111,7 +111,6 @@ def new_identity(*, native_fonts: bool) -> dict[str, object]:
         **_locale_config(),
         **_media_device_config(),
         **_webgl_config(draws.randint(1, _SEED_LIMIT)),
-        "audio:seed": draws.randint(1, _SEED_LIMIT),
         "fonts": _generate_random_font_subset(
             DEVICE_OS, seed=draws.randint(1, _SEED_LIMIT), native=native_fonts
         ),

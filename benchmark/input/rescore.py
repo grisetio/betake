@@ -384,6 +384,7 @@ def humans_to_settle(
 
 
 DETECTION_P: Final = 0.05
+DETECTION_AUCS: Final = (0.55, 0.6, 0.7, 0.8, 0.9)
 
 
 @dataclass(frozen=True, slots=True)
@@ -395,6 +396,7 @@ class Verdict:
     detected: bool | None
     settled: bool
     humans_to_detect: int | None
+    humans_to_settle_split_half: int | None
 
 
 def verdict(
@@ -415,6 +417,7 @@ def verdict(
         None if p_value is None else p_value < DETECTION_P,
         high < threshold if within else low > threshold,
         humans_to_settle(auc, (low, high), humans, agents, 0.5),
+        humans_to_settle(auc, (low, high), humans, agents, threshold),
     )
 
 
@@ -1068,6 +1071,10 @@ def score_traces(
     human = reference_side(record, rng)
     seconds = section_seconds(record)
     report: dict[str, object] = {
+        "humans_to_detect": {
+            str(auc): humans_to_settle(auc, (auc, auc), 1, 1, 0.5)
+            for auc in DETECTION_AUCS
+        },
         "baseline": base,
         "thresholds": thresholds,
         "reference_seconds": seconds,

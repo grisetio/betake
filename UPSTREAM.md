@@ -76,4 +76,14 @@ with its license, source repository, pinned version, and local changes.
   to the headless widget. Each patch file keeps the upstream MPL-2.0 headers
   of the files it touches.
 - `engine/firefox/mozconfig` follows the macOS aarch64 `add-on-devel`
-  mozconfig of the same revision, without PGO, LTO or Mozilla's API keys.
+  mozconfig of the same revision, which Mozilla builds without PGO or LTO. It
+  omits Mozilla's API keys, the JS shell and `--enable-rust-simd`.
+- `engine/firefox/mozconfig.shippable` adds the optimization of Mozilla's
+  `build-macosx64-aarch64-shippable/opt` task for the same revision:
+  cross-language ThinLTO, `--enable-profile-use=cross` and
+  `--enable-rust-simd`. It links with lld instead of ld64, because configure
+  does not recognize Apple's current linker. `build.sh profile` fetches that
+  task's PGO profile from task `fQtI09gRSESya9FVjkfH-A`
+  (`generate-profile-macosx64-aarch64-shippable/opt`) and checks the hash
+  recorded in `engine/firefox/PGO_PROFILE`. The profile is not stored in the
+  repository.

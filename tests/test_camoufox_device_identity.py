@@ -56,6 +56,10 @@ async () => {
 }
 """
 MAX_FRAMES_PER_SECOND = 65
+GRANTED_WITHOUT_PRIMING_HOST_VOICE_PROCESSING: Mapping[str, object] = {
+    "media.navigator.permission.disabled": True,
+    "media.getusermedia.microphone.voice_stream_priming.enabled": False,
+}
 GRANTED_DEVICES_SCRIPT = """
 async () => {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
@@ -283,7 +287,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
             identity,
             profile,
             script=GRANTED_DEVICES_SCRIPT,
-            extra_preferences={"media.navigator.permission.disabled": True},
+            extra_preferences=GRANTED_WITHOUT_PRIMING_HOST_VOICE_PROCESSING,
         )
 
         labels = cast("list[str]", device["labels"])

@@ -655,6 +655,10 @@ class FixturePages:
         return self._challenge_url("agent-refusal-article")
 
     @property
+    def challenge_block_mention_url(self) -> str:
+        return self._challenge_url("block-mention")
+
+    @property
     def challenge_turnstile_clears_url(self) -> str:
         return self._challenge_url("turnstile-clears")
 
@@ -732,6 +736,32 @@ class FixturePages:
                 f"<blockquote><p>{AGENT_REFUSAL_NOTICE}</p></blockquote>"
                 + filler * 10
                 + "</body></html>"
+            )
+        if name == "block-mention":
+            nav = "".join(
+                f"<a href='/{label.lower()}'>{label}</a> "
+                for label in (
+                    "Community",
+                    "Categories",
+                    "Latest",
+                    "Top",
+                    "About",
+                    "Help",
+                    "Terms",
+                    "Privacy",
+                    "Cookies",
+                    "Contact",
+                    "Related",
+                    "alex_k",
+                )
+            )
+            return 200, (
+                "<html><head><title>Sorry, you have been blocked - Community"
+                "</title></head><body>"
+                f"<header>{nav}<input type='search' aria-label='Search'></header>"
+                "<main><h1>Sorry, you have been blocked</h1>"
+                "<p>That is all I see when I open my bank's site. Is it my VPN?</p>"
+                "<button>Reply</button></main></body></html>"
             )
         if name in {"turnstile-clears", "turnstile-stuck"}:
             return 403, (

@@ -54,20 +54,7 @@ def triple(result: Classification) -> tuple[PageClass, str | None, str | None]:
 
 
 CLOUDFLARE_BLOCK = "Sorry, you have been blocked"
-AMAZON_REFUSAL = (
-    "Continued access by an unauthorized AI agent violates Amazon's Conditions of Use."
-)
 RULE_SAMPLES: dict[str, tuple[PageSignals, PageClass, str]] = {
-    "amazon_unauthorized_agent_text": (
-        signals(url="https://www.amazon.com/dp/B0EXAMPLE", body=AMAZON_REFUSAL),
-        PageClass.REFUSED,
-        "amazon",
-    ),
-    "agent_refusal_text": (
-        signals(body="AI agents are not permitted on this site."),
-        PageClass.REFUSED,
-        "site",
-    ),
     "google_sorry_url": (
         signals(url="https://www.google.com/sorry/index?continue=x"),
         PageClass.CHALLENGE,
@@ -537,19 +524,6 @@ class ChallengeKindTests(unittest.TestCase):
 
 
 class ClassifierPrecedenceTests(unittest.TestCase):
-    def test_a_refusal_beats_a_block_and_a_challenge(self) -> None:
-        result = classify(
-            signals(
-                status=403,
-                title="Just a moment...",
-                cookies=("datadome",),
-                body=f"{CLOUDFLARE_BLOCK}\nAutomated agents are not permitted.",
-            )
-        )
-        self.assertEqual(
-            (PageClass.REFUSED, "site", "agent_refusal_text"), triple(result)
-        )
-
     def test_blocked_beats_challenge(self) -> None:
         result = classify(signals(title="Just a moment...", body=CLOUDFLARE_BLOCK))
         self.assertEqual(
@@ -778,153 +752,6 @@ class VendorMentionTests(unittest.TestCase):
         ):
             with self.subTest(rule=rule):
                 self.assertEqual(rule, classify(signals(body=body)).rule)
-
-
-REFUSAL_NOTICES: tuple[str, ...] = (
-    AMAZON_REFUSAL,
-    "Access by an unauthorised AI agent violates Amazon’s Conditions of Use",
-    "AI agents are not permitted",
-    "Automated agents are not allowed on this website.",
-    "AI agents and bots are not permitted to access this site.",
-    "Third-party AI agents or assistants are not permitted.",
-    "Access to this site by AI agents is prohibited.",
-    "Use of our service by automated agents is not permitted.",
-    "Access by unauthorized AI agents is prohibited",
-    (
-        "We do not permit third-party AI agents or assistants to log into a "
-        "customer's account or transact directly."
-    ),
-    "We do not allow AI agents.",
-)
-REFUSAL_WORDING: tuple[str, ...] = (
-    "Continued access by an unauthorized AI agent violates Amazon's Conditions of Use",
-    "AI agents are not permitted",
-    "automated agents are not allowed",
-    "Access to this site by AI agents is prohibited",
-    (
-        "We do not permit third-party AI agents or assistants to log into a "
-        "customer's account or transact directly"
-    ),
-)
-STORE_CHROME = (
-    "Example Store\nSign in\nCart\n{notice}\nHelp\nConditions of Use\nPrivacy"
-)
-
-
-def news_article(wording: str) -> str:
-    paragraphs = (
-        "Amazon blocks Meta's Muse in new standoff over agentic shopping",
-        "By a staff reporter, September 21, 2026",
-        (
-            f'Shoppers who sent Muse to the store saw a notice: "{wording}." '
-            "Amazon said the agent fails to identify itself."
-        ),
-        wording,
-        (
-            "Banks have also changed their terms. One said: "
-            f"{wording}, and others are restricting agents."
-        ),
-        *("Analysts expect more retailers to follow. " * 12,) * 10,
-    )
-    return "\n".join(paragraphs)
-
-
-class AgentRefusalTests(unittest.TestCase):
-    def test_a_short_page_that_states_the_refusal_is_refused(self) -> None:
-        for notice in REFUSAL_NOTICES:
-            body = STORE_CHROME.format(notice=notice)
-            with self.subTest(notice=notice):
-                result = classify(signals(status=403, body=body))
-                self.assertEqual(PageClass.REFUSED, result.page_class)
-
-    def test_the_cited_amazon_notice_is_attributed_to_amazon(self) -> None:
-        result = classify(signals(body=STORE_CHROME.format(notice=AMAZON_REFUSAL)))
-        self.assertEqual(
-            (PageClass.REFUSED, "amazon", "amazon_unauthorized_agent_text"),
-            triple(result),
-        )
-
-    def test_an_article_that_quotes_the_refusal_is_ok(self) -> None:
-        for wording in REFUSAL_WORDING:
-            body = news_article(wording)
-            self.assertGreater(len(body), 4000)
-            with self.subTest(wording=wording):
-                result = classify(
-                    signals(
-                        url="https://news.example/2026/09/21/amazon-blocks-muse",
-                        title="Amazon blocks Meta's Muse",
-                        body=body,
-                    )
-                )
-                self.assertEqual(PageClass.OK, result.page_class)
-
-    def test_a_short_post_that_quotes_or_discusses_the_refusal_is_ok(self) -> None:
-        for wording in REFUSAL_WORDING:
-            for body in (
-                f'Amazon now tells Muse users "{wording}."',
-                f'"{wording}."\n- Amazon, to Muse users',
-                f"“{wording}”",
-                f"Why {wording}",
-                f"{wording}, says Amazon",
-                f"{wording} — what it means for shoppers",
-                f"{wording}: a reporter's notebook",
-                f"Is it true that {wording.lower()}?",
-            ):
-                with self.subTest(body=body):
-                    self.assertEqual(
-                        PageClass.OK, classify(signals(body=body)).page_class
-                    )
-
-    def test_a_results_page_that_quotes_the_refusal_is_ok(self) -> None:
-        for engine in ("duckduckgo.com", "www.bing.com", "search.brave.com"):
-            for wording in REFUSAL_WORDING:
-                url = search_url(engine, wording)
-                results = (
-                    f"Results for {wording}",
-                    f"{wording} bot protection explained",
-                    "Amazon blocks Meta's Muse AI assistant - GeekWire",
-                    "geekwire.com",
-                    (
-                        f"Sep 21, 2026 — Users see “{wording}” when Muse "
-                        "visits the store ..."
-                    ),
-                    "Banks move to limit AI agent access - USA Today",
-                    f"Oct 23, 2026 · {wording} ...",
-                    f"... {wording}. Read more",
-                )
-                page = signals(
-                    url=url,
-                    title=f"{wording} at {engine}",
-                    frames=(url,),
-                    body="\n".join(results),
-                )
-                with self.subTest(engine=engine, wording=wording):
-                    self.assertEqual(PageClass.OK, classify(page).page_class)
-
-    def test_the_refusal_on_a_long_page_is_a_mention(self) -> None:
-        for notice in REFUSAL_NOTICES:
-            with self.subTest(notice=notice):
-                result = classify(signals(body=notice, body_length=20_000))
-                self.assertEqual(PageClass.OK, result.page_class)
-
-    def test_automated_access_and_robot_wording_is_not_a_refusal(self) -> None:
-        for body in (
-            (
-                "To discuss automated access to Amazon data please contact "
-                "api-services-support@amazon.com."
-            ),
-            "Automated access is not permitted.",
-            "Bots are not allowed.",
-            "AI agents are permitted with an API key.",
-            (
-                "Access to this page has been denied because we believe you are using "
-                "automation tools to browse the website."
-            ),
-        ):
-            with self.subTest(body=body):
-                self.assertNotEqual(
-                    PageClass.REFUSED, classify(signals(body=body)).page_class
-                )
 
 
 class ProtectionCookieTests(unittest.TestCase):

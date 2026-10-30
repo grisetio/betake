@@ -142,7 +142,6 @@ from .page_classifier import (
     LOOPBACK_SITE,
     PRIVATE_SITE,
     ChallengeOutcome,
-    PageClass,
     registrable_site,
 )
 from .page_data import (
@@ -233,7 +232,6 @@ from .site_pacing import (
     SiteBlocked,
     SiteBreaker,
     SitePacer,
-    SiteRefusesAgents,
     format_reopen_time,
     opens_breaker,
 )
@@ -656,7 +654,6 @@ class Broker:
             self._wall_clock,
             account_sites=account_sites,
             on_breaker=self._persist_breaker,
-            on_refusal=self._persist_refusal,
             on_wait=self._persist_pacing_wait,
         )
         self._challenges = ChallengeHandler(
@@ -1602,7 +1599,7 @@ class Broker:
                         BrokerPhase.STARTED,
                     )
                 )
-                self._pacing.restore(journal.breaker_states(), journal.refused_sites())
+                self._pacing.restore(journal.breaker_states())
             except BaseException:
                 journal.close()
                 raise
@@ -2142,11 +2139,10 @@ class Broker:
             self._latch_journal_failure()
 
     def _record_page_load(self, event: JournalEvent) -> None:
-        if isinstance(event, PageLoadEvent):
-            if event.page_class is PageClass.REFUSED:
-                self._pacing.refused(event.site)
-            elif opens_breaker(event.page_class, event.challenge_outcome):
-                self._pacing.challenged(event.site)
+        if isinstance(event, PageLoadEvent) and opens_breaker(
+            event.page_class, event.challenge_outcome
+        ):
+            self._pacing.challenged(event.site)
         self._record_event(event)
 
     def _persist_breaker(self, site: str, breaker: SiteBreaker) -> None:
@@ -2155,15 +2151,6 @@ class Broker:
             return
         try:
             journal.save_breaker(site, breaker)
-        except JournalError:
-            self._latch_journal_failure()
-
-    def _persist_refusal(self, site: str, refused_at: int) -> None:
-        journal = self._journal
-        if journal is None or self._journal_failed:
-            return
-        try:
-            journal.save_refusal(site, refused_at)
         except JournalError:
             self._latch_journal_failure()
 
@@ -3732,10 +3719,6 @@ class Broker:
         landing = self._page_loads.landed(tab.tab_id)
         settled = await self._challenges.settle(tab.tab_id, landing)
         resolution = settled.resolution
-        refused_site = registrable_site(tab.url) if settled.refused else None
-        if refused_site is not None:
-            self._pacing.refused(refused_site)
-            return tab, SiteRefusesAgents(refused_site)
         blocked_site = registrable_site(tab.url) if settled.blocked else None
         if blocked_site is not None:
             return tab, SiteBlocked(
@@ -4720,10 +4703,6 @@ class Broker:
                     "reopens_at": format_reopen_time(breaker.reopens_at),
                 }
                 for site, breaker in self._pacing.open_cooldowns()
-            ],
-            "refusals": [
-                {"site": site, "refused_at": format_reopen_time(refused_at)}
-                for site, refused_at in self._pacing.refusals()
             ],
         }
 

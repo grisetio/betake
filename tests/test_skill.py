@@ -49,9 +49,6 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertIn("Private is not anonymous", skill)
         self.assertIn("address and device", skill)
 
-    def test_the_skill_says_a_site_refusing_agents_never_reopens(self) -> None:
-        self.assertIn("one refusing AI agents never does", render_skill())
-
     def test_the_skill_stays_small(self) -> None:
         self.assertLessEqual(len(render_skill().encode()), MAX_SKILL_BYTES)
 

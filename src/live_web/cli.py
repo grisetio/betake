@@ -464,10 +464,6 @@ def _render_detection_report(result: Mapping[str, object], out: TextIO) -> None:
         f"cooldown\t{cooldown['site']}\t{cooldown['level']}\t{cooldown['reopens_at']}\n"
         for cooldown in cooldowns
     )
-    refusals = cast("Sequence[Mapping[str, object]]", result.get("refusals", ()))
-    out.writelines(
-        f"refusal\t{refusal['site']}\t{refusal['refused_at']}\n" for refusal in refusals
-    )
     pacing = cast("Sequence[Mapping[str, object]]", result.get("pacing", ()))
     out.writelines(
         f"pacing\t{waited['site']}\t{waited['waits']}\t{waited['wait_ms']}\n"

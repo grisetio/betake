@@ -53,37 +53,7 @@ def _fixture(
 RAY = "Cloudflare Ray ID: 8d2f4b6a1c3e5f70"
 CHALLENGE = PageClass.CHALLENGE
 BLOCKED = PageClass.BLOCKED
-REFUSED = PageClass.REFUSED
 INTERSTITIALS: tuple[Interstitial, ...] = (
-    _fixture(
-        "amazon_unauthorized_agent_text",
-        REFUSED,
-        "amazon",
-        "Amazon.com",
-        200,
-        "Amazon",
-        "Sorry",
-        "Continued access by an unauthorized AI agent violates Amazon’s "
-        "Conditions of Use.",
-        "Conditions of Use",
-        "Privacy Notice",
-        "© 1996-2026, Amazon.com, Inc. or its affiliates",
-        url="https://www.amazon.com/dp/B0EXAMPLE",
-        links=3,
-    ),
-    _fixture(
-        "agent_refusal_text",
-        REFUSED,
-        "site",
-        "Example shop",
-        403,
-        "Example shop",
-        "Cart",
-        "Sorry",
-        "Automated agents are not allowed on this website.",
-        "Conditions of Use",
-        links=3,
-    ),
     _fixture(
         "google_unusual_traffic_text",
         CHALLENGE,

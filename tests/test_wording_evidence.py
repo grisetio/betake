@@ -61,7 +61,7 @@ def page(
 
 def stops(signals: PageSignals) -> bool:
     page_class = classify(signals).page_class
-    return page_class is PageClass.REFUSED or opens_breaker(page_class, None)
+    return opens_breaker(page_class, None)
 
 
 class EvidenceDeclarationTests(unittest.TestCase):
@@ -90,7 +90,7 @@ class EvidenceDeclarationTests(unittest.TestCase):
         )
         self.assertLessEqual(SUSPECT_NAMES, FLAG_NAMES)
         self.assertEqual(
-            {PageClass.REFUSED, PageClass.CHALLENGE, PageClass.BLOCKED},
+            {PageClass.CHALLENGE, PageClass.BLOCKED},
             SUSPECT_CLASSES,
         )
 
@@ -204,16 +204,6 @@ class ConfirmationTests(unittest.TestCase):
         )
         self.assertEqual("datadome_interstitial_frame", result.rule)
         self.assertEqual(("datadome_access_restricted_frame",), result.flags)
-
-    def test_a_refusal_shown_inside_full_site_chrome_needs_its_status(self) -> None:
-        notice = "AI agents are not permitted on this site."
-        self.assertEqual(
-            PageClass.OK, classify(page(body=notice, link_count=RICH_LINKS)).page_class
-        )
-        self.assertEqual(
-            PageClass.REFUSED,
-            classify(page(status=403, body=notice, link_count=RICH_LINKS)).page_class,
-        )
 
 
 class InterstitialFixtureTests(unittest.TestCase):

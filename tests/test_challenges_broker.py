@@ -63,22 +63,6 @@ def blocked_signals(url: str, status: int | None) -> PageSignals:
     )
 
 
-REFUSAL_BODY = "Secret basket 4242\nAI agents are not permitted on this site."
-
-
-def refused_signals(url: str, status: int | None) -> PageSignals:
-    return PageSignals(
-        url,
-        BLOCKED_TITLE,
-        status,
-        (),
-        (),
-        AbckState.ABSENT,
-        REFUSAL_BODY,
-        len(REFUSAL_BODY),
-    )
-
-
 async def stuck(load: DriverPageLoad) -> PageSignals:
     return signals(load.url, "Just a moment...")
 
@@ -93,8 +77,6 @@ class ChallengeDriver(FakeDriver):
         self.checkbox_click = self.click_checkbox
 
     async def after_the_fact(self, load: DriverPageLoad) -> PageSignals:
-        if "/refused" in load.url or "/checkbox-then-refused" in load.url:
-            return refused_signals(load.url, load.status)
         if "/blocked" in load.url:
             return blocked_signals(load.url, load.status)
         return signals(load.url, "Home")
@@ -112,10 +94,6 @@ class ChallengeDriver(FakeDriver):
             return signals(url, "Just a moment...", (CLOUDFLARE_WIDGET,))
         if url.endswith("/puzzle"):
             return signals(url, "Security check", (HCAPTCHA_FRAME,))
-        if url.endswith("/checkbox-then-refused") and tab_id not in self.clicked:
-            return signals(url, "Just a moment...", (CLOUDFLARE_WIDGET,))
-        if "/refused" in url or url.endswith("/checkbox-then-refused"):
-            return refused_signals(url, None)
         if "/blocked" in url:
             return blocked_signals(url, None)
         return replace(signals(url, "Home"), status=None)
@@ -195,13 +173,6 @@ class ChallengeBrokerTests(unittest.TestCase):
         journal = SQLiteJournal.open(self.journal_dir)
         try:
             return journal.breaker_states()
-        finally:
-            journal.close()
-
-    def saved_refusals(self) -> dict[str, int]:
-        journal = SQLiteJournal.open(self.journal_dir)
-        try:
-            return journal.refused_sites()
         finally:
             journal.close()
 
@@ -362,60 +333,6 @@ class ChallengeBrokerTests(unittest.TestCase):
             (event.page_class, event.rule, event.http_status),
         )
         self.assertEqual(["shield.example"], list(self.saved_breakers()))
-
-    def test_a_refusal_fails_the_open_with_only_its_site_and_stops_there(
-        self,
-    ) -> None:
-        driver = ChallengeDriver()
-        with RunningBroker(self.broker(driver)):
-            error = self.error_of(self.open_page("refused/private-path?token=abc"))
-            again = self.error_of(self.open_page("clean"))
-            navigations = len(driver.navigation_calls)
-
-        self.assertEqual("site_refuses_agents", error["code"])
-        self.assertEqual(
-            "shield.example refuses AI agents acting for a user, so live-web will "
-            "not continue there; tell the user",
-            error["detail"],
-        )
-        for secret in (BLOCKED_TITLE, "Secret basket", "private-path", "token"):
-            self.assertNotIn(secret, error["detail"])
-        self.assertEqual(error, again)
-        self.assertEqual(1, navigations)
-        self.assertEqual([], driver.checkbox_clicks)
-        [event] = self.journaled_loads()
-        self.assertEqual(
-            (PageClass.REFUSED, "site", "agent_refusal_text", 200),
-            (event.page_class, event.vendor, event.rule, event.http_status),
-        )
-        self.assertEqual(["shield.example"], list(self.saved_refusals()))
-        self.assertEqual({}, self.saved_breakers())
-
-    def test_a_refusal_survives_a_broker_restart(self) -> None:
-        with RunningBroker(self.broker(ChallengeDriver())):
-            self.open_page("refused")
-        driver = ChallengeDriver()
-
-        with RunningBroker(self.broker(driver)):
-            error = self.error_of(self.open_page("clean"))
-
-        self.assertEqual("site_refuses_agents", error["code"])
-        self.assertEqual([], driver.navigation_calls)
-
-    def test_a_challenge_that_turns_into_a_refusal_stops_without_a_handoff(
-        self,
-    ) -> None:
-        driver = ChallengeDriver()
-        with RunningBroker(self.broker(driver)):
-            error = self.error_of(self.open_page("checkbox-then-refused"))
-
-        self.assertEqual("site_refuses_agents", error["code"])
-        self.assertEqual(["tab-1"], driver.checkbox_clicks)
-        self.assertEqual(
-            [PageClass.REFUSED], [event.page_class for event in self.journaled_loads()]
-        )
-        self.assertEqual(["shield.example"], list(self.saved_refusals()))
-        self.assertEqual({}, self.saved_breakers())
 
     def test_a_landing_status_is_never_paired_with_another_document(
         self,

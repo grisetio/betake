@@ -56,8 +56,6 @@ Agents gain speed from parallel work across sites, never from pushing one site h
 
 The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. The agent does not solve puzzles, because failed or unusual attempts escalate and put accounts at risk. Puzzles that cannot be avoided go to the human as the last resort.
 
-A page that says the site refuses AI agents is a refusal aimed at the user, not a check to clear, so live-web stops there instead of clearing, retrying, or offering a handoff. Only that wording shown as a notice on a short page counts, never a quote of it. The refusal records only the domain, outlives cooldowns and restarts, and stays until the user lifts it, and how they lift it waits on the disclosure decision.
-
 ## Handing a tab to the user
 
 Some steps need the person: a sign-in, a code sent to their phone or mailbox, or a puzzle the tool must not attempt. The agent hands one tab to the user with a reason and waits. The user is alerted with the site and the reason, and drives that tab from a page in their default browser that shows it and forwards their mouse and keyboard to it. Only an explicit Done or Cancel from the user, a timeout, or the tab closing ends the handoff. A page that starts to look ordinary again does not, because a sign-in often passes through several ordinary-looking pages. The tab then returns to the agent with the outcome, its URL and title, and stale refs. Only that tab is paused, so the session's other tabs and every other session keep working, and the session cannot act on the handed-over tab meanwhile. A handoff never lifts or shortens a site's cooldown: the person is solving a step, not vouching for more automated traffic.

@@ -113,7 +113,10 @@ class ChallengeHandler:
         clicked = False
         while True:
             current = await self._classify(tab_id)
-            if current.page_class in _CLEARED_CLASSES:
+            if (
+                current.page_class in _CLEARED_CLASSES
+                and strongest.rule not in current.flags
+            ):
                 return resolution(
                     ChallengeOutcome.CLEARED_BY_CLICK
                     if clicked

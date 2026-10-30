@@ -1,0 +1,105 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>probe</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 14px sans-serif; user-select: none; }
+  #source { position: absolute; left: 100px; top: 500px; width: 120px; height: 60px; background: #8ac; }
+  #sink { position: absolute; left: 700px; top: 480px; width: 200px; height: 120px; background: #ca8; }
+  #field { position: absolute; left: 100px; top: 650px; width: 300px; }
+</style>
+</head>
+<body>
+<div id="source" draggable="true">drag me</div>
+<div id="sink">drop here</div>
+<input id="field" autocomplete="off">
+<script>
+"use strict";
+(() => {
+  const round2 = (value) => (typeof value === "number" ? Math.round(value * 100) / 100 : null);
+  const record = { frames: [], pointer: [], coalesced: [], mouse: [], drag: [], keys: [], device: null, section: "idle", dropped_sections: [] };
+  window.__probe = record;
+  const frameLoop = (at) => { record.frames.push(round2(at)); requestAnimationFrame(frameLoop); };
+  requestAnimationFrame(frameLoop);
+  const pointerRow = (kind, event) => {
+    const list = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [];
+    const predicted = typeof event.getPredictedEvents === "function" ? event.getPredictedEvents().length : -1;
+    const index = record.pointer.length;
+    record.pointer.push([
+      kind, round2(event.timeStamp), event.clientX, event.clientY, event.buttons, list.length,
+      round2(event.pressure), round2(event.width), round2(event.height), event.pointerType || "",
+      -1, event.isTrusted ? 1 : 0, round2(event.screenX - event.clientX), round2(event.screenY - event.clientY),
+      round2(performance.now() - event.timeStamp), record.section, round2(event.tangentialPressure), predicted,
+    ]);
+    if (list.length > 1) {
+      record.coalesced.push([index, list.map((item) => [round2(item.timeStamp), item.clientX, item.clientY])]);
+    }
+  };
+  for (const kind of ["pointermove", "pointerdown", "pointerup", "pointerrawupdate"]) {
+    window.addEventListener(kind, (event) => pointerRow(kind, event), { capture: true, passive: true });
+  }
+  for (const kind of ["mousedown", "mouseup", "click"]) {
+    window.addEventListener(kind, (event) => record.mouse.push([kind, round2(event.timeStamp), event.button, event.buttons, event.detail, event.isTrusted ? 1 : 0, event.clientX, event.clientY, round2(event.webkitForce === undefined ? -1 : event.webkitForce)]), { capture: true });
+  }
+  for (const kind of ["dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend"]) {
+    window.addEventListener(kind, (event) => {
+      record.drag.push([kind, round2(event.timeStamp), event.isTrusted ? 1 : 0, event.clientX, event.clientY, event.target.id || event.target.nodeName, event.dataTransfer ? Array.from(event.dataTransfer.types) : null, event.dataTransfer ? event.dataTransfer.effectAllowed : null, round2(event.screenX - event.clientX), round2(event.screenY - event.clientY), record.section]);
+    }, { capture: true });
+  }
+  const source = document.getElementById("source");
+  const sink = document.getElementById("sink");
+  source.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", "probe"));
+  sink.addEventListener("dragover", (event) => event.preventDefault());
+  sink.addEventListener("drop", (event) => { event.preventDefault(); if (event.dataTransfer.getData("text/plain") === "probe") record.dropped_sections.push(record.section); });
+  for (const kind of ["keydown", "keyup"]) {
+    window.addEventListener(kind, (event) => record.keys.push([kind, round2(event.timeStamp), event.key, event.code, event.isTrusted ? 1 : 0, event.repeat ? 1 : 0]), { capture: true });
+  }
+  const webgl = () => {
+    const gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
+    if (!gl) return null;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return {
+      version: gl.getParameter(gl.VERSION),
+      vendor: info ? gl.getParameter(info.UNMASKED_VENDOR_WEBGL) : null,
+      renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null,
+      maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+    };
+  };
+  const mediaQueries = [
+    "(prefers-color-scheme: dark)", "(color-gamut: srgb)", "(color-gamut: p3)", "(color-gamut: rec2020)",
+    "(dynamic-range: high)", "(video-dynamic-range: high)", "(hover: hover)", "(any-hover: hover)", "(pointer: fine)",
+    "(any-pointer: coarse)", "(min-resolution: 2dppx)", "(update: fast)", "(display-mode: browser)",
+  ];
+  window.__device = async () => {
+    const brands = navigator.userAgentData ? navigator.userAgentData.brands.map((b) => `${b.brand}/${b.version}`) : null;
+    let high = null;
+    if (navigator.userAgentData) {
+      try { high = await navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "model", "fullVersionList"]); } catch (error) { high = String(error); }
+    }
+    record.device = {
+      userAgent: navigator.userAgent,
+      brands,
+      high,
+      webdriver: navigator.webdriver,
+      platform: navigator.platform,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      deviceMemory: navigator.deviceMemory,
+      maxTouchPoints: navigator.maxTouchPoints,
+      languages: navigator.languages,
+      pdfViewerEnabled: navigator.pdfViewerEnabled,
+      plugins: navigator.plugins.length,
+      screen: { width: screen.width, height: screen.height, availWidth: screen.availWidth, availHeight: screen.availHeight, availLeft: screen.availLeft, availTop: screen.availTop, colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth, isExtended: screen.isExtended, orientation: screen.orientation ? screen.orientation.type : null },
+      window: { screenX: window.screenX, screenY: window.screenY, outerWidth: window.outerWidth, outerHeight: window.outerHeight, innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
+      visibility: document.visibilityState,
+      hasFocus: document.hasFocus(),
+      webgl: webgl(),
+      media: Object.fromEntries(mediaQueries.map((query) => [query, matchMedia(query).matches])),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
+    return record.device;
+  };
+})();
+</script>
+</body>
+</html>

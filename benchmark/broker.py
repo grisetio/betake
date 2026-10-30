@@ -23,6 +23,7 @@ READY_TIMEOUT_SECONDS = 30
 STOP_TIMEOUT_SECONDS = 20
 START_ATTEMPTS = 2
 ROOT_PREFIX = "lwb-"
+WARMUP_SESSION = "benchmark-warmup"
 
 
 class BrokerStartError(RuntimeError):
@@ -60,12 +61,7 @@ class IsolatedBroker:
 
     def agent_environment(self) -> dict[str, str]:
         return process_environment(
-            self._inherited, self.variables, self._executable_dir, broker=False
-        )
-
-    def _broker_environment(self) -> dict[str, str]:
-        return process_environment(
-            self._inherited, self.variables, self._executable_dir, broker=True
+            self._inherited, self.variables, self._executable_dir
         )
 
     def start(self) -> None:
@@ -80,17 +76,7 @@ class IsolatedBroker:
         raise BrokerStartError("; ".join(failures))
 
     def _start_once(self) -> None:
-        environment = self._broker_environment()
-        setup = subprocess.run(
-            [str(self._executable_dir / "live-web"), "admin", "setup"],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=SETUP_TIMEOUT_SECONDS,
-            check=False,
-        )
-        if setup.returncode != 0:
-            raise BrokerStartError(f"setup exited {setup.returncode}")
+        environment = self.agent_environment()
         log = open(self.root / "broker.log", "ab")
         try:
             self._process = subprocess.Popen(
@@ -104,16 +90,16 @@ class IsolatedBroker:
         finally:
             log.close()
         self._wait_until_listening()
-        browser = subprocess.run(
-            [str(self._executable_dir / "live-web"), "admin", "browser", "start"],
-            env=environment,
+        warmup = subprocess.run(
+            [str(self._executable_dir / "live-web"), "tab", "list"],
+            env={**environment, "LIVE_WEB_SESSION": WARMUP_SESSION},
             capture_output=True,
             text=True,
             timeout=SETUP_TIMEOUT_SECONDS,
             check=False,
         )
-        if browser.returncode != 0:
-            raise BrokerStartError(f"browser start exited {browser.returncode}")
+        if warmup.returncode != 0:
+            raise BrokerStartError(f"browser warm-up exited {warmup.returncode}")
 
     def _wait_until_listening(self) -> None:
         assert self._process is not None

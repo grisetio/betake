@@ -8,6 +8,7 @@ from live_web.page_classifier import (
     CLASS_PRECEDENCE,
     CONTENT_RULES,
     FLAG_NAMES,
+    NOTE_NAMES,
     PROTECTION_COOKIE_PATTERNS,
     RULE_NAMES,
     UNCLASSIFIED,
@@ -365,8 +366,9 @@ FLAG_SAMPLES: dict[str, PageSignals] = {
 
 class ClassifierRuleTests(unittest.TestCase):
     def test_every_rule_has_a_sample_and_every_sample_names_a_rule(self) -> None:
-        self.assertEqual(RULE_NAMES - FLAG_NAMES, set(RULE_SAMPLES))
-        self.assertEqual(FLAG_NAMES, set(FLAG_SAMPLES))
+        self.assertEqual(RULE_NAMES - NOTE_NAMES, set(RULE_SAMPLES))
+        self.assertEqual(NOTE_NAMES, set(FLAG_SAMPLES))
+        self.assertLessEqual(NOTE_NAMES, FLAG_NAMES)
 
     def test_each_rule_classifies_its_sample_with_class_vendor_and_rule(self) -> None:
         for name, (sample, page_class, vendor) in RULE_SAMPLES.items():

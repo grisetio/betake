@@ -755,7 +755,9 @@ class PageLoadEvent:
             or len(set(self.flags)) != len(self.flags)
             or not set(self.flags) <= FLAG_NAMES
         ):
-            raise JournalValidationError("page flags must be declared note rules")
+            raise JournalValidationError(
+                "page flags must be declared note or suspect rules"
+            )
         if self.launch_config != UNKNOWN_LAUNCH_CONFIG and not (
             isinstance(self.launch_config, str)
             and _LAUNCH_ID.fullmatch(self.launch_config)

@@ -63,6 +63,24 @@ def build_parser() -> argparse.ArgumentParser:
     discriminate.add_argument("--output", type=Path, required=True)
     discriminate.add_argument("--sequence-epochs", type=int, default=12)
     discriminate.add_argument("--seed", type=int, default=7)
+    fit = commands.add_parser(
+        "fit-reference",
+        help="fit the motor model's timing to your own record and sweep each component",
+    )
+    fit.add_argument("--reference", type=Path, required=True)
+    fit.add_argument("--output", type=Path, required=True)
+    fit.add_argument("--seed", type=int, default=7)
+    rescore = commands.add_parser(
+        "score-reference",
+        help="score agent traces per engine against your own record",
+    )
+    rescore.add_argument(
+        "--traces", type=Path, required=True, help="directory of engine/arm records"
+    )
+    rescore.add_argument("--reference", type=Path, required=True)
+    rescore.add_argument("--output", type=Path, required=True)
+    rescore.add_argument("--permutations", type=int, default=200)
+    rescore.add_argument("--seed", type=int, default=7)
     return parser
 
 
@@ -172,6 +190,30 @@ def run_discriminate(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_fit_reference(args: argparse.Namespace) -> int:
+    from benchmark.input.rescore import fit_and_sweep
+
+    report = fit_and_sweep(args.reference, args.seed)
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True))
+    print(f"wrote {args.output}")
+    return 0
+
+
+def run_score_reference(args: argparse.Namespace) -> int:
+    from benchmark.input.rescore import score_traces
+
+    report = score_traces(
+        args.traces,
+        args.reference,
+        args.seed,
+        args.permutations,
+        lambda line: print(line, flush=True),
+    )
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True))
+    print(f"wrote {args.output}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "capture":
@@ -180,4 +222,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_generate(args)
     if args.command == "pretest":
         return run_pretest(args)
+    if args.command == "fit-reference":
+        return run_fit_reference(args)
+    if args.command == "score-reference":
+        return run_score_reference(args)
     return run_discriminate(args)

@@ -1245,6 +1245,8 @@ class Broker:
                     and self._clock.time() >= self._next_restart_at
                 ):
                     await self._attempt_restart()
+            elif state is BrowserState.RUNNING and self._browser_is_idle():
+                await self._stop_idle_browser()
             elif state is BrowserState.RUNNING:
                 now = self._clock.time()
                 wake_at = now + self._supervision.watchdog_interval

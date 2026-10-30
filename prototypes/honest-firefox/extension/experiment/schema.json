@@ -157,6 +157,29 @@
             "type": "any"
           }
         ]
+      },
+      {
+        "name": "capture",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "method",
+            "type": "any"
+          },
+          {
+            "name": "width",
+            "type": "any"
+          },
+          {
+            "name": "quality",
+            "type": "any"
+          }
+        ]
       }
     ]
   }

@@ -15,6 +15,7 @@ import threading
 import time
 import zipfile
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -251,6 +252,7 @@ class DriverSocket:
         self._pending: dict[int, asyncio.Future[Any]] = {}
         self._ids = itertools.count(1)
         self._server: asyncio.Server | None = None
+        self.on_binary: Callable[[bytes, float], None] | None = None
 
     async def start(self) -> int:
         self._server = await asyncio.start_server(self._accept, "127.0.0.1", 0)
@@ -296,6 +298,10 @@ class DriverSocket:
                 if opcode == 9:
                     writer.write(encode_frame(payload, opcode=10))
                     continue
+                if opcode == 2:
+                    if self.on_binary is not None:
+                        self.on_binary(payload, time.perf_counter())
+                    continue
                 message = json.loads(payload)
                 if "hello" in message:
                     self.hello = message["hello"]
@@ -336,10 +342,11 @@ async def read_frame(reader: asyncio.StreamReader) -> tuple[int, bytes]:
     elif length == 127:
         (length,) = struct.unpack("!Q", await reader.readexactly(8))
     mask = await reader.readexactly(4) if second & 0x80 else b"\0\0\0\0"
-    data = bytearray(await reader.readexactly(length))
-    for index in range(length):
-        data[index] ^= mask[index % 4]
-    return opcode, bytes(data)
+    data = await reader.readexactly(length)
+    if mask == b"\0\0\0\0":
+        return opcode, data
+    key = (mask * (length // 4 + 1))[:length]
+    return opcode, (int.from_bytes(data) ^ int.from_bytes(key)).to_bytes(length)
 
 
 @dataclass

@@ -278,6 +278,49 @@ function uninstallPicker() {
   originalPickerCid = null;
 }
 
+const XHTML = "http://www.w3.org/1999/xhtml";
+
+function blobFrom(canvas, quality) {
+  if (canvas.convertToBlob) {
+    return canvas.convertToBlob({ type: "image/jpeg", quality });
+  }
+  return new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
+async function captureFrame({ browser, win }, method, width, quality) {
+  const rect = browser.getBoundingClientRect();
+  const scale = width / rect.width;
+  const started = win.performance.now();
+  let canvas;
+  if (method === "snapshot") {
+    const image = await browser.browsingContext.currentWindowGlobal.drawSnapshot(null, scale, "white");
+    canvas = new win.OffscreenCanvas(image.width, image.height);
+    canvas.getContext("bitmaprenderer", { alpha: false }).transferFromImageBitmap(image);
+  } else if (method === "widget") {
+    canvas = win.document.createElementNS(XHTML, "canvas");
+    canvas.width = Math.round(rect.width * scale);
+    canvas.height = Math.round(rect.height * scale);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.scale(scale, scale);
+    ctx.drawWindow(
+      win, rect.left, rect.top, rect.width, rect.height, "white",
+      ctx.DRAWWINDOW_USE_WIDGET_LAYERS | ctx.DRAWWINDOW_DRAW_VIEW | ctx.DRAWWINDOW_DO_NOT_FLUSH
+    );
+  } else {
+    throw new Error(`unknown capture method ${method}`);
+  }
+  const captured = win.performance.now();
+  const blob = await blobFrom(canvas, quality / 100);
+  const data = await blob.arrayBuffer();
+  return {
+    data,
+    width: canvas.width,
+    height: canvas.height,
+    captureMs: captured - started,
+    encodeMs: win.performance.now() - captured,
+  };
+}
+
 this.honest = class extends ExtensionAPI {
   onStartup() {
     Services.obs.addObserver(dialogObserver, "common-dialog-loaded");
@@ -411,6 +454,9 @@ this.honest = class extends ExtensionAPI {
           const opened = uploads.opened || 0;
           uploads.opened = 0;
           return opened;
+        },
+        async capture(tabId, method, width, quality) {
+          return captureFrame(browserFor(context, tabId), method, width, quality);
         },
         async processInfo() {
           return {

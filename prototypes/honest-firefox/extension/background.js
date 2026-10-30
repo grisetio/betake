@@ -11,6 +11,42 @@ async function activate(tabId) {
 }
 const captureTabs = new Set();
 const bodies = [];
+const streams = new Map();
+const STREAM_BACKLOG_BYTES = 1 << 20;
+let driver = null;
+
+async function frameFor(tabId, { capture, width, quality }) {
+  if (capture !== "captureTab") {
+    return browser.honest.capture(tabId, capture, width, quality);
+  }
+  const started = performance.now();
+  const { width: cssWidth } = await browser.tabs.get(tabId);
+  const url = await browser.tabs.captureTab(tabId, { format: "jpeg", quality, scale: width / cssWidth });
+  const captured = performance.now();
+  const data = await (await fetch(url)).arrayBuffer();
+  return { data, width, height: 0, captureMs: captured - started, encodeMs: performance.now() - captured };
+}
+
+async function streamLoop(tabId, stream) {
+  let sequence = 0;
+  while (streams.get(tabId) === stream) {
+    const started = performance.now();
+    const frame = await frameFor(tabId, stream);
+    const loopMs = performance.now() - started;
+    if (driver && driver.bufferedAmount < STREAM_BACKLOG_BYTES) {
+      const header = new Float64Array([sequence, frame.width, frame.height, frame.captureMs, frame.encodeMs, loopMs]);
+      driver.send(new Blob([header, frame.data]));
+    } else {
+      stream.dropped += 1;
+    }
+    sequence += 1;
+    stream.frames = sequence;
+    const wait = stream.intervalMs - (performance.now() - started);
+    if (wait > 0) {
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
 
 function waitForLoad(tabId, url) {
   return new Promise((resolve, reject) => {
@@ -216,6 +252,20 @@ const commands = {
     await activate(tabId);
     return {};
   },
+  streamStart({ tabId, capture, width, quality = 70, intervalMs = 0 }) {
+    const stream = { capture, width, quality, intervalMs, frames: 0, dropped: 0 };
+    streams.set(tabId, stream);
+    stream.done = streamLoop(tabId, stream).catch(error => {
+      stream.error = String(error && error.message || error);
+    });
+    return {};
+  },
+  async streamStop({ tabId }) {
+    const stream = streams.get(tabId);
+    streams.delete(tabId);
+    await stream.done;
+    return { frames: stream.frames, dropped: stream.dropped, error: stream.error || null };
+  },
   async windows() {
     const all = await browser.windows.getAll({ populate: true });
     return all.map(window => ({ id: window.id, incognito: window.incognito, tabs: window.tabs.map(tab => tab.id) }));
@@ -259,6 +309,7 @@ function concat(chunks) {
 async function connect() {
   const port = await browser.honest.driverPort();
   const socket = new WebSocket(`ws://127.0.0.1:${port}/`);
+  driver = socket;
   socket.onopen = async () => {
     socket.send(JSON.stringify({ hello: await browser.honest.processInfo() }));
   };

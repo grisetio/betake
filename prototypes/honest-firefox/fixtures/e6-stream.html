@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>E6 stream</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  #probe { position: fixed; left: 0; top: 0; width: 160px; height: 160px; background: #000; }
+  #pad { position: fixed; left: 400px; top: 300px; width: 300px; height: 200px; background: #ccd; }
+  #spin { position: fixed; left: 200px; top: 20px; width: 120px; height: 120px; background: #c33; animation: spin 1s linear infinite; }
+  #drift { position: fixed; left: 0; top: 600px; width: 80px; height: 80px; background: #36c; }
+  #text { position: fixed; left: 800px; top: 40px; font: 32px monospace; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<div id="spin"></div>
+<div id="drift"></div>
+<div id="pad" aria-label="Pad"></div>
+<div id="text">0</div>
+<script>
+(() => {
+  const epoch = () => performance.timeOrigin + performance.now();
+  const probe = document.getElementById("probe");
+  const drift = document.getElementById("drift");
+  const text = document.getElementById("text");
+  let raf = [], ticks = [], tasks = [], events = [], downs = [], observed = [];
+  let lit = false;
+  let count = 0;
+
+  function frame(time) {
+    raf.push(performance.timeOrigin + time);
+    count += 1;
+    drift.style.transform = `translateX(${(count * 4) % 1200}px)`;
+    text.textContent = String(count);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  let expected = performance.now() + 10;
+  setInterval(() => {
+    const now = performance.now();
+    ticks.push([epoch(), now - expected]);
+    expected = now + 10;
+  }, 10);
+
+  let longtask = false;
+  try {
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        tasks.push([performance.timeOrigin + entry.startTime, entry.duration]);
+      }
+    }).observe({ type: "longtask", buffered: false });
+    longtask = true;
+  } catch (error) {
+    longtask = false;
+  }
+
+  for (const type of ["visibilitychange", "focus", "blur", "resize", "scroll", "pagehide", "pageshow", "freeze", "resume"]) {
+    window.addEventListener(type, () => events.push([epoch(), type, document.visibilityState, document.hasFocus()]), true);
+  }
+  document.addEventListener("visibilitychange", () => events.push([epoch(), "document-visibility", document.visibilityState]));
+
+  new IntersectionObserver(entries => {
+    for (const entry of entries) observed.push([epoch(), "intersection", entry.isIntersecting]);
+  }).observe(probe);
+  new ResizeObserver(entries => {
+    for (const entry of entries) observed.push([epoch(), "resize", entry.contentRect.width, entry.contentRect.height]);
+  }).observe(document.documentElement);
+
+  window.addEventListener("pointerdown", event => {
+    lit = !lit;
+    probe.style.background = lit ? "#fff" : "#000";
+    downs.push([epoch(), event.isTrusted, lit]);
+  }, true);
+
+  function state() {
+    return {
+      innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio,
+      visibility: document.visibilityState, hidden: document.hidden, focus: document.hasFocus(),
+      screenX, screenY,
+    };
+  }
+
+  setInterval(() => {
+    const body = { sentAt: epoch(), longtask, state: state(), raf, ticks, tasks, events, downs, observed };
+    raf = []; ticks = []; tasks = []; events = []; downs = []; observed = [];
+    fetch("/report/e6stream", { method: "POST", body: JSON.stringify(body) });
+  }, 500);
+})();
+</script>
+</body>
+</html>

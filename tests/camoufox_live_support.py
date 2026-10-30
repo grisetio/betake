@@ -43,10 +43,6 @@ BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
 BROWSER_TIMEOUT = "120s"
 PROCESS_TIMEOUT = 180.0
-AGENT_REFUSAL_NOTICE = (
-    "Continued access by an unauthorized AI agent violates Amazon&rsquo;s "
-    "Conditions of Use."
-)
 TURNSTILE_FRAME_PATH = (
     "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
     "3x00000000000000000000FF/light/fbE/normal/auto/"
@@ -647,14 +643,6 @@ class FixturePages:
         return self._challenge_url("ip-restricted")
 
     @property
-    def challenge_agents_refused_url(self) -> str:
-        return self._challenge_url("agents-refused")
-
-    @property
-    def challenge_agent_refusal_article_url(self) -> str:
-        return self._challenge_url("agent-refusal-article")
-
-    @property
     def challenge_block_mention_url(self) -> str:
         return self._challenge_url("block-mention")
 
@@ -717,25 +705,6 @@ class FixturePages:
             return 403, (
                 "<html><head><title>Example shop</title></head>"
                 "<body><p>Example shop</p></body></html>"
-            )
-        if name == "agents-refused":
-            return 200, (
-                "<html><head><title>Example shop</title></head><body>"
-                "<header><a href='/'>Example shop</a> <a href='/cart'>Cart</a>"
-                "</header><main><h1>Sorry</h1>"
-                f"<p>{AGENT_REFUSAL_NOTICE}</p></main>"
-                "<footer><a href='/terms'>Conditions of Use</a></footer>"
-                "</body></html>"
-            )
-        if name == "agent-refusal-article":
-            filler = "<p>" + "Analysts expect more retailers to follow. " * 12
-            return 200, (
-                "<html><head><title>Amazon blocks Muse</title></head><body>"
-                "<h1>Amazon blocks Meta's Muse in new standoff</h1>"
-                f"<p>Shoppers saw a notice: &ldquo;{AGENT_REFUSAL_NOTICE}&rdquo;</p>"
-                f"<blockquote><p>{AGENT_REFUSAL_NOTICE}</p></blockquote>"
-                + filler * 10
-                + "</body></html>"
             )
         if name == "block-mention":
             nav = "".join(

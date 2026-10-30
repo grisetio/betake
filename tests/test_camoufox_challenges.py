@@ -252,6 +252,31 @@ class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
             self.assertEqual([], self.loads_of_class(admin_path, "refused"))
             self.stop_browser(admin_path)
 
+    def test_a_post_titled_with_block_wording_is_journaled_as_a_suspect(
+        self,
+    ) -> None:
+        admin_path = self.seed_admin()
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser(admin_path)
+            session = self.session_name()
+
+            opened = self.session_result(
+                session, "open", self.pages.challenge_block_mention_url
+            )
+            self.assertEqual(
+                "Sorry, you have been blocked - Community", opened["title"]
+            )
+            self.session_result(session, "open", self.pages.index_url)
+            self.assertEqual([], self.cooldown_sites(admin_path))
+            self.assertEqual([], self.loads_of_class(admin_path, "blocked"))
+            flagged = [
+                (load["page_flags"], load["http_status"])
+                for load in self.loads_of_class(admin_path, "ok")
+                if "page_flags" in load
+            ]
+            self.assertEqual([("cloudflare_blocked_text", 200)], flagged)
+            self.stop_browser(admin_path)
+
     def test_a_puzzle_is_never_attempted_and_goes_to_the_human(self) -> None:
         admin_path = self.seed_admin()
         with RunningBroker(self.broker(), start_browser=False):

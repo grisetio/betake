@@ -152,7 +152,7 @@ class FakeSignalPage:
         return SECRET_TITLE
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
-        return [SECRET_BODY, 18]
+        return [SECRET_BODY, 18, 3, 1, "text/plain"]
 
 
 class ReadPageSignalsTests(unittest.IsolatedAsyncioTestCase):
@@ -176,6 +176,10 @@ class ReadPageSignalsTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("session", read.cookie_names)
         self.assertIs(AbckState.INVALID, read.abck_state)
         self.assertEqual((SECRET_BODY, 18), (read.body_prefix, read.body_length))
+        self.assertEqual(
+            (3, 1, "text/plain"),
+            (read.link_count, read.control_count, read.content_type),
+        )
 
     async def test_superseded_loads_use_only_their_url_and_status(self) -> None:
         async def cookies(url: str) -> list[dict[str, str]]:

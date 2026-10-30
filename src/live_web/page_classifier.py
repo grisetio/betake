@@ -97,6 +97,9 @@ class PageSignals:
     abck_state: AbckState
     body_prefix: str
     body_length: int
+    link_count: int = 0
+    control_count: int = 0
+    content_type: str = "text/html"
 
 
 @dataclass(frozen=True, slots=True)

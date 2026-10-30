@@ -71,14 +71,15 @@ async () => {
 
 class LoopbackServer:
     def __init__(self) -> None:
-        self.accept_languages: list[str] = []
+        self.document_accept_languages: list[str] = []
         recorder = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                recorder.accept_languages.append(
-                    self.headers.get("Accept-Language", "")
-                )
+                if self.headers.get("Sec-Fetch-Dest") == "document":
+                    recorder.document_accept_languages.append(
+                        self.headers.get("Accept-Language", "")
+                    )
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(PAGE)))
@@ -266,7 +267,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("en-US", device["language"])
         self.assertEqual("Europe/Paris", device["timeZone"])
         self.assertIs(False, device["hasGpu"])
-        self.assertTrue(self.server.accept_languages[0].startswith("en-US"))
+        self.assertTrue(self.server.document_accept_languages[0].startswith("en-US"))
         devices = device["devices"]
         assert isinstance(devices, dict)
         self.assertLess(devices["elapsed"], ENUMERATE_DEVICES_DEADLINE_MS)

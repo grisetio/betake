@@ -15,7 +15,6 @@ from tests.broker_test_support import (
     run_cli,
 )
 from tests.test_browser_supervision import (
-    ADMINISTRATOR,
     FIRST_SESSION,
     SECOND_SESSION,
     _FailingDriver,
@@ -46,17 +45,16 @@ class RestartWarningTests(_SupervisionTestCase):
         driver.title_kills_browser = True
         failed = self.request(root, FIRST_SESSION, "page.get_title")
         self.assertEqual("browser_crashed", self.error_code(failed))
-        self.wait_until(lambda: self.status(root) == "running")
+        self.wait_until(lambda: self.status() == "running")
 
     def open_sessions(self, root: Path) -> None:
         for session in (FIRST_SESSION, SECOND_SESSION):
             opened = self.request(root, session, "tab.list")
             self.assertEqual([], warnings_of(opened))
 
-    def restart_by_operator(self, root: Path) -> None:
-        self.request(root, ADMINISTRATOR, "admin.browser.stop")
-        started = self.request(root, ADMINISTRATOR, "admin.browser.start")
-        self.assertEqual("succeeded", started["status"])
+    def restart_by_hand(self, running: RunningBroker) -> None:
+        running.stop_browser()
+        running.launch_browser()
 
     def test_the_first_browser_start_carries_no_restart_warning(self) -> None:
         driver = _FailingDriver()
@@ -112,13 +110,13 @@ class RestartWarningTests(_SupervisionTestCase):
         self.assertEqual(["tab-1", "tab-3"], warning["tab_ids"])
         self.assertEqual([], warnings_of(again))
 
-    def test_an_operator_stop_then_start_warns_every_session(self) -> None:
+    def test_a_stop_then_start_warns_every_session(self) -> None:
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.open_sessions(root)
-                self.restart_by_operator(root)
+                self.restart_by_hand(running)
                 first = self.request(root, FIRST_SESSION, "tab.list")
                 second = self.request(root, SECOND_SESSION, "tab.list")
 
@@ -137,11 +135,11 @@ class RestartWarningTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.open_sessions(root)
-                self.restart_by_operator(root)
-                self.restart_by_operator(root)
-                self.restart_by_operator(root)
+                self.restart_by_hand(running)
+                self.restart_by_hand(running)
+                self.restart_by_hand(running)
                 idle = self.request(root, SECOND_SESSION, "tab.list")
                 repeat = self.request(root, SECOND_SESSION, "tab.list")
 
@@ -153,11 +151,11 @@ class RestartWarningTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.open_sessions(root)
-                self.restart_by_operator(root)
+                self.restart_by_hand(running)
                 first = self.request(root, SECOND_SESSION, "tab.list")
-                self.restart_by_operator(root)
+                self.restart_by_hand(running)
                 second = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual(["tab-2"], warnings_of(first)[0]["tab_ids"])
@@ -170,19 +168,18 @@ class RestartWarningTests(_SupervisionTestCase):
         driver.recover_failures = 1
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.open_sessions(root)
                 driver.title_failure = RuntimeError("private engine failure")
                 driver.title_kills_browser = True
                 self.request(root, FIRST_SESSION, "page.get_title")
-                self.assertEqual("failed", self.status(root))
+                self.assertEqual("failed", self.status())
                 unavailable = self.request(root, SECOND_SESSION, "tab.list")
-                started = self.request(root, ADMINISTRATOR, "admin.browser.start")
+                running.launch_browser()
                 recovered = self.request(root, SECOND_SESSION, "tab.list")
 
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
         self.assertEqual([], warnings_of(unavailable))
-        self.assertEqual("succeeded", started["status"])
         (warning,) = warnings_of(recovered)
         self.assertEqual(["tab-2"], warning["tab_ids"])
 
@@ -190,14 +187,14 @@ class RestartWarningTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(
                     root,
                     SECOND_SESSION,
                     "page.open",
                     {"url": "https://private.example/account?token=secret"},
                 )
-                self.restart_by_operator(root)
+                self.restart_by_hand(running)
                 response = self.request(root, SECOND_SESSION, "tab.list")
 
         (warning,) = warnings_of(response)
@@ -222,15 +219,15 @@ class RestartWarningCliTests(_SupervisionTestCase):
                     supervision=FIRST_RESTART_ONLY,
                     wall_clock=lambda: RESTARTED_AT,
                 )
-            ):
+            ) as running:
                 before = run_cli(root, ["get", "url"], session=FIRST_SESSION)
                 self.request(root, SECOND_SESSION, "tab.list")
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                self.request(root, ADMINISTRATOR, "admin.browser.start")
+                running.stop_browser()
+                running.launch_browser()
                 plain = run_cli(root, ["get", "url"], session=FIRST_SESSION)
                 plain_again = run_cli(root, ["get", "url"], session=FIRST_SESSION)
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                self.request(root, ADMINISTRATOR, "admin.browser.start")
+                running.stop_browser()
+                running.launch_browser()
                 structured = run_cli(
                     root, ["get", "url", "--json"], session=FIRST_SESSION
                 )

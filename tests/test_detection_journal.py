@@ -32,8 +32,11 @@ from live_web.site_pacing import SiteBreaker
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
+WORKSPACE_ID = "detection-session"
 NOW = datetime(2026, 1, 20, 12, 0, 0, tzinfo=UTC)
-CONTEXT = EventContext(BROKER_ID, EventScope.administrator(), browser_generation=2)
+CONTEXT = EventContext(
+    BROKER_ID, EventScope.workspace(WORKSPACE_ID), browser_generation=2
+)
 HEADED = LaunchConfiguration(BrowserMode.HEADED, "build-1", ("a@1",), "0" * 16)
 HEADLESS = LaunchConfiguration(BrowserMode.HEADLESS, "build-1", ("a@1",), "0" * 16)
 
@@ -91,7 +94,7 @@ def write_version_four_journal(directory: Path, clock: Clock) -> CommittedEvent:
     journal = SQLiteJournal.open(directory, clock=clock)
     old = journal.append(
         RequestEvent(
-            EventContext(BROKER_ID, EventScope.administrator(), TRACE_ID),
+            EventContext(BROKER_ID, EventScope.workspace(WORKSPACE_ID), TRACE_ID),
             RequestPhase.ACCEPTED,
             "page.snapshot",
         )
@@ -199,7 +202,7 @@ class PageLoadJournalTests(unittest.TestCase):
             launch_config=HEADED.config_id,
         )
         committed = journal.append(event)
-        page = journal.query(QueryScope.administrator(), JournalQuery())
+        page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
         self.assertEqual((committed,), page.records)
         self.assertEqual(event, page.records[0].event)
 
@@ -216,7 +219,7 @@ class PageLoadJournalTests(unittest.TestCase):
             launch_config=HEADED.config_id,
         )
         journal.append(event)
-        page = journal.query(QueryScope.administrator(), JournalQuery())
+        page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
         self.assertEqual(event, page.records[0].event)
 
     def test_matched_classes_require_a_vendor_and_declared_rule(self) -> None:
@@ -249,7 +252,9 @@ class PageLoadJournalTests(unittest.TestCase):
     def test_exported_records_omit_the_domain(self) -> None:
         journal = self.open()
         journal.append(load("secret-domain.example"))
-        record = journal.query(QueryScope.administrator(), JournalQuery()).records[0]
+        record = journal.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records[0]
         document = project_record(record)
         self.assertNotIn("site", document)
         self.assertNotIn("secret-domain.example", repr(document))
@@ -259,7 +264,7 @@ class PageLoadJournalTests(unittest.TestCase):
     def test_launch_events_round_trip_and_register_the_configuration(self) -> None:
         journal = self.open()
         committed = journal.append(LaunchEvent(CONTEXT, HEADLESS))
-        page = journal.query(QueryScope.administrator(), JournalQuery())
+        page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
         self.assertEqual((committed,), page.records)
         journal.append(load("example.com", launch=HEADLESS))
         report = journal.page_load_report(1, split_by_launch=True)
@@ -330,7 +335,9 @@ class PageLoadJournalTests(unittest.TestCase):
         journal.append(load("example.com"))
         self.clock.now = NOW + timedelta(days=5)
         journal.append(load("other.org"))
-        retained = journal.query(QueryScope.administrator(), JournalQuery()).records
+        retained = journal.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records
         self.assertNotIn(
             "example.com",
             [
@@ -349,7 +356,9 @@ class PageLoadJournalTests(unittest.TestCase):
         journal = self.open(RetentionPolicy(max_bytes=700))
         for _ in range(8):
             journal.append(load("example.com"))
-        retained = journal.query(QueryScope.administrator(), JournalQuery()).records
+        retained = journal.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records
         self.assertLess(
             len(
                 [
@@ -406,7 +415,9 @@ class PageLoadJournalTests(unittest.TestCase):
 
         migrated = SQLiteJournal.open(self.directory, clock=self.clock)
         self.addCleanup(migrated.close)
-        retained = migrated.query(QueryScope.administrator(), JournalQuery()).records
+        retained = migrated.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records
         self.assertEqual((old,), retained)
         migrated.append(load("example.com", PageClass.CHALLENGE, status=403))
         self.assertEqual(1, migrated.page_load_report(1).rows[0].loads)
@@ -424,7 +435,9 @@ class PageLoadJournalTests(unittest.TestCase):
 
         migrated = SQLiteJournal.open(self.directory, clock=self.clock)
         self.addCleanup(migrated.close)
-        retained = migrated.query(QueryScope.administrator(), JournalQuery()).records
+        retained = migrated.query(
+            QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+        ).records
         self.assertEqual((old,), retained)
         self.assertEqual({}, migrated.breaker_states())
         migrated.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
@@ -446,7 +459,11 @@ class PageLoadJournalTests(unittest.TestCase):
         migrated.save_breaker("example.com", SiteBreaker(1, 1_800_000_600))
         migrated.append(challenge_load(ChallengeOutcome.CLEARED_BY_CLICK))
         retained = tuple(
-            reversed(migrated.query(QueryScope.administrator(), JournalQuery()).records)
+            reversed(
+                migrated.query(
+                    QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+                ).records
+            )
         )
         self.assertEqual(old, retained[0])
         self.assertIsNone(cast("PageLoadEvent", retained[0].event).challenge_outcome)
@@ -472,7 +489,11 @@ class PageLoadJournalTests(unittest.TestCase):
             journal.append(event)
 
         records = tuple(
-            reversed(journal.query(QueryScope.administrator(), JournalQuery()).records)
+            reversed(
+                journal.query(
+                    QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+                ).records
+            )
         )
 
         self.assertEqual(events, [record.event for record in records])

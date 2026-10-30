@@ -4,22 +4,19 @@ import json
 import os
 import unittest
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 
 @unittest.skipUnless(os.environ.get(SMOKE_ENV) == "1", f"set {SMOKE_ENV}=1")
 class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_failed_read_persists_real_accessibility_artifact(self) -> None:
-        admin = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin)
+            self.start_browser()
             workspace = self.session_name()
             self.session_result(workspace, "tab", "new", self.pages.rich_url)
-            started = self.admin_cli(
-                admin,
+            started = self.cli(
+                workspace,
                 "diagnostics",
                 "capture",
                 "start",
@@ -28,6 +25,7 @@ class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
                 "--duration",
                 "2m",
                 "--next-failure",
+                "--json",
             )
             self.assertEqual(0, started.returncode, started.stdout + started.stderr)
             self.assertIn("authenticated page data", started.stdout)
@@ -37,8 +35,8 @@ class CamoufoxCaptureTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(1, len(artifacts))
             self.assertEqual(0o600, artifacts[0].stat().st_mode & 0o777)
             self.assertIn("Fixture Controls", artifacts[0].read_text())
-            exported = self.admin_cli(admin, "logs", "export")
+            exported = self.cli(workspace, "logs", "export", "--json")
             self.assertNotIn("Fixture Controls", exported.stdout)
-            status = self.admin_cli(admin, "diagnostics", "capture", "status")
+            status = self.cli(workspace, "diagnostics", "capture", "status", "--json")
             self.assertFalse(json.loads(status.stdout)["result"]["active"])
-            self.stop_browser(admin)
+            self.stop_browser()

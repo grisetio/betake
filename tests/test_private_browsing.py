@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverPageOpened,
@@ -21,17 +20,14 @@ from live_web.private_browsing import PrivateBrowsing
 from live_web.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_UNAVAILABLE,
-    INVALID_TARGET,
     ProtocolError,
 )
 from live_web.supervision import SupervisionPolicy
 from live_web.tab_state import TabLoad, TabState
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
-    seed_credential_file,
 )
 
 IDLE: float = 0.05
@@ -289,15 +285,6 @@ class PrivateTabStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["session-1"], self.routing.private.create_tab_jars)
         self.assertFalse(self.routing.router.is_private(tab.tab_id))
 
-    async def test_a_private_tab_cannot_be_released(self) -> None:
-        tab = await self.tabs.create("session-1", private=True)
-
-        with self.assertRaises(ProtocolError) as raised:
-            await self.tabs.release(tab.tab_id)
-
-        self.assertEqual(INVALID_TARGET, raised.exception.code)
-        self.assertEqual("session-1", await self.tabs.owner(tab.tab_id))
-
     async def test_a_private_popup_belongs_to_its_opener_session(self) -> None:
         opener = await self.tabs.create("session-1", private=True)
 
@@ -334,9 +321,6 @@ class PrivateBrokerTests(unittest.TestCase):
         for driver in (self.main, self.private):
             driver.script_results = no_article
             driver.rendered_text = DriverRenderedText((DriverTextChunk("Page\n"),))
-        self.admin_path = seed_credential_file(
-            self.root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-        )
 
     def tearDown(self) -> None:
         self._temporary.cleanup()
@@ -346,12 +330,6 @@ class PrivateBrokerTests(unittest.TestCase):
         broker = Broker(
             self.root / "broker.sock",
             driver=PrivateBrowsing(self.main, self.private, idle_stop_seconds=IDLE),
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
         )
         with RunningBroker(broker):
             yield
@@ -361,22 +339,11 @@ class PrivateBrokerTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         return json.loads(completed.stdout)["result"]
 
-    def admin(self, *arguments: str) -> dict[str, object]:
-        completed = run_cli(
-            self.root, ("admin", *arguments, "--json"), credential_path=self.admin_path
-        )
-        return json.loads(completed.stdout)
-
     def test_tab_new_private_opens_a_private_tab_that_lists_as_private(self) -> None:
         with self.running():
             self.result("tab", "list")
             created = self.result("tab", "new", "--private", "https://a.test/")
             listed = cast("list[dict[str, object]]", self.result("tab", "list")["tabs"])
-            admin_listed = cast(
-                "list[dict[str, object]]",
-                cast("dict[str, object]", self.admin("tab", "list")["result"])["tabs"],
-            )
-            released = self.admin("tab", "release", str(created["tab_id"]))
 
         self.assertEqual([None], self.main.create_tab_jars)
         (jar,) = self.private.create_tab_jars
@@ -388,14 +355,6 @@ class PrivateBrokerTests(unittest.TestCase):
         self.assertEqual(
             {"tab-1": False, created["tab_id"]: True},
             {tab["tab_id"]: tab.get("private", False) for tab in listed},
-        )
-        self.assertEqual(
-            {"tab-1": False, created["tab_id"]: True},
-            {tab["tab_id"]: tab.get("private", False) for tab in admin_listed},
-        )
-        self.assertEqual("failed", released["status"])
-        self.assertEqual(
-            INVALID_TARGET, cast("dict[str, object]", released["error"])["code"]
         )
 
     def test_fetch_and_search_private_read_through_private_tabs(self) -> None:

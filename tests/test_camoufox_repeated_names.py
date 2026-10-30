@@ -3,10 +3,9 @@ from __future__ import annotations
 import os
 import re
 import unittest
-from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 ROWS = (
@@ -78,15 +77,10 @@ ADDED_BENEATH = (
     f"set {SMOKE_ENV}=1 to run the live Camoufox repeated-name tests",
 )
 class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
-    def admin(self) -> Path:
-        return seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-
-    def open_page(self, admin_path: Path, name: str, html: str, ready: str) -> str:
+    def open_page(self, name: str, html: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", ready)
@@ -95,16 +89,15 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_a_find_for_repeated_buttons_gives_each_line_its_row_text(
         self,
     ) -> None:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_page(admin_path, "rows.html", ROWS, "roles ready")
+            session = self.open_page("rows.html", ROWS, "roles ready")
             edits = self.cli(session, "find", "role", "button", "--name", "Edit")
             unique = self.cli(session, "find", "role", "button", "--name", "Add role")
             headings = self.cli(session, "find", "role", "heading")
             edit_rows = self.session_result(
                 session, "find", "role", "button", "--name", "Edit"
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
         self.assertEqual(0, edits.returncode, edits.stderr)
         lines = edits.stdout.splitlines()
@@ -129,15 +122,14 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_repeated_buttons_without_row_text_are_told_apart_by_their_boxes(
         self,
     ) -> None:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_page(admin_path, "tiles.html", TILES, "tiles ready")
+            session = self.open_page("tiles.html", TILES, "tiles ready")
             bars = self.session_result(
                 session, "find", "role", "button", "--name", "Bar (4×1)"
             )
             plain = self.cli(session, "find", "role", "button", "--name", "Bar (4×1)")
             look = self.session_result(session, "look")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
         matches = cast("list[dict[str, object]]", bars["matches"])
         boxes = [match["box"] for match in matches]
@@ -157,10 +149,8 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
             )
 
     def check_nested_sheet(self, beneath: str) -> None:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
             session = self.open_page(
-                admin_path,
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", beneath),
                 "sheets ready",
@@ -185,7 +175,7 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertIn("ref", named[("button", name)], appeared)
             self.session_result(session, "click", str(named[("button", "Save")]["ref"]))
             self.session_result(session, "wait", "--text", "project saved")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_sheet_over_a_hidden_sheet_reports_its_save_and_cancel(self) -> None:
         self.check_nested_sheet(HIDDEN_BENEATH)
@@ -196,10 +186,8 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
         self.check_nested_sheet(RERENDERED_BENEATH)
 
     def cancel_nested_sheet(self, beneath: str) -> dict[str, object]:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
             session = self.open_page(
-                admin_path,
                 "sheets.html",
                 SHEETS.replace("__BENEATH__", CANCELLED_BENEATH + beneath),
                 "sheets ready",
@@ -220,7 +208,7 @@ class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             cancelled = self.session_result(session, "click", str(cancel["ref"]))
             self.session_result(session, "wait", "--text", "project cancelled")
-            self.stop_browser(admin_path)
+            self.stop_browser()
         self.assertEqual(
             {
                 "role": "dialog",

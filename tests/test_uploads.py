@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.cli import parse_command
 from live_web.driver import (
@@ -17,7 +16,6 @@ from live_web.driver import (
 from live_web.journal import SQLiteJournal
 from live_web.uploads import UPLOAD_MAX_BYTES, UploadFile, is_upload, read_upload
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -120,12 +118,6 @@ class BrokerUploadTests(unittest.TestCase):
             broker = Broker(
                 root / "broker.sock",
                 driver=driver,
-                administrator_credentials=(
-                    AdministratorCredential.create(
-                        principal="test-administrator",
-                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    ),
-                ),
                 journal_factory=lambda: SQLiteJournal.open(root / "journal"),
                 protected_paths=(protected,),
             )

@@ -8,7 +8,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -20,7 +19,6 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -74,12 +72,6 @@ def broker(root: Path, driver: FakeDriver) -> Broker:
     return Broker(
         root / "broker.sock",
         driver=driver,
-        administrator_credentials=(
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-        ),
     )
 
 

@@ -12,7 +12,7 @@ from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
 from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -259,12 +259,9 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             for engine in SEARCH_ENGINES
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         self.running = RunningBroker(self.broker(), start_browser=False)
         self.running.__enter__()
-        self.start_browser(admin_path)
+        self.start_browser()
 
     def tearDown(self) -> None:
         self.running.__exit__(None, None, None)

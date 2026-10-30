@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -159,11 +159,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("studio.html", STUDIO)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -197,11 +194,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("builder.html", BUILDER)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -219,11 +213,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_look_gives_refs_to_the_visible_labels_of_hidden_choices(self) -> None:
         url = self.fixture_url("choices.html", CHOICES)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -239,11 +230,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("components.html", COMPONENTS)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
 
@@ -263,11 +251,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             page = self.session_result(session, "look")
@@ -295,11 +280,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_elements_keep_their_refs_across_page_and_ref_looks(self) -> None:
         url = self.fixture_url("tile-tools.html", TILE_TOOLS)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             first = self.session_result(session, "look")
@@ -329,11 +311,8 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
         from PIL import Image
 
         url = self.fixture_url("fading.html", FADING)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "read")

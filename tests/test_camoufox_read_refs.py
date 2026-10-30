@@ -8,7 +8,7 @@ from typing import cast
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
 from live_web.registry import READ_REF_LIMIT
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 CATALOG = (
@@ -166,11 +166,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_refs_from_read_act_on_the_marked_elements(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -207,11 +204,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_a_snapshot_lists_a_read_ref_under_the_same_ref(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -233,11 +227,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_scoped_read_marks_only_the_refs_within_the_element(self) -> None:
         catalog_url = self.fixture_url("catalog.html", CATALOG)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", catalog_url)
 
@@ -256,11 +247,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
         inline_url = self.fixture_url("inline.html", INLINE)
         self.fixture_url("catalog-2.html", CATALOG_TWO)
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", inline_url)
 
@@ -275,11 +263,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_icon_only_controls_read_with_their_accessible_names(self) -> None:
         format_url = self.fixture_url("format-bar.html", format_bar_page())
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", format_url)
 
@@ -304,11 +289,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_text_labelled_controls_read_byte_for_byte_as_before(self) -> None:
         buttons_url = self.fixture_url("text-buttons.html", TEXT_BUTTONS)
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", buttons_url)
 
@@ -322,11 +304,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_fields_read_with_their_current_values_not_placeholders(self) -> None:
         fields_url = self.fixture_url("fields.html", FIELDS)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", fields_url)
 
@@ -361,11 +340,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_text_without_interactive_elements_reads_as_before(self) -> None:
         plain_url = self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", plain_url)
             snapshot = str(self.session_result(session, "snapshot")["content"])
@@ -395,11 +371,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             "unsaved-link.html",
             f'<html><body>{UNSAVED}<p><a href="plain.html">Next</a></p></body></html>',
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", alone)
             first = self.session_result(session, "read")
@@ -431,11 +404,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             '<img src="dot.png" alt="Home" width="40" height="40"></a></p>'
             "</body></html>",
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             content = self.session_result(session, "read")
@@ -459,11 +429,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
         breaks_url = self.fixture_url("breaks.html", LINE_BREAKS)
         held_url = self.fixture_url("held.html", HELD_BLOCKS)
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", breaks_url)
 
@@ -482,11 +449,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_text_after_an_inline_ref_is_separated_from_it(self) -> None:
         adjacent_url = self.fixture_url("adjacent.html", ADJACENT_CONTROLS)
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", adjacent_url)
 
@@ -500,11 +464,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
         text_table_url = self.fixture_url(
             "text-table.html", re.sub(r"</?(?:button|a)\b[^>]*>", "", TABLE)
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", table_url)
 
@@ -523,11 +484,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_find_text_lists_the_text_around_each_match(self) -> None:
         find_url = self.fixture_url("find.html", FIND_TEXT)
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", find_url)
 
@@ -563,11 +521,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             "many.html", f"<html><body><h1>Many</h1>{links}</body></html>"
         )
         self.fixture_url("plain.html", PLAIN)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", many_url)
 
@@ -582,11 +537,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "second paragraph")
 
     def test_refs_inside_frames_are_marked_and_act(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.rich_url)
             self.session_result(session, "wait", "--text", "frames ready")
@@ -612,11 +564,8 @@ class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
             ".innerHTML='<iframe srcdoc=\"<button>Shadow widget</button>\"></iframe>';"
             "</script></body></html>",
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", gate_url)
             self.session_result(session, "wait", "--text", "unchecked")

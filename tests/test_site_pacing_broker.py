@@ -9,20 +9,17 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
 from live_web.journal import SQLiteJournal
 from live_web.page_classifier import AbckState, PageSignals
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_command_request,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -88,12 +85,6 @@ class SitePacingBrokerTests(unittest.TestCase):
         return Broker(
             self.root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.journal_dir),
             supervision=FIRST_RESTART_ONLY,
             wall_clock=self.wall,
@@ -210,14 +201,11 @@ class SitePacingBrokerTests(unittest.TestCase):
         self.assertIn("reopens at 2026-03-01T12:30:00Z", blocked["detail"])
 
     def test_reopening_a_remembered_tab_follows_site_pacing(self) -> None:
-        admin = seed_credential_file(
-            self.root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-        )
         driver = SiteDriver()
-        with RunningBroker(self.broker(driver)):
+        with RunningBroker(self.broker(driver)) as running:
             self.challenge()
-            for action in ("stop", "start"):
-                run_cli(self.root, ["admin", "browser", action], credential_path=admin)
+            running.stop_browser()
+            running.launch_browser()
             navigations = len(driver.navigation_calls)
             refused = self.error_of(self.request("page.get_url"))
             held = (len(driver.navigation_calls), set(driver.tabs))
@@ -271,19 +259,10 @@ class SitePacingBrokerTests(unittest.TestCase):
         seeded.record_pacing_wait("clean.example", 2_000)
         seeded.record_pacing_wait("clean.example", 1_000)
         seeded.close()
-        admin = seed_credential_file(
-            self.root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-        )
         with RunningBroker(self.broker(SiteDriver())):
             self.challenge()
-            plain = run_cli(
-                self.root, ["admin", "detection", "report"], credential_path=admin
-            )
-            structured = run_cli(
-                self.root,
-                ["admin", "detection", "report", "--json"],
-                credential_path=admin,
-            )
+            plain = run_cli(self.root, ["detection", "report"])
+            structured = run_cli(self.root, ["detection", "report", "--json"])
 
         result = json.loads(structured.stdout)["result"]
         self.assertEqual(

@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
 from live_web.journal import (
@@ -26,13 +25,13 @@ from live_web.page_classifier import (
 )
 from live_web.site_pacing import SiteBreaker
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_command_request,
     receive_message,
     result_of,
+    workspace_id_for,
 )
 
 NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
@@ -135,12 +134,6 @@ class ChallengeBrokerTests(unittest.TestCase):
         return Broker(
             self.root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.journal_dir),
             supervision=FIRST_RESTART_ONLY,
             wall_clock=lambda: NOW,
@@ -179,7 +172,9 @@ class ChallengeBrokerTests(unittest.TestCase):
     def journaled_loads(self) -> list[PageLoadEvent]:
         journal = SQLiteJournal.open(self.journal_dir)
         try:
-            records = journal.query(QueryScope.administrator(), JournalQuery()).records
+            records = journal.query(
+                QueryScope.workspace(workspace_id_for(SESSION)), JournalQuery()
+            ).records
         finally:
             journal.close()
         return [
@@ -217,6 +212,7 @@ class ChallengeBrokerTests(unittest.TestCase):
         with RunningBroker(self.broker(driver)):
             error = self.error_of(self.open_page("auto-stuck"))
             refused = self.error_of(self.open_page("clean"))
+            report = result_of(self.request("detection.report"))
 
         self.assertEqual("challenge_needs_human", error["code"])
         self.assertEqual(
@@ -226,6 +222,9 @@ class ChallengeBrokerTests(unittest.TestCase):
         )
         self.assertEqual("site_cooling_down", refused["code"])
         self.assertEqual([], driver.checkbox_clicks)
+        [row] = cast("list[dict[str, object]]", report["rows"])
+        self.assertEqual("shield.example", row["site"])
+        self.assertEqual({"challenge": 1}, row["classes"])
         [event] = self.challenge_events()
         self.assertIs(ChallengeOutcome.UNRESOLVED, event.challenge_outcome)
         self.assertEqual(["shield.example"], list(self.saved_breakers()))

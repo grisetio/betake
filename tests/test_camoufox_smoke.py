@@ -5,7 +5,7 @@ import os
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 
@@ -19,14 +19,10 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
         self.identity_path = self.profile_dir / "identity.json"
 
     def test_public_command_surface_over_the_pinned_camoufox_core(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("stopped_idle", status["result"]["browser_state"])
+            self.assertEqual("stopped", self.current_broker._browser_state.value)
 
-            self.start_browser(admin_path)
+            self.start_browser()
             self.assertTrue(
                 self.identity_path.exists(), "setup must persist the identity"
             )
@@ -74,14 +70,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state seeded")
 
-            status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("running", status["result"]["browser_state"])
+            self.assertEqual("running", self.current_broker._browser_state.value)
 
-            self.stop_browser(admin_path)
-            status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("stopped_by_operator", status["result"]["browser_state"])
+            self.stop_browser()
+            self.assertEqual("stopped", self.current_broker._browser_state.value)
 
-            self.start_browser(admin_path)
+            self.start_browser()
             self.assertEqual(
                 identity_before,
                 self.identity_path.read_bytes(),
@@ -90,15 +84,12 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state restored")
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_public_observations_over_the_pinned_camoufox_core(self) -> None:
 
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.rich_url)
@@ -363,7 +354,7 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
                 json.dumps([snapshot, interactive, scoped, links, buttons, labeled]),
             )
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

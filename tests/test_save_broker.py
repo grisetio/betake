@@ -8,7 +8,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -21,7 +20,6 @@ from live_web.driver import (
 from live_web.journal import SQLiteJournal
 from live_web.page_data import REDACTED
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -52,12 +50,6 @@ class BrokerSaveTests(unittest.TestCase):
         broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
         )
         with RunningBroker(broker):

@@ -25,7 +25,7 @@ from benchmark.studio_fixtures import (
 )
 from benchmark.tasks import KNOWN_TASKS
 from live_web.downloads import DOWNLOAD_MAX_BYTES
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -80,16 +80,13 @@ class EndlessDownload:
 class CamoufoxDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with (
             FixtureServer() as server,
             RunningBroker(self.broker(), start_browser=False),
         ):
-            self.start_browser(admin_path)
+            self.start_browser()
             yield server, self.session_name()
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def open_studio(self, server: FixtureServer, session: str, path: str) -> str:
         self.session_result(session, "tab", "new", server.base_url + path)

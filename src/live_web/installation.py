@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import os
-import secrets
 import signal
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .authority import ensure_administrator_authority
 from .broker import Broker
 from .camoufox_driver import (
     PINNED_BROWSER_BUILD,
@@ -21,16 +19,10 @@ from .camoufox_driver import (
     read_browser_build,
 )
 from .handoff_notice import MacAlert
-from .journal import SQLiteJournal
+from .journal import JournalError, SQLiteJournal
 from .page_classifier import registrable_site
 from .private_browsing import camoufox_browsing
-from .profile_lock import ProfileLock
-from .protected_fs import (
-    ProtectedPathError,
-    ensure_private_directory,
-    verify_private_file,
-    write_once,
-)
+from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
 
@@ -38,8 +30,8 @@ _REQUIRED_ENVIRONMENT = (
     "LIVE_WEB_DATA_DIR",
     "LIVE_WEB_RUNTIME_DIR",
     "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
-    "LIVE_WEB_CREDENTIAL_PATH",
 )
+LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 
 
 def _parse_addon_paths(value: str | None) -> tuple[Path, ...]:
@@ -74,7 +66,6 @@ class InstallationPaths:
     data_dir: Path
     runtime_dir: Path
     browser_dir: Path
-    credential_path: Path
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     account_sites: tuple[str, ...] = ()
@@ -95,7 +86,6 @@ class InstallationPaths:
             data_dir=Path(os.environ["LIVE_WEB_DATA_DIR"]),
             runtime_dir=Path(os.environ["LIVE_WEB_RUNTIME_DIR"]),
             browser_dir=Path(os.environ["LIVE_WEB_CAMOUFOX_BROWSER_DIR"]),
-            credential_path=Path(os.environ["LIVE_WEB_CREDENTIAL_PATH"]),
             addon_paths=_parse_addon_paths(
                 os.environ.get("LIVE_WEB_CAMOUFOX_ADDON_PATH")
             ),
@@ -112,10 +102,6 @@ class InstallationPaths:
     @property
     def identity_path(self) -> Path:
         return self.profile_dir / "identity.json"
-
-    @property
-    def administrator_authority_path(self) -> Path:
-        return self.data_dir / "administrator-authority.json"
 
     @property
     def journal_dir(self) -> Path:
@@ -136,34 +122,6 @@ class InstallationPaths:
     @property
     def profile_authority_path(self) -> Path:
         return self.runtime_dir / "profile-authority.json"
-
-
-def _read_credential(path: Path) -> str:
-    try:
-        verify_private_file(path)
-        value = path.read_text(encoding="utf-8").strip()
-        if not value:
-            raise ValueError
-        return value
-    except (OSError, UnicodeError, ValueError, ProtectedPathError) as error:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE,
-            "administrator credential data is missing, corrupt, or incompatible",
-        ) from error
-
-
-def _create_or_load_credential(path: Path) -> str:
-    if path.exists():
-        return _read_credential(path)
-    credential = secrets.token_urlsafe(32)
-    try:
-        installed = write_once(path, (credential + "\n").encode())
-    except (OSError, ProtectedPathError) as error:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE,
-            "administrator credential data could not be stored safely",
-        ) from error
-    return credential if installed else _read_credential(path)
 
 
 def _run_artifact_command(command: list[str]) -> None:
@@ -202,8 +160,7 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
         )
 
 
-def setup_installation(paths: InstallationPaths) -> dict[str, object]:
-
+def setup_installation(paths: InstallationPaths) -> None:
     if not paths.disable_addons:
         for addon_path in paths.addon_paths:
             if not (addon_path.is_dir() and (addon_path / "manifest.json").is_file()):
@@ -215,7 +172,6 @@ def setup_installation(paths: InstallationPaths) -> dict[str, object]:
         ensure_private_directory(paths.data_dir)
         ensure_private_directory(paths.runtime_dir)
         ensure_private_directory(paths.profile_dir)
-        ensure_private_directory(paths.credential_path.parent)
     except (OSError, ProtectedPathError) as error:
         raise ProtocolError(
             IDENTITY_INCOMPATIBLE,
@@ -223,39 +179,23 @@ def setup_installation(paths: InstallationPaths) -> dict[str, object]:
         ) from error
 
     create_or_load_identity(paths.identity_path)
-    credential = _create_or_load_credential(paths.credential_path)
-    try:
-        ensure_administrator_authority(
-            paths.administrator_authority_path,
-            credential,
-        )
-    except RuntimeError as error:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE,
-            "administrator authority data is corrupt or incompatible",
-        ) from error
-
-    profile_lock = ProfileLock(paths.profile_dir, paths.profile_authority_path)
-    profile_lock.acquire()
-    profile_lock.release()
     prepare_browser_artifacts(paths.browser_dir)
 
-    return {
-        "data_dir": str(paths.data_dir),
-        "runtime_dir": str(paths.runtime_dir),
-        "browser_dir": str(paths.browser_dir),
-        "addon_paths": [str(addon_path) for addon_path in paths.addon_paths],
-        "profile_dir": str(paths.profile_dir),
-        "credential_path": str(paths.credential_path),
-    }
+
+def remove_leftover_credentials(data_dir: Path) -> None:
+    for name in LEFTOVER_CREDENTIAL_FILES:
+        (data_dir / name).unlink(missing_ok=True)
 
 
-def setup_installation_from_environment() -> dict[str, object]:
-    return setup_installation(InstallationPaths.from_environment())
+def _open_journal(paths: InstallationPaths) -> SQLiteJournal:
+    try:
+        ensure_private_directory(paths.data_dir)
+    except (OSError, ProtectedPathError) as error:
+        raise JournalError("data directory could not be created safely") from error
+    return SQLiteJournal.open(paths.journal_dir)
 
 
 async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) -> int:
-
     stop_event = asyncio.Event() if stop is None else stop
     loop = asyncio.get_running_loop()
     if stop is None:
@@ -265,30 +205,19 @@ async def _serve_broker(broker: Broker, *, stop: asyncio.Event | None = None) ->
             except NotImplementedError:
                 pass
     await broker.start()
-
-    async def wait_for_stop() -> None:
-        await stop_event.wait()
-
-    waits = (
-        asyncio.create_task(wait_for_stop()),
-        asyncio.create_task(broker.wait_for_shutdown()),
-    )
     try:
-        _, pending = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*pending, return_exceptions=True)
+        await stop_event.wait()
     finally:
         await broker.close()
     return 0
 
 
 def serve_installation_from_environment() -> int:
-
     socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
     if not socket_value:
         raise RuntimeError("LIVE_WEB_SOCKET_PATH is not configured")
     paths = InstallationPaths.from_environment()
+    remove_leftover_credentials(paths.data_dir)
     broker = create_production_broker(Path(socket_value), paths)
     try:
         return asyncio.run(_serve_broker(broker))
@@ -303,7 +232,6 @@ def create_production_broker(
     transport: CamoufoxTransport | None = None,
     private_transport: PrivateCamoufoxTransport | None = None,
 ) -> Broker:
-
     driver = camoufox_browsing(
         CamoufoxDriverConfig(
             profile_dir=paths.profile_dir,
@@ -318,13 +246,13 @@ def create_production_broker(
     )
     return Broker(
         socket_path,
-        administrator_authority_path=paths.administrator_authority_path,
         driver=driver,
-        journal_factory=lambda: SQLiteJournal.open(paths.journal_dir),
+        prepare_launch=lambda: setup_installation(paths),
+        journal_factory=lambda: _open_journal(paths),
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
         download_dir=paths.download_dir,
         account_sites=paths.account_sites,
-        protected_paths=(paths.data_dir, paths.runtime_dir, paths.credential_path),
+        protected_paths=(paths.data_dir, paths.runtime_dir),
         handoff_notifier=MacAlert(),
     )

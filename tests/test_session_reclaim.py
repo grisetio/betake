@@ -14,7 +14,6 @@ from live_web.session import session_identity
 from tests.broker_test_support import FakeDriver, RunningBroker, result_of
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (
-    ADMINISTRATOR,
     FIRST_SESSION,
     SECOND_SESSION,
     _ManualClock,
@@ -96,7 +95,7 @@ class SessionReclaimTests(_SupervisionTestCase):
                 before = self.open_tabs(driver)
                 self.advance_keeping_the_browser_up(running, clock, root, RECLAIM)
                 self.wait_until(lambda: self.open_tabs(driver) == {"tab-3"})
-                state = self.status(root)
+                state = self.status()
 
         self.assertEqual(30 * 60, SESSION_TABS_RECLAIM_SECONDS)
         self.assertEqual({"tab-1", "tab-2", "tab-3"}, before)
@@ -122,20 +121,6 @@ class SessionReclaimTests(_SupervisionTestCase):
                 self.wait_until(lambda: self.open_tabs(driver) == {"tab-2"})
 
         self.assertEqual({"tab-1", "tab-2"}, before)
-
-    def test_operator_requests_do_not_count_as_session_activity(self) -> None:
-        driver = FakeDriver("https://example.test/")
-        clock = _ManualClock()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with self.running(root, driver, clock) as running:
-                self.open_site(root, FIRST_SESSION, SITES[0], new=False)
-                self.request(root, SECOND_SESSION, "tab.list")
-                self.advance_keeping_the_browser_up(running, clock, root, 1000.0)
-                self.request(root, ADMINISTRATOR, "admin.tab.list")
-                self.request(root, ADMINISTRATOR, "admin.status")
-                self.advance_keeping_the_browser_up(running, clock, root, RECLAIM)
-                self.wait_until(lambda: self.open_tabs(driver) == {"tab-2"})
 
     def test_a_request_in_flight_blocks_reclamation(self) -> None:
         driver = FakeDriver("https://example.test/")
@@ -178,26 +163,6 @@ class SessionReclaimTests(_SupervisionTestCase):
         self.assertEqual("succeeded", results["slow"]["status"])
         self.assertEqual({"tab-1"}, during)
         self.assertEqual({"tab-1", "tab-2"}, after_request)
-
-    def test_a_takeover_blocks_reclamation_until_it_is_released(self) -> None:
-        driver = FakeDriver("https://example.test/")
-        clock = _ManualClock()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with self.running(root, driver, clock) as running:
-                self.open_site(root, FIRST_SESSION, SITES[0], new=False)
-                self.request(
-                    root, ADMINISTRATOR, "admin.login", {"url": "https://login.test/"}
-                )
-                self.advance(running, clock, 2 * RECLAIM)
-                self.settle()
-                during = self.open_tabs(driver)
-                self.request(root, ADMINISTRATOR, "admin.takeover.release")
-                self.wait_until(lambda: self.open_tabs(driver) == {"tab-2"})
-                continued = self.request(root, FIRST_SESSION, "page.get_url")
-
-        self.assertEqual({"tab-1", "tab-2"}, during)
-        self.assertEqual(["tabs_reclaimed"], codes_of(continued))
 
     def test_the_next_request_continues_the_session_with_one_warning(self) -> None:
         driver = FakeDriver("https://example.test/")
@@ -256,8 +221,8 @@ class SessionReclaimTests(_SupervisionTestCase):
                 self.request(root, SECOND_SESSION, "tab.list")
                 self.advance_keeping_the_browser_up(running, clock, root, RECLAIM)
                 self.wait_until(lambda: self.open_tabs(driver) == {"tab-2"})
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                self.request(root, ADMINISTRATOR, "admin.browser.start")
+                running.stop_browser()
+                running.launch_browser()
                 continued = self.request(root, FIRST_SESSION, "page.get_url")
                 after = self.request(root, FIRST_SESSION, "page.get_url")
 
@@ -271,12 +236,12 @@ class SessionReclaimTests(_SupervisionTestCase):
             root = Path(directory)
             with self.running(root, driver, clock) as running:
                 self.open_site(root, FIRST_SESSION, SITES[0], new=False)
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
+                running.stop_browser()
                 closed_before = list(driver.closed_tabs)
                 self.advance(running, clock, 2 * RECLAIM)
                 self.settle()
                 closed_after = list(driver.closed_tabs)
-                self.request(root, ADMINISTRATOR, "admin.browser.start")
+                running.launch_browser()
                 continued = self.request(root, FIRST_SESSION, "page.get_url")
 
         self.assertEqual(closed_before, closed_after)
@@ -333,7 +298,7 @@ class SessionReclaimTests(_SupervisionTestCase):
             with self.running(root, driver, clock) as running:
                 self.open_site(root, FIRST_SESSION, SITES[0], new=False)
                 self.advance(running, clock, RECLAIM)
-                self.wait_until(lambda: self.status(root) == "stopped_idle")
+                self.wait_until(lambda: self.status() == "stopped")
                 self.advance(running, clock, FORGET - 1)
                 self.settle()
                 known_before = FIRST_ID in self.known_sessions(running)

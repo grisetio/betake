@@ -14,7 +14,7 @@ from benchmark.server import FixtureServer
 from benchmark.tasks import KNOWN_TASKS
 from benchmark.visual_fixtures import CONFIGURATOR_DATA_PATH, CONFIGURATOR_PATH
 from live_web.page_data import REDACTED
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 TOKEN_SENTINEL = "tok-sentinel-51b7"
@@ -118,16 +118,13 @@ class HeldJson:
 class CamoufoxPageDataTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with (
             FixtureServer() as server,
             RunningBroker(self.broker(), start_browser=False),
         ):
-            self.start_browser(admin_path)
+            self.start_browser()
             yield server, self.session_name()
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def data(self, session: str, *arguments: str) -> str:
         return cast("str", self.session_result(session, "data", *arguments)["content"])

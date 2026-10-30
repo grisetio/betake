@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -20,7 +19,6 @@ from live_web.driver import (
 from live_web.output_bounds import render_page_text
 from live_web.registry import READ_REF_LIMIT
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -32,12 +30,6 @@ URL = "https://example.test/"
 def broker(root: Path, driver: FakeDriver) -> Broker:
     return Broker(
         root / "broker.sock",
-        administrator_credentials=(
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-        ),
         driver=driver,
     )
 

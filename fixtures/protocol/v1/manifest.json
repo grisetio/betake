@@ -80,7 +80,6 @@
     "v1.0/frames/oversized-length.json",
     "v1.0/frames/payload-too-short.json",
     "v1.0/frames/trailing-bytes.json",
-    "v1.0/handshake/administrator-hello.json",
     "v1.0/handshake/command-hello.json",
     "v1.0/handshake/events-hello.json",
     "v1.0/handshake/welcome-with-unknown-optional-field.json",

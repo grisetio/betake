@@ -2265,7 +2265,7 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(camoufox_driver.ProtocolError):
                 await driver.get_url("tab-1")
 
-    async def test_page_attribution_retries_unowned_when_compensating_close_fails(
+    async def test_page_attribution_retries_without_opener_when_compensating_close_fails(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2310,10 +2310,9 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             tab_id = attempts[0].tab.tab_id
             snapshots = await tabs.snapshots()
             self.assertEqual(
-                [(opener.tab_id, "workspace-1"), (tab_id, None)],
+                [(opener.tab_id, "workspace-1")],
                 [(snapshot.tab.tab_id, snapshot.owner) for snapshot in snapshots],
             )
-            self.assertEqual(2, len({snapshot.tab.tab_id for snapshot in snapshots}))
             self.assertEqual(2, len(driver._pages))
             self.assertEqual(2, len(driver._tab_ids))
             self.assertEqual(5, len([call for call in popup.calls if call[0] == "on"]))

@@ -16,7 +16,6 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
     result_of,
-    seed_credential_file,
 )
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
 from tests.handoff_viewer_support import (
@@ -95,10 +94,7 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
         (self.root / "fixture-pages" / "sign-in.html").write_text(
             SIGN_IN, encoding="utf-8"
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         opened = self.session_result(session, "tab", "new", self.sign_in_url)
         wait_until(

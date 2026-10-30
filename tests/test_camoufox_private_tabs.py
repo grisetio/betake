@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from live_web.browser_processes import PsProcessTable
 from live_web.registry import SEARCH_ENGINES
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 ENGINE_FIXTURES: Final = (
@@ -189,12 +189,9 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             for engine in SEARCH_ENGINES
         )
-        self.admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         self.running = RunningBroker(self.broker(), start_browser=False)
         self.running.__enter__()
-        self.start_browser(self.admin_path)
+        self.start_browser()
 
     def tearDown(self) -> None:
         self.running.__exit__(None, None, None)

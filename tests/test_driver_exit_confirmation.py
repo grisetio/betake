@@ -7,9 +7,7 @@ import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.camoufox_driver import (
     CamoufoxDriver,
@@ -21,11 +19,7 @@ from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     RunningBroker,
-    error_of,
-    open_command_request,
-    receive_message,
 )
 from tests.browser_process_fakes import (
     FakeProcessTable,
@@ -368,17 +362,8 @@ UNRESPONSIVE_BROWSER = SupervisionPolicy(
 
 
 class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
-    def status(self, root: Path) -> str:
-        with open_command_request(
-            root / "broker.sock",
-            DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            request_id=f"status-{time.monotonic_ns()}",
-            operation="admin.status",
-            arguments={},
-        ) as connection:
-            receive_message(connection)
-            result = cast("dict[str, dict[str, str]]", receive_message(connection))
-        return result["result"]["browser_state"]
+    def status(self, running: RunningBroker) -> str:
+        return running.broker._browser_state.value
 
     def wait_until(self, condition: Callable[[], bool]) -> None:
         deadline = time.monotonic() + 5
@@ -396,12 +381,6 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
             clock = _ManualClock()
             broker = Broker(
                 root / "broker.sock",
-                administrator_credentials=(
-                    AdministratorCredential.create(
-                        principal="administrator",
-                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    ),
-                ),
                 driver=driver,
                 supervision=UNRESPONSIVE_BROWSER,
                 clock=clock,
@@ -418,7 +397,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                     self.wait_until(
                         lambda: (
                             running.broker._next_restart_at > clock.now
-                            and self.status(root) == "failed"
+                            and self.status(running) == "failed"
                         )
                     )
                     self.assertEqual(1, len(transport.launches))
@@ -428,7 +407,7 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                         self.table.immune.clear()
                     self.advance(running, clock, running.broker._next_restart_at)
 
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status(running) == "running")
 
             self.assertEqual(2, len(transport.launches))
             self.assertNotIn(300, self.table.records)
@@ -449,40 +428,23 @@ class SupervisedRecoveryTests(DriverFixture, unittest.TestCase):
                 self.table.records[item.pid] = item
             broker = Broker(
                 root / "broker.sock",
-                administrator_credentials=(
-                    AdministratorCredential.create(
-                        principal="administrator",
-                        credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    ),
-                ),
                 driver=driver,
                 supervision=UNRESPONSIVE_BROWSER,
                 clock=clock,
             )
             with RunningBroker(broker, start_browser=False) as running:
-                failed = self.administrator_request(root, "admin.browser.start")
-                state = self.status(root)
+                with self.assertRaises(ProtocolError) as failed:
+                    running.launch_browser()
+                state = self.status(running)
                 for pid in (400, 401, 402, 700):
                     self.table.records.pop(pid)
                 self.advance(running, clock, running.broker._next_restart_at)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status(running) == "running")
 
-        self.assertEqual("failed", failed["status"])
-        self.assertEqual("profile_in_use", error_of(failed)["code"])
+        self.assertEqual(PROFILE_IN_USE, failed.exception.code)
         self.assertEqual("failed", state)
         self.assertEqual([], self.table.sent)
         self.assertEqual(1, len(transport.launches))
-
-    def administrator_request(self, root: Path, operation: str) -> dict[str, object]:
-        with open_command_request(
-            root / "broker.sock",
-            DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            request_id=f"{operation}-{time.monotonic_ns()}",
-            operation=operation,
-            arguments={},
-        ) as connection:
-            receive_message(connection)
-            return receive_message(connection)
 
     def kill_attempts(self) -> int:
         return sum(

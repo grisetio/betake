@@ -23,12 +23,7 @@ HANDOFF_REASON_CHARS: Final = 200
 
 class Audience(Enum):
     MODEL = "model"
-    ADMINISTRATOR = "administrator"
-
-
-class Authority(Enum):
-    SESSION = "session"
-    ADMINISTRATOR = "administrator"
+    MAINTENANCE = "maintenance"
 
 
 class CommandKind(Enum):
@@ -41,22 +36,14 @@ class InputLane(Enum):
     REQUIRED = "required"
 
 
-class CoordinationTurn(Enum):
-    NONE = "none"
-    SESSION = "session"
-    TAB = "tab"
-
-
 class Gate(Enum):
     BROWSER_RUNNING = "browser_running"
-    HTTPS_URL = "https_url"
 
 
 class ArgumentType(Enum):
     TEXT = "text"
     REF = "ref"
     URL = "url"
-    HTTPS_URL = "https_url"
     IDENTIFIER = "identifier"
     POSITIVE_INTEGER = "positive_integer"
     DURATION = "duration"
@@ -82,7 +69,6 @@ class PlainResult(Enum):
     MATCH_LIST = "match_list"
     LOG_LIST = "log_list"
     LOG_EXPORT = "log_export"
-    STATUS = "status"
     CAPTURE_STATUS = "capture_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
@@ -150,7 +136,7 @@ class Argument:
             if not _REF.fullmatch(value):
                 raise ValueError(f"{label} must be a broker ref such as @e1")
             return value
-        if self.kind in {ArgumentType.URL, ArgumentType.HTTPS_URL}:
+        if self.kind is ArgumentType.URL:
             _validate_url(self, value)
             return value
         if self.kind is ArgumentType.IDENTIFIER:
@@ -221,7 +207,7 @@ class Argument:
             valid = isinstance(value, str)
         elif self.kind is ArgumentType.REF:
             valid = isinstance(value, str) and _REF.fullmatch(value) is not None
-        elif self.kind in {ArgumentType.URL, ArgumentType.HTTPS_URL}:
+        elif self.kind is ArgumentType.URL:
             if not isinstance(value, str):
                 valid = False
             else:
@@ -266,24 +252,20 @@ class Argument:
 
 
 def _validate_url(argument: Argument, value: str) -> None:
-    allowed = (
-        {"https"} if argument.kind is ArgumentType.HTTPS_URL else {"http", "https"}
-    )
-    schemes = "HTTPS" if argument.kind is ArgumentType.HTTPS_URL else "HTTP or HTTPS"
     label = argument.metavar or argument.name.upper()
     try:
         parsed = urlsplit(value)
         hostname = parsed.hostname
         _port = parsed.port
     except ValueError as error:
-        raise ValueError(f"{label} must be an absolute {schemes} URL") from error
+        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL") from error
     if (
-        parsed.scheme.lower() not in allowed
+        parsed.scheme.lower() not in {"http", "https"}
         or not parsed.netloc
         or hostname is None
         or any(character.isspace() for character in value)
     ):
-        raise ValueError(f"{label} must be an absolute {schemes} URL")
+        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL")
 
 
 COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
@@ -330,10 +312,8 @@ class Command:
     operation: str
     summary: str
     audience: Audience
-    authority: Authority
     kind: CommandKind
     input_lane: InputLane
-    coordination_turn: CoordinationTurn
     gates: frozenset[Gate]
     arguments: tuple[Argument, ...] = ()
     declared_common_options: frozenset[CommonOption] = frozenset()
@@ -349,27 +329,10 @@ class Command:
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
             raise ValueError("output bounds require exactly one declared result field")
-        coordination_argument = {
-            CoordinationTurn.NONE: None,
-            CoordinationTurn.SESSION: "session_id",
-            CoordinationTurn.TAB: "tab_id",
-        }[self.coordination_turn]
-        if coordination_argument is not None and not any(
-            argument.name == coordination_argument for argument in self.arguments
-        ):
-            raise ValueError(
-                f"{self.coordination_turn.value} coordination requires "
-                f"a {coordination_argument} argument"
-            )
-        if (
-            self.authority is not Authority.ADMINISTRATOR
-            and self.coordination_turn is not CoordinationTurn.NONE
-        ):
-            raise ValueError("only administrator commands use coordination turns")
         if self.targets_existing_tab and not (
-            self.authority is Authority.SESSION and self.kind is CommandKind.ACTION
+            self.audience is Audience.MODEL and self.kind is CommandKind.ACTION
         ):
-            raise ValueError("only session actions target existing tabs")
+            raise ValueError("only model actions target existing tabs")
         positionals = [
             argument for argument in self.arguments if not argument.is_option
         ]
@@ -677,23 +640,10 @@ LOG_ARGUMENTS = (
         required=False,
     ),
 )
-ADMIN_LOG_ARGUMENTS = (
-    OPTION(
-        "session_id",
-        "--session",
-        ArgumentType.IDENTIFIER,
-        "SESSION_ID",
-        required=False,
-    ),
-    *LOG_ARGUMENTS,
-)
-ADMIN_SERVICE_OPTIONS = frozenset(
+REPORT_OPTIONS = frozenset(
     {CommonOption.TIMEOUT, CommonOption.QUEUE_TIMEOUT, CommonOption.JSON}
 )
-ADMIN_OPTIONS = ADMIN_SERVICE_OPTIONS | {CommonOption.DEBUG}
-ADMIN_LOG_LIST_OPTIONS = LOG_LIST_OPTIONS
-ADMIN_LOG_EXPORT_OPTIONS = LOG_EXPORT_OPTIONS
-BROWSER_GATES = frozenset({Gate.BROWSER_RUNNING})
+MAINTENANCE_OPTIONS = REPORT_OPTIONS | {CommonOption.DEBUG}
 
 
 def _session(
@@ -720,10 +670,8 @@ def _session(
         operation=operation,
         summary=summary,
         audience=Audience.MODEL,
-        authority=Authority.SESSION,
         kind=kind,
         input_lane=input_lane,
-        coordination_turn=CoordinationTurn.NONE,
         gates=gates,
         arguments=arguments,
         declared_common_options=declared_common_options,
@@ -746,16 +694,14 @@ def _session(
     )
 
 
-def _admin(
+def _maintenance(
     path: tuple[str, ...],
     operation: str,
     summary: str,
     kind: CommandKind,
     *,
-    coordination_turn: CoordinationTurn,
     arguments: tuple[Argument, ...] = (),
-    declared_common_options: frozenset[CommonOption] = ADMIN_OPTIONS,
-    gates: frozenset[Gate] = frozenset(),
+    declared_common_options: frozenset[CommonOption] = MAINTENANCE_OPTIONS,
     output_bound: OutputBound = OutputBound.NONE,
     output_bound_field: str | None = None,
     plain_result: PlainResult = PlainResult.NONE,
@@ -766,12 +712,10 @@ def _admin(
         path=path,
         operation=operation,
         summary=summary,
-        audience=Audience.ADMINISTRATOR,
-        authority=Authority.ADMINISTRATOR,
+        audience=Audience.MAINTENANCE,
         kind=kind,
         input_lane=InputLane.NOT_REQUIRED,
-        coordination_turn=coordination_turn,
-        gates=gates,
+        gates=frozenset(),
         arguments=arguments,
         declared_common_options=declared_common_options,
         output_bound=output_bound,
@@ -1294,49 +1238,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"request_status"}),
         gates=frozenset(),
     ),
-    _admin(
-        ("admin", "setup"),
-        "admin.setup",
-        "Set up or resume this installation.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        declared_common_options=ADMIN_SERVICE_OPTIONS,
-    ),
-    _admin(
-        ("admin", "status"),
-        "admin.status",
-        "Show broker and browser status.",
-        OBS,
-        coordination_turn=CoordinationTurn.NONE,
-        plain_result=PlainResult.STATUS,
-    ),
-    _admin(
-        ("admin", "logs"),
-        "admin.logs.list",
-        "List sanitized operational records newest first.",
-        OBS,
-        coordination_turn=CoordinationTurn.NONE,
-        arguments=ADMIN_LOG_ARGUMENTS,
-        declared_common_options=ADMIN_LOG_LIST_OPTIONS,
-        plain_result=PlainResult.LOG_LIST,
-    ),
-    _admin(
-        ("admin", "logs", "export"),
-        "admin.logs.export",
-        "Export sanitized operational records as JSON Lines.",
-        OBS,
-        coordination_turn=CoordinationTurn.NONE,
-        arguments=ADMIN_LOG_ARGUMENTS,
-        declared_common_options=ADMIN_LOG_EXPORT_OPTIONS,
-        plain_result=PlainResult.LOG_EXPORT,
-        plain_result_field="content",
-    ),
-    _admin(
-        ("admin", "detection", "report"),
-        "admin.detection.report",
+    _maintenance(
+        ("detection", "report"),
+        "detection.report",
         "Report page load challenge and block rates per site.",
         OBS,
-        coordination_turn=CoordinationTurn.NONE,
         arguments=(
             OPTION(
                 "since_ms",
@@ -1349,17 +1255,16 @@ REGISTRY: Final[tuple[Command, ...]] = (
             ),
             FLAG("by_launch", "--by-launch"),
         ),
-        declared_common_options=ADMIN_SERVICE_OPTIONS,
+        declared_common_options=REPORT_OPTIONS,
         output_bound=OutputBound.LIST,
         output_bound_field="rows",
         plain_result=PlainResult.DETECTION_REPORT,
     ),
-    _admin(
-        ("admin", "diagnostics", "capture", "start"),
-        "admin.diagnostics.capture.start",
+    _maintenance(
+        ("diagnostics", "capture", "start"),
+        "diagnostics.capture.start",
         "Start a one-failure capture for at most one hour. Artifacts may contain authenticated page data.",
         ACT,
-        coordination_turn=CoordinationTurn.NONE,
         arguments=(
             OPTION("operation", "--operation", ArgumentType.IDENTIFIER, "OPERATION"),
             OPTION(
@@ -1379,121 +1284,24 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.FIELD,
         plain_result_field="warning",
     ),
-    _admin(
-        ("admin", "diagnostics", "capture", "status"),
-        "admin.diagnostics.capture.status",
+    _maintenance(
+        ("diagnostics", "capture", "status"),
+        "diagnostics.capture.status",
         "Show whether a diagnostics capture is active.",
         OBS,
-        coordination_turn=CoordinationTurn.NONE,
         plain_result=PlainResult.CAPTURE_STATUS,
     ),
-    _admin(
-        ("admin", "diagnostics", "capture", "stop"),
-        "admin.diagnostics.capture.stop",
+    _maintenance(
+        ("diagnostics", "capture", "stop"),
+        "diagnostics.capture.stop",
         "Stop the active diagnostics capture.",
         ACT,
-        coordination_turn=CoordinationTurn.NONE,
     ),
-    _admin(
-        ("admin", "diagnostics", "capture", "purge"),
-        "admin.diagnostics.capture.purge",
+    _maintenance(
+        ("diagnostics", "capture", "purge"),
+        "diagnostics.capture.purge",
         "Purge stored diagnostics artifacts.",
         ACT,
-        coordination_turn=CoordinationTurn.NONE,
-    ),
-    _admin(
-        ("admin", "browser", "start"),
-        "admin.browser.start",
-        "Start the managed browser.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-    ),
-    _admin(
-        ("admin", "browser", "stop"),
-        "admin.browser.stop",
-        "Stop the managed browser.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-    ),
-    _admin(
-        ("admin", "takeover", "begin"),
-        "admin.takeover.begin",
-        "Begin explicit browser takeover.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        gates=BROWSER_GATES,
-    ),
-    _admin(
-        ("admin", "takeover", "release"),
-        "admin.takeover.release",
-        "Release explicit browser takeover.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        gates=BROWSER_GATES,
-    ),
-    _admin(
-        ("admin", "tab", "list"),
-        "admin.tab.list",
-        "List all tabs.",
-        OBS,
-        coordination_turn=CoordinationTurn.NONE,
-        gates=BROWSER_GATES,
-        output_bound=OutputBound.LIST,
-        output_bound_field="tabs",
-    ),
-    _admin(
-        ("admin", "tab", "claim"),
-        "admin.tab.claim",
-        "Assign an unowned tab to a session.",
-        ACT,
-        coordination_turn=CoordinationTurn.SESSION,
-        arguments=(ID("tab_id", "TAB_ID"), ID("session_id", "SESSION_ID")),
-        gates=BROWSER_GATES,
-    ),
-    _admin(
-        ("admin", "tab", "release"),
-        "admin.tab.release",
-        "Release a tab as unowned.",
-        ACT,
-        coordination_turn=CoordinationTurn.TAB,
-        arguments=(ID("tab_id", "TAB_ID"),),
-        gates=BROWSER_GATES,
-    ),
-    _admin(
-        ("admin", "tab", "close"),
-        "admin.tab.close",
-        "Close a tab.",
-        ACT,
-        coordination_turn=CoordinationTurn.TAB,
-        arguments=(ID("tab_id", "TAB_ID"),),
-        gates=BROWSER_GATES,
-    ),
-    _admin(
-        ("admin", "login"),
-        "admin.login",
-        "Open an HTTPS page for manual login.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        arguments=(Argument("url", ArgumentType.HTTPS_URL, "URL"),),
-        gates=frozenset({Gate.BROWSER_RUNNING, Gate.HTTPS_URL}),
-        timeout_default_ms=30_000,
-    ),
-    _admin(
-        ("admin", "broker", "serve"),
-        "admin.broker.serve",
-        "Run the resident broker until terminated.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        declared_common_options=ADMIN_SERVICE_OPTIONS,
-        gates=frozenset(),
-    ),
-    _admin(
-        ("admin", "broker", "shutdown"),
-        "admin.broker.shutdown",
-        "Shut down the resident broker.",
-        ACT,
-        coordination_turn=CoordinationTurn.NONE,
-        declared_common_options=ADMIN_SERVICE_OPTIONS,
     ),
 )
 

@@ -6,11 +6,10 @@ import signal
 import socket
 import time
 import unittest
-from pathlib import Path
 from typing import cast
 
 from live_web.browser_processes import ProcessRecord, PsProcessTable
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -36,22 +35,18 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             cast("dict[str, str]", tab)["tab_id"] for tab in cast("list[object]", tabs)
         ]
 
-    def browser_state(self, admin_path: Path) -> str:
-        completed = self.admin_cli(admin_path, "status")
-        return json.loads(completed.stdout)["result"]["browser_state"]
+    def browser_state(self) -> str:
+        return self.current_broker._browser_state.value
 
     def test_navigation_failures_are_typed_and_leave_the_browser_in_place(
         self,
     ) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         failing_urls = {
             "connection_refused": refused_loopback_url(),
             "name_not_resolved": "http://live-web-unresolvable.invalid/",
         }
         with RunningBroker(self.broker(), start_browser=False) as running:
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.index_url)
             tabs = self.tab_ids(session)
@@ -65,7 +60,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
                     self.assertIn(reason, cast("str", error["detail"]))
                     self.assertEqual(tabs, self.tab_ids(session))
                     self.assertEqual(generation, running.broker._browser_generation)
-                    self.assertEqual("running", self.browser_state(admin_path))
+                    self.assertEqual("running", self.browser_state())
 
             self.session_result(session, "open", self.pages.next_url)
             self.assertEqual(
@@ -74,14 +69,11 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual(tabs, self.tab_ids(session))
             self.assertEqual(generation, running.broker._browser_generation)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_select_and_check_reject_wrong_targets_without_recovery(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False) as running:
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.recovery_url)
             snapshot = cast(
@@ -101,7 +93,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("invalid_target", check_error["code"])
             self.assertEqual(generation, running.broker._browser_generation)
             self.assertEqual(tabs, self.tab_ids(session))
-            self.assertEqual("running", self.browser_state(admin_path))
+            self.assertEqual("running", self.browser_state())
 
             self.assertEqual(
                 {"changed": False},
@@ -109,7 +101,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "wait", "--text", "selected-two")
             self.assertEqual(generation, running.broker._browser_generation)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def profile_browser_tree(self) -> dict[int, str]:
         records = [
@@ -146,11 +138,8 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
         }
 
     def test_a_killed_browser_comes_back_with_each_tab_at_its_last_url(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False) as running:
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
             self.session_result(session, "tab", "new", self.pages.next_url)
@@ -162,7 +151,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
             deadline = time.monotonic() + 90
             while (
                 running.broker._browser_generation == generation
-                or self.browser_state(admin_path) != "running"
+                or self.browser_state() != "running"
             ):
                 self.assertLess(time.monotonic(), deadline, "browser did not restart")
                 time.sleep(0.5)
@@ -187,16 +176,13 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.session_result(session, "get", "url", "--tab", tab_ids[0]),
             )
             self.assertEqual(tab_ids, self.tab_ids(session))
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_closing_the_broker_without_a_stop_removes_the_browser_and_frees_the_profile(
         self,
     ) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             tree = self.profile_browser_tree()
             self.assertTrue(tree)
             self.assertEqual(set(tree), self.alive(tree))
@@ -207,7 +193,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
 
         session = None
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "open", self.pages.index_url)
             self.assertEqual(

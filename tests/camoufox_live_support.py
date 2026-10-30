@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import ssl
 import subprocess
 import tempfile
 import threading
@@ -21,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
@@ -37,12 +35,12 @@ from live_web.registry import (
     SEARCH_ENGINES,
     SearchEngine,
 )
-from tests.broker_test_support import run_cli
+from tests.broker_test_support import RunningBroker, run_cli
 
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
 BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
-ADMIN_CREDENTIAL = "camoufox-smoke-administrator"
 BROWSER_TIMEOUT = "120s"
+BROWSER_TIMEOUT_SECONDS = 120.0
 PROCESS_TIMEOUT = 180.0
 TURNSTILE_FRAME_PATH = (
     "/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv0/0/fixture/"
@@ -80,18 +78,6 @@ def snapshot_ref(snapshot_content: str, needle: str) -> str:
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
-
-
-class QuietLoginHandler(QuietHandler):
-    def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length", "0"))
-        _ = self.rfile.read(length)
-        response = b"<html><body><h1>Submitted locally</h1></body></html>"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(response)))
-        self.end_headers()
-        _ = self.wfile.write(response)
 
 
 class FixturePages:
@@ -939,69 +925,6 @@ class FixturePages:
         self._thread.join(5)
 
 
-class HttpsLoginFixture:
-    def __init__(self, root: Path) -> None:
-        pages = root / "https-login-fixture"
-        pages.mkdir()
-        (pages / "login.html").write_text(
-            "<html><head><title>Local HTTPS Login</title></head><body>"
-            "<h1>Local HTTPS Login</h1>"
-            '<form method="post"><label for="email">Email</label>'
-            '<input id="email" name="email" type="email" autocomplete="email">'
-            '<label for="password">Password</label>'
-            '<input id="password" name="password" type="password" '
-            'autocomplete="current-password">'
-            '<label for="address">Address</label>'
-            '<input id="address" name="address" autocomplete="street-address">'
-            '<label for="card">Card number</label>'
-            '<input id="card" name="card" autocomplete="cc-number">'
-            '<button type="submit">Sign in</button></form>'
-            "</body></html>",
-            encoding="utf-8",
-        )
-        certificate = pages / "certificate.pem"
-        private_key = pages / "private-key.pem"
-        subprocess.run(
-            (
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-keyout",
-                str(private_key),
-                "-out",
-                str(certificate),
-                "-days",
-                "1",
-                "-subj",
-                "/CN=127.0.0.1",
-                "-addext",
-                "subjectAltName=IP:127.0.0.1",
-            ),
-            check=True,
-            capture_output=True,
-        )
-        handler = partial(QuietLoginHandler, directory=str(pages))
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(certificate, private_key)
-        self._server.socket = tls.wrap_socket(self._server.socket, server_side=True)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
-
-    @property
-    def login_url(self) -> str:
-        host, port = self._server.server_address[:2]
-        return f"https://{host}:{port}/login.html"
-
-    def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
-        self._thread.join(5)
-
-
 if TYPE_CHECKING:
     _LiveHarnessBase = unittest.TestCase
 else:
@@ -1009,7 +932,6 @@ else:
 
 
 class CamoufoxLiveHarness(_LiveHarnessBase):
-    admin_credential = ADMIN_CREDENTIAL
     disable_addons = False
     ignore_https_errors = False
     journaled = False
@@ -1035,34 +957,15 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
         self._temporary.cleanup()
 
     def cli(
-        self, caller: Path | str, *arguments: str
+        self, session: str | None, *arguments: str
     ) -> subprocess.CompletedProcess[str]:
-        return run_cli(
-            self.root,
-            arguments,
-            session=caller if isinstance(caller, str) else None,
-            credential_path=caller if isinstance(caller, Path) else None,
-            timeout=PROCESS_TIMEOUT,
-        )
+        return run_cli(self.root, arguments, session=session, timeout=PROCESS_TIMEOUT)
 
-    def admin_cli(
-        self, admin_path: Path, *arguments: str
-    ) -> subprocess.CompletedProcess[str]:
-        return self.cli(admin_path, "admin", *arguments, "--json")
+    def start_browser(self) -> None:
+        RunningBroker.of(self.current_broker).launch_browser(BROWSER_TIMEOUT_SECONDS)
 
-    def start_browser(self, admin_path: Path) -> None:
-        completed = self.admin_cli(
-            admin_path, "browser", "start", "--timeout", BROWSER_TIMEOUT
-        )
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-        payload = json.loads(completed.stdout)
-        self.assertEqual("succeeded", payload["status"], payload)
-
-    def stop_browser(self, admin_path: Path) -> None:
-        completed = self.admin_cli(
-            admin_path, "browser", "stop", "--timeout", BROWSER_TIMEOUT
-        )
-        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+    def stop_browser(self) -> None:
+        RunningBroker.of(self.current_broker).stop_browser(BROWSER_TIMEOUT_SECONDS)
 
     def session_result(self, session: str, *arguments: str) -> dict[str, object]:
         if "--json" not in arguments:
@@ -1095,14 +998,8 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
             ),
             idle_stop_seconds=self.private_idle_seconds,
         )
-        return Broker(
+        self.current_broker = Broker(
             self.root / "broker.sock",
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="smoke-administrator",
-                    credential=self.admin_credential,
-                ),
-            ),
             driver=driver,
             journal_factory=(
                 (lambda: SQLiteJournal.open(self.root / "journal"))
@@ -1120,6 +1017,7 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
             ),
             handoff_notifier=self.handoff_notifier,
         )
+        return self.current_broker
 
     def session_name(self, label: str = "agent") -> str:
         return f"camoufox-{label}"

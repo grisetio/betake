@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.challenges import ChallengeResolution
 from live_web.driver import DriverPageLoad, DriverTab, LoadState
@@ -21,7 +20,6 @@ from live_web.journal import (
     EventScope,
     JournalEvent,
     JournalQuery,
-    LaunchEvent,
     PageLoadEvent,
     QueryScope,
     SQLiteJournal,
@@ -40,15 +38,14 @@ from live_web.page_loads import (
     read_current_signals,
     read_page_signals,
 )
+from live_web.session import session_identity
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
     open_command_request,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 from tests.test_detection_journal import (
     HEADED,
@@ -61,6 +58,8 @@ CONTEXT = EventContext(BROKER_ID, EventScope.workspace("workspace-1"))
 SECRET_URL = "https://www.secret-host.example/private/path?token=abc"
 SECRET_TITLE = "Just a moment..."
 SECRET_BODY = "private body words"
+SESSION = "page-load-session"
+SESSION_SCOPE = QueryScope.workspace(session_identity(SESSION).workspace_id)
 
 
 def response(url: str, status: int, *, subframe: bool = False) -> Any:
@@ -490,12 +489,6 @@ class BrokerPageLoadTests(unittest.TestCase):
         return Broker(
             root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(directory),
             supervision=FIRST_RESTART_ONLY,
             wall_clock=lambda: datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC),
@@ -504,13 +497,12 @@ class BrokerPageLoadTests(unittest.TestCase):
     def request(
         self,
         root: Path,
-        credential: str | None,
         operation: str,
         arguments: dict[str, object] | None = None,
     ) -> dict[str, object]:
         with open_command_request(
             root / "broker.sock",
-            credential,
+            session=SESSION,
             request_id=f"request-{next(self.request_ids)}",
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -543,12 +535,10 @@ class BrokerPageLoadTests(unittest.TestCase):
             directory = root / "journal"
             write_version_four_journal(directory, Clock(datetime.now(UTC)))
             with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
-                terminal = self.request(root, None, "page.open", {"url": SECRET_URL})
+                terminal = self.request(root, "page.open", {"url": SECRET_URL})
                 self.assertEqual("succeeded", terminal["status"])
             journal = SQLiteJournal.open(directory)
-            records = journal.query(
-                QueryScope.administrator(), JournalQuery(limit=500)
-            ).records
+            records = journal.query(SESSION_SCOPE, JournalQuery(limit=500)).records
             report = journal.page_load_report(1, split_by_launch=True)
             journal.close()
 
@@ -561,26 +551,18 @@ class BrokerPageLoadTests(unittest.TestCase):
         self.assertEqual(HEADED.config_id, loads[0].launch_config)
         self.assertEqual(1, loads[0].context.browser_generation)
         self.assertIsNotNone(loads[0].context.trace_id)
-        self.assertEqual(
-            [HEADED],
-            [
-                r.event.configuration
-                for r in records
-                if isinstance(r.event, LaunchEvent)
-            ],
-        )
+        self.assertEqual((HEADED,), report.launches)
         self.assertEqual(
             ("secret-host.example", 1, HEADED.config_id),
             (report.rows[0].site, report.rows[0].loads, report.rows[0].launch_config),
         )
 
-    def test_admin_report_shows_counts_per_site_and_launch_configuration(self) -> None:
+    def test_detection_report_shows_counts_per_site_and_launch_configuration(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             directory = root / "journal"
-            admin = seed_credential_file(
-                root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-            )
             with RunningBroker(self.broker(root, self.navigating_driver(), directory)):
                 for url in (
                     "https://www.secret-host.example/a?ok=1",
@@ -588,15 +570,9 @@ class BrokerPageLoadTests(unittest.TestCase):
                     SECRET_URL,
                     "https://quiet.example.org/?ok=1",
                 ):
-                    self.request(root, None, "page.open", {"url": url})
-                plain = run_cli(
-                    root, ["admin", "detection", "report"], credential_path=admin
-                )
-                split = run_cli(
-                    root,
-                    ["admin", "detection", "report", "--by-launch", "--json"],
-                    credential_path=admin,
-                )
+                    self.request(root, "page.open", {"url": url})
+                plain = run_cli(root, ["detection", "report"])
+                split = run_cli(root, ["detection", "report", "--by-launch", "--json"])
 
         self.assertEqual(0, plain.returncode, plain.stderr)
         lines = plain.stdout.splitlines()
@@ -633,17 +609,7 @@ class BrokerPageLoadTests(unittest.TestCase):
                     ("logs.export", {}),
                 )
                 for operation, arguments in calls:
-                    outputs.append(
-                        json.dumps(self.request(root, None, operation, arguments))
-                    )
-                for operation in ("admin.logs.list", "admin.logs.export"):
-                    outputs.append(
-                        json.dumps(
-                            self.request(
-                                root, DEFAULT_ADMINISTRATOR_CREDENTIAL, operation, {}
-                            )
-                        )
-                    )
+                    outputs.append(json.dumps(self.request(root, operation, arguments)))
             stored = b"".join(path.read_bytes() for path in directory.iterdir())
 
         for index, output in enumerate(outputs[1:], 1):

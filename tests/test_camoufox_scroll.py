@@ -4,7 +4,7 @@ import os
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 LONG = (
@@ -43,10 +43,7 @@ class CamoufoxScrollTests(CamoufoxLiveHarness, unittest.TestCase):
     def opened(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", "long ready")

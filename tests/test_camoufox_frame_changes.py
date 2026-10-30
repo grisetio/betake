@@ -5,7 +5,7 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 CHALLENGE = (
@@ -76,10 +76,7 @@ class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             f'<iframe width="480" height="240" src="{frame_url}"></iframe>'
             "</body></html>",
         )
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", gate_url)
         self.session_result(session, "wait", "--text", ready)

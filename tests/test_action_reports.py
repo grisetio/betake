@@ -6,7 +6,6 @@ import unittest
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -24,7 +23,6 @@ from live_web.driver import (
 from live_web.observation import ObservationEngine
 from live_web.protocol import ProtocolError
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
@@ -91,12 +89,6 @@ class ActionReportTests(unittest.TestCase):
             root / "broker.sock",
             driver=driver,
             observations=observations,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
         )
 
     def run_commands(

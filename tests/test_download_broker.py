@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from live_web.driver import (
@@ -23,7 +22,6 @@ from live_web.driver import (
 )
 from live_web.journal import SQLiteJournal
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     run_cli,
@@ -89,12 +87,6 @@ class BrokerDownloadTests(unittest.TestCase):
         broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
         )
         with RunningBroker(broker):

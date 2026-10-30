@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import cast
 
 from live_web.registry import SEARCH_ENGINES, SearchEngine
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 PUBLIC_ENV = "LIVE_WEB_PUBLIC_SEARCH"
@@ -24,11 +24,8 @@ class PublicSearchEngineTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def only(self, engine: SearchEngine) -> Iterator[str]:
         self.search_engines = (replace(engine),)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             yield self.session_name()
 
     def check(self, name: str) -> None:

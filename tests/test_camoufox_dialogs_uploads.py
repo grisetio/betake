@@ -22,7 +22,7 @@ from benchmark.studio_fixtures import (
     TARGET_PROJECT_TITLE,
 )
 from benchmark.tasks import KNOWN_TASKS
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -79,16 +79,13 @@ NEWSLETTER = (
 class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with (
             FixtureServer() as server,
             RunningBroker(self.broker(), start_browser=False),
         ):
-            self.start_browser(admin_path)
+            self.start_browser()
             yield server, self.session_name()
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def open_widgets(self, session: str, cover: str, ready: str) -> None:
         pages = self.root / "fixture-pages"

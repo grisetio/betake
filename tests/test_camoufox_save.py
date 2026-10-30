@@ -22,7 +22,7 @@ from benchmark.media_fixtures import (
 from benchmark.server import FixtureServer
 from benchmark.studio_fixtures import png_image
 from benchmark.tasks import KNOWN_TASKS
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
 
 HERO = png_image(30, 20, (220, 40, 40))
@@ -234,16 +234,13 @@ def portfolio_sites(
 class CamoufoxSaveTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with (
             FixtureServer() as server,
             RunningBroker(self.broker(), start_browser=False),
         ):
-            self.start_browser(admin_path)
+            self.start_browser()
             yield server, self.session_name()
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def ref(self, session: str, name: str) -> str:
         content = str(self.session_result(session, "snapshot")["content"])

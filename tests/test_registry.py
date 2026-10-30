@@ -10,10 +10,8 @@ from live_web.registry import (
     HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
     Audience,
-    Authority,
     CommandKind,
     CommonOption,
-    CoordinationTurn,
     Gate,
     InputLane,
     OutputBound,
@@ -66,50 +64,20 @@ AGENT_SYNTAXES = {
     "live-web logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
 }
 
-ADMIN_SYNTAXES = {
-    "live-web admin setup",
-    "live-web admin status",
-    "live-web admin detection report [--since DURATION] [--by-launch] [--full]",
-    "live-web admin diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
-    "live-web admin diagnostics capture status",
-    "live-web admin diagnostics capture stop",
-    "live-web admin diagnostics capture purge",
-    "live-web admin logs [--session SESSION_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
-    "live-web admin logs export [--session SESSION_ID] [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
-    "live-web admin browser start",
-    "live-web admin browser stop",
-    "live-web admin takeover begin",
-    "live-web admin takeover release",
-    "live-web admin tab list [--full]",
-    "live-web admin tab claim TAB_ID SESSION_ID",
-    "live-web admin tab release TAB_ID",
-    "live-web admin tab close TAB_ID",
-    "live-web admin login URL",
-    "live-web admin broker serve",
-    "live-web admin broker shutdown",
+MAINTENANCE_SYNTAXES = {
+    "live-web detection report [--since DURATION] [--by-launch] [--full]",
+    "live-web diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
+    "live-web diagnostics capture status",
+    "live-web diagnostics capture stop",
+    "live-web diagnostics capture purge",
 }
 
-ADMIN_PATHS = {
-    ("admin", "setup"),
-    ("admin", "status"),
-    ("admin", "detection", "report"),
-    ("admin", "diagnostics", "capture", "start"),
-    ("admin", "diagnostics", "capture", "status"),
-    ("admin", "diagnostics", "capture", "stop"),
-    ("admin", "diagnostics", "capture", "purge"),
-    ("admin", "logs"),
-    ("admin", "logs", "export"),
-    ("admin", "browser", "start"),
-    ("admin", "browser", "stop"),
-    ("admin", "takeover", "begin"),
-    ("admin", "takeover", "release"),
-    ("admin", "tab", "list"),
-    ("admin", "tab", "claim"),
-    ("admin", "tab", "release"),
-    ("admin", "tab", "close"),
-    ("admin", "login"),
-    ("admin", "broker", "serve"),
-    ("admin", "broker", "shutdown"),
+MAINTENANCE_PATHS = {
+    ("detection", "report"),
+    ("diagnostics", "capture", "start"),
+    ("diagnostics", "capture", "status"),
+    ("diagnostics", "capture", "stop"),
+    ("diagnostics", "capture", "purge"),
 }
 
 
@@ -124,14 +92,17 @@ class RegistryContractTests(unittest.TestCase):
             },
         )
 
-    def test_registry_contains_every_fixed_administrator_command(self) -> None:
-        admin_commands = {
-            command
-            for command in REGISTRY
-            if command.authority is Authority.ADMINISTRATOR
+    def test_registry_contains_every_fixed_maintenance_command(self) -> None:
+        maintenance_commands = {
+            command for command in REGISTRY if command.audience is Audience.MAINTENANCE
         }
-        self.assertEqual(ADMIN_PATHS, {command.path for command in admin_commands})
-        self.assertEqual(ADMIN_SYNTAXES, {command.syntax for command in admin_commands})
+        self.assertEqual(
+            MAINTENANCE_PATHS, {command.path for command in maintenance_commands}
+        )
+        self.assertEqual(
+            MAINTENANCE_SYNTAXES,
+            {command.syntax for command in maintenance_commands},
+        )
 
     def test_every_declaration_has_complete_policy(self) -> None:
         operations = set()
@@ -139,53 +110,39 @@ class RegistryContractTests(unittest.TestCase):
             self.assertTrue(command.syntax.startswith("live-web "))
             self.assertTrue(command.operation)
             self.assertIsInstance(command.audience, Audience)
-            self.assertIsInstance(command.authority, Authority)
             self.assertIsInstance(command.kind, CommandKind)
             self.assertIsInstance(command.input_lane, InputLane)
-            self.assertIsInstance(command.coordination_turn, CoordinationTurn)
             self.assertIsInstance(command.targets_existing_tab, bool)
             self.assertIsInstance(command.gates, frozenset)
             self.assertTrue(all(isinstance(gate, Gate) for gate in command.gates))
             self.assertNotIn(command.operation, operations)
             operations.add(command.operation)
 
-    def test_administrator_coordination_turns_are_explicit(self) -> None:
-        expected = {
-            "admin.setup": CoordinationTurn.NONE,
-            "admin.broker.serve": CoordinationTurn.NONE,
-            "admin.status": CoordinationTurn.NONE,
-            "admin.detection.report": CoordinationTurn.NONE,
-            "admin.diagnostics.capture.start": CoordinationTurn.NONE,
-            "admin.diagnostics.capture.status": CoordinationTurn.NONE,
-            "admin.diagnostics.capture.stop": CoordinationTurn.NONE,
-            "admin.diagnostics.capture.purge": CoordinationTurn.NONE,
-            "admin.logs.list": CoordinationTurn.NONE,
-            "admin.logs.export": CoordinationTurn.NONE,
-            "admin.browser.start": CoordinationTurn.NONE,
-            "admin.browser.stop": CoordinationTurn.NONE,
-            "admin.takeover.begin": CoordinationTurn.NONE,
-            "admin.takeover.release": CoordinationTurn.NONE,
-            "admin.tab.list": CoordinationTurn.NONE,
-            "admin.tab.claim": CoordinationTurn.SESSION,
-            "admin.tab.release": CoordinationTurn.TAB,
-            "admin.tab.close": CoordinationTurn.TAB,
-            "admin.login": CoordinationTurn.NONE,
-            "admin.broker.shutdown": CoordinationTurn.NONE,
-        }
+    def test_maintenance_commands_are_never_model_commands(self) -> None:
         self.assertEqual(
-            expected,
             {
-                command.operation: command.coordination_turn
-                for command in REGISTRY
-                if command.authority is Authority.ADMINISTRATOR
+                "detection.report",
+                "diagnostics.capture.start",
+                "diagnostics.capture.status",
+                "diagnostics.capture.stop",
+                "diagnostics.capture.purge",
             },
+            {
+                command.operation
+                for command in REGISTRY
+                if command.audience is Audience.MAINTENANCE
+            },
+        )
+        self.assertEqual(
+            {Audience.MODEL, Audience.MAINTENANCE},
+            {command.audience for command in REGISTRY},
         )
 
     def test_session_observation_and_action_classification_is_complete(self) -> None:
         observations = {
             command.operation
             for command in REGISTRY
-            if command.authority is Authority.SESSION
+            if command.audience is Audience.MODEL
             and command.kind is CommandKind.OBSERVATION
         }
         self.assertEqual(
@@ -218,8 +175,7 @@ class RegistryContractTests(unittest.TestCase):
         actions = {
             command.operation
             for command in REGISTRY
-            if command.authority is Authority.SESSION
-            and command.kind is CommandKind.ACTION
+            if command.audience is Audience.MODEL and command.kind is CommandKind.ACTION
         }
         self.assertEqual(
             {
@@ -256,7 +212,7 @@ class RegistryContractTests(unittest.TestCase):
             {
                 command.operation
                 for command in REGISTRY
-                if command.authority is Authority.SESSION
+                if command.audience is Audience.MODEL
                 and command.kind is CommandKind.ACTION
             }
             - {"tab.new"},
@@ -351,10 +307,10 @@ class RegistryContractTests(unittest.TestCase):
         )
 
     def test_diagnostics_capture_requires_next_failure_and_caps_duration(self) -> None:
-        command = registry.command_for_operation("admin.diagnostics.capture.start")
+        command = registry.command_for_operation("diagnostics.capture.start")
         assert command is not None
         self.assertEqual(
-            "live-web admin diagnostics capture start --operation OPERATION "
+            "live-web diagnostics capture start --operation OPERATION "
             "--duration DURATION --next-failure",
             command.syntax,
         )
@@ -368,7 +324,6 @@ class RegistryContractTests(unittest.TestCase):
 
         parsed = parse_command(
             [
-                "admin",
                 "diagnostics",
                 "capture",
                 "start",
@@ -379,7 +334,7 @@ class RegistryContractTests(unittest.TestCase):
                 "--next-failure",
             ]
         )
-        self.assertEqual("admin.diagnostics.capture.start", parsed.operation)
+        self.assertEqual("diagnostics.capture.start", parsed.operation)
         self.assertEqual(3_600_000, parsed.arguments["duration_ms"])
         self.assertTrue(parsed.arguments["next_failure"])
         with self.assertRaisesRegex(
@@ -387,7 +342,6 @@ class RegistryContractTests(unittest.TestCase):
         ):
             parse_command(
                 [
-                    "admin",
                     "diagnostics",
                     "capture",
                     "start",
@@ -400,7 +354,6 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not exceed"):
             parse_command(
                 [
-                    "admin",
                     "diagnostics",
                     "capture",
                     "start",
@@ -435,7 +388,6 @@ class RegistryContractTests(unittest.TestCase):
             "page.back",
             "page.forward",
             "page.reload",
-            "admin.login",
         }
         waits = {"page.wait_ref", "page.wait_url", "page.wait_text"}
         for command in REGISTRY:
@@ -522,12 +474,9 @@ class RegistryContractTests(unittest.TestCase):
                 "tab.handoff": (PlainResult.HANDOFF, None),
                 "logs.list": (PlainResult.LOG_LIST, None),
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
-                "admin.logs.list": (PlainResult.LOG_LIST, None),
-                "admin.logs.export": (PlainResult.LOG_EXPORT, "content"),
-                "admin.detection.report": (PlainResult.DETECTION_REPORT, None),
-                "admin.diagnostics.capture.start": (PlainResult.FIELD, "warning"),
-                "admin.diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
-                "admin.status": (PlainResult.STATUS, None),
+                "detection.report": (PlainResult.DETECTION_REPORT, None),
+                "diagnostics.capture.start": (PlainResult.FIELD, "warning"),
+                "diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
             },
             rendered,
         )
@@ -543,8 +492,7 @@ class RegistryContractTests(unittest.TestCase):
                 "page.find_text": "matches",
                 "page.get_text": "content",
                 "tab.list": "tabs",
-                "admin.tab.list": "tabs",
-                "admin.detection.report": "rows",
+                "detection.report": "rows",
             },
             {
                 command.operation: command.output_bound_field
@@ -567,8 +515,6 @@ class RegistryContractTests(unittest.TestCase):
         self_bounded_commands = {
             "logs.list",
             "logs.export",
-            "admin.logs.list",
-            "admin.logs.export",
             "web.fetch",
         }
         self.assertEqual(bounded | self_bounded_commands, full)
@@ -587,12 +533,7 @@ class RegistryContractTests(unittest.TestCase):
         excluded = {
             "logs.list",
             "logs.export",
-            "admin.logs.list",
-            "admin.logs.export",
-            "admin.setup",
-            "admin.detection.report",
-            "admin.broker.serve",
-            "admin.broker.shutdown",
+            "detection.report",
         }
         self.assertEqual(
             {command.operation for command in REGISTRY} - excluded,
@@ -619,7 +560,7 @@ class RegistryContractTests(unittest.TestCase):
                 self.assertTrue(set(tags) <= target_tags)
 
     def test_gate_contract_contains_only_v1_gates(self) -> None:
-        self.assertEqual({Gate.BROWSER_RUNNING, Gate.HTTPS_URL}, set(Gate))
+        self.assertEqual({Gate.BROWSER_RUNNING}, set(Gate))
 
     def test_runtime_browser_gate_matches_operations_that_require_a_context(
         self,
@@ -628,19 +569,11 @@ class RegistryContractTests(unittest.TestCase):
             "request.status",
             "logs.list",
             "logs.export",
-            "admin.logs.list",
-            "admin.logs.export",
-            "admin.setup",
-            "admin.broker.serve",
-            "admin.status",
-            "admin.detection.report",
-            "admin.diagnostics.capture.start",
-            "admin.diagnostics.capture.status",
-            "admin.diagnostics.capture.stop",
-            "admin.diagnostics.capture.purge",
-            "admin.browser.start",
-            "admin.browser.stop",
-            "admin.broker.shutdown",
+            "detection.report",
+            "diagnostics.capture.start",
+            "diagnostics.capture.status",
+            "diagnostics.capture.stop",
+            "diagnostics.capture.purge",
         }
         self.assertEqual(
             {command.operation for command in REGISTRY} - browser_independent,
@@ -650,13 +583,6 @@ class RegistryContractTests(unittest.TestCase):
                 if Gate.BROWSER_RUNNING in command.gates
             },
         )
-
-    def test_https_url_gate_is_limited_to_administrator_login(self) -> None:
-        for command in REGISTRY:
-            if command.operation == "admin.login":
-                self.assertIn(Gate.HTTPS_URL, command.gates)
-            else:
-                self.assertNotIn(Gate.HTTPS_URL, command.gates)
 
 
 if __name__ == "__main__":

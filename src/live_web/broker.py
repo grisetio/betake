@@ -28,7 +28,6 @@ from typing import Any, TypedDict, TypeVar, cast
 from urllib.parse import urlsplit
 
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
-from .authority import AdministratorCredential, load_administrator_authority
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
 from .deadlines import (
@@ -101,10 +100,7 @@ from .journal import (
     QueryScope,
     RequestEvent,
     RequestPhase,
-    ScopeKind,
     StateValue,
-    TakeoverEvent,
-    TakeoverPhase,
     WarningEvent,
     WarningKind,
     project_record,
@@ -178,7 +174,6 @@ from .protocol.errors import (
     INVALID_HANDSHAKE,
     INVALID_TARGET,
     JOURNAL_FAILED,
-    NAVIGATION_FAILED,
     NOT_FOUND,
     NOT_RUNNING,
     OBSERVATION_FAILED,
@@ -215,11 +210,10 @@ from .registry import (
     SESSION_FORGET_SECONDS,
     SESSION_TABS_RECLAIM_SECONDS,
     ArgumentType,
-    Authority,
+    Audience,
     Command,
     CommandKind,
     CommonOption,
-    CoordinationTurn,
     Gate,
     InputLane,
     OutputBound,
@@ -257,13 +251,7 @@ _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
-_TIMED_OUT_LOGIN_TAKEOVER_DETAIL = (
-    "manual login timed out; takeover remains active; run admin status, start the "
-    "browser if needed, then release takeover"
-)
-_BROWSER_STATE_CHANGED_DETAIL = (
-    "browser state changed during takeover; re-observe before acting"
-)
+_HANDED_BACK_TAB_DETAIL = "the tab changed during its handoff; re-observe before acting"
 _PAGE_CHANGED_DURING_OBSERVATION_DETAIL = (
     "the page changed while it was observed; re-observe before acting"
 )
@@ -275,6 +263,7 @@ _FRAME_OUTPUT_TOO_LARGE_DETAIL = (
     "limit; narrow the request"
 )
 _UNEXPECTED_REQUEST_FAILURE_DETAIL = "request failed unexpectedly"
+_BROWSER_STOPPED_DETAIL = "the browser is stopped; retry the request"
 _JOURNAL_FAILED_DETAIL = (
     "the operational journal failed; repair storage and restart the broker"
 )
@@ -282,25 +271,8 @@ _LOG_LIST_DEFAULT_RECORDS = 100
 _MILLISECONDS_PER_DAY = 86_400_000
 _LOG_EXPORT_DEFAULT_BYTES = 16_384
 _LOG_EXPORT_FULL_BYTES = HARD_OUTPUT_BYTES
-_JOURNAL_FAILURE_ALLOWED = frozenset(
-    {
-        "admin.status",
-        "admin.broker.shutdown",
-        "logs.list",
-        "logs.export",
-        "admin.logs.list",
-        "admin.logs.export",
-    }
-)
+_JOURNAL_FAILURE_ALLOWED = frozenset({"logs.list", "logs.export"})
 _LIFECYCLE_CONFLICT_RETRY_SECONDS = 0.05
-_LOGIN_TAKEOVER_REMAINS_DETAIL = (
-    "takeover remains active; run admin status, then release takeover"
-)
-_FAILED_LOGIN_TAKEOVER_DETAIL = (
-    "manual login tab creation failed; takeover remains active; run admin status, "
-    "start the browser if needed, then release takeover"
-)
-_Caller = SessionIdentity | AdministratorCredential
 _ScopedResult = TypeVar("_ScopedResult")
 
 
@@ -393,7 +365,6 @@ class _SessionTurn:
 @dataclass
 class _RequestProgress:
     session_turn: _SessionTurn | None = None
-    takeover_epoch: int | None = None
     browser_generation: int | None = None
     dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
 
@@ -446,7 +417,6 @@ def _duration_us(started: float, finished: float) -> int:
 class _RequestExecution:
     protocol_minor: int
     queue_deadline: Deadline | None
-    accepted_takeover_epoch: int | None
     session_turn: _SessionTurn | None
     journal_request: _JournalRequest | None
 
@@ -503,8 +473,7 @@ class Broker:
         *,
         driver: SemanticDriver,
         observations: ObservationEngine | None = None,
-        administrator_credentials: Iterable[AdministratorCredential] = (),
-        administrator_authority_path: Path | None = None,
+        prepare_launch: Callable[[], None] | None = None,
         peer_uid: Callable[[socket.socket], int] = _peer_effective_uid,
         effective_uid: int | None = None,
         clock: DeadlineClock | None = None,
@@ -525,16 +494,7 @@ class Broker:
     ) -> None:
         self.socket_path = Path(socket_path)
         self._sessions: dict[str, SessionIdentity] = {}
-        configured_administrators = tuple(administrator_credentials)
-        if administrator_authority_path is not None:
-            if configured_administrators:
-                raise ValueError(
-                    "administrator credentials cannot be combined with persisted authority"
-                )
-            configured_administrators = load_administrator_authority(
-                Path(administrator_authority_path)
-            )
-        self._administrator_credentials = configured_administrators
+        self._prepare_launch = prepare_launch
         self._driver = driver
         self._peer_uid = peer_uid
         self._effective_uid = os.geteuid() if effective_uid is None else effective_uid
@@ -569,11 +529,6 @@ class Broker:
             self._capture_dir,
             self._look_dir,
             self._download_dir,
-            *(
-                ()
-                if administrator_authority_path is None
-                else (Path(administrator_authority_path),)
-            ),
             *map(Path, protected_paths),
         )
         self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
@@ -584,7 +539,6 @@ class Broker:
         self._journal: OperationalJournal | None = None
         self._journal_failed = False
         self._journal_failure_task: asyncio.Task[None] | None = None
-        self._shutdown_requested = asyncio.Event()
         self._closing = False
         self._request_statuses: dict[tuple[str, str], str] = {}
         self._requests: dict[tuple[str, str], asyncio.Task[_EncodedTerminal]] = {}
@@ -610,7 +564,6 @@ class Broker:
         self._workspace_warnings: dict[str, deque[dict[str, object]]] = {}
         self._restart_pending = False
         self._workspace_command_locks: dict[str, asyncio.Lock] = {}
-        self._administrator_tab_lock = asyncio.Lock()
         self._browser_lifecycle_lock = asyncio.Lock()
         self._browser_requests_idle = asyncio.Event()
         self._browser_requests_idle.set()
@@ -622,7 +575,6 @@ class Broker:
         self._browser_state = BrowserState.STOPPED
         self._supervision = SupervisionPolicy() if supervision is None else supervision
         self._desired_running = False
-        self._operator_stopped = False
         self._last_session_activity = 0.0
         self._session_activity = SessionActivity(self._clock.time)
         self._session_wake = asyncio.Event()
@@ -637,15 +589,10 @@ class Broker:
         self._supervisor_task: asyncio.Task[None] | None = None
         self._supervisor_wake = asyncio.Event()
         self._probe_task: asyncio.Task[bool] | None = None
-        self._takeover_active = False
-        self._takeover_epoch = 0
-        self._takeover_released = asyncio.Event()
-        self._takeover_released.set()
-        self._takeover_tabs_requiring_observation: set[WorkspaceTabKey] = set()
+        self._handed_back_tabs: set[WorkspaceTabKey] = set()
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
         self._handoff_server = HandoffServer(driver)
         self._handoff_notifier = handoff_notifier
-        self._queue_deadlines: set[Deadline] = set()
         self._page_loads = PageLoadRecorder(
             driver, self._tabs.owner, self._record_page_load
         )
@@ -876,7 +823,7 @@ class Broker:
         self._end_handoffs()
         self._observations.invalidate_all()
         self._dialog_baselines.clear()
-        self._takeover_tabs_requiring_observation.clear()
+        self._handed_back_tabs.clear()
         self._page_close_failures.clear()
 
     def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:
@@ -941,12 +888,12 @@ class Broker:
             nonlocal attempted
             attempted = True
             self._desired_running = True
-            self._operator_stopped = False
             self._failure_streak = 0
             context_known_open = False
             try:
                 if self._driver_possibly_open:
                     await self._release_unhealthy_driver()
+                await self._prepare_browser_launch()
                 await self._driver.start()
                 context_known_open = True
                 await self._tabs.open()
@@ -977,6 +924,10 @@ class Broker:
                 self._note_restart_failed()
             raise
 
+    async def _prepare_browser_launch(self) -> None:
+        if self._prepare_launch is not None:
+            await asyncio.to_thread(self._prepare_launch)
+
     async def _release_unhealthy_driver(self) -> None:
         try:
             await self._driver.stop()
@@ -997,7 +948,6 @@ class Broker:
             attempted = True
             if not idle:
                 self._desired_running = False
-                self._operator_stopped = True
                 self._failure_streak = 0
             self._end_handoffs()
             await self._browser_requests_idle.wait()
@@ -1019,10 +969,7 @@ class Broker:
                 starting_phase=BrowserPhase.STOPPING,
                 completed_phase=BrowserPhase.STOPPED,
                 failure_from=StateValue.STOPPING,
-                stopped_error=ProtocolError(
-                    NOT_RUNNING,
-                    "the browser is stopped; ask the administrator to start it",
-                ),
+                stopped_error=ProtocolError(NOT_RUNNING, _BROWSER_STOPPED_DETAIL),
             )
         except BaseException:
             if idle and attempted and self._browser_state is BrowserState.FAILED:
@@ -1047,6 +994,7 @@ class Broker:
             await self._discard_tabs_for_restart()
             context_known_open = False
             try:
+                await self._prepare_browser_launch()
                 await self._driver.recover()
                 context_known_open = True
                 await self._tabs.open()
@@ -1103,18 +1051,6 @@ class Broker:
             ),
         )
 
-    def _launch_failure_status(self) -> dict[str, object]:
-        failure = self._launch_failure
-        if failure is None:
-            return {}
-        return {
-            "launch_failure_cause": failure.cause.value,
-            "launch_failed_at": failure.failed_at.astimezone(UTC).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
-            "launch_failures": failure.consecutive_failures,
-        }
-
     def _note_restart_failed(self) -> None:
         self._failure_streak = max(self._failure_streak + 1, 2)
         self._schedule_restart()
@@ -1131,10 +1067,7 @@ class Broker:
     async def _start_browser_on_demand(self) -> None:
         task = self._on_demand_start
         if task is None or task.done():
-            if (
-                self._browser_state is not BrowserState.STOPPED
-                or self._operator_stopped
-            ):
+            if self._browser_state is not BrowserState.STOPPED:
                 return
             task = asyncio.create_task(
                 self._run_on_demand_start(), name="browser-on-demand-start"
@@ -1152,7 +1085,6 @@ class Broker:
         if (
             self._closing
             or self._journal_failed
-            or self._operator_stopped
             or self._browser_state is not BrowserState.STOPPED
         ):
             return
@@ -1162,31 +1094,23 @@ class Broker:
         if not task.cancelled():
             task.exception()
 
-    def _browser_status(self) -> str:
-        if self._browser_state is BrowserState.STOPPED:
-            return "stopped_by_operator" if self._operator_stopped else "stopped_idle"
-        return self._browser_state.value
-
     def _browser_gate_error(self) -> ProtocolError:
         if (
             self._browser_state in {BrowserState.FAILED, BrowserState.RECOVERING}
             and self._desired_running
         ):
             failure = self._launch_failure
-            if failure is not None and self._supervision.needs_operator(
+            if failure is not None and self._supervision.needs_user(
                 failure.consecutive_failures
             ):
                 return ProtocolError(
                     BROWSER_CANNOT_START,
                     f"the browser cannot start ({failure.cause}, "
                     f"{failure.consecutive_failures} failed launches); "
-                    "ask the administrator to fix it",
+                    "the user must fix this computer before browsing works",
                 )
             return ProtocolError(BROWSER_UNAVAILABLE, self._restart_guidance())
-        return ProtocolError(
-            NOT_RUNNING,
-            "the browser is stopped; ask the administrator to start it",
-        )
+        return ProtocolError(NOT_RUNNING, _BROWSER_STOPPED_DETAIL)
 
     async def _drain_browser_requests(self) -> None:
         deadline = Deadline(
@@ -1394,7 +1318,6 @@ class Broker:
         return (
             not self._closing
             and self._browser_state is BrowserState.RUNNING
-            and not self._takeover_active
             and not self._browser_lifecycle_lock.locked()
         )
 
@@ -1472,10 +1395,8 @@ class Broker:
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
         self._modals.forget_workspace(session_id)
-        self._takeover_tabs_requiring_observation = {
-            key
-            for key in self._takeover_tabs_requiring_observation
-            if key.workspace_id != session_id
+        self._handed_back_tabs = {
+            key for key in self._handed_back_tabs if key.workspace_id != session_id
         }
         if self._session_activity.busy(session_id):
             return
@@ -1499,7 +1420,6 @@ class Broker:
     def _browser_is_idle(self) -> bool:
         return (
             self._browser_state is BrowserState.RUNNING
-            and not self._takeover_active
             and self._active_browser_requests == 0
             and not self._browser_lifecycle_lock.locked()
             and self._clock.time() >= self._idle_stop_at()
@@ -1578,9 +1498,6 @@ class Broker:
             )
             cancelled = cancelled or was_cancelled
         return cancelled
-
-    async def wait_for_shutdown(self) -> None:
-        await self._shutdown_requested.wait()
 
     async def start(self) -> None:
         if self._server is not None:
@@ -1750,7 +1667,7 @@ class Broker:
     ) -> None:
         self._record_event(
             CaptureEvent(
-                self._event_context(EventScope.administrator()),
+                self._event_context(EventScope.system()),
                 phase,
                 operation,
                 artifact_id=None if artifact_id is None else uuid.UUID(hex=artifact_id),
@@ -1980,7 +1897,7 @@ class Broker:
 
     async def _capture_failure(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         operation: str,
         arguments: Mapping[str, object],
         candidate: bytes | None,
@@ -1988,10 +1905,7 @@ class Broker:
         execution_deadline: Deadline | None,
     ) -> None:
         self._expire_capture()
-        if (
-            not isinstance(caller, SessionIdentity)
-            or self._capture_operation != operation
-        ):
+        if self._capture_operation != operation:
             return
         self._capture_operation = None
         self._capture_deadline = None
@@ -2001,23 +1915,14 @@ class Broker:
                 candidate is None
                 and command is not None
                 and Gate.BROWSER_RUNNING in command.gates
-                and isinstance(caller, SessionIdentity)
                 and self._browser_state is BrowserState.RUNNING
             ):
 
                 async def snapshot_fallback() -> tuple[bytes, str]:
-                    if self._takeover_active:
-                        raise ProtocolError(
-                            BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
-                        )
                     async with self._browser_request_turn(command):
                         _, tab = await self._workspace_tab(
                             caller, arguments.get("tab_id")
                         )
-                        if self._takeover_active:
-                            raise ProtocolError(
-                                BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
-                            )
                         prepared = await self._observations.prepare_snapshot(
                             caller.workspace_id,
                             tab.tab_id,
@@ -2069,11 +1974,6 @@ class Broker:
                 )
             except JournalError:
                 pass
-        if self._takeover_active:
-            self._takeover_active = False
-            self._takeover_released.set()
-            for deadline in self._queue_deadlines:
-                deadline.resume()
         self._journal_failure_task = asyncio.create_task(
             self._close_browser_after_journal_failure()
         )
@@ -2246,14 +2146,9 @@ class Broker:
                     )
                 )
             return
-        global_scope = (
-            base.scope
-            if base is not None and base.scope.kind is ScopeKind.ADMINISTRATOR
-            else EventScope.system()
-        )
         contexts = [
             self._event_context(
-                global_scope, base, browser_generation=browser_generation
+                EventScope.system(), base, browser_generation=browser_generation
             )
         ]
         contexts.extend(
@@ -2289,13 +2184,6 @@ class Broker:
             browser_generation=generation,
         )
 
-    def _record_takeover_transition(
-        self,
-        phase: TakeoverPhase,
-        base: EventContext | None,
-    ) -> None:
-        self._record_shared_events(base, lambda context: TakeoverEvent(context, phase))
-
     def _record_ownership(
         self,
         kind: OwnershipKind,
@@ -2321,11 +2209,7 @@ class Broker:
     ) -> None:
         workspace_id = closed.workspace_id
         self._record_ownership(
-            OwnershipKind.TAB_CLOSED
-            if workspace_id is not None
-            else OwnershipKind.UNOWNED_TAB_CLOSED,
-            base,
-            workspace_id=workspace_id,
+            OwnershipKind.TAB_CLOSED, base, workspace_id=workspace_id
         )
         if closed.replacement_created:
             self._record_ownership(
@@ -2358,14 +2242,12 @@ class Broker:
         return EventOutcome.FAILED, BROWSER_CRASHED
 
     @staticmethod
-    def _event_scope(caller: _Caller) -> EventScope:
-        if isinstance(caller, SessionIdentity):
-            return EventScope.workspace(caller.workspace_id)
-        return EventScope.administrator()
+    def _event_scope(caller: SessionIdentity) -> EventScope:
+        return EventScope.workspace(caller.workspace_id)
 
     def _begin_request_journal(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         request: Request,
         command: Command | None,
     ) -> _JournalRequest | None:
@@ -2476,15 +2358,9 @@ class Broker:
         except JournalError:
             self._latch_journal_failure()
 
-    def _authenticate(self, handshake: Handshake) -> _Caller | None:
-        if handshake.credential is None:
-            identity = session_identity(handshake.session)
-            return self._sessions.setdefault(identity.workspace_id, identity)
-        administrator_match: AdministratorCredential | None = None
-        for candidate in self._administrator_credentials:
-            if candidate.matches(handshake.credential):
-                administrator_match = candidate
-        return administrator_match
+    def _session_for(self, handshake: Handshake) -> SessionIdentity:
+        identity = session_identity(handshake.session)
+        return self._sessions.setdefault(identity.workspace_id, identity)
 
     async def _reject(self, writer: asyncio.StreamWriter) -> None:
         error = ProtocolError(AUTHENTICATION_FAILED, "peer was not accepted")
@@ -2494,7 +2370,6 @@ class Broker:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         queue_deadline: Deadline | None = None
-        discard_queue_deadline_on_exit = False
         counted_session: str | None = None
         try:
             raw_socket = writer.get_extra_info("socket")
@@ -2508,13 +2383,8 @@ class Broker:
 
             messages = _AsyncMessageReader(reader)
             handshake = Handshake.parse(await messages.receive())
-            caller = self._authenticate(handshake)
-            if caller is None:
-                await self._reject(writer)
-                return
-            if isinstance(caller, SessionIdentity) and self._session_activity.touch(
-                caller.workspace_id
-            ):
+            caller = self._session_for(handshake)
+            if self._session_activity.touch(caller.workspace_id):
                 self._session_wake.set()
             if handshake.role is not ConnectionRole.COMMAND:
                 raise ProtocolViolation(
@@ -2522,25 +2392,21 @@ class Broker:
                     "this broker path requires a command connection",
                 )
             version = negotiate_handshake(handshake, BROKER_PROTOCOL_RANGE)
-            authority = self._authority(caller)
-            workspace_id = (
-                caller.workspace_id if isinstance(caller, SessionIdentity) else None
+            workspace_id = caller.workspace_id
+            await _send_message(
+                writer,
+                {
+                    "type": "welcome",
+                    "protocol": {"major": version.major, "minor": version.minor},
+                    "broker_instance_id": self._instance_id,
+                    "principal": caller.principal,
+                    "session": {"id": workspace_id},
+                },
             )
-            welcome: dict[str, object] = {
-                "type": "welcome",
-                "protocol": {"major": version.major, "minor": version.minor},
-                "broker_instance_id": self._instance_id,
-                "principal": caller.principal,
-                "authority": authority.value,
-            }
-            if workspace_id is not None:
-                welcome["session"] = {"id": workspace_id}
-            await _send_message(writer, welcome)
 
             request = Request.parse(await messages.receive())
-            if isinstance(caller, SessionIdentity):
-                counted_session = caller.workspace_id
-                self._session_activity.begin(counted_session)
+            counted_session = caller.workspace_id
+            self._session_activity.begin(counted_session)
             command = command_for_operation(request.operation)
             if request.debug and (
                 command is None
@@ -2550,9 +2416,8 @@ class Broker:
                     INVALID_REQUEST,
                     "debug is not available for this operation",
                 )
-            accepted_takeover_epoch: int | None = None
             journal_request: _JournalRequest | None = None
-            if command is not None and command.authority is authority:
+            if command is not None:
                 try:
                     command.validate_wire_arguments(request.arguments)
                 except ValueError as error:
@@ -2565,12 +2430,8 @@ class Broker:
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
-                if authority is Authority.SESSION:
-                    self._track_queue_deadline(queue_deadline)
-                    discard_queue_deadline_on_exit = True
-                accepted_takeover_epoch = self._takeover_epoch
             journal_request = self._begin_request_journal(caller, request, command)
-            if isinstance(caller, SessionIdentity) and queue_deadline is not None:
+            if queue_deadline is not None:
                 workspace_lock = self._workspace_command_lock(caller.workspace_id)
                 try:
                     await self._acquire_before_deadline(workspace_lock, queue_deadline)
@@ -2601,12 +2462,10 @@ class Broker:
                         _RequestExecution(
                             protocol_minor=version.minor,
                             queue_deadline=queue_deadline,
-                            accepted_takeover_epoch=accepted_takeover_epoch,
                             session_turn=_SessionTurn(workspace_lock),
                             journal_request=journal_request,
                         ),
                     )
-                    discard_queue_deadline_on_exit = False
                 else:
                     workspace_lock.release()
                 await _send_message(writer, Acceptance(request.request_id).to_message())
@@ -2623,12 +2482,10 @@ class Broker:
                     _RequestExecution(
                         protocol_minor=version.minor,
                         queue_deadline=queue_deadline,
-                        accepted_takeover_epoch=accepted_takeover_epoch,
                         session_turn=None,
                         journal_request=journal_request,
                     ),
                 )
-                discard_queue_deadline_on_exit = False
                 await _send_message(writer, Acceptance(request.request_id).to_message())
                 await self._send_terminal(
                     writer,
@@ -2645,80 +2502,18 @@ class Broker:
         finally:
             if counted_session is not None:
                 self._session_activity.end(counted_session)
-            if discard_queue_deadline_on_exit and queue_deadline is not None:
-                self._queue_deadlines.discard(queue_deadline)
             writer.close()
             try:
                 await writer.wait_closed()
             except ConnectionError:
                 pass
 
-    def _track_queue_deadline(self, deadline: Deadline) -> None:
-        self._queue_deadlines.add(deadline)
-        if self._takeover_active:
-            deadline.pause()
-
-    def _begin_takeover(self, event_context: EventContext | None) -> None:
-        if self._takeover_active:
-            return
-        self._takeover_active = True
-        self._takeover_released.clear()
-        self._record_takeover_transition(TakeoverPhase.STARTED, event_context)
-        for deadline in self._queue_deadlines:
-            deadline.pause()
-
-    async def _release_takeover(self, event_context: EventContext | None) -> None:
-        if not self._takeover_active:
-            return
-        affected_tabs = await self._tabs.snapshots()
-        self._takeover_active = False
-        self._takeover_epoch += 1
-        self._observations.invalidate_all()
-        self._takeover_tabs_requiring_observation = {
-            WorkspaceTabKey(tab.owner, tab.tab.tab_id)
-            for tab in affected_tabs
-            if tab.owner is not None
-        }
-        for deadline in self._queue_deadlines:
-            deadline.resume()
-        self._takeover_released.set()
-        self._session_wake.set()
-        self._note_session_activity()
-        self._record_takeover_transition(TakeoverPhase.RELEASED, event_context)
-
-    async def _await_takeover_release(
-        self,
-        command: Command,
-        accepted_epoch: int,
-        execution_deadline: Deadline | None,
-    ) -> None:
-        if command.authority is not Authority.SESSION:
-            return
-        while self._takeover_active:
-            if execution_deadline is not None:
-                execution_deadline.pause()
-            try:
-                await self._takeover_released.wait()
-            finally:
-                if execution_deadline is not None:
-                    execution_deadline.resume()
-        if self._journal_failed and command.operation not in _JOURNAL_FAILURE_ALLOWED:
-            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-        if (
-            command.kind is CommandKind.ACTION
-            and accepted_epoch != self._takeover_epoch
-        ):
-            raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
-
     @asynccontextmanager
     async def _browser_request_turn(self, command: Command) -> AsyncIterator[None]:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
-        if (
-            self._browser_state is not BrowserState.RUNNING
-            and command.authority is Authority.SESSION
-        ):
+        if self._browser_state is not BrowserState.RUNNING:
             await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
             raise self._browser_gate_error()
@@ -2732,21 +2527,19 @@ class Broker:
             if self._active_browser_requests == 0:
                 self._browser_requests_idle.set()
 
-    async def _execute_after_takeover(
+    async def _execute_in_turn(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         command: Command,
-        accepted_epoch: int,
         arguments: Mapping[str, object],
         execution_deadline: Deadline | None,
         visible_input: _VisibleInputState,
         progress: _RequestProgress,
         event_context: EventContext | None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
-        if command.authority is Authority.SESSION:
-            self._note_session_activity()
-        await self._await_takeover_release(command, accepted_epoch, execution_deadline)
-        progress.takeover_epoch = self._takeover_epoch
+        self._note_session_activity()
+        if self._journal_failed and command.operation not in _JOURNAL_FAILURE_ALLOWED:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
         async with self._browser_request_turn(command):
             progress.browser_generation = self._browser_generation
             with engine_deadline(execution_deadline):
@@ -2767,17 +2560,14 @@ class Broker:
         except DeadlineExpired as error:
             raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
 
-    def _request_key(self, caller: _Caller, request: Request) -> tuple[str, str]:
-        scope = (
-            f"session:{caller.workspace_id}"
-            if isinstance(caller, SessionIdentity)
-            else f"administrator:{caller.principal}"
-        )
-        return scope, request.request_id
+    def _request_key(
+        self, caller: SessionIdentity, request: Request
+    ) -> tuple[str, str]:
+        return f"session:{caller.workspace_id}", request.request_id
 
     def _request_task(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         request: Request,
         start: _RequestStart,
     ) -> asyncio.Task[_EncodedTerminal]:
@@ -2796,7 +2586,7 @@ class Broker:
 
     async def _complete_request(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         request: Request,
         execution: _RequestExecution,
     ) -> _EncodedTerminal:
@@ -2806,22 +2596,18 @@ class Broker:
                 request,
                 execution.protocol_minor,
                 execution.queue_deadline,
-                execution.accepted_takeover_epoch,
                 execution.journal_request,
                 execution.session_turn,
             )
             return self._record_terminal(caller, terminal)
         finally:
-            if execution.queue_deadline is not None:
-                self._queue_deadlines.discard(execution.queue_deadline)
             if execution.session_turn is not None:
                 execution.session_turn.release()
-            if isinstance(caller, SessionIdentity):
-                self._session_activity.touch(caller.workspace_id)
+            self._session_activity.touch(caller.workspace_id)
 
     async def _complete_terminal(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         terminal: TerminalResult,
         journal_request: _JournalRequest | None = None,
     ) -> _EncodedTerminal:
@@ -2834,7 +2620,7 @@ class Broker:
 
     def _normalize_terminal(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         terminal: TerminalResult,
         *,
         journal_request: _JournalRequest | None = None,
@@ -2852,7 +2638,7 @@ class Broker:
                     DiagnosticStage.REQUEST_OUTPUT_BOUNDING,
                     SanitizedCause.OUTPUT_LIMIT_EXCEEDED,
                 )
-            if isinstance(caller, SessionIdentity) and terminal.warnings:
+            if terminal.warnings:
                 self._requeue_warnings(caller.workspace_id, terminal.warnings)
             terminal = TerminalResult(
                 terminal.request_id,
@@ -2969,13 +2755,12 @@ class Broker:
 
     def _record_terminal(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         terminal: _EncodedTerminal,
     ) -> _EncodedTerminal:
-        if isinstance(caller, SessionIdentity):
-            self._request_statuses[
-                (caller.workspace_id, terminal.terminal.request_id)
-            ] = "succeeded" if terminal.terminal.succeeded else "failed"
+        self._request_statuses[(caller.workspace_id, terminal.terminal.request_id)] = (
+            "succeeded" if terminal.terminal.succeeded else "failed"
+        )
         return terminal
 
     def _debug_trace_for_terminal(
@@ -3040,61 +2825,12 @@ class Broker:
         finally:
             lock.release()
 
-    @asynccontextmanager
-    async def _administrator_workspace_turn(
-        self, workspace_id: str, deadline: Deadline
-    ) -> AsyncIterator[None]:
-        async with (
-            self._lock_before_deadline(
-                self._workspace_command_lock(workspace_id), deadline
-            ),
-            self._lock_before_deadline(self._administrator_tab_lock, deadline),
-        ):
-            yield
-
-    @asynccontextmanager
-    async def _administrator_tab_turn(
-        self, tab_id: str, deadline: Deadline
-    ) -> AsyncIterator[None]:
-        while True:
-            observed_owner = await self._tabs.owner(tab_id)
-            workspace_lock = (
-                self._workspace_command_lock(observed_owner)
-                if observed_owner is not None
-                else None
-            )
-            if workspace_lock is not None:
-                await self._acquire_before_deadline(workspace_lock, deadline)
-            try:
-                await self._acquire_before_deadline(
-                    self._administrator_tab_lock, deadline
-                )
-                actual_owner = await self._tabs.owner(tab_id)
-                if actual_owner != observed_owner:
-                    self._administrator_tab_lock.release()
-                    continue
-                try:
-                    yield
-                finally:
-                    self._administrator_tab_lock.release()
-                return
-            finally:
-                if workspace_lock is not None:
-                    workspace_lock.release()
-
-    @staticmethod
-    def _authority(caller: _Caller) -> Authority:
-        if isinstance(caller, AdministratorCredential):
-            return Authority.ADMINISTRATOR
-        return Authority.SESSION
-
     async def _run_request(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         request: Request,
         protocol_minor: int,
         queue_deadline: Deadline | None,
-        accepted_takeover_epoch: int | None,
         journal_request: _JournalRequest | None,
         session_turn: _SessionTurn | None = None,
     ) -> _EncodedTerminal:
@@ -3120,50 +2856,35 @@ class Broker:
                 and request.operation not in _JOURNAL_FAILURE_ALLOWED
             ):
                 raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-            if command.authority is not self._authority(caller):
-                if not self._mark_request_execution_started(journal_request):
-                    raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-                execution = await self._execute(
-                    caller,
-                    request.operation,
-                    request.arguments,
-                    event_context=event_context,
-                )
+            if queue_deadline is None:
+                raise RuntimeError("validated command has no scheduling state")
+            try:
+                queue_deadline.check()
+            except DeadlineExpired as error:
+                raise ProtocolError(QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL) from error
+            if not self._mark_request_execution_started(journal_request):
+                raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
+            timeout_ms = request.arguments.get("timeout_ms")
+            execution_deadline = (
+                Deadline(self._clock, cast("int", timeout_ms))
+                if timeout_ms is not None
+                else None
+            )
+            if Gate.BROWSER_RUNNING in command.gates:
+                progress.browser_generation = self._browser_generation
+            execution_call = self._execute_in_turn(
+                caller,
+                command,
+                request.arguments,
+                execution_deadline,
+                visible_input,
+                progress,
+                event_context,
+            )
+            if execution_deadline is None:
+                execution = await execution_call
             else:
-                if queue_deadline is None or accepted_takeover_epoch is None:
-                    raise RuntimeError("validated command has no scheduling state")
-                async with self._queue_turn(command, request.arguments, queue_deadline):
-                    try:
-                        queue_deadline.check()
-                    except DeadlineExpired as error:
-                        raise ProtocolError(
-                            QUEUE_TIMEOUT, _QUEUE_TIMEOUT_DETAIL
-                        ) from error
-                    self._queue_deadlines.discard(queue_deadline)
-                    if not self._mark_request_execution_started(journal_request):
-                        raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-                    timeout_ms = request.arguments.get("timeout_ms")
-                    execution_deadline = (
-                        Deadline(self._clock, cast("int", timeout_ms))
-                        if timeout_ms is not None
-                        else None
-                    )
-                    if Gate.BROWSER_RUNNING in command.gates:
-                        progress.browser_generation = self._browser_generation
-                    execution_call = self._execute_after_takeover(
-                        caller,
-                        command,
-                        accepted_takeover_epoch,
-                        request.arguments,
-                        execution_deadline,
-                        visible_input,
-                        progress,
-                        event_context,
-                    )
-                    if execution_deadline is None:
-                        execution = await execution_call
-                    else:
-                        execution = await execution_deadline.run(execution_call)
+                execution = await execution_deadline.run(execution_call)
             if isinstance(execution, (PreparedSnapshot, PreparedFind)):
                 prepared_observation = execution
                 if self._capture_operation == request.operation and isinstance(
@@ -3177,26 +2898,22 @@ class Broker:
                 result = self._apply_output_bound(
                     command, request.arguments, execution, event_context
                 )
-            if prepared_observation is not None:
-                if progress.takeover_epoch != self._takeover_epoch:
-                    raise ProtocolError(
-                        BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL
-                    )
-                if progress.browser_generation != self._browser_generation:
-                    raise ProtocolError(
-                        BROWSER_STATE_CHANGED,
-                        "the browser stopped or restarted during the request; "
-                        "re-observe before acting",
-                    )
+            if (
+                prepared_observation is not None
+                and progress.browser_generation != self._browser_generation
+            ):
+                raise ProtocolError(
+                    BROWSER_STATE_CHANGED,
+                    "the browser stopped or restarted during the request; "
+                    "re-observe before acting",
+                )
             if progress.dialogs_dismissed:
                 result = {
                     "dialogs_dismissed": list(progress.dialogs_dismissed),
                     **result,
                 }
         except DeadlineExpired:
-            operation_error = self._deadline_error(
-                request.operation, command, visible_input
-            )
+            operation_error = self._deadline_error(command, visible_input)
             self._record_driver_failure(
                 event_context,
                 request.operation,
@@ -3204,9 +2921,7 @@ class Broker:
                 SanitizedCause.DEADLINE_EXPIRED,
             )
         except ObservationEngineError as error:
-            operation_error = self._protocol_error_for_observation(
-                error, progress.takeover_epoch
-            )
+            operation_error = self._protocol_error_for_observation(error)
             if error.code is ObservationErrorCode.BROWSER_CRASHED:
                 (
                     browser_unhealthy,
@@ -3279,7 +2994,6 @@ class Broker:
         if (
             operation_error is not None
             and operation_error.code == WAIT_TIMEOUT
-            and isinstance(caller, SessionIdentity)
             and not browser_unhealthy
         ):
             operation_error = await self._name_blocking_modal(
@@ -3305,7 +3019,7 @@ class Broker:
         ):
             await self._page_loads.record_pending(
                 journal_request.context,
-                caller.workspace_id if isinstance(caller, SessionIdentity) else None,
+                caller.workspace_id,
             )
         if operation_error is not None:
             await self._capture_failure(
@@ -3316,11 +3030,7 @@ class Broker:
                 command,
                 execution_deadline,
             )
-        warnings = (
-            self._drain_warnings(caller.workspace_id)
-            if isinstance(caller, SessionIdentity)
-            else ()
-        )
+        warnings = self._drain_warnings(caller.workspace_id)
         terminal = self._normalize_terminal(
             caller,
             TerminalResult(
@@ -3353,11 +3063,7 @@ class Broker:
                         encoded = self._debug_terminal_with_fallback(
                             terminal.terminal,
                             preview,
-                            workspace_id=(
-                                caller.workspace_id
-                                if isinstance(caller, SessionIdentity)
-                                else None
-                            ),
+                            workspace_id=caller.workspace_id,
                         )
                         if encoded.output_too_large:
                             assert encoded.terminal.error is not None
@@ -3396,16 +3102,14 @@ class Broker:
                     try:
                         self._observations.publish(prepared_observation)
                         if isinstance(prepared_observation, PreparedSnapshot):
-                            self._takeover_tabs_requiring_observation.discard(
+                            self._handed_back_tabs.discard(
                                 WorkspaceTabKey(
                                     prepared_observation.workspace_id,
                                     prepared_observation.tab_id,
                                 )
                             )
                     except ObservationEngineError as error:
-                        operation_error = self._protocol_error_for_observation(
-                            error, progress.takeover_epoch
-                        )
+                        operation_error = self._protocol_error_for_observation(error)
                         debug_frame_ready = False
                         if error.code is ObservationErrorCode.BROWSER_CRASHED:
                             (
@@ -3456,23 +3160,16 @@ class Broker:
             return terminal
         return self._attach_debug_trace(terminal, journal_request)
 
+    @staticmethod
     def _deadline_error(
-        self,
-        operation: str,
-        command: Command | None,
-        visible_input: _VisibleInputState,
+        command: Command | None, visible_input: _VisibleInputState
     ) -> ProtocolError:
         code = (
             UNKNOWN_OUTCOME
             if command is not None and _action_may_have_started(command, visible_input)
             else WAIT_TIMEOUT
         )
-        detail = (
-            _TIMED_OUT_LOGIN_TAKEOVER_DETAIL
-            if operation == "admin.login" and self._takeover_active
-            else _EXECUTION_TIMEOUT_DETAIL
-        )
-        return ProtocolError(code, detail)
+        return ProtocolError(code, _EXECUTION_TIMEOUT_DETAIL)
 
     async def _confirm_suspect_failure(
         self,
@@ -3492,25 +3189,6 @@ class Broker:
                 SanitizedCause.ENGINE_PAGE_FAILURE,
             )
         return unhealthy, generation
-
-    @asynccontextmanager
-    async def _queue_turn(
-        self,
-        command: Command,
-        arguments: Mapping[str, object],
-        queue_deadline: Deadline,
-    ) -> AsyncIterator[None]:
-        if command.coordination_turn is CoordinationTurn.SESSION:
-            workspace_id = cast("str", arguments["session_id"])
-            async with self._administrator_workspace_turn(workspace_id, queue_deadline):
-                yield
-            return
-        if command.coordination_turn is CoordinationTurn.TAB:
-            tab_id = cast("str", arguments["tab_id"])
-            async with self._administrator_tab_turn(tab_id, queue_deadline):
-                yield
-            return
-        yield
 
     def _workspace_command_lock(self, workspace_id: str) -> asyncio.Lock:
         return self._workspace_command_locks.setdefault(workspace_id, asyncio.Lock())
@@ -3538,14 +3216,9 @@ class Broker:
                 None,
             )
             if opened is not None:
-                if opened.owner is None:
-                    self._record_ownership(OwnershipKind.UNOWNED_TAB_OPENED, None)
-                else:
-                    self._record_ownership(
-                        OwnershipKind.TAB_OPENED,
-                        None,
-                        workspace_id=opened.owner,
-                    )
+                self._record_ownership(
+                    OwnershipKind.TAB_OPENED, None, workspace_id=opened.owner
+                )
             return
         detail = (
             f"popup {overflow.tab_id} from {overflow.opener_tab_id} was closed "
@@ -3570,7 +3243,7 @@ class Broker:
 
     async def _workspace_tab(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         requested_tab_id: object | None,
         load: TabLoad = TabLoad.RESTORED,
     ) -> tuple[str, DriverTab]:
@@ -3671,7 +3344,7 @@ class Broker:
         self._modals.forget_tab(key.tab_id)
         self._forget_dialog_baselines(lambda baseline: baseline[1] == key.tab_id)
         self._reader.forget(key.workspace_id)
-        self._takeover_tabs_requiring_observation.add(key)
+        self._handed_back_tabs.add(key)
 
     def _record_handoff(
         self, phase: HandoffPhase, base: EventContext | None, workspace_id: str
@@ -3682,13 +3355,13 @@ class Broker:
             )
         )
 
-    def _require_post_takeover_observation(self, key: WorkspaceTabKey) -> None:
-        if key in self._takeover_tabs_requiring_observation:
-            raise ProtocolError(BROWSER_STATE_CHANGED, _BROWSER_STATE_CHANGED_DETAIL)
+    def _require_observation_after_handoff(self, key: WorkspaceTabKey) -> None:
+        if key in self._handed_back_tabs:
+            raise ProtocolError(BROWSER_STATE_CHANGED, _HANDED_BACK_TAB_DETAIL)
 
     async def _resolve_workspace_action_target(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         requested_tab_id: object | None,
         load: TabLoad = TabLoad.RESTORED,
     ) -> _WorkspaceActionTarget:
@@ -3746,11 +3419,8 @@ class Broker:
         )
         return current, unresolved
 
-    def _protocol_error_for_observation(
-        self,
-        error: ObservationEngineError,
-        takeover_epoch: int | None = None,
-    ) -> ProtocolError:
+    @staticmethod
+    def _protocol_error_for_observation(error: ObservationEngineError) -> ProtocolError:
         if error.code is ObservationErrorCode.OBSERVATION_FAILED:
             return ProtocolError(
                 error.code.value,
@@ -3761,14 +3431,8 @@ class Broker:
         if error.code is ObservationErrorCode.BROWSER_CRASHED:
             return ProtocolError(error.code.value, "browser observation failed")
         if error.code is ObservationErrorCode.BROWSER_STATE_CHANGED:
-            takeover_intervened = self._takeover_active or (
-                takeover_epoch is not None and takeover_epoch != self._takeover_epoch
-            )
             return ProtocolError(
-                error.code.value,
-                _BROWSER_STATE_CHANGED_DETAIL
-                if takeover_intervened
-                else _PAGE_CHANGED_DURING_OBSERVATION_DETAIL,
+                error.code.value, _PAGE_CHANGED_DURING_OBSERVATION_DETAIL
             )
         if error.code is ObservationErrorCode.OUTPUT_TOO_LARGE:
             detail = (
@@ -4104,7 +3768,7 @@ class Broker:
         visible_input: _VisibleInputState,
     ) -> Mapping[str, object]:
         async def drive_after_gate(target: object | None) -> None:
-            self._require_post_takeover_observation(action_target.key)
+            self._require_observation_after_handoff(action_target.key)
             await drive(target)
 
         try:
@@ -4142,9 +3806,7 @@ class Broker:
     ) -> ModalCheck:
         if self._driver.open_dialog(tab_id) is not None:
             return ModalCheck()
-        allowed = WorkspaceTabKey(workspace_id, tab_id) not in (
-            self._takeover_tabs_requiring_observation
-        )
+        allowed = WorkspaceTabKey(workspace_id, tab_id) not in (self._handed_back_tabs)
         try:
             return await self._modals.before(
                 workspace_id,
@@ -4544,7 +4206,7 @@ class Broker:
 
     def _query_logs(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         arguments: Mapping[str, object],
         *,
         limit: int,
@@ -4554,12 +4216,7 @@ class Broker:
         journal = self._journal
         if journal is None:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-        if isinstance(caller, SessionIdentity):
-            scope = QueryScope.workspace(caller.workspace_id)
-        else:
-            scope = QueryScope.administrator(
-                cast("str | None", arguments.get("session_id"))
-            )
+        scope = QueryScope.workspace(caller.workspace_id)
         operation = cast("str | None", arguments.get("operation"))
         if operation is not None and command_for_operation(operation) is None:
             raise ProtocolError(
@@ -4600,7 +4257,7 @@ class Broker:
 
     def _logs_have_more(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         arguments: Mapping[str, object],
         oldest_sequence: int,
     ) -> bool:
@@ -4614,10 +4271,8 @@ class Broker:
         )
 
     @staticmethod
-    def _log_operation(caller: _Caller, *, export: bool) -> str:
-        verb = "export" if export else "list"
-        prefix = "admin." if isinstance(caller, AdministratorCredential) else ""
-        return f"{prefix}logs.{verb}"
+    def _log_operation(*, export: bool) -> str:
+        return "logs.export" if export else "logs.list"
 
     @staticmethod
     def _log_recovery(
@@ -4660,7 +4315,7 @@ class Broker:
 
     def _query_log_projection(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         arguments: Mapping[str, object],
         *,
         limit: int,
@@ -4708,7 +4363,7 @@ class Broker:
 
     def _list_logs(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         arguments: Mapping[str, object],
     ) -> Mapping[str, object]:
         limit = (
@@ -4732,7 +4387,7 @@ class Broker:
             and self._logs_have_more(caller, arguments, page.records[-1].sequence)
         ):
             next_before = page.records[-1].sequence
-            operation = self._log_operation(caller, export=False)
+            operation = self._log_operation(export=False)
             result.update(
                 {
                     "next_before": next_before,
@@ -4743,7 +4398,7 @@ class Broker:
 
     def _export_logs(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         arguments: Mapping[str, object],
     ) -> Mapping[str, object]:
         page, cursor_expired = self._query_log_projection(
@@ -4790,7 +4445,7 @@ class Broker:
                         "next_before": oldest_sequence,
                         "recovery": [
                             self._log_recovery(
-                                self._log_operation(caller, export=True),
+                                self._log_operation(export=True),
                                 arguments,
                                 oldest_sequence,
                             )
@@ -4801,7 +4456,7 @@ class Broker:
 
     async def _execute(
         self,
-        caller: _Caller,
+        caller: SessionIdentity,
         operation: str,
         arguments: Mapping[str, object],
         *,
@@ -4810,7 +4465,7 @@ class Broker:
         progress: _RequestProgress | None = None,
     ) -> Mapping[str, object] | PreparedSnapshot | PreparedFind:
         command = command_for_operation(operation)
-        if command is None or command.authority is not self._authority(caller):
+        if command is None:
             raise ProtocolError(
                 UNSUPPORTED_OPERATION, f"operation {operation!r} is unavailable"
             )
@@ -4819,19 +4474,15 @@ class Broker:
             and self._browser_state is not BrowserState.RUNNING
         ):
             raise self._browser_gate_error()
-        if isinstance(caller, SessionIdentity):
-            self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
+        self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
         if (
-            isinstance(caller, SessionIdentity)
-            and Gate.BROWSER_RUNNING in command.gates
+            Gate.BROWSER_RUNNING in command.gates
             and operation not in _DIALOG_OPERATIONS
         ):
             dismissed = await self._dismiss_open_dialogs(caller.workspace_id)
             if progress is not None:
                 progress.dialogs_dismissed = dismissed
-        if command.input_lane is InputLane.REQUIRED and isinstance(
-            caller, SessionIdentity
-        ):
+        if command.input_lane is InputLane.REQUIRED:
             self._reader.forget(caller.workspace_id)
         workspace_action_target: _WorkspaceActionTarget | None = None
         if command.targets_existing_tab:
@@ -4844,11 +4495,15 @@ class Broker:
                 command.input_lane is not InputLane.REQUIRED
                 and operation != "tab.handoff"
             ):
-                self._require_post_takeover_observation(workspace_action_target.key)
-        if operation == "admin.diagnostics.capture.start":
+                self._require_observation_after_handoff(workspace_action_target.key)
+        if operation == "diagnostics.capture.start":
             selected = cast("str", arguments["operation"])
             duration = cast("int", arguments["duration_ms"])
-            if command_for_operation(selected) is None or selected.startswith("admin."):
+            selected_command = command_for_operation(selected)
+            if (
+                selected_command is None
+                or selected_command.audience is not Audience.MODEL
+            ):
                 raise ProtocolError(
                     UNSUPPORTED_OPERATION,
                     "capture operation must be a declared session operation",
@@ -4869,16 +4524,16 @@ class Broker:
             return {
                 "warning": "Artifacts may contain authenticated page data. Keep them out of Git and ordinary agent context."
             }
-        if operation == "admin.diagnostics.capture.status":
+        if operation == "diagnostics.capture.status":
             self._expire_capture()
             return {
                 "active": self._capture_operation is not None,
                 "operation": self._capture_operation,
             }
-        if operation == "admin.diagnostics.capture.stop":
+        if operation == "diagnostics.capture.stop":
             self._stop_capture(CapturePhase.STOPPED)
             return {"active": False}
-        if operation == "admin.diagnostics.capture.purge":
+        if operation == "diagnostics.capture.purge":
             self._stop_capture(CapturePhase.STOPPED)
             if self._capture_store is None:
                 raise ProtocolError(
@@ -4890,13 +4545,13 @@ class Broker:
                 raise ProtocolError(
                     UNSUPPORTED_OPERATION, "capture storage is unavailable"
                 ) from error
-            self._capture_event("admin.diagnostics.capture.purge", CapturePhase.PURGED)
+            self._capture_event("diagnostics.capture.purge", CapturePhase.PURGED)
             return {"purged": removed}
-        if operation == "admin.detection.report":
+        if operation == "detection.report":
             return self._detection_report(arguments)
-        if operation in {"logs.list", "admin.logs.list"}:
+        if operation == "logs.list":
             return self._list_logs(caller, arguments)
-        if operation in {"logs.export", "admin.logs.export"}:
+        if operation == "logs.export":
             return self._export_logs(caller, arguments)
         if operation == "page.open":
             assert workspace_action_target is not None
@@ -5452,113 +5107,6 @@ class Broker:
             if status is None:
                 raise ProtocolError(NOT_FOUND, "request was not found")
             return {"request_id": request_id, "status": status}
-        if operation == "admin.status":
-            return {
-                "broker_state": (
-                    "journal_failed" if self._journal_failed else "running"
-                ),
-                "browser_state": self._browser_status(),
-                **self._launch_failure_status(),
-            }
-        if operation == "admin.broker.shutdown":
-            self._shutdown_requested.set()
-            return {}
-        if operation == "admin.browser.start":
-            await self._start_browser(event_context)
-            return {}
-        if operation == "admin.browser.stop":
-            if (
-                self._browser_state is BrowserState.STOPPED
-                and not self._operator_stopped
-                and not self._browser_lifecycle_lock.locked()
-            ):
-                self._operator_stopped = True
-                return {}
-            await self._stop_browser(event_context)
-            return {}
-        if operation == "admin.takeover.begin":
-            self._begin_takeover(event_context)
-            return {}
-        if operation == "admin.takeover.release":
-            await self._release_takeover(event_context)
-            return {}
-        if operation == "admin.tab.list":
-            tab_snapshots = await self._tabs.snapshots()
-            return {
-                "tabs": [
-                    {
-                        "tab_id": snapshot.tab.tab_id,
-                        "url": snapshot.tab.url,
-                        "title": snapshot.tab.title,
-                        "ownership": (
-                            "owned" if snapshot.owner is not None else "unowned"
-                        ),
-                        **(
-                            {
-                                "session_id": snapshot.owner,
-                                "current": snapshot.current,
-                            }
-                            if snapshot.owner is not None
-                            else {}
-                        ),
-                        **({"private": True} if snapshot.private else {}),
-                    }
-                    for snapshot in tab_snapshots
-                ]
-            }
-        if operation == "admin.tab.claim":
-            tab_id = cast("str", arguments["tab_id"])
-            workspace_id = cast("str", arguments["session_id"])
-            if workspace_id not in self._sessions:
-                raise ProtocolError(NOT_FOUND, "session was not found")
-            await self._tabs.claim(tab_id, workspace_id)
-            self._record_ownership(
-                OwnershipKind.TAB_CLAIMED,
-                event_context,
-                workspace_id=workspace_id,
-            )
-            return {"tab_id": tab_id, "session_id": workspace_id}
-        if operation == "admin.tab.release":
-            tab_id = cast("str", arguments["tab_id"])
-            workspace_id = await self._tabs.release(tab_id)
-            self._record_ownership(
-                OwnershipKind.TAB_RELEASED,
-                event_context,
-                workspace_id=workspace_id,
-            )
-            return {"tab_id": tab_id, "ownership": "unowned"}
-        if operation == "admin.tab.close":
-            tab_id = cast("str", arguments["tab_id"])
-            closed = await self._tabs.close_admin_tab(
-                tab_id,
-                on_closed=lambda result: self._record_tab_close_transitions(
-                    event_context, result
-                ),
-            )
-            return {"tab_id": closed.tab_id}
-        if operation == "admin.login":
-            self._begin_takeover(event_context)
-            try:
-                tab = await self._tabs.create_unowned(cast("str", arguments["url"]))
-            except DeadlineExpired:
-                raise
-            except DriverFailureError as error:
-                if error.code != NAVIGATION_FAILED:
-                    raise _AutomaticRecoveryOperationError(
-                        BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL
-                    ) from error
-                raise DriverFailureError(
-                    error.stage,
-                    error.cause,
-                    f"{error.detail}; {_LOGIN_TAKEOVER_REMAINS_DETAIL}",
-                    NAVIGATION_FAILED,
-                ) from error
-            except Exception as error:
-                raise _AutomaticRecoveryOperationError(
-                    BROWSER_CRASHED, _FAILED_LOGIN_TAKEOVER_DETAIL
-                ) from error
-            self._record_ownership(OwnershipKind.UNOWNED_TAB_OPENED, event_context)
-            return {"tab_id": tab.tab_id, "url": tab.url, "title": tab.title}
         raise ProtocolError(
             UNSUPPORTED_OPERATION, f"operation {operation!r} is not implemented"
         )

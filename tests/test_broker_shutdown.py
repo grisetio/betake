@@ -8,18 +8,14 @@ import time
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import SemanticDriver
 from live_web.installation import _serve_broker
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import BROWSER_CRASHED
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
-    open_command_request,
-    receive_message,
 )
 from tests.test_driver_exit_confirmation import DriverFixture, SpawningTransport
 
@@ -27,26 +23,8 @@ from tests.test_driver_exit_confirmation import DriverFixture, SpawningTransport
 def make_broker(root: Path, driver: SemanticDriver) -> Broker:
     return Broker(
         root / "broker.sock",
-        administrator_credentials=(
-            AdministratorCredential.create(
-                principal="administrator", credential=DEFAULT_ADMINISTRATOR_CREDENTIAL
-            ),
-        ),
         driver=driver,
     )
-
-
-def administrator_request(root: Path, operation: str) -> dict[str, object]:
-    request_id = f"{operation}-{time.monotonic_ns()}"
-    with open_command_request(
-        root / "broker.sock",
-        DEFAULT_ADMINISTRATOR_CREDENTIAL,
-        request_id=request_id,
-        operation=operation,
-        arguments={},
-    ) as connection:
-        receive_message(connection)
-        return receive_message(connection)
 
 
 class BrokerCloseTests(unittest.TestCase):
@@ -77,12 +55,12 @@ class BrokerCloseTests(unittest.TestCase):
         self.assertEqual([None], driver.stop_calls)
         self.assertEqual("stopped", running.broker._browser_state.value)
 
-    def test_close_does_not_stop_a_browser_the_operator_already_stopped(self) -> None:
+    def test_close_does_not_stop_a_browser_that_is_already_stopped(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with RunningBroker(make_broker(root, driver)):
-                administrator_request(root, "admin.browser.stop")
+            with RunningBroker(make_broker(root, driver)) as running:
+                running.stop_browser()
 
         self.assertEqual([None], driver.stop_calls)
 
@@ -117,10 +95,10 @@ class BrokerCloseTests(unittest.TestCase):
 
 class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
     async def serve(
-        self, root: Path, driver: FakeDriver, **options: asyncio.Event
+        self, root: Path, driver: FakeDriver
     ) -> tuple[Broker, asyncio.Task[int]]:
         broker = make_broker(root, driver)
-        task = asyncio.create_task(_serve_broker(broker, **options))
+        task = asyncio.create_task(_serve_broker(broker))
         deadline = time.monotonic() + 5
         while not (root / "broker.sock").exists():
             if task.done():
@@ -128,29 +106,8 @@ class ServeShutdownTests(unittest.IsolatedAsyncioTestCase):
             if time.monotonic() > deadline:
                 raise AssertionError("broker did not start")
             await asyncio.sleep(0.01)
-        started = await asyncio.to_thread(
-            administrator_request, root, "admin.browser.start"
-        )
-        self.assertEqual("succeeded", started["status"])
+        await broker._start_browser(None)
         return broker, task
-
-    async def test_admin_broker_shutdown_stops_the_browser_before_serve_returns(
-        self,
-    ) -> None:
-        driver = FakeDriver()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            broker, task = await self.serve(root, driver, stop=asyncio.Event())
-
-            response = await asyncio.to_thread(
-                administrator_request, root, "admin.broker.shutdown"
-            )
-            status = await asyncio.wait_for(task, 5)
-
-        self.assertEqual("succeeded", response["status"])
-        self.assertEqual(0, status)
-        self.assertEqual([None], driver.stop_calls)
-        self.assertEqual("stopped", broker._browser_state.value)
 
     async def test_a_termination_signal_stops_the_browser_before_serve_returns(
         self,

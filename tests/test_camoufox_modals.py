@@ -3,10 +3,9 @@ from __future__ import annotations
 import os
 import time
 import unittest
-from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
@@ -173,15 +172,12 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name
 
-    def open_tab(self, name: str, source: str, ready: str) -> tuple[Path, str]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-        self.start_browser(admin_path)
+    def open_tab(self, name: str, source: str, ready: str) -> str:
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", self.fixture_url(name, source))
         self.session_result(session, "wait", "--text", ready)
-        return admin_path, session
+        return session
 
     def listed(self, look: dict[str, object]) -> dict[str, str]:
         rows = cast("list[dict[str, str]]", look["refs"])
@@ -191,7 +187,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
+            session = self.open_tab(
                 "promo.html", editor(PROMO, 600), "Fastfolio has a Discord"
             )
 
@@ -211,13 +207,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             plain = self.cli(session, "look")
             self.assertEqual(0, plain.returncode, plain.stderr)
             self.assertNotIn("dismissed", plain.stdout)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_promotion_that_opens_while_the_look_settles_is_dismissed(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
+            session = self.open_tab(
                 "late.html", editor(TICKING + PROMO, 1500), "editor ready"
             )
 
@@ -232,11 +228,11 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             for name in COVERED:
                 self.assertIn(name, listed)
             self.assertNotIn("Join Discord", listed)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_form_modal_is_reported_with_its_refs_and_left_open(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
+            session = self.open_tab(
                 "waitlist.html", editor(WAITLIST, 300), "Join the waitlist"
             )
 
@@ -279,7 +275,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             listed = self.listed(self.session_result(session, "look"))
             for name in COVERED:
                 self.assertIn(name, listed)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_dialog_holding_a_vendor_challenge_frame_stays_open(self) -> None:
         frame_url = self.fixture_url(
@@ -297,7 +293,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             after_ms=1500,
         )
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab("puzzle.html", puzzle, "editor ready")
+            session = self.open_tab("puzzle.html", puzzle, "editor ready")
             listed = self.listed(self.session_result(session, "look"))
             self.session_result(session, "click", listed["Invite"])
             self.session_result(session, "wait", "--text", "Verify you are human")
@@ -317,13 +313,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 f"@{snapshot_ref(content, 'button "Close"')}", snapshot_modal["close"]
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_the_look_after_a_modal_closes_waits_for_the_page_behind_it(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
+            session = self.open_tab(
                 "saving.html", editor(SAVING, 300), "Saving your portfolio"
             )
             reported = self.session_result(session, "read")
@@ -343,13 +339,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             listed = self.listed(look)
             for name in COVERED:
                 self.assertIn(name, listed)
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_native_modal_is_named_by_a_timed_out_wait_and_a_covered_click(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab("native.html", NATIVE, "Add Widget")
+            session = self.open_tab("native.html", NATIVE, "Add Widget")
             add = f"@{snapshot_ref(cast('str', self.session_result(session, 'snapshot', '-i')['content']), 'Add Widget')}"
             self.session_result(session, "wait", "--text", "Sign up")
 
@@ -366,7 +362,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 "1 control behind it is inert; it has no close control",
                 covered["detail"],
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_click_behind_a_kept_modal_fails_at_once_and_leaves_it_open(
         self,
@@ -377,7 +373,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             ("overlay.html", invite(""), "Join our community"),
         )
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab("blank.html", "<p>ready</p>", "ready")
+            session = self.open_tab("blank.html", "<p>ready</p>", "ready")
             for name, source, title in pages:
                 with self.subTest(page=name):
                     self.session_result(
@@ -410,14 +406,14 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                     self.assertNotIn(
                         "widget added", str(self.session_result(session, "read"))
                     )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_click_behind_a_sheet_without_a_close_control_fails_at_once(
         self,
     ) -> None:
         sheet = invite("shell.inert=true;", title="Experience", controls=SHEET_BUTTONS)
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab("sheet.html", sheet, "editor ready")
+            session = self.open_tab("sheet.html", sheet, "editor ready")
             listed = self.listed(self.session_result(session, "look"))
             opened = self.session_result(session, "click", listed["Invite"])
             modal = cast("dict[str, object]", opened["modal"])
@@ -444,13 +440,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 "Experience", cast("dict[str, object]", look["modal"])["name"]
             )
             self.assertNotIn("widget added", str(self.session_result(session, "read")))
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_declared_modal_without_a_backdrop_lets_a_visible_click_through(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
+            session = self.open_tab(
                 "corner.html", invite("", backdrop=False), "editor ready"
             )
             listed = self.listed(self.session_result(session, "look"))
@@ -463,15 +459,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "click", listed["Add Widget"])
 
             self.session_result(session, "wait", "--text", "widget added")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_drag_a_timed_modal_interrupts_reports_that_it_moved_nothing(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
-                "timed.html", TIMED, "about,projects,contact"
-            )
+            session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
 
             interrupted = self.session_result(
@@ -495,13 +489,11 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertIn("moved", moved)
             self.assertNotIn("no_effect", moved)
             self.session_result(session, "wait", "--text", "contact,about,projects")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_the_close_a_drag_report_prints_closes_the_promotion(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
-                "timed.html", TIMED, "about,projects,contact"
-            )
+            session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
             interrupted = self.session_result(
                 session, "drag", listed["Contact"], listed["About"]
@@ -525,15 +517,13 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertIn("moved", moved)
             self.session_result(session, "wait", "--text", "contact,about,projects")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_ref_inside_a_dismissed_promotion_fails_at_once_and_names_it(
         self,
     ) -> None:
         with RunningBroker(self.broker(), start_browser=False):
-            admin_path, session = self.open_tab(
-                "timed.html", TIMED, "about,projects,contact"
-            )
+            session = self.open_tab("timed.html", TIMED, "about,projects,contact")
             listed = self.listed(self.session_result(session, "look"))
             interrupted = self.session_result(
                 session, "drag", listed["Contact"], listed["About"]
@@ -557,7 +547,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 "which held it",
                 error["detail"],
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

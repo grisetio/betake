@@ -7,10 +7,10 @@ import threading
 import time
 import unittest
 from collections.abc import Mapping
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -21,6 +21,7 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from live_web.observation import ObservationEngine
+from live_web.protocol import ProtocolError
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
@@ -34,12 +35,8 @@ from tests.broker_test_support import (
     result_of,
 )
 
-ADMINISTRATOR_CREDENTIAL = "browser-lifecycle-administrator"
-
 
 def open_as(socket_path: Path, who: str | None, **keywords: Any) -> socket.socket:
-    if who == ADMINISTRATOR_CREDENTIAL:
-        return open_command_request(socket_path, who, **keywords)
     return open_command_request(socket_path, session=who, **keywords)
 
 
@@ -131,7 +128,6 @@ class _CrashingActionDriver(FakeDriver):
 
 
 class BrowserLifecycleContractTests(unittest.TestCase):
-    administrator_credential = ADMINISTRATOR_CREDENTIAL
     default_session = None
     second_session = "second"
 
@@ -143,18 +139,49 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         observations: ObservationEngine | None = None,
         supervision: SupervisionPolicy | None = None,
     ) -> Broker:
-        return Broker(
+        self.built = Broker(
             root / "broker.sock",
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="local-administrator",
-                    credential=self.administrator_credential,
-                ),
-            ),
             driver=driver,
             observations=observations,
             supervision=supervision,
         )
+        return self.built
+
+    def browser_state(self) -> str:
+        return self.built._browser_state.value
+
+    def start_task(self) -> Future[None]:
+        running = RunningBroker.of(self.built)
+        return asyncio.run_coroutine_threadsafe(
+            running.broker._start_browser(None), running.loop
+        )
+
+    def stop_task(self) -> Future[None]:
+        running = RunningBroker.of(self.built)
+        return asyncio.run_coroutine_threadsafe(
+            running.broker._stop_browser(None), running.loop
+        )
+
+    def settled(self, task: Future[None]) -> BaseException | None:
+        try:
+            task.result(2)
+        except Exception as error:  # noqa: BLE001
+            return error
+        return None
+
+    def code_of(self, failure: BaseException | None) -> str:
+        assert isinstance(failure, ProtocolError), failure
+        return failure.code
+
+    def stop(self) -> BaseException | None:
+        return self.settled(self.stop_task())
+
+    def wait_for_state(self, *states: str) -> str:
+        deadline = time.monotonic() + 2
+        while self.browser_state() not in states:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.005)
+        return self.browser_state()
 
     def start(
         self,
@@ -162,14 +189,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         *,
         request_id: str,
         sessions: tuple[str | None, ...] = (None,),
-    ) -> dict[str, object]:
-        started = self.request(
-            root,
-            self.administrator_credential,
-            "admin.browser.start",
-            request_id=request_id,
-        )
-        if started["status"] == "succeeded":
+    ) -> BaseException | None:
+        failure = self.settled(self.start_task())
+        if failure is None:
             for session in sessions:
                 self.request(
                     root,
@@ -177,12 +199,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "tab.list",
                     request_id=f"{request_id}-seed-{session or 'default'}",
                 )
-        return started
+        return failure
 
     def request(
         self,
         root: Path,
-        credential: str | None,
+        session: str | None,
         operation: str,
         *,
         request_id: str,
@@ -190,7 +212,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
     ) -> dict[str, object]:
         with open_as(
             root / "broker.sock",
-            credential,
+            session,
             request_id=request_id,
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -206,96 +228,40 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             root = Path(directory)
             driver = FakeDriver()
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-stopped",
-                )
+                state = self.browser_state()
 
-        self.assertEqual(
-            {
-                "type": "result",
-                "request_id": "status-stopped",
-                "status": "succeeded",
-                "result": {
-                    "broker_state": "running",
-                    "browser_state": "stopped_idle",
-                },
-            },
-            status,
-        )
+        self.assertEqual("stopped", state)
         self.assertEqual([], driver.start_calls)
 
-    def test_stop_on_an_idle_stopped_browser_holds_it_down_until_start(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver), start_browser=False):
-                held = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="hold-idle",
-                )
-                held_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-held",
-                )
-                started = self.start(root, request_id="release-hold")
-                running_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-running",
-                )
-
-        self.assertEqual("succeeded", held["status"])
-        self.assertEqual(
-            "stopped_by_operator",
-            cast("Mapping[str, object]", held_status["result"])["browser_state"],
-        )
-        self.assertEqual("succeeded", started["status"])
-        self.assertEqual(
-            "running",
-            cast("Mapping[str, object]", running_status["result"])["browser_state"],
-        )
-
-    def test_workspace_browser_request_after_an_operator_stop_returns_not_running(
+    def test_workspace_browser_request_after_a_stop_starts_the_browser_again(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver("https://example.test/")
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="hold-stopped",
-                )
+                self.start(root, request_id="start-before-stop")
+                stopped = self.stop()
+                state = self.browser_state()
                 result = self.request(
                     root,
                     self.default_session,
                     "page.get_url",
-                    request_id="get-while-stopped",
+                    request_id="get-after-stop",
                 )
 
-        self.assertEqual("failed", result["status"])
-        error = cast("Mapping[str, object]", result["error"])
-        self.assertEqual("not_running", error["code"])
-        self.assertEqual([], driver.start_calls)
-        self.assertEqual([], driver.get_url_calls)
-        self.assertEqual({}, driver.tabs)
+        self.assertIsNone(stopped)
+        self.assertEqual("stopped", state)
+        self.assertEqual("succeeded", result["status"])
+        self.assertEqual([None, None], driver.start_calls)
+        self.assertEqual(1, len(driver.get_url_calls))
 
     def test_start_retries_a_tab_closed_before_ownership_assignment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CloseCreatedTabDriver({1})
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                started = self.start(
+                failure = self.start(
                     root,
                     request_id="start-retries-closed-created-tab",
                 )
@@ -307,11 +273,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 open_tabs = set(driver.tabs)
 
-        self.assertEqual("succeeded", started["status"])
+        self.assertIsNone(failure)
         self.assertEqual(["tab-2"], tab_ids(tabs))
         self.assertEqual({"tab-2"}, open_tabs)
 
-    def test_administrator_start_launches_and_seeds_each_workspace(self) -> None:
+    def test_start_launches_and_seeds_each_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
@@ -320,12 +286,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     root,
                     request_id="start-browser",
                 )
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-running",
-                )
+                status = self.browser_state()
                 page = self.request(
                     root,
                     self.default_session,
@@ -333,10 +294,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="get-after-start",
                 )
 
-        self.assertEqual("succeeded", started["status"])
-        self.assertEqual({}, started["result"])
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("running", status_result["browser_state"])
+        self.assertIsNone(started)
+        self.assertEqual("running", status)
         self.assertEqual({"url": "about:blank"}, page["result"])
         self.assertEqual([None], driver.start_calls)
         self.assertEqual(2, driver.next_tab)
@@ -375,12 +334,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "page.get_title",
                     request_id="crashing-observation",
                 )
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-recovery",
-                )
+                status = self.browser_state()
                 invalidated = self.request(
                     root,
                     self.default_session,
@@ -403,8 +357,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
         crash_error = cast("Mapping[str, object]", crashed["error"])
         self.assertEqual("browser_crashed", crash_error["code"])
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("running", status_result["browser_state"])
+        self.assertEqual("running", status)
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
         self.assertEqual("stale_ref", invalidated_error["code"])
         tab_result = cast("Mapping[str, object]", tabs["result"])
@@ -448,12 +401,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="crashing-action",
                     arguments={"ref": "@e1"},
                 )
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-action-recovery",
-                )
+                status = self.browser_state()
                 invalidated = self.request(
                     root,
                     self.default_session,
@@ -464,14 +412,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
         crash_error = cast("Mapping[str, object]", crashed["error"])
         self.assertEqual("unknown_outcome", crash_error["code"])
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("running", status_result["browser_state"])
+        self.assertEqual("running", status)
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
         self.assertEqual("stale_ref", invalidated_error["code"])
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(1, len(driver.action_calls))
 
-    def test_failed_automatic_recovery_fails_fast_until_an_explicit_start(self) -> None:
+    def test_failed_automatic_recovery_fails_fast_until_the_browser_starts_again(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = _CrashingObservationDriver()
@@ -491,38 +440,32 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "page.get_title",
                     request_id="crash-before-failed-recovery",
                 )
-                failed_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-failed-recovery",
-                )
+                failed_status = self.browser_state()
                 before_restart = self.request(
                     root,
                     self.default_session,
                     "page.get_url",
-                    request_id="page-before-explicit-restart",
+                    request_id="page-before-restart",
                 )
                 restarted = self.start(
                     root,
-                    request_id="explicit-restart-after-failed-recovery",
+                    request_id="restart-after-failed-recovery",
                 )
                 after_restart = self.request(
                     root,
                     self.default_session,
                     "page.get_url",
-                    request_id="page-after-explicit-restart",
+                    request_id="page-after-restart",
                 )
                 stop_calls_at_close = list(driver.stop_calls)
 
         crash_error = cast("Mapping[str, object]", crashed["error"])
         self.assertEqual("browser_crashed", crash_error["code"])
-        status_result = cast("Mapping[str, object]", failed_status["result"])
-        self.assertEqual("failed", status_result["browser_state"])
+        self.assertEqual("failed", failed_status)
         unavailable = cast("Mapping[str, object]", before_restart["error"])
         self.assertEqual("browser_unavailable", unavailable["code"])
         self.assertIn("retry in about", cast("str", unavailable["detail"]))
-        self.assertEqual("succeeded", restarted["status"])
+        self.assertIsNone(restarted)
         self.assertEqual("succeeded", after_restart["status"])
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual([], stop_calls_at_close)
@@ -555,21 +498,13 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     "page.snapshot",
                     request_id="snapshot-before-stop",
                 )
-                stopped = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-browser",
-                )
-                while_stopped = self.request(
+                stopped = self.stop()
+                state_after_stop = self.browser_state()
+                restarted = self.request(
                     root,
                     self.default_session,
                     "tab.list",
-                    request_id="list-while-stopped",
-                )
-                self.start(
-                    root,
-                    request_id="restart-browser",
+                    request_id="list-after-stop",
                 )
                 invalidated = self.request(
                     root,
@@ -588,9 +523,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
 
         snapshot_result = cast("Mapping[str, object]", snapshot["result"])
         self.assertIn("[ref=e1]", cast("str", snapshot_result["content"]))
-        self.assertEqual("succeeded", stopped["status"])
-        stopped_error = cast("Mapping[str, object]", while_stopped["error"])
-        self.assertEqual("not_running", stopped_error["code"])
+        self.assertIsNone(stopped)
+        self.assertEqual("stopped", state_after_stop)
+        self.assertEqual("succeeded", restarted["status"])
         invalidated_error = cast("Mapping[str, object]", invalidated["error"])
         self.assertEqual("stale_ref", invalidated_error["code"])
         tabs_result = cast("Mapping[str, object]", tabs["result"])
@@ -640,30 +575,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         receive_message(snapshot_request),
                     )
                     self.assertTrue(snapshot_gate.entered.wait(2))
-                    with open_as(
-                        root / "broker.sock",
-                        self.administrator_credential,
-                        request_id="stop-during-snapshot",
-                        operation="admin.browser.stop",
-                        arguments={},
-                    ) as stop_request:
-                        self.assertEqual(
-                            {
-                                "type": "accepted",
-                                "request_id": "stop-during-snapshot",
-                            },
-                            receive_message(stop_request),
-                        )
-                        stopped_status = self.request(
-                            root,
-                            self.administrator_credential,
-                            "admin.status",
-                            request_id="status-during-snapshot-stop",
-                        )
-                        self.assertEqual([], driver.stop_calls)
-                        snapshot_gate.release()
-                        snapshot_result = receive_message(snapshot_request)
-                        stop_result = receive_message(stop_request)
+                    stopping = self.stop_task()
+                    self.wait_for_state("stopped")
+                    self.assertEqual([], driver.stop_calls)
+                    snapshot_gate.release()
+                    snapshot_result = receive_message(snapshot_request)
+                    stop_failure = self.settled(stopping)
 
                 self.start(
                     root,
@@ -676,12 +593,10 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="tabs-after-snapshot-race",
                 )
 
-        status_result = cast("Mapping[str, object]", stopped_status["result"])
-        self.assertEqual("stopped_by_operator", status_result["browser_state"])
         self.assertEqual("failed", snapshot_result["status"])
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
-        self.assertEqual("succeeded", stop_result["status"])
+        self.assertIsNone(stop_failure)
         self.assertEqual({}, observations.active_refs(DEFAULT_WORKSPACE_ID, "tab-1"))
         tab_result = cast("Mapping[str, object]", tabs["result"])
         tab_items = cast("list[Mapping[str, object]]", tab_result["tabs"])
@@ -749,12 +664,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                         receive_message(crash_request),
                     )
                     self.assertTrue(driver.crashed.wait(2))
-                    status = self.request(
-                        root,
-                        self.administrator_credential,
-                        "admin.status",
-                        request_id="status-during-crash-recovery",
-                    )
+                    status = self.wait_for_state("failed", "recovering")
                     self.assertEqual([], driver.recover_calls)
                     snapshot_gate.release()
                     snapshot_result = receive_message(snapshot_request)
@@ -767,8 +677,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     request_id="tabs-after-snapshot-recovery",
                 )
 
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertIn(status_result["browser_state"], {"failed", "recovering"})
+        self.assertIn(status, {"failed", "recovering"})
         self.assertEqual("failed", snapshot_result["status"])
         snapshot_error = cast("Mapping[str, object]", snapshot_result["error"])
         self.assertEqual("browser_state_changed", snapshot_error["code"])
@@ -787,12 +696,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY),
                 start_browser=False,
             ):
-                stop_while_stopped = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-while-stopped",
-                )
+                stop_while_stopped = self.stop()
                 self.start(
                     root,
                     request_id="start-once",
@@ -801,69 +705,33 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     root,
                     request_id="start-twice",
                 )
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-once",
-                )
-                repeated_stop = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-twice",
-                )
+                self.stop()
+                repeated_stop = self.stop()
                 driver.start_failures = 1
                 failed_start = self.start(
                     root,
                     request_id="start-fails",
                 )
-                failed_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-failed",
-                )
-                stop_while_failed = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-while-failed",
-                )
+                failed_state = self.browser_state()
+                stop_while_failed = self.stop()
                 retried = self.start(
                     root,
                     request_id="start-after-failure",
                 )
                 driver.stop_failures = 1
-                failed_stop = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-fails",
-                )
-                failed_stop_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-stop-failed",
-                )
+                failed_stop = self.stop()
+                failed_stop_state = self.browser_state()
                 stop_calls_at_close = list(driver.stop_calls)
 
-        self.assertEqual("succeeded", stop_while_stopped["status"])
-        repeated_start_error = cast("Mapping[str, object]", repeated_start["error"])
-        self.assertEqual("browser_state_changed", repeated_start_error["code"])
-        repeated_stop_error = cast("Mapping[str, object]", repeated_stop["error"])
-        self.assertEqual("not_running", repeated_stop_error["code"])
-        self.assertEqual("failed", failed_start["status"])
-        failed_status_result = cast("Mapping[str, object]", failed_status["result"])
-        self.assertEqual("failed", failed_status_result["browser_state"])
-        self.assertEqual("succeeded", stop_while_failed["status"])
-        self.assertEqual("succeeded", retried["status"])
-        self.assertEqual("failed", failed_stop["status"])
-        failed_stop_status_result = cast(
-            "Mapping[str, object]", failed_stop_status["result"]
-        )
-        self.assertEqual("failed", failed_stop_status_result["browser_state"])
+        self.assertEqual("not_running", self.code_of(stop_while_stopped))
+        self.assertEqual("browser_state_changed", self.code_of(repeated_start))
+        self.assertEqual("not_running", self.code_of(repeated_stop))
+        self.assertIsNotNone(failed_start)
+        self.assertEqual("failed", failed_state)
+        self.assertIsNone(stop_while_failed)
+        self.assertIsNone(retried)
+        self.assertIsNotNone(failed_stop)
+        self.assertEqual("failed", failed_stop_state)
         self.assertEqual([None, None, None], driver.start_calls)
         self.assertEqual([None, None, None], stop_calls_at_close)
 
@@ -875,44 +743,22 @@ class BrowserLifecycleContractTests(unittest.TestCase):
             driver = FakeDriver()
             start_gate = driver.block_start()
             with RunningBroker(self.broker(root, driver), start_browser=False):
-                with open_as(
-                    root / "broker.sock",
-                    self.administrator_credential,
-                    request_id="blocked-start",
-                    operation="admin.browser.start",
-                    arguments={},
-                ) as blocked_start:
-                    self.assertEqual(
-                        {"type": "accepted", "request_id": "blocked-start"},
-                        receive_message(blocked_start),
-                    )
-                    self.assertTrue(start_gate.entered.wait(2))
-                    status = self.request(
-                        root,
-                        self.administrator_credential,
-                        "admin.status",
-                        request_id="status-starting",
-                    )
-                    conflicting_start = self.start(
-                        root,
-                        request_id="conflicting-start",
-                    )
-                    conflicting_stop = self.request(
-                        root,
-                        self.administrator_credential,
-                        "admin.browser.stop",
-                        request_id="conflicting-stop",
-                    )
-                    start_gate.release()
-                    started = receive_message(blocked_start)
+                blocked_start = self.start_task()
+                self.assertTrue(start_gate.entered.wait(2))
+                state = self.browser_state()
+                conflicting_start = self.start(
+                    root,
+                    request_id="conflicting-start",
+                )
+                conflicting_stop = self.stop()
+                start_gate.release()
+                started = self.settled(blocked_start)
                 stop_calls_at_close = list(driver.stop_calls)
 
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("starting", status_result["browser_state"])
-        for result in (conflicting_start, conflicting_stop):
-            error = cast("Mapping[str, object]", result["error"])
-            self.assertEqual("browser_state_changed", error["code"])
-        self.assertEqual("succeeded", started["status"])
+        self.assertEqual("starting", state)
+        for failure in (conflicting_start, conflicting_stop):
+            self.assertEqual("browser_state_changed", self.code_of(failure))
+        self.assertIsNone(started)
         self.assertEqual([None], driver.start_calls)
         self.assertEqual([], stop_calls_at_close)
 
@@ -926,43 +772,21 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     root,
                     request_id="start-before-blocked-stop",
                 )
-                with open_as(
-                    root / "broker.sock",
-                    self.administrator_credential,
-                    request_id="blocked-stop",
-                    operation="admin.browser.stop",
-                    arguments={},
-                ) as blocked_stop:
-                    self.assertEqual(
-                        {"type": "accepted", "request_id": "blocked-stop"},
-                        receive_message(blocked_stop),
-                    )
-                    self.assertTrue(stop_gate.entered.wait(2))
-                    status = self.request(
-                        root,
-                        self.administrator_credential,
-                        "admin.status",
-                        request_id="status-during-stop",
-                    )
-                    conflicting_start = self.start(
-                        root,
-                        request_id="start-during-stop",
-                    )
-                    conflicting_stop = self.request(
-                        root,
-                        self.administrator_credential,
-                        "admin.browser.stop",
-                        request_id="stop-during-stop",
-                    )
-                    stop_gate.release()
-                    stopped = receive_message(blocked_stop)
+                blocked_stop = self.stop_task()
+                self.assertTrue(stop_gate.entered.wait(2))
+                state = self.browser_state()
+                conflicting_start = self.start(
+                    root,
+                    request_id="start-during-stop",
+                )
+                conflicting_stop = self.stop()
+                stop_gate.release()
+                stopped = self.settled(blocked_stop)
 
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("stopped_by_operator", status_result["browser_state"])
-        for result in (conflicting_start, conflicting_stop):
-            conflict_error = cast("Mapping[str, object]", result["error"])
-            self.assertEqual("browser_state_changed", conflict_error["code"])
-        self.assertEqual("succeeded", stopped["status"])
+        self.assertEqual("stopped", state)
+        for failure in (conflicting_start, conflicting_stop):
+            self.assertEqual("browser_state_changed", self.code_of(failure))
+        self.assertIsNone(stopped)
         self.assertEqual([None], driver.stop_calls)
 
     def test_internal_recovery_is_serialized_observable_and_can_fail(self) -> None:
@@ -981,30 +805,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     running.broker._recover_browser(), running.loop
                 )
                 self.assertTrue(recovery_gate.entered.wait(2))
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-recovering",
-                )
-                conflicting_stop = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-during-recovery",
-                )
+                state = self.browser_state()
+                conflicting_stop = self.stop()
                 conflicting_start = self.start(
                     root,
                     request_id="start-during-recovery",
                 )
                 recovery_gate.release()
                 recovering.result(2)
-                recovered_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-recovered",
-                )
+                recovered_state = self.browser_state()
                 recovered_tabs = self.request(
                     root,
                     self.default_session,
@@ -1019,28 +828,19 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(RuntimeError, "recovery failed"):
                     failed_recovery.result(2)
-                failed_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-recovery-failed",
-                )
+                failed_state = self.browser_state()
                 stop_calls_at_close = list(driver.stop_calls)
 
-        status_result = cast("Mapping[str, object]", status["result"])
-        self.assertEqual("recovering", status_result["browser_state"])
-        for result in (conflicting_stop, conflicting_start):
-            conflict_error = cast("Mapping[str, object]", result["error"])
-            self.assertEqual("browser_state_changed", conflict_error["code"])
-        recovered_result = cast("Mapping[str, object]", recovered_status["result"])
-        self.assertEqual("running", recovered_result["browser_state"])
+        self.assertEqual("recovering", state)
+        for failure in (conflicting_stop, conflicting_start):
+            self.assertEqual("browser_state_changed", self.code_of(failure))
+        self.assertEqual("running", recovered_state)
         recovered_tab_result = cast("Mapping[str, object]", recovered_tabs["result"])
         recovered_tab_items = cast(
             "list[Mapping[str, object]]", recovered_tab_result["tabs"]
         )
         self.assertEqual(["tab-1"], [tab["tab_id"] for tab in recovered_tab_items])
-        failed_result = cast("Mapping[str, object]", failed_status["result"])
-        self.assertEqual("failed", failed_result["browser_state"])
+        self.assertEqual("failed", failed_state)
         self.assertEqual([None, None], driver.recover_calls)
         self.assertEqual([], stop_calls_at_close)
 
@@ -1071,7 +871,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 open_tabs = set(driver.tabs)
 
-        self.assertEqual("succeeded", started["status"])
+        self.assertIsNone(started)
         self.assertEqual(["tab-3"], tab_ids(first_tabs))
         self.assertEqual(["tab-2"], tab_ids(second_tabs))
         self.assertEqual({"tab-2", "tab-3"}, open_tabs)
@@ -1114,49 +914,6 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("failed", timed_out["status"])
         self.assertEqual("unknown_outcome", error_of(timed_out)["code"])
         self.assertEqual({"tab-1"}, open_tabs)
-
-    def test_timed_out_stop_does_not_cancel_external_replacement(self) -> None:
-        driver = FakeDriver()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(
-                self.broker(root, driver), start_browser=False
-            ) as running:
-                self.start(
-                    root,
-                    request_id="start-before-timed-out-stop",
-                )
-                replacement_gate = driver.block_create_tab()
-                asyncio.run_coroutine_threadsafe(
-                    driver.emit_page_closed("tab-1"), running.loop
-                ).result(2)
-                self.assertTrue(replacement_gate.entered.wait(2))
-                with open_as(
-                    root / "broker.sock",
-                    self.administrator_credential,
-                    request_id="timed-out-stop",
-                    operation="admin.browser.stop",
-                    arguments={"timeout_ms": 1},
-                ) as stop_request:
-                    self.assertEqual("accepted", receive_message(stop_request)["type"])
-                    time.sleep(0.05)
-                    self.assertEqual([], driver.stop_calls)
-                    replacement_gate.release()
-                    stopped = receive_message(stop_request)
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-timed-out-stop",
-                )
-                stop_calls_at_close = list(driver.stop_calls)
-                open_tabs = set(driver.tabs)
-
-        self.assertEqual("failed", stopped["status"])
-        self.assertEqual("unknown_outcome", error_of(stopped)["code"])
-        self.assertEqual("failed", result_of(status)["browser_state"])
-        self.assertEqual([], stop_calls_at_close)
-        self.assertEqual({"tab-2"}, open_tabs)
 
     def test_cancelled_broker_close_drains_external_replacement_then_stops_browser(
         self,
@@ -1233,12 +990,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(RuntimeError, "fake tab creation failed"):
                     recovering.result(2)
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-recovery-close-failure",
-                )
+                status = self.browser_state()
                 tabs = self.request(
                     root,
                     self.default_session,
@@ -1247,7 +999,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 open_tabs = set(driver.tabs)
 
-        self.assertEqual("running", result_of(status)["browser_state"])
+        self.assertEqual("running", status)
         self.assertEqual(["tab-2"], tab_ids(tabs))
         self.assertEqual({"tab-2"}, open_tabs)
 
@@ -1262,9 +1014,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 with open_as(
                     root / "broker.sock",
-                    self.administrator_credential,
+                    self.default_session,
                     request_id="requested-close-timeout",
-                    operation="admin.tab.close",
+                    operation="tab.close",
                     arguments={"tab_id": "tab-1", "timeout_ms": 1},
                 ) as close_request:
                     self.assertEqual("accepted", receive_message(close_request)["type"])
@@ -1275,8 +1027,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     closed = receive_message(close_request)
                 tabs = self.request(
                     root,
-                    self.administrator_credential,
-                    "admin.tab.list",
+                    self.default_session,
+                    "tab.list",
                     request_id="tabs-after-requested-close-timeout",
                 )
                 open_tabs = set(driver.tabs)
@@ -1314,8 +1066,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 closed = self.request(
                     root,
-                    self.administrator_credential,
-                    "admin.tab.close",
+                    self.default_session,
+                    "tab.close",
                     request_id="requested-close",
                     arguments={"tab_id": "tab-1"},
                 )
@@ -1355,7 +1107,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("about:blank", result_of(result)["url"])
         self.assertEqual(2, driver.create_tab_calls)
 
-    def test_admin_tab_list_waits_for_external_last_tab_replacement(self) -> None:
+    def test_tab_list_waits_for_external_last_tab_replacement(self) -> None:
         driver = FakeDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1373,9 +1125,9 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 self.assertTrue(replacement_gate.entered.wait(2))
                 with open_as(
                     root / "broker.sock",
-                    self.administrator_credential,
+                    self.default_session,
                     request_id="list-during-external-replacement",
-                    operation="admin.tab.list",
+                    operation="tab.list",
                     arguments={},
                 ) as listing:
                     self.assertEqual("accepted", receive_message(listing)["type"])
@@ -1407,17 +1159,11 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
                 self.assertTrue(replacement_gate.entered.wait(2))
-                with open_as(
-                    root / "broker.sock",
-                    self.administrator_credential,
-                    request_id="stop-during-external-replacement",
-                    operation="admin.browser.stop",
-                    arguments={},
-                ) as stop_request:
-                    self.assertEqual("accepted", receive_message(stop_request)["type"])
-                    self.assertEqual([], driver.stop_calls)
-                    replacement_gate.release()
-                    stopped = receive_message(stop_request)
+                stopping = self.stop_task()
+                time.sleep(0.05)
+                self.assertEqual([], driver.stop_calls)
+                replacement_gate.release()
+                stopped = self.settled(stopping)
                 driver.create_tab_gate = None
                 started = self.start(
                     root,
@@ -1431,8 +1177,8 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 )
                 open_tabs = set(driver.tabs)
 
-        self.assertEqual("succeeded", stopped["status"])
-        self.assertEqual("succeeded", started["status"])
+        self.assertIsNone(stopped)
+        self.assertIsNone(started)
         self.assertEqual(["tab-2"], tab_ids(tabs))
         self.assertEqual(set(), open_tabs)
 
@@ -1488,23 +1234,12 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 asyncio.run_coroutine_threadsafe(
                     driver.emit_page_closed("tab-1"), running.loop
                 ).result(2)
-                stopped = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="stop-replacement-failure",
-                )
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-stop-replacement-failure",
-                )
+                stopped = self.stop()
+                status = self.browser_state()
                 stop_calls_at_close = list(driver.stop_calls)
 
-        self.assertEqual("failed", stopped["status"])
-        self.assertEqual("unknown_outcome", error_of(stopped)["code"])
-        self.assertEqual("failed", result_of(status)["browser_state"])
+        self.assertIsInstance(stopped, RuntimeError)
+        self.assertEqual("failed", status)
         self.assertEqual([None], stop_calls_at_close)
 
     def test_external_replacement_failure_is_scoped_to_the_owning_workspace(
@@ -1546,7 +1281,7 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("not_found", error_of(failed)["code"])
         self.assertEqual("browser_crashed", error_of(owner_failure)["code"])
 
-    def test_admin_tab_list_surfaces_external_replacement_failure_and_recovers(
+    def test_tab_list_surfaces_external_replacement_failure_and_recovers(
         self,
     ) -> None:
         driver = FakeDriver()
@@ -1565,20 +1300,15 @@ class BrowserLifecycleContractTests(unittest.TestCase):
                 ).result(2)
                 failed = self.request(
                     root,
-                    self.administrator_credential,
-                    "admin.tab.list",
+                    self.default_session,
+                    "tab.list",
                     request_id="replacement-failure",
                 )
-                status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="status-after-replacement-failure",
-                )
+                status = self.browser_state()
 
         self.assertEqual("failed", failed["status"])
         self.assertEqual("browser_crashed", error_of(failed)["code"])
-        self.assertEqual("running", result_of(status)["browser_state"])
+        self.assertEqual("running", status)
         self.assertEqual([None], driver.recover_calls)
         self.assertEqual(2, driver.create_tab_calls)
 
@@ -1653,58 +1383,43 @@ class BrowserLifecycleContractTests(unittest.TestCase):
         self.assertEqual("about:blank", result_of(replacement)["url"])
         self.assertEqual(2, driver.create_tab_calls)
 
-    def test_non_browser_operations_remain_available_after_an_operator_stop(
+    def test_non_browser_operations_remain_available_while_the_browser_is_failed(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver), start_browser=False):
-                self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.browser.stop",
-                    request_id="hold-stopped",
-                )
+            driver.start_failures = 1
+            with RunningBroker(
+                self.broker(root, driver, supervision=FIRST_RESTART_ONLY),
+                start_browser=False,
+            ):
                 browser_request = self.request(
                     root,
                     self.default_session,
                     "page.get_url",
-                    request_id="stopped-browser-request",
+                    request_id="failed-browser-request",
                 )
                 request_status = self.request(
                     root,
                     self.default_session,
                     "request.status",
-                    request_id="lookup-stopped-request",
-                    arguments={"request_id": "stopped-browser-request"},
+                    request_id="lookup-failed-request",
+                    arguments={"request_id": "failed-browser-request"},
                 )
-                administrator_status = self.request(
-                    root,
-                    self.administrator_credential,
-                    "admin.status",
-                    request_id="administrator-status-while-stopped",
-                )
-                session_start = self.request(
-                    root,
-                    self.default_session,
-                    "admin.browser.start",
-                    request_id="session-start-browser",
-                )
+                state = self.browser_state()
 
         self.assertEqual("failed", browser_request["status"])
-        status_result = cast("Mapping[str, object]", request_status["result"])
+        self.assertEqual("browser_unavailable", error_of(browser_request)["code"])
         self.assertEqual(
             {
-                "request_id": "stopped-browser-request",
+                "request_id": "failed-browser-request",
                 "status": "failed",
             },
-            status_result,
+            result_of(request_status),
         )
-        self.assertEqual("succeeded", administrator_status["status"])
-        start_error = cast("Mapping[str, object]", session_start["error"])
-        self.assertEqual("unsupported_operation", start_error["code"])
-        self.assertEqual([], driver.start_calls)
+        self.assertEqual("failed", state)
+        self.assertEqual([None], driver.start_calls)
 
 
 if __name__ == "__main__":

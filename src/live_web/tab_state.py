@@ -11,7 +11,6 @@ from .driver import DriverPageOpened, DriverTab, LoadState, SemanticDriver
 from .protocol import ProtocolError
 from .protocol.errors import (
     BROWSER_STATE_CHANGED,
-    INVALID_TARGET,
     NOT_FOUND,
     TAB_LIMIT_REACHED,
 )
@@ -43,7 +42,7 @@ class TabCloseResult:
 
 @dataclass(frozen=True)
 class TabSnapshot:
-    owner: str | None
+    owner: str
     tab: DriverTab
     current: bool
     private: bool = False
@@ -68,7 +67,7 @@ RestoreNavigation = Callable[[str, DriverTab, str], Awaitable[DriverTab]]
 
 @dataclass
 class _TabRecord:
-    owner: str | None
+    owner: str
     tab: DriverTab
     loaded: bool = True
     restoring: bool = False
@@ -149,14 +148,12 @@ class TabState:
                     opener_is_private = opener.private
 
             if (
-                opener_is_temporary
+                owner is None
+                or opener_is_temporary
                 or event.private != opener_is_private
-                or (event.private and owner is None)
             ):
                 close_page = True
                 self._expected_page_closes.add(event.tab.tab_id)
-            elif owner is None:
-                self._records[event.tab.tab_id] = _TabRecord(None, event.tab)
             elif self._owned_count(owner) >= self._workspace_limit:
                 close_page = True
                 warn_at_limit = True
@@ -488,38 +485,6 @@ class TabState:
         finally:
             self._expected_page_closes.discard(tab_id)
 
-    async def create_unowned(self, url: str) -> DriverTab:
-        async with self._creation_lock:
-            while True:
-                async with self._lock:
-                    if not self._accepting_pages:
-                        raise ProtocolError(
-                            BROWSER_STATE_CHANGED,
-                            "browser context changed before page creation",
-                        )
-                tab = await self._driver.create_tab(url)
-                recorded = False
-                closed = False
-                try:
-                    async with self._lock:
-                        closed = tab.tab_id in self._closed_before_recording
-                        self._closed_before_recording.discard(tab.tab_id)
-                        if not closed:
-                            self._records[tab.tab_id] = _TabRecord(None, tab)
-                            recorded = True
-                except BaseException:
-                    async with self._lock:
-                        if not recorded:
-                            closed = (
-                                closed or tab.tab_id in self._closed_before_recording
-                            )
-                            self._closed_before_recording.discard(tab.tab_id)
-                    if not recorded and not closed:
-                        await self._close_unassigned_tab(tab.tab_id)
-                    raise
-                if recorded:
-                    return tab
-
     @asynccontextmanager
     async def temporary(
         self, workspace_id: str, *, private: bool = False
@@ -626,8 +591,7 @@ class TabState:
                             owner=record.owner,
                             tab=record.tab,
                             current=(
-                                record.owner is not None
-                                and self._current_tabs.get(record.owner)
+                                self._current_tabs.get(record.owner)
                                 == record.tab.tab_id
                             ),
                             private=record.private,
@@ -664,7 +628,7 @@ class TabState:
         async with self._creation_lock, self._lock:
             self._accepting_pages = False
             for tab_id, record in tuple(self._records.items()):
-                if record.owner is None or record.temporary:
+                if record.temporary:
                     del self._records[tab_id]
                     continue
                 record.loaded = False
@@ -690,7 +654,7 @@ class TabState:
             return frozenset(
                 record.owner
                 for record in self._records.values()
-                if record.owner is not None and record.loaded and not record.temporary
+                if record.loaded and not record.temporary
             )
 
     async def workspace_tab_ids(self, workspace_id: str) -> tuple[str, ...]:
@@ -742,23 +706,6 @@ class TabState:
         finally:
             self._expected_page_closes.discard(tab_id)
         self._on_tab_invalidated(workspace_id, tab_id)
-
-    async def claim(self, tab_id: str, workspace_id: str) -> None:
-        while True:
-            pending: asyncio.Task[TabCloseResult | None] | None = None
-            async with self._creation_lock, self._lock:
-                pending = self._external_page_close_tasks.get(tab_id)
-                if pending is None:
-                    record = self._records.get(tab_id)
-                    if record is None or record.owner is not None:
-                        raise ProtocolError(NOT_FOUND, "unowned tab was not found")
-                    self._require_capacity(workspace_id)
-                    record.owner = workspace_id
-                    self._workspace_tab_ids.setdefault(workspace_id, []).append(tab_id)
-                    self._current_tabs.setdefault(workspace_id, tab_id)
-                    return
-            assert pending is not None
-            await self._await_external_page_close(tab_id, pending)
 
     def _external_page_close_done(
         self, tab_id: str, task: asyncio.Task[TabCloseResult | None]
@@ -820,39 +767,6 @@ class TabState:
                     )
             return result
 
-    async def release(self, tab_id: str) -> str:
-        while True:
-            pending: asyncio.Task[TabCloseResult | None] | None = None
-            async with self._creation_lock, self._lock:
-                pending = self._external_page_close_tasks.get(tab_id)
-                if pending is None:
-                    record = self._records.get(tab_id)
-                    if record is None or record.owner is None or record.temporary:
-                        raise ProtocolError(NOT_FOUND, "owned tab was not found")
-                    if record.private:
-                        raise ProtocolError(
-                            INVALID_TARGET, "a private tab stays with its session"
-                        )
-                    owner = record.owner
-                    if record.loaded:
-                        record.owner = None
-                    else:
-                        del self._records[tab_id]
-                    self._remove_owned_id(owner, tab_id)
-                    break
-            assert pending is not None
-            await self._await_external_page_close(tab_id, pending)
-        self._on_tab_invalidated(owner, tab_id)
-        return owner
-
-    async def close_admin_tab(
-        self,
-        tab_id: str,
-        *,
-        on_closed: Callable[[TabCloseResult], None] | None = None,
-    ) -> TabCloseResult:
-        return await self._close(tab_id, on_closed=on_closed)
-
     async def _close(
         self,
         tab_id: str,
@@ -890,7 +804,7 @@ class TabState:
                 return None
             self._records.pop(tab_id)
             owner = record.owner
-            if owner is None or record.temporary:
+            if record.temporary:
                 return TabCloseResult(tab_id, None, None, False, False)
             previous_current_id = self._current_tabs.get(owner)
             self._remove_owned_id(owner, tab_id)

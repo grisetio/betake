@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverChildFrame,
@@ -15,44 +14,15 @@ from live_web.driver import (
 )
 from live_web.protocol import MAX_FRAME_BYTES
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
-    open_initial_tab,
     run_cli,
-    seed_credential_file,
 )
 
 
 class RenderedReadContractTests(unittest.TestCase):
-    def broker(
-        self,
-        root: Path,
-        driver: FakeDriver,
-        *,
-        administrator_credential: str | None = None,
-    ) -> Broker:
-        administrator_credentials = (
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-            *(
-                ()
-                if administrator_credential is None
-                else (
-                    AdministratorCredential.create(
-                        principal="local-administrator",
-                        credential=administrator_credential,
-                    ),
-                )
-            ),
-        )
-        return Broker(
-            root / "broker.sock",
-            administrator_credentials=administrator_credentials,
-            driver=driver,
-        )
+    def broker(self, root: Path, driver: FakeDriver) -> Broker:
+        return Broker(root / "broker.sock", driver=driver)
 
     def test_read_returns_normalized_document_and_child_frames_in_order(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -169,55 +139,6 @@ class RenderedReadContractTests(unittest.TestCase):
             completed.stderr,
         )
 
-    def test_default_list_over_full_ceiling_still_truncates_successfully(self) -> None:
-        class LargeTitleDriver(FakeDriver):
-            async def create_tab(
-                self,
-                url: str | None = None,
-                *,
-                tab_id: str | None = None,
-                jar: str | None = None,
-            ) -> DriverTab:
-                return self._new_tab("about:blank", "x" * 170_000)
-
-        admin_credential = "large-default-list-admin"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "admin.credential", admin_credential
-            )
-            broker = self.broker(
-                root,
-                LargeTitleDriver(),
-                administrator_credential=admin_credential,
-            )
-            with RunningBroker(broker):
-                for index in range(101):
-                    open_initial_tab(root / "broker.sock", session=f"session-{index}")
-                completed = run_cli(
-                    root,
-                    ("admin", "tab", "list", "--json"),
-                    credential_path=credential_path,
-                )
-                full = run_cli(
-                    root,
-                    ("admin", "tab", "list", "--full"),
-                    credential_path=credential_path,
-                )
-
-        self.assertEqual(0, completed.returncode)
-        self.assertEqual("", completed.stderr)
-        result = json.loads(completed.stdout)["result"]
-        self.assertEqual(100, len(result["tabs"]))
-        self.assertEqual(True, result["truncated"])
-        self.assertGreater(result["returned_bytes"], 16 * 1024 * 1024)
-        self.assertEqual(1, full.returncode)
-        self.assertEqual("", full.stdout)
-        self.assertEqual(
-            "output_too_large: full output exceeds the 16 MiB ceiling; narrow the request\n",
-            full.stderr,
-        )
-
     def test_default_list_above_the_frame_limit_fails_and_records_failed_status(
         self,
     ) -> None:
@@ -307,49 +228,6 @@ class RenderedReadContractTests(unittest.TestCase):
             [warning["code"] for warning in next_response["warnings"]],
         )
         self.assertNotIn("warnings", following_response)
-
-    def test_default_list_returns_one_hundred_items_with_truncation_metadata(
-        self,
-    ) -> None:
-        admin_credential = "rendered-read-admin"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            credential_path = seed_credential_file(
-                root / "admin.credential", admin_credential
-            )
-            broker = self.broker(
-                root,
-                FakeDriver(),
-                administrator_credential=admin_credential,
-            )
-            with RunningBroker(broker):
-                for index in range(101):
-                    open_initial_tab(root / "broker.sock", session=f"session-{index}")
-                completed = run_cli(
-                    root,
-                    ("admin", "tab", "list", "--json"),
-                    credential_path=credential_path,
-                )
-                full = run_cli(
-                    root,
-                    ("admin", "tab", "list", "--full", "--json"),
-                    credential_path=credential_path,
-                )
-
-        self.assertEqual(0, completed.returncode)
-        self.assertEqual("", completed.stderr)
-        result = json.loads(completed.stdout)["result"]
-        self.assertEqual(100, len(result["tabs"]))
-        self.assertEqual(True, result["truncated"])
-        self.assertEqual(100, result["returned_items"])
-        self.assertEqual(101, result["total_items"])
-        self.assertLess(result["returned_bytes"], result["total_bytes"])
-        self.assertEqual(["live-web admin tab list --full"], result["recovery"])
-        full_result = json.loads(full.stdout)["result"]
-        self.assertEqual(0, full.returncode)
-        self.assertEqual(101, len(full_result["tabs"]))
-        self.assertNotIn("truncated", full_result)
-        self.assertNotIn("recovery", full_result)
 
 
 if __name__ == "__main__":

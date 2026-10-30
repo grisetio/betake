@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import select
 import shlex
 import shutil
 import statistics
@@ -116,22 +117,35 @@ class Browser:
         self.buffer = b""
         self.next_id = 0
         self.session = ""
+        self.events: list[tuple[float, dict]] = []
 
-    def call(self, method: str, params: dict | None = None, session: bool = True) -> dict:
+    def send(self, method: str, params: dict | None = None, session: bool = True) -> int:
         self.next_id += 1
         message = {"id": self.next_id, "method": method, "params": params or {}}
         if session and self.session:
             message["sessionId"] = self.session
         os.write(self.to_browser, json.dumps(message).encode() + b"\0")
+        return self.next_id
+
+    def receive(self, timeout: float | None = None) -> dict | None:
+        while b"\0" not in self.buffer:
+            if timeout is not None and not select.select([self.from_browser], [], [], timeout)[0]:
+                return None
+            chunk = os.read(self.from_browser, 1 << 20)
+            if not chunk:
+                raise RuntimeError("browser closed the pipe")
+            self.buffer += chunk
+        raw, self.buffer = self.buffer.split(b"\0", 1)
+        message = json.loads(raw)
+        if "method" in message:
+            self.events.append((time.monotonic(), message))
+        return message
+
+    def call(self, method: str, params: dict | None = None, session: bool = True) -> dict:
+        call_id = self.send(method, params, session)
         while True:
-            while b"\0" not in self.buffer:
-                chunk = os.read(self.from_browser, 1 << 16)
-                if not chunk:
-                    raise RuntimeError("browser closed the pipe")
-                self.buffer += chunk
-            raw, self.buffer = self.buffer.split(b"\0", 1)
-            reply = json.loads(raw)
-            if reply.get("id") == self.next_id:
+            reply = self.receive()
+            if reply.get("id") == call_id:
                 if "error" in reply:
                     raise RuntimeError(f"{method}: {reply['error']}")
                 return reply["result"]

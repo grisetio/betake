@@ -20,6 +20,13 @@ camoufox = [
     "playwright==1.62.0",
 ]
 
+[dependency-groups]
+input-discriminator = [
+    "numpy==2.5.4",
+    "scikit-learn==1.9.1",
+    "torch==2.15.0",
+]
+
 [project.scripts]
 live-web = "live_web.cli:main"
 live-web-broker = "live_web.installation:serve_installation_from_environment"

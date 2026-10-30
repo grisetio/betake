@@ -51,6 +51,7 @@ def engine_signals(directory: Path) -> dict[str, object]:
     pointer_types: Counter[str] = Counter()
     sources: Counter[int] = Counter()
     pressure_down: Counter[float] = Counter()
+    buttons_down: Counter[int] = Counter()
     pressure_move: Counter[float] = Counter()
     widths: Counter[tuple[float, float]] = Counter()
     trusted: Counter[int] = Counter()
@@ -113,6 +114,7 @@ def engine_signals(directory: Path) -> dict[str, object]:
                 raw_updates += 1
             elif row[0] == "pointerdown":
                 pressure_down[row[6]] += 1
+                buttons_down[row[4]] += 1
         moves_per_frame.update(min(count, 9) for count in per_frame.values())
         for entry in _rows(record.get("wheel")):
             wheel[(int(entry[4]), abs(float(entry[2])))] += 1
@@ -137,6 +139,7 @@ def engine_signals(directory: Path) -> dict[str, object]:
         "pointer_type": dict(pointer_types),
         "moz_input_source": dict(sources),
         "pressure_on_down": dict(pressure_down.most_common(3)),
+        "buttons_on_down": dict(buttons_down.most_common(3)),
         "pressure_on_move": dict(pressure_move.most_common(3)),
         "width_height_on_move": [[*key, count] for key, count in widths.most_common(2)],
         "trusted": dict(trusted),

@@ -61,6 +61,7 @@ INPUT_READY = (
 )
 DOCS_ATTRIBUTE = "node => node ? node.getAttribute('href') : null"
 ENGINES = ("camoufox", "honest")
+HONEST_PREFS: dict[str, object] = {}
 
 
 class HonestSession:
@@ -78,7 +79,7 @@ class HonestSession:
                 self.profile,
                 driver_port=port,
                 downloads=self.profile.parent / "downloads",
-                extra_prefs=dict(HEADLESS_INPUT_PREFS),
+                extra_prefs={**HEADLESS_INPUT_PREFS, **HONEST_PREFS},
             )
         else:
             prefs = self.profile / "user.js"
@@ -231,6 +232,7 @@ async def honest_run(
                 "browser_build": _firefox_build(app),
                 "browser_dir": str(app),
                 "engine": "honest-firefox",
+                "prefs": dict(HONEST_PREFS),
                 "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "host": {
                     "cpus": os.cpu_count(),
@@ -281,6 +283,10 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--engine", action="append", choices=ENGINES)
+    parser.add_argument(
+        "--honest-pref", action="append", nargs=2, metavar=("NAME", "JSON"), default=[]
+    )
+    parser.add_argument("--honest-label", default="honest")
     return parser.parse_args(argv)
 
 
@@ -292,11 +298,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments.out_dir.mkdir(parents=True, exist_ok=True)
     settings = QUICK if arguments.quick else HarnessSettings()
     engines = arguments.engine or list(ENGINES)
+    HONEST_PREFS.update(
+        {name: json.loads(value) for name, value in arguments.honest_pref}
+    )
 
     def progress(message: str) -> None:
         print(f"e9: {message}", file=sys.stderr, flush=True)
 
-    if "camoufox" in engines:
+    if (
+        "camoufox" in engines
+        and not (arguments.out_dir / "live-web-read.json").exists()
+    ):
         (arguments.out_dir / "live-web-read.json").write_text(
             json.dumps(live_web_read_bytes(arguments.camoufox_dir))
         )
@@ -310,7 +322,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
             else:
                 report = harness.run(arguments.camoufox_dir, settings, progress)
-            path = arguments.out_dir / f"{engine}-{round_index + 1}.json"
+            label = arguments.honest_label if engine == "honest" else engine
+            path = arguments.out_dir / f"{label}-{round_index + 1}.json"
             path.write_text(json.dumps(report, indent=2) + "\n")
             print(
                 json.dumps(

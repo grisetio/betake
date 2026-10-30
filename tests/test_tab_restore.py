@@ -10,7 +10,6 @@ from typing import cast
 from live_web.driver import NavigationFailureReason, navigation_failure
 from tests.broker_test_support import FIRST_RESTART_ONLY, RunningBroker, result_of
 from tests.test_browser_supervision import (
-    ADMINISTRATOR,
     FIRST_SESSION,
     SECOND_SESSION,
     _FailingDriver,
@@ -34,10 +33,9 @@ class TabRestoreTests(_SupervisionTestCase):
             )
         )
 
-    def restart(self, root: Path) -> None:
-        self.request(root, ADMINISTRATOR, "admin.browser.stop")
-        started = self.request(root, ADMINISTRATOR, "admin.browser.start")
-        self.assertEqual("succeeded", started["status"])
+    def restart(self, running: RunningBroker) -> None:
+        running.stop_browser()
+        running.launch_browser()
 
     def tabs(self, root: Path, session: str = FIRST_SESSION) -> list[dict[str, object]]:
         result = cast(
@@ -59,9 +57,9 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
-                self.restart(root)
+                self.restart(running)
                 reopened = self.request(root, FIRST_SESSION, "page.get_url")
                 tabs = self.tabs(root)
                 open_tabs = set(driver.tabs)
@@ -76,10 +74,10 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
                 self.request(root, FIRST_SESSION, "tab.new", {"url": SECOND_URL})
-                self.restart(root)
+                self.restart(running)
                 creations = driver.create_tab_calls
                 listed = self.tabs(root)
                 after_list = (driver.create_tab_calls, set(driver.tabs))
@@ -106,10 +104,10 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
                 before = self.tabs(root)
-                self.restart(root)
+                self.restart(running)
                 after = self.tabs(root)
 
         self.assertNotIn("loaded", before[0])
@@ -121,9 +119,9 @@ class TabRestoreTests(_SupervisionTestCase):
         driver.page_snapshot = _snapshot_with_button()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.snapshot")
-                self.restart(root)
+                self.restart(running)
                 click = self.request(root, FIRST_SESSION, "page.click", {"ref": "@e1"})
 
         self.assertEqual("stale_ref", self.error_code(click))
@@ -136,7 +134,7 @@ class TabRestoreTests(_SupervisionTestCase):
             with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
                 self.emit_navigation(running, driver, "tab-1", SECOND_URL)
-                self.restart(root)
+                self.restart(running)
                 self.request(root, FIRST_SESSION, "page.get_url")
 
         self.assertEqual(("tab-1", SECOND_URL), driver.navigation_calls[-1][:2])
@@ -149,7 +147,7 @@ class TabRestoreTests(_SupervisionTestCase):
                 self.tabs(root)
                 self.tabs(root, SECOND_SESSION)
                 self.emit_navigation(running, driver, "tab-2", "file:///private/hosts")
-                self.restart(root)
+                self.restart(running)
                 first = self.request(root, FIRST_SESSION, "page.get_url")
                 second = self.request(root, SECOND_SESSION, "page.get_url")
                 open_tabs = set(driver.tabs)
@@ -165,9 +163,9 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
-                self.restart(root)
+                self.restart(running)
                 before = len(driver.navigation_calls)
                 self.request(root, FIRST_SESSION, "page.open", {"url": SECOND_URL})
 
@@ -180,10 +178,10 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
                 self.request(root, FIRST_SESSION, "tab.new", {"url": SECOND_URL})
-                self.restart(root)
+                self.restart(running)
                 creations = driver.create_tab_calls
                 navigations = len(driver.navigation_calls)
                 closures = list(driver.closed_tabs)
@@ -209,10 +207,10 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 for _ in range(8):
                     self.request(root, FIRST_SESSION, "tab.new")
-                self.restart(root)
+                self.restart(running)
                 refused = self.request(root, FIRST_SESSION, "tab.new")
 
         self.assertEqual("tab_limit_reached", self.error_code(refused))
@@ -221,9 +219,9 @@ class TabRestoreTests(_SupervisionTestCase):
         driver = _FailingDriver()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.running(root, driver):
+            with self.running(root, driver) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": FIRST_URL})
-                self.restart(root)
+                self.restart(running)
                 driver.navigation_error = navigation_failure(
                     NavigationFailureReason.NAME_NOT_RESOLVED
                 )
@@ -252,7 +250,7 @@ class TabRestoreTests(_SupervisionTestCase):
                 self.wait_until(
                     lambda: (
                         running.broker._browser_generation > generation
-                        and self.status(root) == "running"
+                        and self.status() == "running"
                     )
                 )
                 tabs = self.tabs(root)
@@ -268,9 +266,9 @@ class TabRestoreTests(_SupervisionTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             journal = root / "journal"
-            with self.running(root, driver, journal):
+            with self.running(root, driver, journal) as running:
                 self.request(root, FIRST_SESSION, "page.open", {"url": private})
-                self.restart(root)
+                self.restart(running)
                 self.request(root, FIRST_SESSION, "page.get_url")
             stored = b"".join(
                 path.read_bytes() for path in journal.rglob("*") if path.is_file()

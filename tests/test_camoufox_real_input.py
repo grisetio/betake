@@ -11,7 +11,7 @@ from http.server import ThreadingHTTPServer
 from typing import cast
 from urllib.parse import parse_qs, urlparse
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -334,9 +334,7 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
         self.addCleanup(self.record.close)
 
     def started(self) -> None:
-        self.start_browser(
-            seed_credential_file(self.root / "admin.credential", self.admin_credential)
-        )
+        self.start_browser()
 
     def opened(self, session: str, load: str) -> Report:
         self.session_result(session, "tab", "new", self.record.url("record.html", load))

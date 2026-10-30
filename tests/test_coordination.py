@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -20,7 +19,6 @@ from live_web.driver import (
     VisibleInputMarker,
 )
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     _DriverGate,
@@ -126,12 +124,6 @@ class CoordinationContractTests(unittest.TestCase):
         return Broker(
             root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             before_tab_ownership_assignment=before_tab_ownership_assignment,
         )
 

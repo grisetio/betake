@@ -3,10 +3,9 @@ from __future__ import annotations
 import os
 import re
 import unittest
-from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 SHEET = (
@@ -37,26 +36,20 @@ def read_refs(content: str) -> list[str]:
     f"set {SMOKE_ENV}=1 to run the live Camoufox kept-ref tests",
 )
 class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
-    def open_sheet(self, admin_path: Path) -> str:
+    def open_sheet(self) -> str:
         (self.root / "fixture-pages" / "sheet.html").write_text(SHEET, encoding="utf-8")
         url = self.pages.index_url.rsplit("/", 1)[0] + "/sheet.html"
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", "sheet ready")
         return session
 
-    def admin(self) -> Path:
-        return seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
-
     def test_a_save_ref_still_clicks_after_a_find_that_lists_other_elements(
         self,
     ) -> None:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_sheet(admin_path)
+            session = self.open_sheet()
             saves = self.session_result(
                 session, "find", "role", "button", "--name", "Save"
             )
@@ -68,7 +61,7 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
             again = self.session_result(
                 session, "find", "role", "button", "--name", "Save"
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
         self.assertEqual(
             ["Edit Tidewater"],
@@ -80,9 +73,8 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
         )
 
     def test_reading_the_same_open_form_twice_keeps_each_field_ref(self) -> None:
-        admin_path = self.admin()
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_sheet(admin_path)
+            session = self.open_sheet()
             first = self.session_result(session, "read")
             second = self.session_result(session, "read")
             dialog = self.session_result(session, "find", "role", "dialog")
@@ -91,7 +83,7 @@ class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
                 "read",
                 str(cast("list[dict[str, object]]", dialog["matches"])[0]["ref"]),
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
         first_refs = read_refs(str(first["content"]))
         self.assertEqual(7, len(first_refs), first["content"])

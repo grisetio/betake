@@ -13,11 +13,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.protocol import encode_frame
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     receive_message,
@@ -67,24 +65,9 @@ class GetUrlContractTests(unittest.TestCase):
         driver: FakeDriver,
         peer_uid: Callable[[socket.socket], int] | None = None,
     ) -> Broker:
-        administrator_credentials = (
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-        )
         if peer_uid is None:
-            return Broker(
-                root / "broker.sock",
-                administrator_credentials=administrator_credentials,
-                driver=driver,
-            )
-        return Broker(
-            root / "broker.sock",
-            administrator_credentials=administrator_credentials,
-            driver=driver,
-            peer_uid=peer_uid,
-        )
+            return Broker(root / "broker.sock", driver=driver)
+        return Broker(root / "broker.sock", driver=driver, peer_uid=peer_uid)
 
     def run_cli(self, root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         return run_cli(root, arguments)
@@ -271,32 +254,12 @@ class GetUrlContractTests(unittest.TestCase):
             )
             self.assertEqual([], driver.tab_ids)
 
-    def test_wrong_uid_and_wrong_credential_are_rejected(self) -> None:
+    def test_wrong_uid_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver("https://example.test/fake-tab")
-            with (
-                RunningBroker(self.broker(root, driver)),
-                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
-            ):
-                connection.settimeout(2)
-                connection.connect(str(root / "broker.sock"))
-                connection.sendall(
-                    encode_frame(
-                        {
-                            "type": "hello",
-                            "protocol": {"major": 1, "minors": [0]},
-                            "role": "command",
-                            "credential": "wrong-credential",
-                        }
-                    )
-                )
-                wrong_credential = receive_message(connection)
-                self.assertEqual(b"", connection.recv(1))
-
-            wrong_uid_root = root / "wrong-uid"
             wrong_uid = self.broker(
-                wrong_uid_root,
+                root,
                 driver,
                 peer_uid=lambda _connection: os.geteuid() + 1,
             )
@@ -305,20 +268,20 @@ class GetUrlContractTests(unittest.TestCase):
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection,
             ):
                 connection.settimeout(2)
-                connection.connect(str(wrong_uid_root / "broker.sock"))
+                connection.connect(str(root / "broker.sock"))
                 rejected_uid = receive_message(connection)
                 self.assertEqual(b"", connection.recv(1))
 
-        expected = {
-            "type": "error",
-            "error": {
-                "code": "authentication_failed",
-                "detail": "peer was not accepted",
+        self.assertEqual(
+            {
+                "type": "error",
+                "error": {
+                    "code": "authentication_failed",
+                    "detail": "peer was not accepted",
+                },
             },
-        }
-        self.assertEqual(expected, wrong_credential)
-        self.assertEqual(expected, rejected_uid)
-        self.assertNotIn("wrong-credential", json.dumps(wrong_credential))
+            rejected_uid,
+        )
 
 
 if __name__ == "__main__":

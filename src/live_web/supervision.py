@@ -54,5 +54,5 @@ class SupervisionPolicy:
     def retry_hint_seconds(self, wait: float) -> int:
         return max(1, math.ceil(wait + self.restart_hint))
 
-    def needs_operator(self, consecutive_launch_failures: int) -> bool:
+    def needs_user(self, consecutive_launch_failures: int) -> bool:
         return consecutive_launch_failures >= self.launch_failure_limit

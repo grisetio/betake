@@ -22,6 +22,7 @@ from live_web.journal import (
     BrowserPhase,
     CaptureEvent,
     CapturePhase,
+    CommittedEvent,
     CredentialAction,
     CredentialEvent,
     DiagnosticStage,
@@ -29,6 +30,8 @@ from live_web.journal import (
     EventContext,
     EventOutcome,
     EventScope,
+    HandoffEvent,
+    HandoffPhase,
     JournalError,
     JournalEvent,
     JournalQuery,
@@ -45,8 +48,6 @@ from live_web.journal import (
     StateDomain,
     StateTransition,
     StateValue,
-    TakeoverEvent,
-    TakeoverPhase,
     WarningEvent,
     WarningKind,
     _decode,
@@ -61,6 +62,18 @@ TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
 ARTIFACT_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 WORKSPACE_ID = "workspace-33333333-3333-4333-8333-333333333333"
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+def stored_events(directory: Path) -> tuple[CommittedEvent, ...]:
+    connection = sqlite3.connect(directory / "operational-journal.sqlite3")
+    connection.row_factory = sqlite3.Row
+    try:
+        rows = connection.execute(
+            "SELECT * FROM journal_events ORDER BY sequence DESC"
+        ).fetchall()
+    finally:
+        connection.close()
+    return tuple(_decode(row) for row in rows)
 
 
 class JournalContractTests(unittest.TestCase):
@@ -128,7 +141,7 @@ class JournalContractTests(unittest.TestCase):
             error_code="browser_crashed",
         )
         credential = CredentialEvent(
-            EventContext(BROKER_ID, EventScope.administrator()),
+            EventContext(BROKER_ID, EventScope.system()),
             CredentialAction.ROTATED,
             EventOutcome.FAILED,
         )
@@ -453,19 +466,11 @@ class JournalContractTests(unittest.TestCase):
             scope=EventScope.workspace(WORKSPACE_ID),
             browser_generation=7,
         )
-        administrator = EventContext(
-            broker_instance_id=BROKER_ID,
-            trace_id=TRACE_ID,
-            scope=EventScope.administrator(),
-        )
         events = (
             BrokerEvent(system, BrokerPhase.STARTED),
             BrowserEvent(system, BrowserPhase.RECOVERED),
-            TakeoverEvent(workspace, TakeoverPhase.STARTED),
             OwnershipEvent(workspace, OwnershipKind.TAB_OPENED),
-            CredentialEvent(
-                administrator, CredentialAction.ROTATED, EventOutcome.SUCCEEDED
-            ),
+            CredentialEvent(system, CredentialAction.ROTATED, EventOutcome.SUCCEEDED),
             WarningEvent(workspace, WarningKind.OUTPUT_TRUNCATED),
             DriverFailureEvent(
                 workspace,
@@ -475,28 +480,24 @@ class JournalContractTests(unittest.TestCase):
             ),
             RetentionEvent(system, pruned_records=4),
             CaptureEvent(
-                administrator,
+                system,
                 CapturePhase.ARMED,
                 operation="page.snapshot",
             ),
         )
         with tempfile.TemporaryDirectory() as temporary:
-            journal = SQLiteJournal.open(Path(temporary) / "journal", clock=lambda: NOW)
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
             for event in events:
                 journal.append(event)
-            all_records = journal.query(
-                QueryScope.administrator(), JournalQuery(limit=20)
-            ).records
             workspace_records = journal.query(
                 QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=20)
             ).records
-            filtered_records = journal.query(
-                QueryScope.administrator(WORKSPACE_ID), JournalQuery(limit=20)
-            ).records
             journal.close()
+            stored_records = stored_events(directory)
 
         self.assertEqual(
-            tuple(reversed(events)), tuple(item.event for item in all_records)
+            tuple(reversed(events)), tuple(item.event for item in stored_records)
         )
         expected_workspace = tuple(
             reversed(
@@ -508,10 +509,9 @@ class JournalContractTests(unittest.TestCase):
         self.assertEqual(
             expected_workspace, tuple(item.event for item in workspace_records)
         )
-        self.assertEqual(workspace_records, filtered_records)
 
     def test_capture_completion_projects_only_opaque_artifact_metadata(self) -> None:
-        context = EventContext(BROKER_ID, EventScope.administrator())
+        context = EventContext(BROKER_ID, EventScope.workspace(WORKSPACE_ID))
         completed = CaptureEvent(
             context,
             CapturePhase.COMPLETED,
@@ -522,7 +522,7 @@ class JournalContractTests(unittest.TestCase):
             directory = Path(temporary) / "journal"
             journal = SQLiteJournal.open(directory, clock=lambda: NOW)
             committed = journal.append(completed)
-            page = journal.query(QueryScope.administrator(), JournalQuery())
+            page = journal.query(QueryScope.workspace(WORKSPACE_ID), JournalQuery())
             journal.close()
             stored = b"".join(path.read_bytes() for path in directory.iterdir())
 
@@ -566,7 +566,7 @@ class JournalContractTests(unittest.TestCase):
 
     def test_v3_journal_fails_closed_without_migration(self) -> None:
         event = CaptureEvent(
-            EventContext(BROKER_ID, EventScope.administrator()),
+            EventContext(BROKER_ID, EventScope.workspace(WORKSPACE_ID)),
             CapturePhase.COMPLETED,
             "page.snapshot",
         )
@@ -609,6 +609,88 @@ class JournalContractTests(unittest.TestCase):
             columns,
         )
         self.assertIsNotNone(original)
+
+    def test_v7_journal_drops_operator_era_rows_when_migrated(self) -> None:
+        workspace = EventContext(
+            BROKER_ID, EventScope.workspace(WORKSPACE_ID), TRACE_ID
+        )
+        system = EventContext(BROKER_ID, EventScope.system())
+        rotated = CredentialEvent(
+            system, CredentialAction.ROTATED, EventOutcome.SUCCEEDED
+        )
+        ownership = OwnershipEvent(workspace, OwnershipKind.TAB_OPENED)
+        request = RequestEvent(workspace, RequestPhase.ACCEPTED, "page.snapshot")
+        events = (
+            request,
+            rotated,
+            ownership,
+            ownership,
+            ownership,
+            ownership,
+            HandoffEvent(workspace, HandoffPhase.STARTED),
+            request,
+            rotated,
+            RequestEvent(
+                workspace,
+                RequestPhase.TERMINAL,
+                "page.read",
+                outcome=EventOutcome.SUCCEEDED,
+            ),
+            ownership,
+        )
+        retagged = {
+            2: "scope_kind = 'administrator', workspace_id = NULL",
+            3: "event_type = 'ownership.tab_claimed'",
+            4: "event_type = 'ownership.tab_released'",
+            5: "event_type = 'ownership.unowned_tab_opened'",
+            6: "event_type = 'ownership.unowned_tab_closed'",
+            7: "event_type = 'takeover.started', state_domain = 'takeover'",
+            8: "operation = 'admin.status'",
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            database = directory / "operational-journal.sqlite3"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            committed = tuple(journal.append(event) for event in events)
+            journal.close()
+            connection = sqlite3.connect(database)
+            connection.execute("DROP TRIGGER journal_events_immutable")
+            for sequence, assignment in retagged.items():
+                connection.execute(
+                    f"UPDATE journal_events SET {assignment} WHERE sequence = ?",
+                    (sequence,),
+                )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = 7 WHERE singleton = 1"
+            )
+            connection.execute(
+                "CREATE TRIGGER journal_events_immutable "
+                "BEFORE UPDATE ON journal_events "
+                "BEGIN SELECT RAISE(ABORT, 'journal records are immutable'); END"
+            )
+            connection.commit()
+            connection.close()
+
+            migrated = SQLiteJournal.open(directory, clock=lambda: NOW)
+            workspace_page = migrated.query(
+                QueryScope.workspace(WORKSPACE_ID), JournalQuery()
+            )
+            appended = migrated.append(request)
+            migrated.close()
+            retained = stored_events(directory)[1:]
+            connection = sqlite3.connect(database)
+            version = connection.execute(
+                "SELECT schema_version FROM journal_metadata WHERE singleton = 1"
+            ).fetchone()[0]
+            connection.close()
+
+        kept = tuple(committed[index] for index in (0, 8, 9, 10))
+        self.assertEqual(8, version)
+        self.assertEqual(tuple(reversed(kept)), retained)
+        self.assertEqual(
+            tuple(reversed((kept[0], kept[2], kept[3]))), workspace_page.records
+        )
+        self.assertEqual(len(events) + 1, appended.sequence)
 
     def test_session_identity_is_accepted_by_journal_scopes(self) -> None:
         identity = session_identity("agent-session")
@@ -793,20 +875,11 @@ class JournalContractTests(unittest.TestCase):
             BrowserEvent(
                 EventContext(
                     broker_instance_id=BROKER_ID,
-                    scope=EventScope.administrator(),
+                    scope=EventScope.system(),
                     trace_id=TRACE_ID,
                     browser_generation=3,
                 ),
                 BrowserPhase.RECOVERED,
-            ),
-            TakeoverEvent(
-                EventContext(
-                    broker_instance_id=BROKER_ID,
-                    scope=workspace_scope,
-                    trace_id=TRACE_ID,
-                    browser_generation=4,
-                ),
-                TakeoverPhase.STARTED,
             ),
             OwnershipEvent(
                 EventContext(
@@ -819,7 +892,7 @@ class JournalContractTests(unittest.TestCase):
             CredentialEvent(
                 EventContext(
                     broker_instance_id=BROKER_ID,
-                    scope=EventScope.administrator(),
+                    scope=EventScope.system(),
                     trace_id=TRACE_ID,
                 ),
                 CredentialAction.ROTATED,
@@ -856,21 +929,22 @@ class JournalContractTests(unittest.TestCase):
             ),
         )
         cases = (
-            (QueryScope.administrator(), JournalQuery()),
             (QueryScope.workspace(WORKSPACE_ID), JournalQuery()),
             (QueryScope.workspace(other_workspace), JournalQuery()),
-            (QueryScope.administrator(WORKSPACE_ID), JournalQuery()),
-            (QueryScope.administrator(), JournalQuery(limit=3)),
-            (QueryScope.administrator(), JournalQuery(before_sequence=5)),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(limit=3)),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(before_sequence=5)),
             (
-                QueryScope.administrator(),
+                QueryScope.workspace(WORKSPACE_ID),
                 JournalQuery(since=NOW + timedelta(seconds=6)),
             ),
-            (QueryScope.administrator(), JournalQuery(operation="page.snapshot")),
-            (QueryScope.administrator(), JournalQuery(operation="page.read")),
-            (QueryScope.administrator(), JournalQuery(failed_only=True)),
-            (QueryScope.administrator(), JournalQuery(failed_only=False)),
-            (QueryScope.administrator(), JournalQuery(trace_id=other_trace)),
+            (
+                QueryScope.workspace(WORKSPACE_ID),
+                JournalQuery(operation="page.snapshot"),
+            ),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(operation="page.read")),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(failed_only=True)),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(failed_only=False)),
+            (QueryScope.workspace(WORKSPACE_ID), JournalQuery(trace_id=other_trace)),
             (
                 QueryScope.workspace(WORKSPACE_ID),
                 JournalQuery(
@@ -900,11 +974,9 @@ class JournalContractTests(unittest.TestCase):
                         failure_journal.query(scope, query),
                         sqlite_journal.query(scope, query),
                     )
-            all_records = sqlite_journal.query(
-                QueryScope.administrator(), JournalQuery()
-            ).records
             sqlite_journal.close()
             failure_journal.close()
+            all_records = stored_events(Path(temporary) / "journal")
 
         self.assertEqual(tuple(reversed(committed)), all_records)
         self.assertEqual(
@@ -929,19 +1001,12 @@ class JournalContractTests(unittest.TestCase):
             {item.value for item in BrowserPhase},
         )
         self.assertEqual(
-            {"started", "released"}, {item.value for item in TakeoverPhase}
-        )
-        self.assertEqual(
             {
                 "workspace_created",
                 "workspace_closed",
                 "tab_opened",
                 "tab_selected",
                 "tab_closed",
-                "tab_claimed",
-                "tab_released",
-                "unowned_tab_opened",
-                "unowned_tab_closed",
             },
             {item.value for item in OwnershipKind},
         )
@@ -1039,10 +1104,8 @@ class JournalContractTests(unittest.TestCase):
             )
             for _ in range(3):
                 journal.append(event)
-            records = journal.query(
-                QueryScope.administrator(), JournalQuery(limit=10)
-            ).records
             journal.close()
+            records = stored_events(Path(temporary) / "journal")
 
         summaries = [
             record.event

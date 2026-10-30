@@ -9,7 +9,6 @@ from live_web.protocol import (
     ProtocolError,
     ProtocolViolation,
 )
-from live_web.registry import Authority
 
 
 def hello_message() -> dict[str, object]:
@@ -20,17 +19,12 @@ def hello_message() -> dict[str, object]:
     }
 
 
-def administrator_hello_message() -> dict[str, object]:
-    return {**hello_message(), "credential": "synthetic-credential-not-secret"}
-
-
 def welcome_message() -> dict[str, object]:
     return {
         "type": "welcome",
         "protocol": {"major": 1, "minor": 0},
         "broker_instance_id": "broker-instance-1",
         "principal": "session-research",
-        "authority": "session",
         "session": {"id": "session-research"},
     }
 
@@ -47,7 +41,6 @@ class HandshakeTests(unittest.TestCase):
                 self.assertEqual(handshake.role, ConnectionRole(role))
                 self.assertEqual(handshake.major, 1)
                 self.assertEqual(handshake.minors, frozenset({0}))
-                self.assertIsNone(handshake.credential)
                 self.assertIsNone(handshake.session)
                 self.assertIsNone(handshake.client)
                 self.assertIsNone(handshake.package_version)
@@ -59,22 +52,6 @@ class HandshakeTests(unittest.TestCase):
         handshake = Handshake.parse(message)
 
         self.assertEqual("research", handshake.session)
-        self.assertIsNone(handshake.credential)
-
-    def test_parses_an_administrator_hello(self) -> None:
-        handshake = Handshake.parse(administrator_hello_message())
-
-        self.assertEqual("synthetic-credential-not-secret", handshake.credential)
-        self.assertIsNone(handshake.session)
-
-    def test_credential_and_session_are_mutually_exclusive(self) -> None:
-        message = administrator_hello_message()
-        message["session"] = "research"
-
-        with self.assertRaises(ProtocolViolation) as caught:
-            Handshake.parse(message)
-
-        self.assertEqual(caught.exception.reason, "invalid_handshake")
 
     def test_invalid_session_values_fail_with_the_stable_code(self) -> None:
         for label, value in {
@@ -90,11 +67,6 @@ class HandshakeTests(unittest.TestCase):
                     Handshake.parse(message)
 
                 self.assertEqual("invalid_session", caught.exception.code)
-
-    def test_representation_does_not_expose_credential(self) -> None:
-        handshake = Handshake.parse(administrator_hello_message())
-
-        self.assertNotIn("synthetic-credential-not-secret", repr(handshake))
 
     def test_optional_client_diagnostics_are_kept(self) -> None:
         message = hello_message()
@@ -115,15 +87,13 @@ class HandshakeTests(unittest.TestCase):
         self.assertEqual(handshake.role, ConnectionRole.COMMAND)
 
     def test_structurally_invalid_hello_is_rejected(self) -> None:
-        base = administrator_hello_message()
+        base = hello_message()
         cases: dict[str, dict[str, object]] = {
             "missing protocol": {k: v for k, v in base.items() if k != "protocol"},
             "protocol not an object": {**base, "protocol": [1, [0]]},
             "unknown role": {**base, "role": "control"},
             "missing role": {k: v for k, v in base.items() if k != "role"},
-            "empty credential": {**base, "credential": ""},
-            "non-string credential": {**base, "credential": 7},
-            "non-string session": {**hello_message(), "session": 7},
+            "non-string session": {**base, "session": 7},
             "non-integer major": {**base, "protocol": {"major": "1", "minors": [0]}},
             "non-positive major": {**base, "protocol": {"major": 0, "minors": [0]}},
             "minors not a list": {**base, "protocol": {"major": 1, "minors": 0}},
@@ -156,18 +126,7 @@ class HandshakeResultTests(unittest.TestCase):
         self.assertEqual(result.minor, 0)
         self.assertEqual(result.broker_instance_id, "broker-instance-1")
         self.assertEqual(result.principal, "session-research")
-        self.assertIs(result.authority, Authority.SESSION)
         self.assertEqual(result.session_id, "session-research")
-
-    def test_administrator_welcome_has_no_session_scope(self) -> None:
-        message = welcome_message()
-        message["authority"] = "administrator"
-        message["session"] = None
-
-        result = HandshakeResult.parse(message)
-
-        self.assertIs(result.authority, Authority.ADMINISTRATOR)
-        self.assertIsNone(result.session_id)
 
     def test_unknown_optional_welcome_fields_are_ignored(self) -> None:
         message = welcome_message()
@@ -180,13 +139,8 @@ class HandshakeResultTests(unittest.TestCase):
     def test_invalid_welcome_is_rejected(self) -> None:
         cases: dict[str, object] = {
             "missing broker instance": {"broker_instance_id": None},
-            "unknown authority": {"authority": "root"},
-            "session authority without scope": {"session": None},
+            "missing session scope": {"session": None},
             "session without id": {"session": {}},
-            "administrator with session scope": {
-                "authority": "administrator",
-                "session": {"id": "session-research"},
-            },
             "non-integer selected minor": {"protocol": {"major": 1, "minor": "0"}},
             "non-positive selected major": {"protocol": {"major": 0, "minor": 0}},
             "negative selected minor": {"protocol": {"major": 1, "minor": -1}},

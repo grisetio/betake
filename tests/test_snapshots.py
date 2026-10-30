@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest import mock
 
 import live_web.protocol.framing as protocol_framing
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -19,7 +18,6 @@ from live_web.driver import (
 from live_web.observation import ObservationAdapterFailure, ObservationEngine
 from live_web.output_bounds import HARD_OUTPUT_BYTES
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
@@ -41,12 +39,6 @@ class SnapshotContractTests(unittest.TestCase):
             root / "broker.sock",
             driver=driver,
             observations=observations,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
         )
 
     def test_full_and_interactive_observations_have_stable_model_facing_output(

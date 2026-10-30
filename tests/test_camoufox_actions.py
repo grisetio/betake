@@ -6,7 +6,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -27,11 +27,8 @@ PAGE_SCROLLS = {
 )
 class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_public_input_commands_over_the_pinned_camoufox_core(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.actions_url)
             self.session_result(session, "wait", "--text", "actions ready")
@@ -247,20 +244,17 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("stale_ref", stale["code"])
             self.assertNotIn("playwright", str(stale).lower())
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_concurrent_type_commands_in_two_sessions_keep_their_own_text(
         self,
     ) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         texts = {
             "first": ("first-" * 40)[:200],
             "second": ("second-" * 40)[:200],
         }
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             paths = {name: self.session_name(name) for name in texts}
             refs: dict[str, str] = {}
             for name, path in paths.items():
@@ -291,7 +285,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertLess(first_span[0], second_span[1])
             self.assertLess(second_span[0], first_span[1])
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

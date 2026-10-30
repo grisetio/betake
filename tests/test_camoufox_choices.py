@@ -5,7 +5,7 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
 
 SWATCH = (
@@ -120,11 +120,8 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_visually_hidden_native_choices_get_exact_targets(self) -> None:
         url = self.fixture_url("choices.html", STYLED_CHOICES)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "choices ready")
@@ -199,15 +196,12 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "trim=lr")
             refused = self.session_error(session, "uncheck", f"@{refs['trim-lr']}")
             self.assertEqual("invalid_target", refused["code"])
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:
         url = self.fixture_url("configurator.html", CONFIGURATOR)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", url)
             self.session_result(session, "wait", "--text", "configurator ready")
@@ -283,7 +277,7 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "chose select")
             self.session_result(session, "click", f"@{white}")
             self.session_result(session, "wait", "--text", "chose white")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

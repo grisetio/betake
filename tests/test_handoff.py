@@ -9,7 +9,6 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -27,7 +26,6 @@ from live_web.handoff import TOKEN_BYTES
 from live_web.journal import SQLiteJournal
 from live_web.reference import format_recovery
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     error_of,
@@ -69,12 +67,6 @@ class HandoffBrokerTests(unittest.TestCase):
         self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             handoff_notifier=self.notifier,
         )

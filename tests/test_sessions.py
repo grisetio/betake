@@ -8,7 +8,6 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -19,15 +18,12 @@ from live_web.journal import OperationalJournal, SQLiteJournal
 from live_web.protocol import encode_frame
 from live_web.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
-    open_command_request,
     open_initial_tab,
     receive_message,
     run_cli,
-    seed_credential_file,
     workspace_id_for,
 )
 
@@ -75,12 +71,6 @@ class SessionContractTests(unittest.TestCase):
         return Broker(
             root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=journal_factory,
         )
 
@@ -175,7 +165,6 @@ class SessionContractTests(unittest.TestCase):
         self.assertEqual(["tab-1", "tab-2"], unset_tabs)
         self.assertEqual(["tab-3"], named_tabs)
         self.assertEqual({"id": DEFAULT_SESSION_ID}, welcome["session"])
-        self.assertEqual("session", welcome["authority"])
         self.assertEqual(DEFAULT_SESSION_ID, DEFAULT_WORKSPACE_ID)
         self.assertEqual("LIVE_WEB_SESSION", SESSION_ENVIRONMENT_VARIABLE)
 
@@ -184,70 +173,15 @@ class SessionContractTests(unittest.TestCase):
         self.assertEqual(3, len(identifiers))
         self.assertNotIn(DEFAULT_SESSION_ID, identifiers)
 
-    def test_agent_commands_succeed_with_no_credential_configured(self) -> None:
+    def test_commands_succeed_with_no_session_variable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, FakeDriver())):
                 opened = run_cli(root, ("open", "https://example.test/", "--json"))
                 title = run_cli(root, ("get", "title", "--json"))
-                logs = run_cli(root, ("logs", "--json"))
 
         self.assertEqual(0, opened.returncode, opened.stderr)
         self.assertEqual(0, title.returncode, title.stderr)
-        self.assertNotEqual("authentication_failed", logs.stdout)
-        self.assertNotIn("credential", opened.stderr + title.stderr)
-
-    def test_operator_command_without_the_administrator_credential_is_refused(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            wrong = seed_credential_file(root / "wrong.credential", "wrong-secret")
-            with RunningBroker(self.broker(root, FakeDriver())):
-                without = run_cli(root, ("admin", "status", "--json"))
-                with_session = run_cli(
-                    root, ("admin", "status", "--json"), session=FIRST
-                )
-                with_wrong = run_cli(
-                    root, ("admin", "status", "--json"), credential_path=wrong
-                )
-                with open_command_request(
-                    root / "broker.sock",
-                    session=FIRST,
-                    request_id="session-calls-admin",
-                    operation="admin.status",
-                    arguments={},
-                ) as connection:
-                    receive_message(connection)
-                    smuggled = receive_message(connection)
-                with open_command_request(
-                    root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    request_id="admin-status",
-                    operation="admin.status",
-                    arguments={},
-                ) as connection:
-                    receive_message(connection)
-                    allowed = receive_message(connection)
-
-        self.assertNotEqual(0, without.returncode)
-        self.assertNotEqual(0, with_session.returncode)
-        self.assertNotEqual(0, with_wrong.returncode)
-        self.assertEqual("failed", smuggled["status"])
-        self.assertEqual("succeeded", allowed["status"])
-
-    def test_session_credential_pair_is_rejected_at_the_handshake(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(self.broker(root, FakeDriver())):
-                answer = first_reply(
-                    root / "broker.sock",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    session=FIRST,
-                )
-
-        self.assertEqual("error", answer["type"])
-        self.assertIn("invalid_handshake", str(answer["error"]))
 
     def test_invalid_session_values_are_refused_before_any_command(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -345,17 +279,10 @@ class SessionContractTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            administrator = seed_credential_file(
-                root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-            )
-            with RunningBroker(self.broker(root, FakeDriver())):
+            with RunningBroker(self.broker(root, FakeDriver())) as running:
                 self.tab_ids(root, FIRST)
-                run_cli(
-                    root, ("admin", "browser", "stop"), credential_path=administrator
-                )
-                run_cli(
-                    root, ("admin", "browser", "start"), credential_path=administrator
-                )
+                running.stop_browser()
+                running.launch_browser()
                 notified = run_cli(root, ("tab", "list", "--json"), session=FIRST)
                 newcomer = run_cli(root, ("tab", "list", "--json"), session=SECOND)
 
@@ -365,7 +292,7 @@ class SessionContractTests(unittest.TestCase):
         self.assertNotIn("workspace", warnings[0]["detail"])
         self.assertNotIn("warnings", json.loads(newcomer.stdout))
 
-    def test_agent_surface_never_mentions_workspaces_or_credentials(self) -> None:
+    def test_agent_surface_never_mentions_workspaces(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with RunningBroker(self.broker(root, FakeDriver())):
@@ -378,7 +305,6 @@ class SessionContractTests(unittest.TestCase):
         for completed in failures:
             text = (completed.stdout + completed.stderr).lower()
             self.assertNotIn("workspace", text)
-            self.assertNotIn("credential", text)
 
 
 if __name__ == "__main__":

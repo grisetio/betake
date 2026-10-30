@@ -9,13 +9,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import DriverElementMatch
 from live_web.observation import ObservationAdapterFailure, ObservationEngine
 from live_web.output_bounds import HARD_OUTPUT_BYTES
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
@@ -40,12 +38,6 @@ class SemanticFindContractTests(unittest.TestCase):
             root / "broker.sock",
             driver=driver,
             observations=observations,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
         )
 
     def test_wire_find_rejects_limit_and_full_before_driver_dispatch(self) -> None:

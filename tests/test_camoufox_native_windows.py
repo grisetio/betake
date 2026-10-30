@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from live_web.browser_processes import PsProcessTable
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -76,17 +76,14 @@ def browser_processes() -> frozenset[int]:
 class CamoufoxNativeWindowTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def pickers(self) -> Iterator[tuple[str, str]]:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         pages = self.root / "fixture-pages"
         (pages / "native.html").write_text(NATIVE_PAGE, encoding="utf-8")
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             tab = self.open_pickers(session)
             yield session, tab
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def open_pickers(self, session: str) -> str:
         opened = self.session_result(session, "tab", "new", self.native_url)

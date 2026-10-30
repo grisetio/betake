@@ -12,7 +12,6 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from live_web import web_reader
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.cli import parse_command
 from live_web.driver import (
@@ -27,7 +26,6 @@ from live_web.page_classifier import AbckState, PageSignals
 from live_web.protocol import ProtocolError
 from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
@@ -158,12 +156,6 @@ class ReaderBrokerTestCase(unittest.TestCase):
         return Broker(
             self.root / "broker.sock",
             driver=self.driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             supervision=FIRST_RESTART_ONLY,
             challenge_wait_seconds=WAIT_SECONDS,
             search_engines=ENGINES,
@@ -686,12 +678,6 @@ class BlockedPageTests(ReaderBrokerTestCase):
         return Broker(
             self.root / "broker.sock",
             driver=self.driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
             supervision=FIRST_RESTART_ONLY,
             challenge_wait_seconds=WAIT_SECONDS,

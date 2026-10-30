@@ -25,7 +25,8 @@ from .protocol.errors import STABLE_ERROR_CODES
 from .registry import command_for_operation
 from .site_pacing import SiteBreaker
 
-SCHEMA_VERSION: Final[int] = 7
+SCHEMA_VERSION: Final[int] = 8
+CHALLENGE_SCHEMA_VERSION: Final[int] = 7
 PACING_SCHEMA_VERSION: Final[int] = 6
 DETECTION_SCHEMA_VERSION: Final[int] = 5
 PRE_DETECTION_SCHEMA_VERSION: Final[int] = 4
@@ -50,6 +51,13 @@ RETIRED_OPERATIONS: Final[frozenset[str]] = frozenset(
     }
 )
 
+_OPERATOR_EVENT_TYPES: Final[tuple[str, ...]] = (
+    "ownership.tab_claimed",
+    "ownership.tab_released",
+    "ownership.unowned_tab_opened",
+    "ownership.unowned_tab_closed",
+)
+
 
 def _is_workspace_identifier(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value)
@@ -65,7 +73,6 @@ class JournalValidationError(ValueError):
 
 class ScopeKind(StrEnum):
     SYSTEM = "system"
-    ADMINISTRATOR = "administrator"
     WORKSPACE = "workspace"
 
 
@@ -99,11 +106,6 @@ class BrowserPhase(StrEnum):
     RECOVERED = "recovered"
 
 
-class TakeoverPhase(StrEnum):
-    STARTED = "started"
-    RELEASED = "released"
-
-
 class HandoffPhase(StrEnum):
     STARTED = "started"
     DONE = "done"
@@ -118,10 +120,6 @@ class OwnershipKind(StrEnum):
     TAB_OPENED = "tab_opened"
     TAB_SELECTED = "tab_selected"
     TAB_CLOSED = "tab_closed"
-    TAB_CLAIMED = "tab_claimed"
-    TAB_RELEASED = "tab_released"
-    UNOWNED_TAB_OPENED = "unowned_tab_opened"
-    UNOWNED_TAB_CLOSED = "unowned_tab_closed"
 
 
 class CredentialAction(StrEnum):
@@ -148,7 +146,6 @@ class CapturePhase(StrEnum):
 class StateDomain(StrEnum):
     BROKER = "broker"
     BROWSER = "browser"
-    TAKEOVER = "takeover"
     HANDOFF = "handoff"
     WORKSPACE = "workspace"
     TAB = "tab"
@@ -171,7 +168,6 @@ class StateValue(StrEnum):
     STARTING = "starting"
     STOPPED = "stopped"
     STOPPING = "stopping"
-    UNOWNED = "unowned"
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,14 +219,6 @@ _BROWSER_TRANSITIONS: Final[dict[BrowserPhase, StateTransition]] = {
         StateDomain.BROWSER, StateValue.RECOVERING, StateValue.RUNNING
     ),
 }
-_TAKEOVER_TRANSITIONS: Final[dict[TakeoverPhase, StateTransition]] = {
-    TakeoverPhase.STARTED: StateTransition(
-        StateDomain.TAKEOVER, StateValue.INACTIVE, StateValue.ACTIVE
-    ),
-    TakeoverPhase.RELEASED: StateTransition(
-        StateDomain.TAKEOVER, StateValue.ACTIVE, StateValue.INACTIVE
-    ),
-}
 _HANDOFF_TRANSITIONS: Final[dict[HandoffPhase, StateTransition]] = {
     phase: (
         StateTransition(StateDomain.HANDOFF, StateValue.INACTIVE, StateValue.ACTIVE)
@@ -256,18 +244,6 @@ _OWNERSHIP_TRANSITIONS: Final[dict[OwnershipKind, StateTransition]] = {
     ),
     OwnershipKind.TAB_CLOSED: StateTransition(
         StateDomain.TAB, StateValue.OWNED, StateValue.CLOSED
-    ),
-    OwnershipKind.TAB_CLAIMED: StateTransition(
-        StateDomain.TAB, StateValue.UNOWNED, StateValue.OWNED
-    ),
-    OwnershipKind.TAB_RELEASED: StateTransition(
-        StateDomain.TAB, StateValue.OWNED, StateValue.UNOWNED
-    ),
-    OwnershipKind.UNOWNED_TAB_OPENED: StateTransition(
-        StateDomain.TAB, StateValue.ABSENT, StateValue.UNOWNED
-    ),
-    OwnershipKind.UNOWNED_TAB_CLOSED: StateTransition(
-        StateDomain.TAB, StateValue.UNOWNED, StateValue.CLOSED
     ),
 }
 _CAPTURE_TRANSITIONS: Final[dict[CapturePhase, StateTransition]] = {
@@ -315,10 +291,6 @@ class EventScope:
         return cls(ScopeKind.SYSTEM)
 
     @classmethod
-    def administrator(cls) -> EventScope:
-        return cls(ScopeKind.ADMINISTRATOR)
-
-    @classmethod
     def workspace(cls, workspace_id: str) -> EventScope:
         return cls(ScopeKind.WORKSPACE, workspace_id)
 
@@ -337,13 +309,6 @@ class QueryScope:
             EventScope(self.kind, self.workspace_id)
         elif self.workspace_id is not None:
             EventScope.workspace(self.workspace_id)
-
-    @classmethod
-    def administrator(cls, workspace_id: str | None = None) -> QueryScope:
-        if workspace_id is None:
-            return cls(ScopeKind.ADMINISTRATOR)
-        EventScope.workspace(workspace_id)
-        return cls(ScopeKind.ADMINISTRATOR, workspace_id)
 
     @classmethod
     def workspace(cls, workspace_id: str) -> QueryScope:
@@ -545,26 +510,6 @@ class BrowserEvent:
             transition.previous if self.previous_state is None else self.previous_state,
             transition.current,
         )
-
-
-@dataclass(frozen=True, slots=True)
-class TakeoverEvent:
-    context: EventContext
-    phase: TakeoverPhase
-
-    def __post_init__(self) -> None:
-        if type(self.context) is not EventContext:
-            raise JournalValidationError("event context must be typed")
-        if type(self.phase) is not TakeoverPhase:
-            raise JournalValidationError("takeover phase must be a declared value")
-
-    @property
-    def event_type(self) -> str:
-        return f"takeover.{self.phase.value}"
-
-    @property
-    def transition(self) -> StateTransition:
-        return _TAKEOVER_TRANSITIONS[self.phase]
 
 
 @dataclass(frozen=True, slots=True)
@@ -808,7 +753,6 @@ JournalEvent = (
     | DriverFailureEvent
     | BrokerEvent
     | BrowserEvent
-    | TakeoverEvent
     | HandoffEvent
     | OwnershipEvent
     | CredentialEvent
@@ -820,12 +764,7 @@ JournalEvent = (
 )
 
 _TransitionEvent = (
-    BrokerEvent
-    | BrowserEvent
-    | TakeoverEvent
-    | HandoffEvent
-    | OwnershipEvent
-    | CaptureEvent
+    BrokerEvent | BrowserEvent | HandoffEvent | OwnershipEvent | CaptureEvent
 )
 _DETECTION_COLUMNS: Final[tuple[tuple[str, str], ...]] = (
     ("site", "TEXT"),
@@ -1035,16 +974,6 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         operation=lambda event: None,
         outcome=lambda event: event.outcome,
         prefix="browser.",
-    ),
-    TakeoverEvent: _EventCodec[TakeoverEvent](
-        fields=_transition_fields,
-        payload=lambda event: (event.phase.value,),
-        decode=lambda context, row, discriminator: TakeoverEvent(
-            context=context, phase=TakeoverPhase(discriminator)
-        ),
-        operation=lambda event: None,
-        outcome=lambda event: None,
-        prefix="takeover.",
     ),
     HandoffEvent: _EventCodec[HandoffEvent](
         fields=_transition_fields,
@@ -1870,6 +1799,34 @@ class SQLiteJournal:
                 )
             connection.execute(
                 "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
+                (CHALLENGE_SCHEMA_VERSION,),
+            )
+            connection.execute("COMMIT")
+        except sqlite3.Error as error:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise JournalError("journal schema migration failed") from error
+
+    @staticmethod
+    def _migrate_pre_self_managed_schema(connection: sqlite3.Connection) -> None:
+        retired = ", ".join("?" for _ in RETIRED_OPERATIONS)
+        removed_events = ", ".join("?" for _ in _OPERATOR_EVENT_TYPES)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                f"""
+                DELETE FROM journal_events
+                WHERE scope_kind = 'administrator'
+                    OR event_type LIKE 'takeover.%'
+                    OR event_type IN ({removed_events})
+                    OR (operation LIKE 'admin.%' AND operation NOT IN ({retired}))
+                """,
+                (*_OPERATOR_EVENT_TYPES, *sorted(RETIRED_OPERATIONS)),
+            )
+            connection.execute(
+                "UPDATE journal_metadata SET schema_version = ? WHERE singleton = 1",
                 (SCHEMA_VERSION,),
             )
             connection.execute("COMMIT")
@@ -1899,6 +1856,9 @@ class SQLiteJournal:
             row = (PACING_SCHEMA_VERSION,)
         if row is not None and row[0] == PACING_SCHEMA_VERSION:
             SQLiteJournal._migrate_pre_challenge_schema(connection)
+            row = (CHALLENGE_SCHEMA_VERSION,)
+        if row is not None and row[0] == CHALLENGE_SCHEMA_VERSION:
+            SQLiteJournal._migrate_pre_self_managed_schema(connection)
             row = (SCHEMA_VERSION,)
         if row is None or row[0] != SCHEMA_VERSION:
             raise JournalError("journal schema version is unsupported")

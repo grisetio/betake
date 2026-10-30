@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -13,7 +12,6 @@ from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
 from .driver import ScrollStop
-from .protocol import ProtocolError
 from .reference import (
     dismissed_notice,
     format_recovery,
@@ -227,10 +225,16 @@ def parse_command(argv: Sequence[str]) -> ParsedCommand:
 def render_help(prefix: Sequence[str] = ()) -> str:
 
     path = tuple(prefix)
-    if path and path[0] == "admin":
-        audience = Audience.ADMINISTRATOR
-    else:
-        audience = Audience.MODEL
+    maintenance_roots = {
+        command.path[0]
+        for command in REGISTRY
+        if command.audience is Audience.MAINTENANCE
+    }
+    audience = (
+        Audience.MAINTENANCE
+        if path and path[0] in maintenance_roots
+        else Audience.MODEL
+    )
     commands = [
         command
         for command in REGISTRY
@@ -240,9 +244,7 @@ def render_help(prefix: Sequence[str] = ()) -> str:
     if not commands:
         raise ValueError(f"unknown help topic: {' '.join(path)}")
 
-    heading = (
-        "Administrator commands" if audience is Audience.ADMINISTRATOR else "Commands"
-    )
+    heading = "Maintenance commands" if audience is Audience.MAINTENANCE else "Commands"
     lines = [
         "Usage:",
         f"  live-web {' '.join(path)} COMMAND [ARGS] [OPTIONS]"
@@ -316,22 +318,6 @@ def _default_dispatch(command: ParsedCommand) -> ClientResult:
             error.warnings,
             error.debug,
         ) from error
-
-
-def _dispatch_setup(_command: ParsedCommand) -> ClientResult:
-    from .installation import setup_installation_from_environment
-
-    try:
-        result = setup_installation_from_environment()
-    except ProtocolError as error:
-        raise OperationError(error.code, error.detail) from error
-    return ClientResult(str(uuid.uuid4()), result)
-
-
-def _dispatch_serve(_command: ParsedCommand) -> int:
-    from .installation import serve_installation_from_environment
-
-    return serve_installation_from_environment()
 
 
 def _warning_message(warning: Mapping[str, object]) -> str:
@@ -1213,16 +1199,6 @@ def _render_success(
             raise RuntimeError("broker returned an invalid capture status")
         out.write(f"active {operation}\n" if active else "inactive\n")
         return
-    if parsed.command.plain_result is PlainResult.STATUS:
-        fields = ("broker_state", "browser_state")
-        values = [response.result.get(field) for field in fields]
-        if not all(isinstance(value, str) for value in values):
-            raise RuntimeError("broker returned an invalid status result")
-        launch_failure = _launch_failure_lines(response.result)
-        for field, value in zip(fields, values, strict=True):
-            out.write(f"{field}={value}\n")
-        out.write(launch_failure)
-        return
     field = parsed.command.plain_result_field
     if parsed.command.plain_result is PlainResult.FIELD and field is not None:
         value = response.result.get(field)
@@ -1230,26 +1206,6 @@ def _render_success(
             raise RuntimeError(f"broker returned an invalid {field.upper()} result")
         out.write(value + "\n")
     _render_downloads(response.result, out)
-
-
-def _launch_failure_lines(result: Mapping[str, object]) -> str:
-    if "launch_failure_cause" not in result:
-        return ""
-    cause = result.get("launch_failure_cause")
-    failed_at = result.get("launch_failed_at")
-    failures = result.get("launch_failures")
-    if (
-        not isinstance(cause, str)
-        or not isinstance(failed_at, str)
-        or not isinstance(failures, int)
-        or isinstance(failures, bool)
-    ):
-        raise RuntimeError("broker returned an invalid status result")  # noqa: TRY004
-    return (
-        f"launch_failure_cause={cause}\n"
-        f"launch_failed_at={failed_at}\n"
-        f"launch_failures={failures}\n"
-    )
 
 
 def _render_failure(
@@ -1300,11 +1256,6 @@ def main(
     except ValueError as error:
         err.write(f"live-web: error: {error}\n")
         return 2
-
-    if dispatch is None and parsed.operation == "admin.setup":
-        send = _dispatch_setup
-    elif dispatch is None and parsed.operation == "admin.broker.serve":
-        send = _dispatch_serve
 
     try:
         response = send(parsed)

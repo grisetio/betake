@@ -8,39 +8,23 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-    DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
     open_command_request,
     receive_message,
     run_cli,
-    seed_credential_file,
-    workspace_id_for,
 )
 
 
 class NavigationAndTabContractTests(unittest.TestCase):
     first_session = "first"
     second_session = "second"
-    admin_credential = "navigation-admin-credential"
 
     def broker(self, root: Path, driver: FakeDriver) -> Broker:
         return Broker(
             root / "broker.sock",
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="local-administrator",
-                    credential=self.admin_credential,
-                ),
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             driver=driver,
         )
 
@@ -51,18 +35,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
         session: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         return run_cli(root, arguments, session=session)
-
-    def run_admin_cli(
-        self, root: Path, *arguments: str
-    ) -> subprocess.CompletedProcess[str]:
-        credential_path = seed_credential_file(
-            root / "admin.credential", self.admin_credential
-        )
-        return run_cli(
-            root,
-            ("admin", *arguments),
-            credential_path=credential_path,
-        )
 
     def test_open_waits_for_dom_content_loaded_and_returns_final_page(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -173,9 +145,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
         )
         self.assertEqual([], driver.closed_tabs)
 
-    def test_queued_administrator_operation_does_not_stall_other_sessions(
-        self,
-    ) -> None:
+    def test_queued_operation_does_not_stall_other_sessions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = FakeDriver()
@@ -196,26 +166,19 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 self.assertTrue(driver.navigation_started.wait(2))
                 with open_command_request(
                     root / "broker.sock",
-                    self.admin_credential,
-                    request_id="blocked-admin-claim",
-                    operation="admin.tab.claim",
-                    arguments={
-                        "tab_id": "tab-missing",
-                        "session_id": workspace_id_for(self.first_session),
-                        "queue_timeout_ms": 500,
-                    },
+                    session=self.first_session,
+                    request_id="blocked-tab-close",
+                    operation="tab.close",
+                    arguments={"tab_id": "tab-1", "queue_timeout_ms": 500},
                 ) as connection:
                     self.assertEqual("accepted", receive_message(connection)["type"])
                     try:
-                        healthy = self.run_admin_cli(
+                        healthy = self.run_cli(
                             root,
                             "tab",
-                            "claim",
-                            "tab-missing",
-                            workspace_id_for(self.second_session),
-                            "--queue-timeout",
-                            "100ms",
+                            "list",
                             "--json",
+                            session=self.second_session,
                         )
                         blocked = receive_message(connection)
                     finally:
@@ -223,11 +186,11 @@ class NavigationAndTabContractTests(unittest.TestCase):
                         opened = opened_future.result(5)
 
         self.assertEqual(0, opened.returncode)
-        self.assertEqual("not_found", json.loads(healthy.stdout)["error"]["code"])
+        self.assertEqual(0, healthy.returncode)
         self.assertEqual(
             {
                 "type": "result",
-                "request_id": "blocked-admin-claim",
+                "request_id": "blocked-tab-close",
                 "status": "failed",
                 "error": {
                     "code": "queue_timeout",
@@ -435,7 +398,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertNotIn("warnings", json.loads(next_command.stdout))
         self.assertNotIn("tab-9", driver.tabs)
 
-    def test_popups_inherit_owned_openers_and_unmatched_openerless_pages_are_unowned(
+    def test_popups_inherit_owned_openers_and_openerless_pages_are_closed(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -450,7 +413,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                     driver.emit_page("tab-1"), running.loop
                 ).result(5)
                 workspace_tabs = self.run_cli(root, "tab", "list", "--json")
-                all_tabs = self.run_admin_cli(root, "tab", "list", "--json")
+                open_tab_ids = set(driver.tabs)
 
         self.assertEqual("tab-2", openerless.tab_id)
         self.assertEqual("tab-3", popup.tab_id)
@@ -461,18 +424,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
                 for tab in json.loads(workspace_tabs.stdout)["result"]["tabs"]
             ],
         )
-        classified = {
-            tab["tab_id"]: (tab["ownership"], tab.get("session_id"))
-            for tab in json.loads(all_tabs.stdout)["result"]["tabs"]
-        }
-        self.assertEqual(
-            {
-                "tab-1": ("owned", DEFAULT_WORKSPACE_ID),
-                "tab-2": ("unowned", None),
-                "tab-3": ("owned", DEFAULT_WORKSPACE_ID),
-            },
-            classified,
-        )
+        self.assertEqual({"tab-1", "tab-3"}, open_tab_ids)
 
     def test_overflow_popups_close_and_report_a_workspace_warning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -518,54 +470,6 @@ class NavigationAndTabContractTests(unittest.TestCase):
             ],
             output["warnings"],
         )
-
-    def test_administrator_can_claim_release_and_close_unowned_tabs(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = FakeDriver()
-            with RunningBroker(self.broker(root, driver)) as running:
-                self.run_cli(root, "tab", "list", "--json")
-                openerless = asyncio.run_coroutine_threadsafe(
-                    driver.emit_page(None), running.loop
-                ).result(5)
-                claimed = self.run_admin_cli(
-                    root,
-                    "tab",
-                    "claim",
-                    openerless.tab_id,
-                    DEFAULT_WORKSPACE_ID,
-                    "--json",
-                )
-                released = self.run_admin_cli(root, "tab", "release", "tab-1", "--json")
-                workspace_tabs = self.run_cli(root, "tab", "list", "--json")
-                closed = self.run_admin_cli(root, "tab", "close", "tab-1", "--json")
-                all_tabs = self.run_admin_cli(root, "tab", "list", "--json")
-
-        self.assertEqual(
-            {"tab_id": "tab-2", "session_id": DEFAULT_WORKSPACE_ID},
-            json.loads(claimed.stdout)["result"],
-        )
-        self.assertEqual(
-            {"tab_id": "tab-1", "ownership": "unowned"},
-            json.loads(released.stdout)["result"],
-        )
-        self.assertEqual(
-            [
-                {
-                    "tab_id": "tab-2",
-                    "url": "https://popup.test/",
-                    "title": "Popup",
-                    "current": True,
-                }
-            ],
-            json.loads(workspace_tabs.stdout)["result"]["tabs"],
-        )
-        self.assertEqual({"tab_id": "tab-1"}, json.loads(closed.stdout)["result"])
-        self.assertEqual(
-            ["tab-2"],
-            [tab["tab_id"] for tab in json.loads(all_tabs.stdout)["result"]["tabs"]],
-        )
-        self.assertEqual(["tab-1"], driver.closed_tabs)
 
     def test_back_forward_and_reload_wait_for_dom_content_loaded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

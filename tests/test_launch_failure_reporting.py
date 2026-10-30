@@ -4,16 +4,13 @@ import errno
 import json
 import tempfile
 import unittest
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
 
 from live_web.protocol.errors import BROWSER_CRASHED, ProtocolError
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import FakeDriver, RunningBroker
 from tests.test_browser_supervision import (
-    ADMINISTRATOR,
     _ManualClock,
     _SupervisionTestCase,
 )
@@ -31,7 +28,6 @@ LAUNCH_FAILURE_POLICY = SupervisionPolicy(
     probe_attempts=1,
     launch_failure_limit=3,
 )
-LAUNCH_FIELDS = ("launch_failure_cause", "launch_failed_at", "launch_failures")
 
 
 class _UnlaunchableDriver(FakeDriver):
@@ -73,14 +69,9 @@ class _SteppingWallClock:
 
 
 class LaunchFailureReportingTests(_SupervisionTestCase):
-    def full_status(self, root: Path) -> Mapping[str, object]:
-        return cast(
-            "Mapping[str, object]",
-            self.request(root, ADMINISTRATOR, "admin.status")["result"],
-        )
-
-    def launch_failures(self, root: Path) -> object:
-        return self.full_status(root).get("launch_failures")
+    def launch_failures(self) -> int:
+        failure = self.built._launch_failure
+        return 0 if failure is None else failure.consecutive_failures
 
     def failing_broker(
         self,
@@ -102,7 +93,6 @@ class LaunchFailureReportingTests(_SupervisionTestCase):
 
     def restart_failed(
         self,
-        root: Path,
         running: RunningBroker,
         clock: _ManualClock,
         wall_clock: _SteppingWallClock,
@@ -111,50 +101,10 @@ class LaunchFailureReportingTests(_SupervisionTestCase):
     ) -> None:
         wall_clock.step(when - clock.now)
         self.advance(running, clock, when)
-        self.wait_until(lambda: self.launch_failures(root) == expected_failures)
-        self.wait_until(lambda: self.status(root) == "failed")
+        self.wait_until(lambda: self.launch_failures() == expected_failures)
+        self.wait_until(lambda: self.status() == "failed")
 
-    def test_status_reports_the_cause_time_and_count_until_a_launch_succeeds(
-        self,
-    ) -> None:
-        driver = _UnlaunchableDriver(failures=3)
-        clock = _ManualClock()
-        wall_clock = _SteppingWallClock()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with self.failing_broker(root, driver, clock, wall_clock) as running:
-                before = self.full_status(root)
-                self.request(root, SESSION, "page.get_url")
-                first = self.full_status(root)
-                self.restart_failed(root, running, clock, wall_clock, 2.0, 2)
-                second = self.full_status(root)
-                wall_clock.step(4.0)
-                self.advance(running, clock, 6.0)
-                self.wait_until(lambda: self.launch_failures(root) == 3)
-                self.advance(running, clock, 14.0)
-                self.wait_until(lambda: self.status(root) == "running")
-                recovered = self.full_status(root)
-
-        self.assertEqual(
-            {"broker_state": "running", "browser_state": "stopped_idle"}, before
-        )
-        self.assertEqual(
-            {
-                "broker_state": "running",
-                "browser_state": "failed",
-                "launch_failure_cause": "read_only_filesystem",
-                "launch_failed_at": "2026-10-26T09:14:03Z",
-                "launch_failures": 1,
-            },
-            first,
-        )
-        self.assertEqual("2026-10-26T09:14:05Z", second["launch_failed_at"])
-        self.assertEqual(2, second["launch_failures"])
-        self.assertEqual(
-            {"broker_state": "running", "browser_state": "running"}, recovered
-        )
-
-    def test_agents_get_retry_guidance_before_the_limit_and_operator_needed_after(
+    def test_agents_get_retry_guidance_before_the_limit_and_cannot_start_after(
         self,
     ) -> None:
         driver = _UnlaunchableDriver(failures=3)
@@ -164,13 +114,12 @@ class LaunchFailureReportingTests(_SupervisionTestCase):
             root = Path(directory)
             with self.failing_broker(root, driver, clock, wall_clock) as running:
                 first = self.request(root, SESSION, "page.get_url")
-                self.restart_failed(root, running, clock, wall_clock, 2.0, 2)
+                self.restart_failed(running, clock, wall_clock, 2.0, 2)
                 second = self.request(root, SESSION, "page.get_url")
-                self.restart_failed(root, running, clock, wall_clock, 6.0, 3)
+                self.restart_failed(running, clock, wall_clock, 6.0, 3)
                 blocked = self.request(root, SESSION, "page.get_url")
-                status = self.full_status(root)
                 self.advance(running, clock, 14.0)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
                 served = self.request(root, SESSION, "page.get_url")
 
         for response in (first, second):
@@ -179,38 +128,35 @@ class LaunchFailureReportingTests(_SupervisionTestCase):
         self.assertEqual("browser_cannot_start", self.error_code(blocked))
         self.assertEqual(
             "the browser cannot start (read_only_filesystem, 3 failed launches); "
-            "ask the administrator to fix it",
+            "the user must fix this computer before browsing works",
             self.error_detail(blocked),
         )
         self.assertNotIn("retry", self.error_detail(blocked))
         self.assertEqual("succeeded", served["status"])
-        for exposed in (json.dumps(status), json.dumps(blocked)):
-            self.assertNotIn(PRIVATE_PATH, exposed)
-            self.assertNotIn("Read-only file system", exposed)
+        self.assertNotIn(PRIVATE_PATH, json.dumps(blocked))
+        self.assertNotIn("Read-only file system", json.dumps(blocked))
 
-    def test_an_operator_start_that_fails_again_keeps_counting(self) -> None:
-        driver = _UnlaunchableDriver(failures=2)
+    def test_a_launch_that_fails_again_after_a_stop_keeps_counting(self) -> None:
+        driver = _UnlaunchableDriver(failures=3)
         clock = _ManualClock()
         wall_clock = _SteppingWallClock()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.failing_broker(root, driver, clock, wall_clock):
-                self.request(root, SESSION, "page.get_url")
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                stopped = self.full_status(root)
-                refused = self.request(root, SESSION, "page.get_url")
-                failed_start = self.request(root, ADMINISTRATOR, "admin.browser.start")
-                after_start = self.full_status(root)
-                started = self.request(root, ADMINISTRATOR, "admin.browser.start")
-                running = self.full_status(root)
+            with self.failing_broker(root, driver, clock, wall_clock) as running:
+                first = self.request(root, SESSION, "page.get_url")
+                running.stop_browser()
+                second = self.request(root, SESSION, "page.get_url")
+                with self.assertRaises(ProtocolError):
+                    running.launch_browser()
+                blocked = self.request(root, SESSION, "page.get_url")
+                running.launch_browser()
+                served = self.request(root, SESSION, "page.get_url")
 
-        self.assertEqual("stopped_by_operator", stopped["browser_state"])
-        self.assertEqual(1, stopped["launch_failures"])
-        self.assertEqual("not_running", self.error_code(refused))
-        self.assertEqual("failed", failed_start["status"])
-        self.assertEqual(2, after_start["launch_failures"])
-        self.assertEqual("succeeded", started["status"])
-        self.assertTrue(all(field not in running for field in LAUNCH_FIELDS))
+        self.assertEqual("browser_unavailable", self.error_code(first))
+        self.assertEqual("browser_unavailable", self.error_code(second))
+        self.assertEqual("browser_cannot_start", self.error_code(blocked))
+        self.assertIn("3 failed launches", self.error_detail(blocked))
+        self.assertEqual("succeeded", served["status"])
 
 
 if __name__ == "__main__":

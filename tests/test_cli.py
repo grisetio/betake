@@ -5,7 +5,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from live_web.cli import OperationError, ParsedCommand, main, parse_command
 from live_web.client import ClientResult
@@ -83,26 +82,35 @@ class ParserContractTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 self.assertEqual(operation, parse_command(list(argv)).operation)
 
-    def test_administrator_grammar_maps_to_semantic_operations(self) -> None:
+    def test_maintenance_grammar_maps_to_semantic_operations(self) -> None:
         cases = {
-            ("admin", "setup"): "admin.setup",
-            ("admin", "broker", "serve"): "admin.broker.serve",
-            ("admin", "status"): "admin.status",
-            ("admin", "browser", "start"): "admin.browser.start",
-            ("admin", "browser", "stop"): "admin.browser.stop",
-            ("admin", "takeover", "begin"): "admin.takeover.begin",
-            ("admin", "takeover", "release"): "admin.takeover.release",
-            ("admin", "detection", "report"): "admin.detection.report",
-            ("admin", "tab", "list"): "admin.tab.list",
-            ("admin", "tab", "claim", "tab-1", "session-default"): "admin.tab.claim",
-            ("admin", "tab", "release", "tab-1"): "admin.tab.release",
-            ("admin", "tab", "close", "tab-1"): "admin.tab.close",
-            ("admin", "login", "https://example.com/login"): "admin.login",
-            ("admin", "broker", "shutdown"): "admin.broker.shutdown",
+            ("detection", "report"): "detection.report",
+            ("detection", "report", "--by-launch"): "detection.report",
+            ("diagnostics", "capture", "status"): "diagnostics.capture.status",
+            ("diagnostics", "capture", "stop"): "diagnostics.capture.stop",
+            ("diagnostics", "capture", "purge"): "diagnostics.capture.purge",
         }
         for argv, operation in cases.items():
             with self.subTest(argv=argv):
                 self.assertEqual(operation, parse_command(list(argv)).operation)
+
+    def test_the_admin_namespace_no_longer_exists(self) -> None:
+        for argv in (
+            ["admin"],
+            ["admin", "setup"],
+            ["admin", "status"],
+            ["admin", "logs"],
+            ["admin", "browser", "start"],
+            ["admin", "broker", "serve"],
+            ["admin", "broker", "shutdown"],
+            ["admin", "takeover", "begin"],
+            ["admin", "tab", "claim", "tab-1", "session-default"],
+            ["admin", "login", "https://example.com/login"],
+            ["admin", "detection", "report"],
+            ["admin", "diagnostics", "capture", "status"],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                parse_command(argv)
 
     def test_shared_flags_are_typed_and_kept_out_of_shell_payload(self) -> None:
         parsed = parse_command(
@@ -149,14 +157,12 @@ class ParserContractTests(unittest.TestCase):
         for argv in (
             ["logs", "--debug"],
             ["logs", "export", "--debug"],
-            ["admin", "logs", "--debug"],
-            ["admin", "logs", "export", "--debug"],
-            ["admin", "setup", "--debug"],
-            ["admin", "broker", "serve", "--debug"],
-            ["admin", "broker", "shutdown", "--debug"],
+            ["detection", "report", "--debug"],
         ):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 parse_command(argv)
+        capture_status = parse_command(["diagnostics", "capture", "status", "--debug"])
+        self.assertTrue(capture_status.debug)
 
     def test_find_defaults_and_options_are_typed(self) -> None:
         default = parse_command(["find", "text", "match"])
@@ -327,22 +333,13 @@ class ParserContractTests(unittest.TestCase):
             ["click", "@e1", "--timeout", "0s"],
             ["click", "@e1", "--timeout", "ten"],
             ["click", "@e1", "--json", "--json"],
-            ["admin"],
-            ["admin", "browser"],
-            ["admin", "workspace", "list"],
-            ["admin", "session", "create"],
-            ["admin", "tab", "claim", "tab-1"],
-            ["admin", "tab", "release"],
-            ["admin", "tab", "close"],
-            ["admin", "request", "list"],
-            ["admin", "request", "status", "request-1"],
-            ["admin", "audit", "list"],
-            ["admin", "login"],
-            ["admin", "login", "http://example.com"],
-            ["admin", "cookies", "import", "/Users/me/profile"],
-            ["admin", "identity", "reset"],
-            ["admin", "recovery", "status"],
-            ["admin", "recovery", "retry"],
+            ["diagnostics"],
+            ["diagnostics", "capture"],
+            ["diagnostics", "capture", "status", "extra"],
+            ["diagnostics", "capture", "start", "--operation", "page.read"],
+            ["detection"],
+            ["detection", "report", "--session", "session-1"],
+            ["detection", "report", "--since", "yesterday"],
         ]
         for argv in invalid:
             with self.subTest(argv=argv), self.assertRaises(ValueError):
@@ -1139,88 +1136,6 @@ class CliContractTests(unittest.TestCase):
             stderr.getvalue(),
         )
 
-    def test_plain_administrator_status_uses_two_ordered_scalar_lines(self) -> None:
-        stdout = io.StringIO()
-        stderr = io.StringIO()
-        result = ClientResult(
-            "request-1",
-            {"broker_state": "running", "browser_state": "recovering"},
-        )
-
-        status = main(
-            ["admin", "status"],
-            dispatch=lambda _command: result,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-        self.assertEqual(0, status)
-        self.assertEqual(
-            "broker_state=running\nbrowser_state=recovering\n", stdout.getvalue()
-        )
-        self.assertEqual("", stderr.getvalue())
-
-    def test_plain_administrator_status_appends_the_last_launch_failure(
-        self,
-    ) -> None:
-        stdout = io.StringIO()
-        stderr = io.StringIO()
-        result = ClientResult(
-            "request-1",
-            {
-                "broker_state": "running",
-                "browser_state": "failed",
-                "launch_failure_cause": "read_only_filesystem",
-                "launch_failed_at": "2026-10-26T09:14:03Z",
-                "launch_failures": 4,
-            },
-        )
-
-        status = main(
-            ["admin", "status"],
-            dispatch=lambda _command: result,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-        self.assertEqual(0, status)
-        self.assertEqual(
-            "broker_state=running\n"
-            "browser_state=failed\n"
-            "launch_failure_cause=read_only_filesystem\n"
-            "launch_failed_at=2026-10-26T09:14:03Z\n"
-            "launch_failures=4\n",
-            stdout.getvalue(),
-        )
-        self.assertEqual("", stderr.getvalue())
-
-    def test_plain_administrator_status_rejects_an_invalid_launch_failure(
-        self,
-    ) -> None:
-        stdout = io.StringIO()
-        stderr = io.StringIO()
-        result = ClientResult(
-            "request-1",
-            {
-                "broker_state": "running",
-                "browser_state": "failed",
-                "launch_failure_cause": "read_only_filesystem",
-                "launch_failed_at": "2026-10-26T09:14:03Z",
-                "launch_failures": True,
-            },
-        )
-
-        status = main(
-            ["admin", "status"],
-            dispatch=lambda _command: result,
-            stdout=stdout,
-            stderr=stderr,
-        )
-
-        self.assertEqual(1, status)
-        self.assertEqual("", stdout.getvalue())
-        self.assertIn("invalid status result", stderr.getvalue())
-
     def test_plain_capture_status_shows_state_and_operation(self) -> None:
         for result, expected in (
             ({"active": False, "operation": None}, "inactive\n"),
@@ -1229,7 +1144,7 @@ class CliContractTests(unittest.TestCase):
             with self.subTest(result=result):
                 stdout = io.StringIO()
                 status = main(
-                    ["admin", "diagnostics", "capture", "status"],
+                    ["diagnostics", "capture", "status"],
                     dispatch=lambda _command, value=result: ClientResult(
                         "request-1", value
                     ),
@@ -1239,24 +1154,6 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual(0, status)
                 self.assertEqual(expected, stdout.getvalue())
 
-    def test_broker_serve_dispatches_locally_without_a_terminal(self) -> None:
-        stdout = io.StringIO()
-        stderr = io.StringIO()
-        with mock.patch(
-            "live_web.installation.serve_installation_from_environment",
-            return_value=0,
-        ) as serve:
-            status = main(
-                ["admin", "broker", "serve"],
-                stdout=stdout,
-                stderr=stderr,
-            )
-
-        self.assertEqual(0, status)
-        self.assertEqual("", stdout.getvalue())
-        self.assertEqual("", stderr.getvalue())
-        serve.assert_called_once_with()
-
     def test_help_never_dispatches(self) -> None:
         status, stdout, stderr, sent = self.run_cli(["--help"])
         self.assertEqual(0, status)
@@ -1265,7 +1162,11 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual([], sent)
 
     def test_unknown_help_topic_exits_2_without_dispatch(self) -> None:
-        for argv in (["unknown", "--help"], ["admin", "unknown", "--help"]):
+        for argv in (
+            ["unknown", "--help"],
+            ["diagnostics", "unknown", "--help"],
+            ["admin", "--help"],
+        ):
             with self.subTest(argv=argv):
                 status, stdout, stderr, sent = self.run_cli(argv)
                 self.assertEqual(2, status)
@@ -1279,7 +1180,8 @@ class CliContractTests(unittest.TestCase):
             (["help", "read"], ["read", "--help"]),
             (["help", "find", "text"], ["find", "text", "--help"]),
             (["help", "find", "text", "Ready"], ["find", "text", "Ready", "-h"]),
-            (["help", "admin", "tab"], ["admin", "tab", "--help"]),
+            (["help", "diagnostics", "capture"], ["diagnostics", "capture", "--help"]),
+            (["help", "detection"], ["detection", "--help"]),
             (["help", "--help"], ["--help"]),
             (["help", "unknown"], ["unknown", "--help"]),
         )
@@ -1289,7 +1191,7 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual([], self.run_cli(argv)[3])
 
     def test_help_lists_the_help_command(self) -> None:
-        for argv in (["help"], ["help", "read"], ["help", "admin"]):
+        for argv in (["help"], ["help", "read"], ["help", "diagnostics"]):
             with self.subTest(argv=argv):
                 _, stdout, _, _ = self.run_cli(argv)
                 self.assertIn("\n  live-web help [COMMAND...]\n", stdout)

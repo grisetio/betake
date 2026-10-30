@@ -6,11 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.observation import ObservationEngine
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     open_command_request,
@@ -24,12 +22,6 @@ def broker_at(path: Path) -> Broker:
         path,
         driver=driver,
         observations=ObservationEngine(driver),
-        administrator_credentials=(
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-        ),
     )
 
 
@@ -49,7 +41,6 @@ class BrokerSocketTests(unittest.TestCase):
                 RunningBroker(broker_at(path), start_browser=False),
                 open_command_request(
                     path,
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
                     request_id="status-after-dead-socket",
                     operation="admin.status",
                     arguments={},

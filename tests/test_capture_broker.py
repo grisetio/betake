@@ -1,13 +1,12 @@
 import asyncio
+import sqlite3
 import tempfile
 import threading
 import unittest
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.capture_store import CaptureStore
 from live_web.driver import (
@@ -18,13 +17,11 @@ from live_web.driver import (
 from live_web.journal import (
     CaptureEvent,
     CapturePhase,
-    JournalQuery,
-    QueryScope,
+    JournalEvent,
     SQLiteJournal,
+    _decode,
 )
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-    NO_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     error_of,
@@ -32,6 +29,18 @@ from tests.broker_test_support import (
     receive_message,
     result_of,
 )
+
+
+def stored_events(journal_directory: Path) -> list[JournalEvent]:
+    connection = sqlite3.connect(journal_directory / "operational-journal.sqlite3")
+    connection.row_factory = sqlite3.Row
+    try:
+        rows = connection.execute(
+            "SELECT * FROM journal_events ORDER BY sequence DESC"
+        ).fetchall()
+    finally:
+        connection.close()
+    return [_decode(row).event for row in rows]
 
 
 class _ManualClock:
@@ -96,26 +105,18 @@ class _BlockingTitleDriver(FakeDriver):
         return await super().get_title(tab_id)
 
 
-class _BlockingFailingTitleDriver(_BlockingTitleDriver):
-    async def get_title(self, tab_id: str) -> str:
-        await super().get_title(tab_id)
-        raise RuntimeError("private failure text")
-
-
 class CaptureBrokerTests(unittest.TestCase):
     request_number = 0
 
     def request(
         self,
         socket: Path,
-        credential: str | None,
         operation: str,
         arguments: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
         self.request_number += 1
         with open_command_request(
             socket,
-            credential,
             request_id=f"capture-test-{self.request_number}",
             operation=operation,
             arguments={} if arguments is None else arguments,
@@ -135,12 +136,6 @@ class CaptureBrokerTests(unittest.TestCase):
         return Broker(
             root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
             journal_factory=lambda: SQLiteJournal.open(root / "journal"),
             capture_dir=root / "capture",
             wall_clock=wall_clock,
@@ -166,16 +161,14 @@ class CaptureBrokerTests(unittest.TestCase):
             )
             with RunningBroker(self.broker(root, driver, lambda: now)):
                 socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
                 start = self.request(
                     socket,
-                    admin,
-                    "admin.diagnostics.capture.start",
+                    "diagnostics.capture.start",
                     {
                         "operation": "page.get_title",
                         "duration_ms": 60000,
@@ -186,47 +179,38 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertIn("authenticated page data", str(start["result"]))
                 self.assertEqual(
                     "succeeded",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.read", {"ref": "@e999"})[
-                        "status"
-                    ],
+                    self.request(socket, "page.read", {"ref": "@e999"})["status"],
                 )
                 self.assertTrue(
-                    result_of(
-                        self.request(socket, admin, "admin.diagnostics.capture.status")
-                    )["active"]
+                    result_of(self.request(socket, "diagnostics.capture.status"))[
+                        "active"
+                    ]
                 )
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 files = list((root / "capture").iterdir())
                 self.assertEqual(1, len(files))
                 self.assertEqual(0o700, (root / "capture").stat().st_mode & 0o777)
                 self.assertEqual(0o600, files[0].stat().st_mode & 0o777)
                 self.assertIn("CAPTURE_SECRET", files[0].read_text())
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
+                status = self.request(socket, "diagnostics.capture.status")
                 self.assertIsInstance(status["result"], dict)
                 self.assertFalse(result_of(status)["active"])
-                export = self.request(socket, admin, "admin.logs.export")
+                export = self.request(socket, "logs.export")
                 self.assertNotIn("CAPTURE_SECRET", str(export))
-            journal = SQLiteJournal.open(root / "journal")
-            events = [
-                r.event
-                for r in journal.query(
-                    QueryScope.administrator(), JournalQuery(limit=100)
-                ).records
-            ]
-            journal.close()
+            events = stored_events(root / "journal")
             self.assertEqual(
                 1,
                 sum(
@@ -258,100 +242,9 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.assertFalse(files[0].exists())
                 status = self.request(
                     root / "broker.sock",
-                    DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                    "admin.diagnostics.capture.status",
+                    "diagnostics.capture.status",
                 )
                 self.assertFalse(result_of(status)["active"])
-
-    def test_administrator_failure_does_not_disarm_workspace_capture(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = FailingTitleDriver()
-            with RunningBroker(
-                self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
-            ):
-                socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
-                self.assertEqual(
-                    "succeeded",
-                    self.request(
-                        socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
-                        {
-                            "operation": "page.get_title",
-                            "duration_ms": 60000,
-                            "next_failure": True,
-                        },
-                    )["status"],
-                )
-                self.assertEqual(
-                    "failed",
-                    self.request(socket, admin, "page.get_title")["status"],
-                )
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertTrue(result_of(status)["active"])
-
-                driver.fail = True
-                self.assertEqual(
-                    "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
-                )
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(result_of(status)["active"])
-                self.assertEqual(1, len(list((root / "capture").iterdir())))
-
-    def test_fallback_does_not_read_browser_during_takeover(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            driver = _BlockingFailingTitleDriver()
-            with RunningBroker(
-                self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
-            ):
-                socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
-                self.assertEqual(
-                    "succeeded",
-                    self.request(
-                        socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
-                        {
-                            "operation": "page.get_title",
-                            "duration_ms": 60000,
-                            "next_failure": True,
-                        },
-                    )["status"],
-                )
-                with open_command_request(
-                    socket,
-                    request_id="capture-during-takeover",
-                    operation="page.get_title",
-                    arguments={},
-                ) as failed_request:
-                    self.assertEqual(
-                        "accepted", receive_message(failed_request)["type"]
-                    )
-                    self.assertTrue(driver.title_entered.wait(2))
-                    self.assertEqual(
-                        "succeeded",
-                        self.request(socket, admin, "admin.takeover.begin")["status"],
-                    )
-                    driver.title_gate.set()
-                    failed_request.settimeout(2)
-                    terminal = receive_message(failed_request)
-                    self.assertEqual("failed", terminal["status"])
-                    self.assertEqual(
-                        "browser_crashed",
-                        error_of(terminal)["code"],
-                    )
-                self.assertEqual([], driver.capture_calls)
-                self.assertEqual([], list((root / "capture").iterdir()))
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
-                self.assertFalse(result_of(status)["active"])
-                export = self.request(socket, admin, "admin.logs.export")
-                self.assertIn("capture.failed", str(export))
-                self.assertNotIn("private failure text", str(export))
 
     def test_fallback_snapshot_cannot_outlive_execution_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -369,13 +262,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
             ) as running:
                 socket_path = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket_path,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -427,13 +318,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
             ) as running:
                 socket_path = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket_path,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -479,15 +368,13 @@ class CaptureBrokerTests(unittest.TestCase):
             driver.fail = True
             with RunningBroker(
                 self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
-            ):
+            ) as running:
                 socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -506,40 +393,21 @@ class CaptureBrokerTests(unittest.TestCase):
                         "accepted", receive_message(failed_request)["type"]
                     )
                     self.assertTrue(capture_gate.entered.wait(2))
-                    stopping = open_command_request(
-                        socket,
-                        admin,
-                        request_id="capture-snapshot-stop",
-                        operation="admin.browser.stop",
-                        arguments={},
+                    stopping = threading.Thread(target=running.stop_browser, args=(5,))
+                    stopping.start()
+                    for _attempt in range(100):
+                        if running.broker._browser_state.value == "stopped":
+                            break
+                        threading.Event().wait(0.01)
+                    self.assertEqual("stopped", running.broker._browser_state.value)
+                    stop_calls_during_snapshot = tuple(driver.stop_calls)
+                    capture_gate.release()
+                    self.assertEqual(
+                        "failed", receive_message(failed_request)["status"]
                     )
-                    with stopping:
-                        self.assertEqual("accepted", receive_message(stopping)["type"])
-                        status = None
-                        for _attempt in range(100):
-                            status = self.request(socket, admin, "admin.status")
-                            if (
-                                result_of(status)["browser_state"]
-                                == "stopped_by_operator"
-                            ):
-                                break
-                            threading.Event().wait(0.01)
-                        self.assertIsNotNone(status)
-                        self.assertEqual(
-                            "stopped_by_operator",
-                            result_of(cast("dict[str, object]", status))[
-                                "browser_state"
-                            ],
-                        )
-                        stop_calls_during_snapshot = tuple(driver.stop_calls)
-                        capture_gate.release()
-                        self.assertEqual(
-                            "failed", receive_message(failed_request)["status"]
-                        )
-                        self.assertEqual(
-                            "succeeded", receive_message(stopping)["status"]
-                        )
-                        self.assertEqual((), stop_calls_during_snapshot)
+                    stopping.join(5)
+                    self.assertFalse(stopping.is_alive())
+                    self.assertEqual((), stop_calls_during_snapshot)
 
     def test_capture_storage_failure_does_not_fail_healthy_journal(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -552,13 +420,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.broker(root, driver, lambda: datetime(2026, 1, 1, tzinfo=UTC))
             ):
                 socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -573,21 +439,14 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual(
-                    "succeeded", self.request(socket, admin, "admin.status")["status"]
+                    "succeeded", self.request(socket, "logs.list")["status"]
                 )
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
+                status = self.request(socket, "diagnostics.capture.status")
                 self.assertFalse(result_of(status)["active"])
-            journal = SQLiteJournal.open(root / "journal")
-            events = [
-                r.event
-                for r in journal.query(
-                    QueryScope.administrator(), JournalQuery(limit=100)
-                ).records
-            ]
-            journal.close()
+            events = stored_events(root / "journal")
             self.assertEqual(
                 1,
                 sum(
@@ -632,13 +491,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 wall_now[0] += timedelta(seconds=5)
                 created_at = wall_now[0]
                 socket_path = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket_path,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -648,9 +505,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket_path, NO_CREDENTIAL, "page.get_title")[
-                        "status"
-                    ],
+                    self.request(socket_path, "page.get_title")["status"],
                 )
                 artifacts = list(capture_path.iterdir())
                 self.assertEqual(1, len(artifacts))
@@ -773,13 +628,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
             ) as running:
                 socket_path = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket_path,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -789,9 +642,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket_path, NO_CREDENTIAL, "page.get_title")[
-                        "status"
-                    ],
+                    self.request(socket_path, "page.get_title")["status"],
                 )
                 artifacts = list(capture_path.iterdir())
                 self.assertEqual(1, len(artifacts))
@@ -800,8 +651,7 @@ class CaptureBrokerTests(unittest.TestCase):
                     "succeeded",
                     self.request(
                         socket_path,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -818,16 +668,12 @@ class CaptureBrokerTests(unittest.TestCase):
                     elapsed.advance_to(24 * 60 * 60), running.loop
                 ).result(2)
 
-                status = self.request(socket_path, admin, "admin.status")
                 self.assertEqual(
-                    "running",
-                    result_of(status)["broker_state"],
+                    "succeeded", self.request(socket_path, "logs.list")["status"]
                 )
-                capture_status = self.request(
-                    socket_path, admin, "admin.diagnostics.capture.status"
-                )
+                capture_status = self.request(socket_path, "diagnostics.capture.status")
                 self.assertFalse(result_of(capture_status)["active"])
-                export = self.request(socket_path, admin, "admin.logs.export")
+                export = self.request(socket_path, "logs.export")
                 self.assertNotIn("CAPTURE_SECRET", str(export))
                 self.assertTrue((root / "capture-stash" / artifact_id).exists())
 
@@ -839,13 +685,11 @@ class CaptureBrokerTests(unittest.TestCase):
             broker = self.broker(root, FakeDriver(), lambda: wall_now[0], clock=elapsed)
             with RunningBroker(broker) as running:
                 socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 3_600_000,
@@ -857,7 +701,7 @@ class CaptureBrokerTests(unittest.TestCase):
                 asyncio.run_coroutine_threadsafe(
                     elapsed.advance_to(3_600), running.loop
                 ).result(2)
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
+                status = self.request(socket, "diagnostics.capture.status")
                 self.assertFalse(result_of(status)["active"])
 
     def test_expiry_and_stop_leave_no_active_configuration(self):
@@ -870,13 +714,11 @@ class CaptureBrokerTests(unittest.TestCase):
                 self.broker(root, driver, lambda: now, clock=elapsed)
             ) as running:
                 socket = root / "broker.sock"
-                admin = DEFAULT_ADMINISTRATOR_CREDENTIAL
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 1000,
@@ -890,24 +732,21 @@ class CaptureBrokerTests(unittest.TestCase):
                 driver.fail = True
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual([], list((root / "capture").iterdir()))
-                status = self.request(socket, admin, "admin.diagnostics.capture.status")
+                status = self.request(socket, "diagnostics.capture.status")
                 self.assertIsInstance(status["result"], dict)
                 self.assertFalse(result_of(status)["active"])
                 self.assertEqual(
                     "succeeded",
-                    self.request(socket, admin, "admin.diagnostics.capture.stop")[
-                        "status"
-                    ],
+                    self.request(socket, "diagnostics.capture.stop")["status"],
                 )
                 self.assertEqual(
                     "succeeded",
                     self.request(
                         socket,
-                        admin,
-                        "admin.diagnostics.capture.start",
+                        "diagnostics.capture.start",
                         {
                             "operation": "page.get_title",
                             "duration_ms": 60000,
@@ -917,9 +756,9 @@ class CaptureBrokerTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     "failed",
-                    self.request(socket, NO_CREDENTIAL, "page.get_title")["status"],
+                    self.request(socket, "page.get_title")["status"],
                 )
                 self.assertEqual(1, len(list((root / "capture").iterdir())))
-                purged = self.request(socket, admin, "admin.diagnostics.capture.purge")
+                purged = self.request(socket, "diagnostics.capture.purge")
                 self.assertEqual(1, result_of(purged)["purged"])
                 self.assertEqual([], list((root / "capture").iterdir()))

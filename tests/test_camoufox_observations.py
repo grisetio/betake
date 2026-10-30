@@ -6,7 +6,7 @@ import re
 import unittest
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -20,11 +20,8 @@ from tests.camoufox_live_support import (
 )
 class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_observation_edge_cases_over_the_pinned_camoufox_core(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.delayed_url)
@@ -212,14 +209,11 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 cast("list[dict[str, object]]", after["matches"])[0]["url"],
             )
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_repeated_observation_without_dom_mutation_is_stable(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             self.session_result(session, "tab", "new", self.pages.rich_url)
             self.session_result(session, "wait", "--text", "frames ready")
@@ -263,7 +257,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertEqual([], self.pages.mutation_events())
 
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

@@ -10,7 +10,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.deadlines import DeadlineExpired
 from live_web.driver import (
@@ -28,7 +27,6 @@ from live_web.driver import (
 from live_web.journal import SQLiteJournal
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
@@ -37,7 +35,6 @@ from tests.broker_test_support import (
     receive_message,
 )
 
-ADMINISTRATOR = DEFAULT_ADMINISTRATOR_CREDENTIAL
 FIRST_SESSION = "supervision-workspace-one"
 SECOND_SESSION = "supervision-workspace-two"
 
@@ -181,14 +178,14 @@ class SupervisionPolicyTests(unittest.TestCase):
         self.assertEqual(8, policy.retry_hint_seconds(2.1))
         self.assertEqual(1, SupervisionPolicy(restart_hint=0.0).retry_hint_seconds(0.0))
 
-    def test_the_operator_is_needed_once_launch_failures_reach_the_limit(
+    def test_the_user_is_needed_once_launch_failures_reach_the_limit(
         self,
     ) -> None:
         policy = SupervisionPolicy(launch_failure_limit=3)
 
         self.assertEqual(
             [False, False, True, True],
-            [policy.needs_operator(failures) for failures in range(1, 5)],
+            [policy.needs_user(failures) for failures in range(1, 5)],
         )
 
     def test_invalid_policies_are_rejected(self) -> None:
@@ -215,13 +212,8 @@ class _SupervisionTestCase(unittest.TestCase):
         journal_directory: Path | None = None,
         wall_clock: Callable[[], datetime] | None = None,
     ) -> Broker:
-        return Broker(
+        self.built = Broker(
             root / "broker.sock",
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="administrator", credential=ADMINISTRATOR
-                ),
-            ),
             driver=driver,
             supervision=supervision,
             clock=clock,
@@ -232,6 +224,7 @@ class _SupervisionTestCase(unittest.TestCase):
                 else lambda: SQLiteJournal.open(journal_directory)
             ),
         )
+        return self.built
 
     def request(
         self,
@@ -245,8 +238,7 @@ class _SupervisionTestCase(unittest.TestCase):
         identifier = request_id or f"{operation}-{time.monotonic_ns()}"
         with open_command_request(
             root / "broker.sock",
-            who if who == ADMINISTRATOR else None,
-            session=None if who == ADMINISTRATOR else who,
+            session=who,
             request_id=identifier,
             operation=operation,
             arguments={} if arguments is None else dict(arguments),
@@ -257,12 +249,8 @@ class _SupervisionTestCase(unittest.TestCase):
             )
             return receive_message(connection)
 
-    def status(self, root: Path) -> str:
-        result = cast(
-            "Mapping[str, object]",
-            self.request(root, ADMINISTRATOR, "admin.status")["result"],
-        )
-        return cast("str", result["browser_state"])
+    def status(self) -> str:
+        return self.built._browser_state.value
 
     def error_code(self, response: Mapping[str, object]) -> str:
         return cast("str", cast("Mapping[str, object]", response["error"])["code"])
@@ -302,7 +290,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
     ) -> None:
         self.assertEqual([], driver.recover_calls)
         self.assertEqual(generation, running.broker._browser_generation)
-        self.assertEqual("running", self.status(root))
+        self.assertEqual("running", self.status())
         self.assertEqual(tabs, self.tab_ids(root))
 
     def test_typed_navigation_failure_neither_probes_nor_recovers(self) -> None:
@@ -422,7 +410,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                 self.request(root, FIRST_SESSION, "page.snapshot")
                 generation = running.broker._browser_generation
                 failed = self.request(root, FIRST_SESSION, "page.get_title")
-                status = self.status(root)
+                status = self.status()
                 click = self.request(root, FIRST_SESSION, "page.click", {"ref": "@e1"})
                 after = running.broker._browser_generation
 
@@ -457,7 +445,7 @@ class HealthGatedRecoveryTests(_SupervisionTestCase):
                     thread.start()
                 for thread in threads:
                     thread.join(10)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
 
         self.assertEqual(2, len(results))
         self.assertEqual(1, len(driver.recover_calls))
@@ -477,7 +465,7 @@ class FailFastTests(_SupervisionTestCase):
                 self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
             ):
                 crashed = self.request(root, FIRST_SESSION, "page.get_title")
-                state = self.status(root)
+                state = self.status()
                 started = time.monotonic()
                 unavailable = self.request(root, FIRST_SESSION, "page.get_title")
                 elapsed = time.monotonic() - started
@@ -503,26 +491,14 @@ class FailFastTests(_SupervisionTestCase):
                 )
                 trigger.start()
                 self.assertTrue(driver.recover_gate.entered.wait(5))
-                state = self.status(root)
+                state = self.status()
                 unavailable = self.request(root, SECOND_SESSION, "page.get_title")
                 driver.recover_gate.release()
                 trigger.join(10)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
 
         self.assertEqual("recovering", state)
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
-
-    def test_a_stopped_browser_still_reports_not_running(self) -> None:
-        driver = _FailingDriver()
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(
-                self.broker(root, driver, supervision=FIRST_RESTART_ONLY)
-            ):
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
-                stopped = self.request(root, FIRST_SESSION, "page.get_title")
-
-        self.assertEqual("not_running", self.error_code(stopped))
 
 
 class BackoffTests(_SupervisionTestCase):
@@ -546,7 +522,7 @@ class BackoffTests(_SupervisionTestCase):
                     "browser_crashed", self.crash_via_request(root, driver)
                 )
                 self.assertEqual(1, len(driver.recover_calls))
-                self.assertEqual("failed", self.status(root))
+                self.assertEqual("failed", self.status())
                 unavailable = self.request(root, FIRST_SESSION, "page.get_title")
 
                 schedule = [2.0, 6.0, 14.0, 22.0, 30.0]
@@ -564,7 +540,7 @@ class BackoffTests(_SupervisionTestCase):
                             lambda: running.broker._next_restart_at > clock.now
                         )
                 self.advance(running, clock, 38.0)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
 
         self.assertEqual("browser_unavailable", self.error_code(unavailable))
         self.assertIn("retry in about 7 seconds", self.error_detail(unavailable))
@@ -581,19 +557,19 @@ class BackoffTests(_SupervisionTestCase):
                 self.broker(root, driver, supervision=BACKOFF, clock=clock)
             ) as running:
                 self.crash_via_request(root, driver)
-                self.assertEqual("running", self.status(root))
+                self.assertEqual("running", self.status())
                 first_streak = running.broker._failure_streak
 
                 self.advance(running, clock, 10.0)
                 self.crash_via_request(root, driver)
-                unstable_state = self.status(root)
+                unstable_state = self.status()
                 unstable_delay = running.broker._next_restart_at - clock.now
                 self.advance(running, clock, 10.0 + unstable_delay)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
 
                 self.advance(running, clock, 10.0 + unstable_delay + 100.0)
                 self.crash_via_request(root, driver)
-                stable_state = self.status(root)
+                stable_state = self.status()
                 stable_streak = running.broker._failure_streak
 
         self.assertEqual(1, first_streak)
@@ -614,7 +590,7 @@ class BackoffTests(_SupervisionTestCase):
                 driver.crash()
                 self.advance(running, clock, 15.0)
                 self.wait_until(lambda: len(driver.recover_calls) == 1)
-                self.wait_until(lambda: self.status(root) == "running")
+                self.wait_until(lambda: self.status() == "running")
                 after = running.broker._browser_generation
 
         self.assertGreater(after, generation)
@@ -662,8 +638,8 @@ class BackoffTests(_SupervisionTestCase):
         self.assertEqual("browser_crashed", self.error_code(results[0]))
 
 
-class OperatorControlTests(_SupervisionTestCase):
-    def test_an_operator_stop_is_not_undone_by_supervision(self) -> None:
+class StoppedBrowserTests(_SupervisionTestCase):
+    def test_a_stopped_browser_is_not_undone_by_supervision(self) -> None:
         driver = _FailingDriver()
         clock = _ManualClock()
         with tempfile.TemporaryDirectory() as directory:
@@ -671,16 +647,16 @@ class OperatorControlTests(_SupervisionTestCase):
             with RunningBroker(
                 self.broker(root, driver, supervision=BACKOFF, clock=clock)
             ) as running:
-                self.request(root, ADMINISTRATOR, "admin.browser.stop")
+                running.stop_browser()
                 self.advance(running, clock, 15.0)
                 self.advance(running, clock, 1000.0)
-                state = self.status(root)
+                state = self.status()
 
-        self.assertEqual("stopped_by_operator", state)
+        self.assertEqual("stopped", state)
         self.assertEqual([], driver.recover_calls)
         self.assertEqual(1, len(driver.start_calls))
 
-    def test_an_operator_stop_of_a_failed_browser_cancels_the_pending_restart(
+    def test_stopping_a_failed_browser_cancels_the_pending_restart(
         self,
     ) -> None:
         driver = _FailingDriver()
@@ -694,17 +670,16 @@ class OperatorControlTests(_SupervisionTestCase):
                 driver.title_failure = RuntimeError("private engine failure")
                 driver.title_kills_browser = True
                 self.request(root, FIRST_SESSION, "page.get_title")
-                failed = self.status(root)
-                stop = self.request(root, ADMINISTRATOR, "admin.browser.stop")
+                failed = self.status()
+                running.stop_browser()
                 self.advance(running, clock, 1000.0)
-                state = self.status(root)
+                state = self.status()
 
         self.assertEqual("failed", failed)
-        self.assertEqual("succeeded", stop["status"])
-        self.assertEqual("stopped_by_operator", state)
+        self.assertEqual("stopped", state)
         self.assertEqual(1, len(driver.recover_calls))
 
-    def test_an_operator_start_resets_the_backoff_and_restarts_a_failed_browser(
+    def test_launching_resets_the_backoff_and_restarts_a_failed_browser(
         self,
     ) -> None:
         driver = _FailingDriver()
@@ -720,14 +695,13 @@ class OperatorControlTests(_SupervisionTestCase):
                 self.request(root, FIRST_SESSION, "page.get_title")
                 self.advance(running, clock, 2.0)
                 self.wait_until(lambda: len(driver.recover_calls) == 2)
-                self.wait_until(lambda: self.status(root) == "failed")
+                self.wait_until(lambda: self.status() == "failed")
                 streak_before = running.broker._failure_streak
-                start = self.request(root, ADMINISTRATOR, "admin.browser.start")
-                state = self.status(root)
+                running.launch_browser()
+                state = self.status()
                 streak_after = running.broker._failure_streak
 
         self.assertGreater(streak_before, 1)
-        self.assertEqual("succeeded", start["status"])
         self.assertEqual("running", state)
         self.assertEqual(0, streak_after)
 
@@ -736,9 +710,7 @@ class JournalAccuracyTests(_SupervisionTestCase):
     def diagnostics(self, root: Path) -> list[tuple[str, str]]:
         history = cast(
             "Mapping[str, object]",
-            self.request(root, ADMINISTRATOR, "admin.logs.list", {"full": True})[
-                "result"
-            ],
+            self.request(root, FIRST_SESSION, "logs.list")["result"],
         )
         return [
             (record["diagnostic_stage"], record["sanitized_cause"])
@@ -749,9 +721,7 @@ class JournalAccuracyTests(_SupervisionTestCase):
     def event_types(self, root: Path) -> set[str]:
         history = cast(
             "Mapping[str, object]",
-            self.request(root, ADMINISTRATOR, "admin.logs.list", {"full": True})[
-                "result"
-            ],
+            self.request(root, FIRST_SESSION, "logs.list")["result"],
         )
         return {
             cast("str", record["event_type"])

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
 
 HOPS = 12
@@ -43,11 +43,8 @@ class CamoufoxWaitTextTests(CamoufoxLiveHarness, unittest.TestCase):
     ) -> None:
         for name, source in PAGES.items():
             (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
             session = self.session_name()
             for _ in range(ROUNDS):
                 self.session_result(
@@ -63,7 +60,7 @@ class CamoufoxWaitTextTests(CamoufoxLiveHarness, unittest.TestCase):
                     self.fixture_url("arrived.html"),
                     self.session_result(session, "get", "url")["url"],
                 )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

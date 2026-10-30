@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Self, cast
 from unittest import mock
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -25,7 +24,6 @@ from live_web.driver import (
 from live_web.protocol import encode_frame
 from live_web.protocol import framing as protocol_framing
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     _DriverGate,
@@ -195,12 +193,6 @@ class RequestLifecycleContractTests(unittest.TestCase):
         return Broker(
             root / "broker.sock",
             driver=driver,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
         )
 
     def test_client_diagnostic_correlates_a_call_interrupted_after_acceptance(

@@ -21,7 +21,7 @@ from live_web.camoufox_driver import (
     executable_path,
     read_browser_build,
 )
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     BROWSER_DIR_ENV,
     SMOKE_ENV,
@@ -377,16 +377,12 @@ class CamoufoxIdentityUpgradeTests(CamoufoxLiveHarness, unittest.TestCase):
         ).encode()
         identity_path.write_bytes(previous)
         identity_path.chmod(0o600)
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
 
         with RunningBroker(self.broker(), start_browser=False):
-            self.start_browser(admin_path)
+            self.start_browser()
 
-            status = json.loads(self.admin_cli(admin_path, "status").stdout)
-            self.assertEqual("running", status["result"]["browser_state"])
-            self.stop_browser(admin_path)
+            self.assertEqual("running", self.current_broker._browser_state.value)
+            self.stop_browser()
 
         upgraded = json.loads(identity_path.read_text(encoding="utf-8"))
         self.assertEqual(IDENTITY_VERSION, upgraded["version"])

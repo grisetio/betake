@@ -6,11 +6,9 @@ import uuid
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Protocol, cast
 
 from .diagnostics import DebugTrace
-from .protected_fs import ProtectedPathError, verify_private_file
 from .protocol import (
     Acceptance,
     FrameDecoder,
@@ -20,7 +18,6 @@ from .protocol import (
     TerminalResult,
     encode_frame,
 )
-from .registry import Authority, command_for_operation
 from .session import SESSION_ENVIRONMENT_VARIABLE
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -98,28 +95,7 @@ def _error_fields(message: Mapping[str, object]) -> tuple[str, str] | None:
     return code, detail
 
 
-def _credential(path: Path) -> str:
-    try:
-        verify_private_file(path)
-    except ProtectedPathError as error:
-        raise RuntimeError(
-            "credential path must be a mode-0600 regular file"
-        ) from error
-    value = path.read_text(encoding="utf-8").strip()
-    if not value:
-        raise RuntimeError("credential file is empty")
-    return value
-
-
-def _identity(operation: str) -> dict[str, str]:
-    registered = command_for_operation(operation)
-    if registered is not None and registered.authority is Authority.ADMINISTRATOR:
-        credential_value = os.environ.get("LIVE_WEB_CREDENTIAL_PATH")
-        if not credential_value:
-            raise RuntimeError(
-                "LIVE_WEB_CREDENTIAL_PATH must name the administrator credential file"
-            )
-        return {"credential": _credential(Path(credential_value))}
+def _identity() -> dict[str, str]:
     session = os.environ.get(SESSION_ENVIRONMENT_VARIABLE)
     return {"session": session} if session else {}
 
@@ -129,7 +105,7 @@ def dispatch(command: SemanticCommand) -> ClientResult:
     socket_value = os.environ.get("LIVE_WEB_SOCKET_PATH")
     if not socket_value:
         raise RuntimeError("LIVE_WEB_SOCKET_PATH must name the local broker")
-    identity = _identity(command.operation)
+    identity = _identity()
 
     request_id = str(uuid.uuid4())
     request_sent = False

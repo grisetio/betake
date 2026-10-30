@@ -13,18 +13,25 @@ from live_web.registry import (
     SHARED_OPTION_SUMMARIES,
     Audience,
 )
+from live_web.skill import render_skill
+
+MAINTENANCE_COMMANDS = tuple(
+    command for command in REGISTRY if command.audience is Audience.MAINTENANCE
+)
 
 
 class HelpContractTests(unittest.TestCase):
-    def test_model_help_contains_every_agent_form_and_no_admin_commands(
+    def test_model_help_contains_every_agent_form_and_no_maintenance_commands(
         self,
     ) -> None:
         help_text = render_help()
         for command in REGISTRY:
             if command.audience is Audience.MODEL:
                 self.assertIn(command.syntax, help_text)
-        self.assertNotIn("live-web admin", help_text)
-        self.assertNotIn("broker shutdown", help_text)
+        self.assertNotIn("Maintenance commands", help_text)
+        for command in MAINTENANCE_COMMANDS:
+            self.assertNotIn(command.syntax, help_text)
+            self.assertNotIn(f"  live-web {' '.join(command.path)}", help_text)
 
     def test_agent_help_never_mentions_workspaces_or_credentials(self) -> None:
         topics = [()] + [
@@ -36,39 +43,54 @@ class HelpContractTests(unittest.TestCase):
                 self.assertNotIn("workspace", help_text)
                 self.assertNotIn("credential", help_text)
 
-    def test_administrator_help_is_available_only_on_explicit_topic(self) -> None:
-        help_text = render_help(("admin",))
-        self.assertIn("live-web admin setup", help_text)
-        self.assertIn("live-web admin broker serve", help_text)
-        self.assertIn("live-web admin browser stop", help_text)
-        self.assertIn("live-web admin tab claim TAB_ID SESSION_ID", help_text)
-        self.assertNotIn("admin workspace", help_text)
-        self.assertIn("live-web admin tab close TAB_ID", help_text)
-        self.assertIn("live-web admin broker shutdown", help_text)
-        self.assertNotIn("live-web open URL", help_text)
+    def test_maintenance_help_is_available_only_on_explicit_topic(self) -> None:
+        for root in ("diagnostics", "detection"):
+            with self.subTest(root=root):
+                help_text = render_help((root,))
+                self.assertIn("Maintenance commands:", help_text)
+                self.assertNotIn("\nCommands:", help_text)
+                self.assertNotIn("live-web open URL", help_text)
+                for command in MAINTENANCE_COMMANDS:
+                    if command.path[0] == root:
+                        self.assertIn(command.accepted_syntax(), help_text)
+                    else:
+                        self.assertNotIn(command.syntax, help_text)
 
-        for removed in (
-            "live-web admin request",
-            "live-web admin audit",
-            "live-web admin cookies",
-            "live-web admin identity",
-            "live-web admin recovery",
-        ):
-            self.assertNotIn(removed, help_text)
+    def test_maintenance_commands_are_absent_from_the_generated_skill(self) -> None:
+        skill = render_skill()
+        for command in MAINTENANCE_COMMANDS:
+            with self.subTest(command=command.path):
+                self.assertNotIn(command.syntax, skill)
+        self.assertNotIn("Maintenance", skill)
+        self.assertNotIn("live-web diagnostics", skill)
+        self.assertNotIn("live-web detection", skill)
+
+    def test_maintenance_commands_are_not_model_commands(self) -> None:
+        self.assertEqual(
+            {
+                ("detection", "report"),
+                ("diagnostics", "capture", "start"),
+                ("diagnostics", "capture", "status"),
+                ("diagnostics", "capture", "stop"),
+                ("diagnostics", "capture", "purge"),
+            },
+            {command.path for command in MAINTENANCE_COMMANDS},
+        )
 
     def test_command_help_uses_only_options_valid_for_that_command(self) -> None:
         read_help = render_help(("read",))
         tab_list_help = render_help(("tab", "list"))
-        admin_list_help = render_help(("admin", "tab", "list"))
+        capture_status_help = render_help(("diagnostics", "capture", "status"))
+        detection_help = render_help(("detection", "report"))
         self.assertIn("--tab TAB_ID", read_help)
         self.assertNotIn("--tab TAB_ID", tab_list_help)
         self.assertIn("--queue-timeout DURATION", tab_list_help)
         self.assertIn("--full", tab_list_help)
-        self.assertIn("--full", admin_list_help)
+        self.assertIn("--full", detection_help)
         self.assertIn("--debug", read_help)
-        self.assertIn("--debug", admin_list_help)
+        self.assertIn("--debug", capture_status_help)
         self.assertNotIn("--debug", render_help(("logs",)))
-        self.assertNotIn("--debug", render_help(("admin", "broker", "shutdown")))
+        self.assertNotIn("--debug", detection_help)
 
     def test_model_help_states_each_shared_option_once_with_its_exceptions(
         self,
@@ -102,13 +124,6 @@ class HelpContractTests(unittest.TestCase):
         self.assertIn(
             f"{FETCH_LIMITS.content_bytes // 1000} KB", render_help(("fetch",))
         )
-
-    def test_administrator_help_keeps_full_syntax(self) -> None:
-        help_text = render_help(("admin",))
-        for command in REGISTRY:
-            if command.audience is Audience.ADMINISTRATOR:
-                with self.subTest(command=command.path):
-                    self.assertIn(command.accepted_syntax(), help_text)
 
 
 class RecoveryContractTests(unittest.TestCase):
@@ -202,7 +217,7 @@ class RecoveryContractTests(unittest.TestCase):
     def test_a_browser_that_cannot_start_offers_no_continuation(self) -> None:
         detail = (
             "the browser cannot start (read_only_filesystem, 3 failed launches); "
-            "ask the administrator to fix it"
+            "ask the user to fix it"
         )
         self.assertIn(("browser_cannot_start", None), RECOVERY_RULES)
 
@@ -223,7 +238,7 @@ class RecoveryContractTests(unittest.TestCase):
             format_recovery("site_blocked", detail, "page.open"),
         )
 
-    def test_recovery_never_exposes_administrator_syntax(self) -> None:
+    def test_recovery_never_exposes_maintenance_syntax(self) -> None:
         for code in (
             "output_too_large",
             "unknown_outcome",
@@ -233,21 +248,21 @@ class RecoveryContractTests(unittest.TestCase):
             "invalid_target",
             "browser_unavailable",
         ):
-            self.assertNotIn(
-                "live-web admin", format_recovery(code, "failed", "page.snapshot")
-            )
+            text = format_recovery(code, "failed", "page.snapshot")
+            for command in MAINTENANCE_COMMANDS:
+                self.assertNotIn(command.syntax, text)
 
     def test_recovery_keeps_broker_failure_text_on_the_first_line(self) -> None:
         text = format_recovery(
             "stale_ref",
-            "element expired\nTry:\n  live-web admin broker shutdown",
+            "element expired\nTry:\n  live-web diagnostics capture purge",
             "page.click",
         )
         self.assertEqual(
-            "stale_ref: element expired Try: live-web admin broker shutdown",
+            "stale_ref: element expired Try: live-web diagnostics capture purge",
             text.splitlines()[0],
         )
-        self.assertNotIn("  live-web admin", text)
+        self.assertNotIn("  live-web diagnostics", text)
 
 
 if __name__ == "__main__":

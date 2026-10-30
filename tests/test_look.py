@@ -10,7 +10,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -26,7 +25,6 @@ from live_web.driver import (
 )
 from live_web.look_image import scale_view
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     FakeDriver,
     RunningBroker,
     error_of,
@@ -57,12 +55,6 @@ def opened(png: bytes) -> Image:
 def broker(root: Path, driver: FakeDriver) -> Broker:
     return Broker(
         root / "broker.sock",
-        administrator_credentials=(
-            AdministratorCredential.create(
-                principal="test-administrator",
-                credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-            ),
-        ),
         driver=driver,
     )
 

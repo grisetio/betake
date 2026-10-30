@@ -19,7 +19,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, contextmanager
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Self, cast
+from typing import ClassVar, Self, cast
 
 from live_web.broker import Broker
 from live_web.downloads import DownloadedFile
@@ -72,8 +72,6 @@ from live_web.supervision import SupervisionPolicy
 from live_web.uploads import UploadFile
 
 _LENGTH_PREFIX = struct.Struct(">I")
-DEFAULT_ADMINISTRATOR_CREDENTIAL = "broker-test-administrator-credential"
-NO_CREDENTIAL: None = None
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
 
 
@@ -864,6 +862,12 @@ class FakeDriver:
 
 
 class RunningBroker:
+    _entered: ClassVar[dict[int, RunningBroker]] = {}
+
+    @classmethod
+    def of(cls, broker: Broker) -> RunningBroker:
+        return cls._entered[id(broker)]
+
     def __init__(self, broker: Broker, *, start_browser: bool = True) -> None:
         self.broker = broker
         self.start_browser = start_browser
@@ -877,38 +881,27 @@ class RunningBroker:
     def __enter__(self) -> Self:
         self.thread.start()
         asyncio.run_coroutine_threadsafe(self.broker.start(), self.loop).result(5)
+        RunningBroker._entered[id(self.broker)] = self
         if self.start_browser:
-            with open_command_request(
-                self.broker.socket_path,
-                DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                request_id="running-broker-start",
-                operation="admin.browser.start",
-                arguments={},
-            ) as connection:
-                acceptance = receive_message(connection)
-                if acceptance != {
-                    "type": "accepted",
-                    "request_id": "running-broker-start",
-                }:
-                    raise RuntimeError(
-                        f"browser start was not accepted: {acceptance!r}"
-                    )
-                terminal = receive_message(connection)
-                if terminal.get("status") != "succeeded":
-                    raise RuntimeError(f"browser start failed: {terminal!r}")
+            self.launch_browser()
         return self
 
+    def launch_browser(self, timeout: float = 5) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.broker._start_browser(None), self.loop
+        ).result(timeout)
+
+    def stop_browser(self, timeout: float = 5) -> None:
+        asyncio.run_coroutine_threadsafe(
+            self.broker._stop_browser(None), self.loop
+        ).result(timeout)
+
     def __exit__(self, *args: object) -> None:
+        RunningBroker._entered.pop(id(self.broker), None)
         asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(5)
         self.loop.close()
-
-
-def seed_credential_file(path: Path, credential: str) -> Path:
-    path.write_text(credential + "\n", encoding="utf-8")
-    path.chmod(0o600)
-    return path
 
 
 def receive_message(connection: socket.socket) -> dict[str, object]:
@@ -935,7 +928,6 @@ def error_of(message: Mapping[str, object]) -> dict[str, object]:
 
 def connect_command(
     socket_path: Path,
-    credential: str | None = None,
     *,
     session: str | None = None,
     timeout: float = 2,
@@ -949,8 +941,6 @@ def connect_command(
             "protocol": {"major": 1, "minors": [0]},
             "role": "command",
         }
-        if credential is not None:
-            hello["credential"] = credential
         if session is not None:
             hello["session"] = session
         connection.sendall(encode_frame(hello))
@@ -984,7 +974,6 @@ def send_command_request(
 
 def open_command_request(
     socket_path: Path,
-    credential: str | None = None,
     *,
     session: str | None = None,
     request_id: str,
@@ -993,9 +982,7 @@ def open_command_request(
     timeout: float = 2,
     debug: bool = False,
 ) -> socket.socket:
-    connection = connect_command(
-        socket_path, credential, session=session, timeout=timeout
-    )
+    connection = connect_command(socket_path, session=session, timeout=timeout)
     try:
         send_command_request(
             connection,
@@ -1015,16 +1002,12 @@ def run_cli(
     arguments: Sequence[str],
     *,
     session: str | None = None,
-    credential_path: Path | None = None,
     start_new_session: bool = False,
     timeout: float = 10,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-    environment.pop("LIVE_WEB_CREDENTIAL_PATH", None)
     environment.pop("LIVE_WEB_SESSION", None)
-    if credential_path is not None:
-        environment["LIVE_WEB_CREDENTIAL_PATH"] = str(credential_path)
     if session is not None:
         environment["LIVE_WEB_SESSION"] = session
     executable = shutil.which("live-web")

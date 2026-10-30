@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import os
 import unittest
-from pathlib import Path
 from typing import cast
 
-from tests.broker_test_support import RunningBroker, seed_credential_file
+from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
     CamoufoxLiveHarness,
@@ -161,17 +160,17 @@ EXPERIENCE = (
     f"set {SMOKE_ENV}=1 to run the live Camoufox action change tests",
 )
 class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
-    def open_fixture(self, admin_path: Path, name: str, source: str, ready: str) -> str:
+    def open_fixture(self, name: str, source: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
-        self.start_browser(admin_path)
+        self.start_browser()
         session = self.session_name()
         url = self.pages.index_url.rsplit("/", 1)[0] + "/" + name
         self.session_result(session, "tab", "new", url)
         self.session_result(session, "wait", "--text", ready)
         return session
 
-    def open_page(self, admin_path: Path) -> tuple[str, dict[str, str]]:
-        self.start_browser(admin_path)
+    def open_page(self) -> tuple[str, dict[str, str]]:
+        self.start_browser()
         session = self.session_name()
         self.session_result(session, "tab", "new", self.pages.action_changes_url)
         self.session_result(session, "wait", "--text", "changes ready")
@@ -191,11 +190,8 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
         return session, refs
 
     def test_a_navigating_click_reports_the_new_url_and_title(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session, refs = self.open_page(admin_path)
+            session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["next"])
 
@@ -209,14 +205,11 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 },
                 result,
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_click_that_opens_a_dialog_reports_it_open(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session, refs = self.open_page(admin_path)
+            session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["delete"])
 
@@ -229,14 +222,11 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "dialog", "dismiss")
             self.session_result(session, "wait", "--text", "kept")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_click_reports_controls_it_revealed_with_usable_refs(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session, refs = self.open_page(admin_path)
+            session, refs = self.open_page()
 
             result = self.session_result(session, "click", refs["reveal"])
 
@@ -248,44 +238,35 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", appeared[0]["ref"])
             self.session_result(session, "wait", "--text", "confirm")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_rerendered_element_is_found_again_and_clicked(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session, refs = self.open_page(admin_path)
+            session, refs = self.open_page()
             self.session_result(session, "click", refs["rerender"])
 
             result = self.session_result(session, "click", refs["apply"])
 
             self.assertEqual({"changed": False}, result)
             self.session_result(session, "wait", "--text", "applied")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_an_ambiguous_rerender_fails_with_a_fresh_listing(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session, refs = self.open_page(admin_path)
+            session, refs = self.open_page()
             self.session_result(session, "click", refs["split"])
 
             error = self.session_error(session, "click", refs["share"])
 
             self.assertEqual("stale_ref", error["code"])
             self.assertEqual(2, str(error["detail"]).count('button "Share"'))
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_hover_reports_the_inserted_button_among_same_named_ones(
         self,
     ) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_fixture(admin_path, "tiles.html", TILES, "tiles ready")
+            session = self.open_fixture("tiles.html", TILES, "tiles ready")
             content = cast("str", self.session_result(session, "snapshot")["content"])
             skills = f"@{snapshot_ref(content, 'article "Skills"')}"
 
@@ -298,7 +279,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.session_result(session, "click", appeared[1]["ref"])
             self.session_result(session, "wait", "--text", "editing Skills")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def hover_tile(self, session: str, name: str) -> dict[str, object]:
         content = cast("str", self.session_result(session, "snapshot")["content"])
@@ -313,13 +294,8 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
         self.session_result(session, "wait", "--text", f"editing {name}")
 
     def test_a_hover_reports_a_toolbar_that_fades_in_over_the_tile(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_fixture(
-                admin_path, "fading.html", FADING_TOOLBARS, "tiles ready"
-            )
+            session = self.open_fixture("fading.html", FADING_TOOLBARS, "tiles ready")
 
             hovered = self.hover_tile(session, "Quote")
 
@@ -333,16 +309,11 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 [(row["role"], row["name"]) for row in appeared],
             )
             self.edit_with(session, appeared, "Quote")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_hover_waits_for_a_toolbar_that_starts_fading_in_late(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_fixture(
-                admin_path, "fading.html", FADING_TOOLBARS, "tiles ready"
-            )
+            session = self.open_fixture("fading.html", FADING_TOOLBARS, "tiles ready")
 
             hovered = self.hover_tile(session, "Ask")
 
@@ -353,16 +324,11 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("unobserved_near", hovered)
             self.edit_with(session, appeared, "Ask")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_hover_reports_a_shared_toolbar_moved_onto_the_tile(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_fixture(
-                admin_path, "shared.html", SHARED_TOOLBAR, "tiles ready"
-            )
+            session = self.open_fixture("shared.html", SHARED_TOOLBAR, "tiles ready")
             first = self.hover_tile(session, "Toolkit")
             self.assertEqual(
                 ["Delete", "Edit widget"],
@@ -383,15 +349,12 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             )
             self.assertNotIn("appeared", hovered)
             self.edit_with(session, moved, "Selected work")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_hover_reports_a_toolbar_remounted_on_the_next_tile(self) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
             session = self.open_fixture(
-                admin_path, "remounted.html", REMOUNTED_TOOLBAR, "tiles ready"
+                "remounted.html", REMOUNTED_TOOLBAR, "tiles ready"
             )
             self.hover_tile(session, "Toolkit")
 
@@ -410,18 +373,13 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
                 ],
             )
             self.edit_with(session, appeared, "Selected work")
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
     def test_a_listbox_closing_inside_a_dialog_keeps_the_dialog_refs(
         self,
     ) -> None:
-        admin_path = seed_credential_file(
-            self.root / "admin.credential", self.admin_credential
-        )
         with RunningBroker(self.broker(), start_browser=False):
-            session = self.open_fixture(
-                admin_path, "experience.html", EXPERIENCE, "editor ready"
-            )
+            session = self.open_fixture("experience.html", EXPERIENCE, "editor ready")
             content = cast(
                 "str", self.session_result(session, "snapshot", "-i")["content"]
             )
@@ -479,7 +437,7 @@ class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(
                 session, "wait", "--text", "saved Designer at Acme as Freelance"
             )
-            self.stop_browser(admin_path)
+            self.stop_browser()
 
 
 if __name__ == "__main__":

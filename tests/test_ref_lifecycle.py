@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
 
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
@@ -24,7 +22,6 @@ from live_web.observation import (
 )
 from live_web.protocol import ProtocolError
 from tests.broker_test_support import (
-    DEFAULT_ADMINISTRATOR_CREDENTIAL,
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
     RunningBroker,
@@ -32,14 +29,12 @@ from tests.broker_test_support import (
     open_command_request,
     receive_message,
     run_cli,
-    seed_credential_file,
 )
 
 
 class RefLifecycleContractTests(unittest.TestCase):
     first_session = "first"
     second_session = "second"
-    admin_credential = "ref-lifecycle-admin-credential"
 
     def broker(
         self,
@@ -52,28 +47,6 @@ class RefLifecycleContractTests(unittest.TestCase):
             root / "broker.sock",
             driver=driver,
             observations=observations,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal="local-administrator",
-                    credential=self.admin_credential,
-                ),
-                AdministratorCredential.create(
-                    principal="test-administrator",
-                    credential=DEFAULT_ADMINISTRATOR_CREDENTIAL,
-                ),
-            ),
-        )
-
-    def run_admin_cli(
-        self, root: Path, *arguments: str
-    ) -> subprocess.CompletedProcess[str]:
-        credential_path = seed_credential_file(
-            root / "admin.credential", self.admin_credential
-        )
-        return run_cli(
-            root,
-            ("admin", *arguments),
-            credential_path=credential_path,
         )
 
     def test_read_ref_uses_the_exact_observed_element(self) -> None:
@@ -469,59 +442,6 @@ class RefLifecycleContractTests(unittest.TestCase):
 
         self.assertEqual(0, closed.returncode)
         self.assertEqual("stale_ref", json.loads(reused.stdout)["error"]["code"])
-
-    def test_administrator_release_invalidates_refs_before_reclaim(self) -> None:
-        driver = FakeDriver()
-        driver.page_snapshot = DriverPageSnapshot(
-            "https://example.test/",
-            DriverSnapshotDocument(
-                (
-                    DriverAccessibilityNode(
-                        "button", "Action", target=object(), interactive=True
-                    ),
-                )
-            ),
-        )
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",))
-                released = self.run_admin_cli(root, "tab", "release", "tab-1")
-                claimed = self.run_admin_cli(
-                    root, "tab", "claim", "tab-1", DEFAULT_WORKSPACE_ID
-                )
-                stale = run_cli(root, ("read", "@e1", "--json"))
-
-        self.assertEqual(0, released.returncode)
-        self.assertEqual(0, claimed.returncode)
-        self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
-
-    def test_administrator_tab_close_invalidates_refs_if_tab_id_is_reused(
-        self,
-    ) -> None:
-        driver = FakeDriver()
-        driver.page_snapshot = DriverPageSnapshot(
-            "https://example.test/",
-            DriverSnapshotDocument(
-                (
-                    DriverAccessibilityNode(
-                        "button", "Action", target=object(), interactive=True
-                    ),
-                )
-            ),
-        )
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with RunningBroker(self.broker(root, driver)):
-                run_cli(root, ("snapshot",))
-                driver.next_tab = 1
-                closed = self.run_admin_cli(root, "tab", "close", "tab-1")
-                stale = run_cli(root, ("read", "@e1", "--json"))
-
-        self.assertEqual(0, closed.returncode)
-        self.assertEqual("stale_ref", json.loads(stale.stdout)["error"]["code"])
 
     def test_ref_numbers_are_session_monotonic_and_lookup_is_private(self) -> None:
         driver = FakeDriver()

@@ -51,6 +51,25 @@
         ]
       },
       {
+        "name": "key",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "key",
+            "type": "any"
+          },
+          {
+            "name": "down",
+            "type": "any"
+          }
+        ]
+      },
+      {
         "name": "wheel",
         "type": "function",
         "async": true,

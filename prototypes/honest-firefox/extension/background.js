@@ -131,6 +131,15 @@ const commands = {
     pointer.set(tabId, end);
     return { start, end };
   },
+  async query({ tabId, selector, fn, arg = null }) {
+    const code = `(${fn})(document.querySelector(${JSON.stringify(selector)}), ${JSON.stringify(arg)})`;
+    const [result] = await browser.tabs.executeScript(tabId, { code });
+    return result === undefined ? null : result;
+  },
+  async key({ tabId, key, down }) {
+    await activate(tabId);
+    return browser.honest.key(tabId, key, down);
+  },
   async keys({ tabId, mode = "tip", keys, delayMs = 0 }) {
     await activate(tabId);
     return browser.honest.keys(tabId, mode, keys, delayMs);

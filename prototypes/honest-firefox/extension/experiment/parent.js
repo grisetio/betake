@@ -129,6 +129,39 @@ function keyInit(key) {
   return { key, code: key, keyCode: named[key] || 0 };
 }
 
+const NAMED_KEYS = {
+  Space: { key: " ", code: "Space", keyCode: 32 },
+  Shift: { key: "Shift", code: "ShiftLeft", keyCode: 16, location: 1 },
+  Enter: { key: "Enter", code: "Enter", keyCode: 13 },
+  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+};
+const PUNCTUATION_KEYS = {
+  ".": ["Period", 190], ",": ["Comma", 188], "'": ["Quote", 222], ";": ["Semicolon", 59],
+  "-": ["Minus", 173], "/": ["Slash", 191], "!": ["Digit1", 49], "?": ["Slash", 191],
+};
+
+function heldKeyInit(key) {
+  if (NAMED_KEYS[key]) {
+    return NAMED_KEYS[key];
+  }
+  if (PUNCTUATION_KEYS[key]) {
+    const [code, keyCode] = PUNCTUATION_KEYS[key];
+    return { key, code, keyCode };
+  }
+  return keyInit(key);
+}
+
+const heldTips = new WeakMap();
+
+function heldTipFor(win) {
+  let tip = heldTips.get(win);
+  if (!tip) {
+    tip = tipFor(win);
+    heldTips.set(win, tip);
+  }
+  return tip;
+}
+
 const dialogs = { policy: "accept", seen: [] };
 const uploads = { files: [] };
 
@@ -310,6 +343,12 @@ this.honest = class extends ExtensionAPI {
             }
           }
           return keys.length;
+        },
+        async key(tabId, key, down) {
+          const { win } = browserFor(context, tabId);
+          const tip = heldTipFor(win);
+          const event = new win.KeyboardEvent("", heldKeyInit(key));
+          return down ? tip.keydown(event) : tip.keyup(event);
         },
         async wheel(tabId, mode, x, y, deltaY, steps, delayMs) {
           requireHeadless(mode);

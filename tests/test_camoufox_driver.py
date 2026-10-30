@@ -329,7 +329,7 @@ def make_browser_dir(root: Path) -> Path:
         executable.parent.mkdir(parents=True, exist_ok=True)
         executable.write_bytes(b"stub")
     (browser_dir / "version.json").write_text(
-        json.dumps({"version": "156.0.1", "build": "beta.36"}), encoding="utf-8"
+        json.dumps({"version": "158.0.1", "build": "beta.41"}), encoding="utf-8"
     )
     return browser_dir
 
@@ -452,7 +452,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             executable_path="/runtime/camoufox",
             user_data_dir=Path("/runtime/profile"),
             identity=VALID_IDENTITY,
-            firefox_version=156,
+            firefox_version=158,
             addon_paths=(Path("/nix/store/ubo"), Path("/nix/store/consent")),
         )
         with (
@@ -484,7 +484,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(False, option_call["ignore_https_errors"])
         self.assertEqual("/runtime/profile", option_call["user_data_dir"])
         self.assertEqual(Path("/runtime/camoufox"), option_call["executable_path"])
-        self.assertEqual(156, option_call["ff_version"])
+        self.assertEqual(158, option_call["ff_version"])
         self.assertEqual(
             ["/nix/store/ubo", "/nix/store/consent"], option_call["addons"]
         )
@@ -662,7 +662,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await driver.start()
 
             self.assertEqual(1, len(transport.launches))
-            self.assertEqual(156, transport.launches[0].firefox_version)
+            self.assertEqual(158, transport.launches[0].firefox_version)
             self.assertEqual(addon_paths, transport.launches[0].addon_paths)
 
     async def test_start_carries_addon_disable_setting_to_launch(self) -> None:
@@ -742,7 +742,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.write_bytes(b"stub")
             (active / "version.json").write_text(
-                json.dumps({"version": "156.0.1", "build": "beta.36"}),
+                json.dumps({"version": "158.0.1", "build": "beta.41"}),
                 encoding="utf-8",
             )
             cache.mkdir(parents=True, exist_ok=True)
@@ -762,7 +762,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             browser_dir = root / "browser"
             browser_dir.mkdir()
             (browser_dir / "version.json").write_text(
-                json.dumps({"version": "156.0.1", "release": "beta.36"}),
+                json.dumps({"version": "158.0.1", "release": "beta.41"}),
                 encoding="utf-8",
             )
             self.assertEqual(

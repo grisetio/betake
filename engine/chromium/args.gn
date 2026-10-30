@@ -1,0 +1,12 @@
+target_os = "mac"
+target_cpu = "arm64"
+is_official_build = true
+is_debug = false
+is_chrome_branded = false
+symbol_level = 0
+blink_symbol_level = 0
+v8_symbol_level = 0
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+use_remoteexec = false
+enable_dsyms = false

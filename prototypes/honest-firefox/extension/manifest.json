@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "honest-firefox driver",
+  "version": "0.1",
+  "browser_specific_settings": {
+    "gecko": { "id": "honest-firefox@live-web.invalid" }
+  },
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "permissions": [
+    "<all_urls>",
+    "tabs",
+    "webNavigation",
+    "webRequest",
+    "webRequestBlocking",
+    "downloads",
+    "cookies"
+  ],
+  "incognito": "spanning",
+  "experiment_apis": {
+    "honest": {
+      "schema": "experiment/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "events": ["startup"],
+        "script": "experiment/parent.js",
+        "paths": [["honest"]]
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>live-web input reference</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.4 -apple-system, system-ui, sans-serif; background: #fafafa; color: #222; }
+  body { overflow: hidden; }
+  #bar { position: fixed; inset: 0 0 auto 0; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: #fff; border-bottom: 1px solid #ddd; z-index: 2; }
+  #bar .step { font-weight: 600; }
+  #bar .hint { color: #555; }
+  #stage { position: fixed; inset: 56px 0 0 0; }
+  #target { position: absolute; background: #2f6fde; border-radius: 3px; cursor: pointer; }
+  .panel { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 560px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 20px 24px; }
+  .panel button, #bar button { font: inherit; padding: 6px 14px; margin: 6px 8px 0 0; }
+  #scroller { position: absolute; left: 50%; top: 24px; bottom: 24px; width: 420px; transform: translateX(-50%); overflow-y: scroll; background: #fff; border: 1px solid #ccc; }
+  #scroller .line { height: 48px; border-bottom: 1px solid #eee; padding-left: 12px; line-height: 48px; color: #999; }
+  #scroller .end { background: #3a3; color: #fff; }
+  #phrase { font: 20px/1.6 ui-monospace, Menlo, monospace; margin: 8px 0 12px; white-space: pre; }
+  #field { font: 20px ui-monospace, Menlo, monospace; width: 100%; box-sizing: border-box; padding: 6px 8px; }
+  [hidden] { display: none !important; }
+</style>
+<script src="/capture.js" defer></script>
+</head>
+<body data-section="loading">
+<div id="bar"><span class="step" id="step"></span><span class="hint" id="hint"></span></div>
+<div id="stage">
+  <div id="target" hidden></div>
+  <div class="panel" id="panel" hidden>
+    <p id="panel-text"></p>
+    <div id="panel-buttons"></div>
+  </div>
+  <div id="scroller" hidden></div>
+  <div class="panel" id="typing" hidden>
+    <div id="phrase"></div>
+    <input id="field" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </div>
+</div>
+</body>
+</html>

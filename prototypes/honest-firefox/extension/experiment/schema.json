@@ -1,0 +1,163 @@
+[
+  {
+    "namespace": "honest",
+    "functions": [
+      {
+        "name": "driverPort",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "mouse",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "mode",
+            "type": "any"
+          },
+          {
+            "name": "steps",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "keys",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "mode",
+            "type": "any"
+          },
+          {
+            "name": "keys",
+            "type": "any"
+          },
+          {
+            "name": "delayMs",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "key",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "key",
+            "type": "any"
+          },
+          {
+            "name": "down",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "wheel",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "mode",
+            "type": "any"
+          },
+          {
+            "name": "x",
+            "type": "any"
+          },
+          {
+            "name": "y",
+            "type": "any"
+          },
+          {
+            "name": "deltaY",
+            "type": "any"
+          },
+          {
+            "name": "steps",
+            "type": "any"
+          },
+          {
+            "name": "delayMs",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "setDialogPolicy",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "policy",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "setUploadFiles",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "paths",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "processInfo",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "activate",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          }
+        ]
+      },
+      {
+        "name": "answerDialogs",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          {
+            "name": "tabId",
+            "type": "any"
+          },
+          {
+            "name": "accept",
+            "type": "any"
+          }
+        ]
+      }
+    ]
+  }
+]

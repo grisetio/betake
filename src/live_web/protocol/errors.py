@@ -39,7 +39,6 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "tab_limit_reached",
         "site_cooling_down",
         "site_blocked",
-        "site_refuses_agents",
         "pacing_timeout",
         "challenge_needs_human",
         "invalid_session",
@@ -71,7 +70,6 @@ QUEUE_TIMEOUT: Final[str] = "queue_timeout"
 SENSITIVE_INPUT: Final[str] = "sensitive_input"
 SITE_BLOCKED: Final[str] = "site_blocked"
 SITE_COOLING_DOWN: Final[str] = "site_cooling_down"
-SITE_REFUSES_AGENTS: Final[str] = "site_refuses_agents"
 STALE_REF: Final[str] = "stale_ref"
 WAIT_TIMEOUT: Final[str] = "wait_timeout"
 TAB_HANDED_OVER: Final[str] = "tab_handed_over"

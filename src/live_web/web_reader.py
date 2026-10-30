@@ -27,7 +27,6 @@ from .protocol.errors import (
     PACING_TIMEOUT,
     SITE_BLOCKED,
     SITE_COOLING_DOWN,
-    SITE_REFUSES_AGENTS,
     WAIT_TIMEOUT,
 )
 from .recent_pages import LoadedPage, RecentPages
@@ -41,7 +40,6 @@ PAGE_FAILURE_CODES: Final[frozenset[str]] = frozenset(
     {
         SITE_COOLING_DOWN,
         SITE_BLOCKED,
-        SITE_REFUSES_AGENTS,
         CHALLENGE_NEEDS_HUMAN,
         PACING_TIMEOUT,
         NAVIGATION_FAILED,

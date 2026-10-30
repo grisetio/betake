@@ -223,20 +223,6 @@ class RecoveryContractTests(unittest.TestCase):
             format_recovery("site_blocked", detail, "page.open"),
         )
 
-    def test_a_site_that_refuses_agents_offers_no_continuation_or_handoff(
-        self,
-    ) -> None:
-        detail = (
-            "example.com refuses AI agents acting for a user, so live-web will "
-            "not continue there; tell the user"
-        )
-        self.assertEqual((), RECOVERY_RULES[("site_refuses_agents", None)])
-
-        self.assertEqual(
-            f"site_refuses_agents: {detail}\n",
-            format_recovery("site_refuses_agents", detail, "page.open"),
-        )
-
     def test_recovery_never_exposes_administrator_syntax(self) -> None:
         for code in (
             "output_too_large",

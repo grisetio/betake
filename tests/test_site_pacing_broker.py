@@ -306,35 +306,6 @@ class SitePacingBrokerTests(unittest.TestCase):
         )
         self.assertIn("pacing\tclean.example\t2\t3000", plain.stdout.splitlines())
 
-    def test_a_journaled_refusal_stops_the_site_and_is_reported(self) -> None:
-        seeded = SQLiteJournal.open(self.journal_dir)
-        seeded.save_refusal("clean.example", int(NOW.timestamp()))
-        seeded.close()
-        admin = seed_credential_file(
-            self.root / "admin.credential", DEFAULT_ADMINISTRATOR_CREDENTIAL
-        )
-        driver = SiteDriver()
-        with RunningBroker(self.broker(driver)):
-            error = self.error_of(self.request("page.open", {"url": CLEAN}))
-            plain = run_cli(
-                self.root, ["admin", "detection", "report"], credential_path=admin
-            )
-            structured = run_cli(
-                self.root,
-                ["admin", "detection", "report", "--json"],
-                credential_path=admin,
-            )
-
-        self.assertEqual("site_refuses_agents", error["code"])
-        self.assertEqual([], driver.navigation_calls)
-        self.assertEqual(
-            [{"site": "clean.example", "refused_at": "2026-03-01T12:00:00Z"}],
-            json.loads(structured.stdout)["result"]["refusals"],
-        )
-        self.assertIn(
-            "refusal\tclean.example\t2026-03-01T12:00:00Z", plain.stdout.splitlines()
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

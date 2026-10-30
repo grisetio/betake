@@ -7,16 +7,6 @@ from urllib.parse import quote_plus
 from live_web.page_classifier import AbckState, PageSignals
 
 MENTION_WORDING: dict[str, tuple[str, ...]] = {
-    "amazon_unauthorized_agent_text": (
-        (
-            "Continued access by an unauthorized AI agent violates Amazon's "
-            "Conditions of Use"
-        ),
-    ),
-    "agent_refusal_text": (
-        "AI agents are not permitted on this site",
-        "We do not allow AI agents",
-    ),
     "google_unusual_traffic_text": (
         "Our systems have detected unusual traffic from your computer network",
     ),

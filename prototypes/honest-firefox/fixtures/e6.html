@@ -1,0 +1,129 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>E6 probe</title>
+<style>
+  body { font: 14px sans-serif; margin: 20px; }
+  #pad { width: 600px; height: 240px; background: #eef; }
+  #src, #dst, #none { display: inline-block; width: 140px; height: 70px; margin: 10px; background: #fde; }
+  #dst { background: #dfe; }
+  #none { background: #eee; }
+  #btn { width: 140px; height: 40px; }
+  #long { height: 3000px; }
+</style>
+</head>
+<body>
+<h1>E6 probe</h1>
+<div id="pad" aria-label="Pad" tabindex="-1"></div>
+<p><button id="btn">Press me</button></p>
+<div><div id="src" draggable="true" aria-label="Drag source" tabindex="0">Drag me</div><div id="dst" aria-label="Drop target" tabindex="0">Drop here</div><div id="none" aria-label="No drop" tabindex="0">No drop</div></div>
+<div id="long"><p>Long content for scrolling.</p></div>
+<script>
+(() => {
+  const log = [];
+  const frames = [];
+  function frame(time) {
+    if (frames.length < 4000) frames.push(time);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  const queries = [
+    "(min-resolution: 2dppx)", "(resolution: 1dppx)", "(resolution: 2dppx)", "(-webkit-min-device-pixel-ratio: 2)",
+    "(color: 8)", "(color: 10)", "(color-gamut: srgb)", "(color-gamut: p3)", "(dynamic-range: high)",
+    "(video-dynamic-range: high)", "(hover: hover)", "(pointer: fine)", "(any-pointer: coarse)",
+    "(orientation: landscape)", "(display-mode: browser)", "(prefers-color-scheme: dark)",
+  ];
+  function environment() {
+    const s = window.screen;
+    return {
+      screen: {
+        width: s.width, height: s.height, availWidth: s.availWidth, availHeight: s.availHeight,
+        availLeft: s.availLeft, availTop: s.availTop, colorDepth: s.colorDepth, pixelDepth: s.pixelDepth,
+        orientation: s.orientation && s.orientation.type,
+      },
+      window: {
+        devicePixelRatio: window.devicePixelRatio, outerWidth: window.outerWidth, outerHeight: window.outerHeight,
+        innerWidth: window.innerWidth, innerHeight: window.innerHeight, screenX: window.screenX, screenY: window.screenY,
+        mozInnerScreenX: window.mozInnerScreenX, mozInnerScreenY: window.mozInnerScreenY,
+        visualViewport: window.visualViewport && {
+          width: window.visualViewport.width, height: window.visualViewport.height, scale: window.visualViewport.scale,
+        },
+      },
+      media: Object.fromEntries(queries.map(query => [query, matchMedia(query).matches])),
+    };
+  }
+
+  const src = document.getElementById("src");
+  src.addEventListener("dragstart", event => {
+    event.dataTransfer.setData("text/plain", "e6-payload");
+    event.dataTransfer.effectAllowed = "copyMove";
+  });
+  const dst = document.getElementById("dst");
+  for (const type of ["dragenter", "dragover"]) {
+    dst.addEventListener(type, event => event.preventDefault());
+  }
+  let dropped = null;
+  dst.addEventListener("drop", event => {
+    event.preventDefault();
+    dropped = { data: event.dataTransfer.getData("text/plain"), types: Array.from(event.dataTransfer.types),
+                dropEffect: event.dataTransfer.dropEffect };
+  });
+
+  function record(event) {
+    const entry = {
+      type: event.type,
+      trusted: event.isTrusted,
+      target: event.target && event.target.id || event.target.nodeName,
+      t: event.timeStamp,
+      handlerNow: performance.now(),
+    };
+    if (event instanceof MouseEvent) {
+      Object.assign(entry, {
+        x: event.clientX, y: event.clientY, sx: event.screenX, sy: event.screenY,
+        button: event.button, buttons: event.buttons, detail: event.detail,
+      });
+    }
+    if (typeof PointerEvent !== "undefined" && event instanceof PointerEvent) {
+      Object.assign(entry, {
+        pointerType: event.pointerType, pressure: event.pressure, width: event.width, height: event.height,
+        coalesced: event.getCoalescedEvents ? event.getCoalescedEvents().length : null,
+        coalescedX: event.getCoalescedEvents ? event.getCoalescedEvents().map(item => item.clientX) : null,
+      });
+    }
+    if (typeof DragEvent !== "undefined" && event instanceof DragEvent && event.dataTransfer) {
+      Object.assign(entry, { dropEffect: event.dataTransfer.dropEffect, effectAllowed: event.dataTransfer.effectAllowed });
+    }
+    if (event instanceof WheelEvent) {
+      Object.assign(entry, { dy: event.deltaY, deltaMode: event.deltaMode });
+    }
+    log.push(entry);
+  }
+  const types = [
+    "pointerover", "pointerenter", "pointerdown", "pointermove", "pointerup", "pointercancel", "pointerout", "pointerleave",
+    "mouseover", "mouseenter", "mousedown", "mousemove", "mouseup", "mouseout", "mouseleave", "click", "auxclick", "dblclick",
+    "contextmenu", "wheel", "scroll", "focusin", "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend",
+  ];
+  for (const type of types) {
+    window.addEventListener(type, record, { capture: true, passive: true });
+  }
+
+  window.__report = () => ({
+    log: log.splice(0),
+    frames: frames.splice(0),
+    environment: environment(),
+    dropped,
+    scrollY: window.scrollY,
+    sentAt: performance.timeOrigin + performance.now(),
+  });
+  async function flush() {
+    const body = JSON.stringify(window.__report());
+    await fetch("/report/e6", { method: "POST", body, keepalive: true }).catch(() => {});
+  }
+  setInterval(flush, 250);
+  window.addEventListener("pagehide", flush);
+})();
+</script>
+</body>
+</html>

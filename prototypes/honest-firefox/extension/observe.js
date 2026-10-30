@@ -147,6 +147,23 @@ var hf = typeof hf === "object" ? hf : (() => {
     });
   }
 
+  const INPUT_GUARD_MS = 100;
+  const INPUT_GUARD_FRAMES = 3;
+  const INPUT_GUARD_MARGIN_MS = 20;
+  let inputAllowed = false;
+
+  function inputReady() {
+    if (inputAllowed) {
+      return Promise.resolve(0);
+    }
+    const [navigation] = performance.getEntriesByType("navigation");
+    const loadingStart = navigation ? navigation.responseStart : 0;
+    return settled(INPUT_GUARD_FRAMES, loadingStart + INPUT_GUARD_MS + INPUT_GUARD_MARGIN_MS).then(seen => {
+      inputAllowed = true;
+      return seen;
+    });
+  }
+
   function hovered(ref) {
     return element(ref).matches(":hover");
   }
@@ -177,5 +194,5 @@ var hf = typeof hf === "object" ? hf : (() => {
     return true;
   }
 
-  return { observe, find, target, state, hovered, settled, text, synthetic };
+  return { observe, find, target, state, hovered, settled, inputReady, text, synthetic };
 })();

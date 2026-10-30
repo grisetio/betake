@@ -35,6 +35,21 @@ async function inPage(tabId, code) {
   return result;
 }
 
+const inputReadyTabs = new Set();
+browser.webNavigation.onCommitted.addListener(details => {
+  if (details.frameId === 0) {
+    inputReadyTabs.delete(details.tabId);
+  }
+});
+
+async function inputReady(tabId) {
+  if (inputReadyTabs.has(tabId)) {
+    return;
+  }
+  await inPage(tabId, "hf.inputReady()").catch(() => null);
+  inputReadyTabs.add(tabId);
+}
+
 function path(from, to, moves, spacingMs) {
   const steps = [];
   for (let index = 1; index <= moves; index++) {
@@ -51,8 +66,9 @@ function path(from, to, moves, spacingMs) {
 }
 
 const commands = {
-  async open({ url, incognito = false, width = 1280, height = 800 }) {
-    const window = await browser.windows.create({ url: "about:blank", incognito, width, height });
+  async open({ url, incognito = false, width = 1280, height = 800, left, top }) {
+    const placement = left === undefined ? {} : { left, top };
+    const window = await browser.windows.create({ url: "about:blank", incognito, width, height, ...placement });
     const tabId = window.tabs[0].id;
     activeTab = null;
     await activate(tabId);
@@ -98,6 +114,9 @@ const commands = {
     return inPage(tabId, `hf.synthetic(${JSON.stringify(ref)})`);
   },
   async mouse({ tabId, mode = "native", steps }) {
+    if (steps.some(step => step.type !== "move")) {
+      await inputReady(tabId);
+    }
     await activate(tabId);
     return browser.honest.mouse(tabId, mode, steps);
   },
@@ -112,6 +131,7 @@ const commands = {
       const nudge = { x: goal.x + (hoverAttempts % 2 ? 1 : -1), y: goal.y };
       await browser.honest.mouse(tabId, mode, [{ type: "move", ...nudge, delayMs: 50 }]);
     }
+    await inputReady(tabId);
     await browser.honest.mouse(tabId, mode, [
       { type: "down", x: goal.x, y: goal.y, delayMs: holdMs },
       { type: "up", x: goal.x, y: goal.y },
@@ -122,6 +142,7 @@ const commands = {
   async drag({ tabId, from, to, mode = "native", moves = 20, spacingMs = 8 }) {
     const start = await commands.target({ tabId, ref: from });
     const end = await commands.target({ tabId, ref: to });
+    await inputReady(tabId);
     await activate(tabId);
     const steps = path(pointer.get(tabId) || { x: start.x - 50, y: start.y }, start, 6, spacingMs);
     steps.push({ type: "down", x: start.x, y: start.y, delayMs: 50 });
@@ -137,10 +158,12 @@ const commands = {
     return result === undefined ? null : result;
   },
   async key({ tabId, key, down }) {
+    await inputReady(tabId);
     await activate(tabId);
     return browser.honest.key(tabId, key, down);
   },
   async keys({ tabId, mode = "tip", keys, delayMs = 0 }) {
+    await inputReady(tabId);
     await activate(tabId);
     return browser.honest.keys(tabId, mode, keys, delayMs);
   },
@@ -154,6 +177,7 @@ const commands = {
         await new Promise(resolve => setTimeout(resolve, 25));
       }
     }
+    await inputReady(tabId);
     await activate(tabId);
     return browser.honest.keys(tabId, mode, Array.from(text), delayMs);
   },

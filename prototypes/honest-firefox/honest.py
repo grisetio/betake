@@ -90,6 +90,8 @@ HEADLESS_INPUT_PREFS: dict[str, object] = {
     "layers.async-pan-zoom.enabled": False,
 }
 
+LAUNCH_ENV: dict[str, str] = {}
+
 
 def pref_line(name: str, value: object) -> str:
     return f"user_pref({json.dumps(name)}, {json.dumps(value)});"
@@ -366,6 +368,7 @@ class Firefox:
             "HOME": os.environ["HOME"],
             "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
             "MOZ_CRASHREPORTER_DISABLE": "1",
+            **LAUNCH_ENV,
             **self.env,
         }
         self.started_at = time.monotonic()

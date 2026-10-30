@@ -10,6 +10,7 @@ DEVICE_OS = "macos"
 SCREEN_WIDTH = 1920
 SCREEN_HEIGHT = 1080
 MENU_BAR_HEIGHT = 25
+STOCK_MACOS_RESERVED_SCREEN_HEIGHT = 76
 WINDOW_WIDTH = 1440
 WINDOW_HEIGHT = 900
 BROWSER_CHROME_HEIGHT = 86
@@ -42,7 +43,7 @@ _NAVIGATOR_FINGERPRINT: Mapping[str, str] = {
 
 
 def _screen_and_window_config() -> dict[str, object]:
-    available_height = SCREEN_HEIGHT - MENU_BAR_HEIGHT
+    available_height = SCREEN_HEIGHT - STOCK_MACOS_RESERVED_SCREEN_HEIGHT
     return {
         "navigator.hardwareConcurrency": HARDWARE_CONCURRENCY,
         "navigator.maxTouchPoints": 0,

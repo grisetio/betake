@@ -371,9 +371,9 @@ def humans_to_settle(
     effect = abs(auc - threshold)
     if effect < 0.005:
         return None
-    observed_se = (ci[1] - ci[0]) / (2 * Z95)
-    design = max(1.0, (observed_se / hanley_mcneil_se(auc, agents, humans)) ** 2)
     target = min(max(auc, 0.501), 0.999)
+    observed_se = (ci[1] - ci[0]) / (2 * Z95)
+    design = max(1.0, (observed_se / hanley_mcneil_se(target, agents, humans)) ** 2)
     for count in itertools.chain(range(2, 200), range(200, POWER_CEILING, 50)):
         se = math.sqrt(design) * hanley_mcneil_se(
             target, max(agents, agents_per_human * count), count

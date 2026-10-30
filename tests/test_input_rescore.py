@@ -132,6 +132,12 @@ class PowerTests(unittest.TestCase):
         self.assertLess(large, small)
         self.assertIsNone(humans_to_settle(0.5, (0.3, 0.7), 20, 120, 0.5))
 
+    def test_perfect_separation_needs_few_humans(self) -> None:
+        needed = humans_to_settle(1.0, (0.998, 1.0), 23, 138, 0.5)
+
+        assert needed is not None
+        self.assertLess(needed, 5)
+
     def test_verdict_is_settled_only_when_the_interval_clears_the_threshold(
         self,
     ) -> None:

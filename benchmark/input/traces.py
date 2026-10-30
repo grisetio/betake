@@ -216,14 +216,19 @@ def _hit_index(
 
 
 def windows(
-    source: str, group: str, strokes: Sequence[Keystroke]
+    source: str,
+    group: str,
+    strokes: Sequence[Keystroke],
+    *,
+    size: int = WINDOW_KEYS,
+    minimum: int = MIN_WINDOW_KEYS,
 ) -> Iterator[KeyWindow]:
     run: list[Keystroke] = []
 
     def flush() -> Iterator[KeyWindow]:
-        for start in range(0, len(run), WINDOW_KEYS):
-            chunk = run[start : start + WINDOW_KEYS]
-            if sum(1 for stroke in chunk if stroke.char != SHIFT) >= MIN_WINDOW_KEYS:
+        for start in range(0, len(run), size):
+            chunk = run[start : start + size]
+            if sum(1 for stroke in chunk if stroke.char != SHIFT) >= minimum:
                 yield KeyWindow(source, group, tuple(chunk))
 
     previous: Keystroke | None = None
@@ -246,7 +251,12 @@ def windows(
 
 
 def capture_windows(
-    record: dict[str, object], source: str, group: str
+    record: dict[str, object],
+    source: str,
+    group: str,
+    *,
+    size: int = WINDOW_KEYS,
+    minimum: int = MIN_WINDOW_KEYS,
 ) -> Iterator[KeyWindow]:
     keys = record.get("keys")
     phrases = record.get("phrases")
@@ -277,7 +287,9 @@ def capture_windows(
         by_phrase.setdefault(phrase_index, []).append(Keystroke(char, down, at))
     for index in sorted(by_phrase):
         strokes = sorted(by_phrase[index], key=lambda stroke: stroke.down)
-        yield from windows(source, f"{group}/{index}", strokes)
+        yield from windows(
+            source, f"{group}/{index}", strokes, size=size, minimum=minimum
+        )
 
 
 def aalto_windows(root: Path, limit: int | None = None) -> Iterator[KeyWindow]:

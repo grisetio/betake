@@ -288,6 +288,7 @@ class HumanFit:
     profile_sigma: float = 0.2
     profile_spread: float = 0.5
     correction_dwell_ms: tuple[float, float] = (0.0, 90.0)
+    dwell_probability: float = 0.0
     primary_gain: tuple[float, float] = (0.9, 0.12)
     primary_lateral: float = 0.03
     correction_ms: tuple[float, float] = (80.0, 220.0)
@@ -303,9 +304,12 @@ class HumanFit:
     key_interval_ms: float = 160.0
     key_interval_sigma: float = 0.5
     word_pause_probability: float = 0.12
+    word_pause_ms: tuple[float, float] = WORD_PAUSE_MS
     shift_lead_ms: float = 150.0
     key_hold_sigma: float = 0.24
     key_hold_memory: float = 0.1
+    persona_timing_sigma: tuple[float, float, float] = (0.15, 0.2, 0.2)
+    profile_sigma_cap: float = 0.9
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,11 +328,12 @@ def new_persona(fit: HumanFit, rng: random.Random) -> Persona:
     def vary(value: float, sigma: float = fit.persona_sigma) -> float:
         return value * math.exp(rng.gauss(0, sigma))
 
+    hold_sigma, key_hold_sigma, key_interval_sigma = fit.persona_timing_sigma
     return Persona(
         vary(fit.ms_per_bit) * fit.scale,
-        vary(fit.hold_ms, 0.15),
-        vary(fit.key_hold_ms, 0.2),
-        vary(fit.key_interval_ms, 0.2) * fit.scale,
+        vary(fit.hold_ms, hold_sigma),
+        vary(fit.key_hold_ms, key_hold_sigma),
+        vary(fit.key_interval_ms, key_interval_sigma) * fit.scale,
     )
 
 
@@ -355,7 +360,8 @@ def _stroke(
     normal = (0.0, 0.0) if distance == 0 else (-dy / distance, dx / distance)
     bend = rng.gauss(0, fit.bend_sigma) * distance
     sigma = min(
-        max(fit.profile_sigma * math.exp(rng.gauss(0, fit.profile_spread)), 0.12), 0.9
+        max(fit.profile_sigma * math.exp(rng.gauss(0, fit.profile_spread)), 0.12),
+        fit.profile_sigma_cap,
     )
     samples: list[Sample] = []
     elapsed = 0.0
@@ -424,11 +430,16 @@ def fitted_pointer_plan(
     if corrected:
         samples = _stroke(start, primary, duration, 0.0, fit, rng, tremor)
         correction = rng.uniform(*fit.correction_ms) * fit.scale
+        dwell = (
+            rng.uniform(*fit.correction_dwell_ms) * fit.scale
+            if fit.dwell_probability > 0 and rng.random() < fit.dwell_probability
+            else 0.0
+        )
         samples += _stroke(
             primary,
             end,
             max(correction, 3 * fit.clock_ms),
-            samples[-1].at_ms,
+            samples[-1].at_ms + dwell,
             fit,
             rng,
             tremor,
@@ -468,7 +479,7 @@ def fitted_key_plan(
                 rng, persona.key_interval_ms * scale, fit.key_interval_sigma
             )
             if previous == " " and rng.random() < fit.word_pause_probability:
-                clock += rng.uniform(*WORD_PAUSE_MS) * fit.scale
+                clock += rng.uniform(*fit.word_pause_ms) * fit.scale
         key = "Space" if character == " " else character
         shifted = needs_shift(character)
         lead = lognormal(rng, fit.shift_lead_ms * fit.scale, 0.4) if shifted else 0.0

@@ -16,6 +16,13 @@ LOOPBACK_SITE: Final[str] = "<loopback>"
 PRIVATE_SITE: Final[str] = "<private>"
 MAX_SITE_LENGTH: Final[int] = 253
 BODY_PREFIX_LIMIT: Final[int] = 8_192
+INTERSTITIAL_MAX_LINKS: Final[int] = 8
+INTERSTITIAL_MAX_CONTROLS: Final[int] = 20
+INTERSTITIAL_MAX_CHARS: Final[int] = 2_500
+CONFIRMING_STATUSES: Final[frozenset[int]] = frozenset({403, 405, 429, 503})
+HTML_CONTENT_TYPES: Final[frozenset[str]] = frozenset(
+    {"text/html", "application/xhtml+xml"}
+)
 CLASSIFICATION_BUDGET_SECONDS: Final[float] = 0.25
 _HTTP_SCHEMES: Final[frozenset[str]] = frozenset({"http", "https"})
 _PRIVATE_SUFFIXES: Final[tuple[str, ...]] = (
@@ -63,6 +70,19 @@ class Zone(StrEnum):
     FRAME = "frame"
 
 
+class Evidence(StrEnum):
+    VENDOR = "vendor"
+    WORDING = "wording"
+
+
+_ZONE_EVIDENCE: Final[dict[Zone, Evidence]] = {
+    Zone.TITLE: Evidence.WORDING,
+    Zone.BODY: Evidence.WORDING,
+    Zone.URL: Evidence.VENDOR,
+    Zone.FRAME: Evidence.VENDOR,
+}
+
+
 class AbckState(StrEnum):
     ABSENT = "absent"
     VALID = "valid"
@@ -77,6 +97,11 @@ CLASS_PRECEDENCE: Final[tuple[PageClass, ...]] = (
     PageClass.VERIFICATION,
     PageClass.CONSENT,
     PageClass.ERROR,
+)
+
+
+SUSPECT_CLASSES: Final[frozenset[PageClass]] = frozenset(
+    {PageClass.REFUSED, PageClass.CHALLENGE, PageClass.BLOCKED}
 )
 
 
@@ -127,6 +152,7 @@ class Rule:
     cookies: tuple[str, ...] = ()
     abck: AbckState | None = None
     challenge_kind: ChallengeKind | None = None
+    evidence: Evidence = Evidence.VENDOR
 
 
 def _content(
@@ -153,6 +179,7 @@ def _content(
         None if exclude is None else re.compile(exclude, compiled_flags),
         max_block_chars,
         challenge_kind=kind,
+        evidence=_ZONE_EVIDENCE[zone],
     )
 
 
@@ -730,9 +757,15 @@ CONSENT_WALL_RULES: Final[frozenset[str]] = frozenset(
 RULE_NAMES: Final[frozenset[str]] = frozenset(
     rule.name for rule in (*CONTENT_RULES, *STATUS_RULES)
 )
-FLAG_NAMES: Final[frozenset[str]] = frozenset(
+NOTE_NAMES: Final[frozenset[str]] = frozenset(
     rule.name for rule in CONTENT_RULES if rule.page_class is None
 )
+SUSPECT_NAMES: Final[frozenset[str]] = frozenset(
+    rule.name
+    for rule in CONTENT_RULES
+    if rule.evidence is Evidence.WORDING and rule.page_class in SUSPECT_CLASSES
+)
+FLAG_NAMES: Final[frozenset[str]] = NOTE_NAMES | SUSPECT_NAMES
 PROTECTION_COOKIE_PATTERNS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(
         pattern
@@ -815,6 +848,21 @@ def _matches(rule: Rule, signals: PageSignals) -> bool:
     return rule.exclude is None or rule.exclude.search(text) is None
 
 
+def interstitial_shaped(signals: PageSignals) -> bool:
+    return (
+        signals.link_count <= INTERSTITIAL_MAX_LINKS
+        and signals.control_count <= INTERSTITIAL_MAX_CONTROLS
+        and signals.body_length <= INTERSTITIAL_MAX_CHARS
+        and signals.content_type in HTML_CONTENT_TYPES
+    )
+
+
+def confirmed(rule: Rule, signals: PageSignals) -> bool:
+    if rule.evidence is Evidence.VENDOR or rule.page_class not in SUSPECT_CLASSES:
+        return True
+    return signals.status in CONFIRMING_STATUSES or interstitial_shaped(signals)
+
+
 def challenge_kind(first: Rule, matched: list[Rule]) -> ChallengeKind:
     kinds = {
         rule.challenge_kind or ChallengeKind.PUZZLE
@@ -826,16 +874,22 @@ def challenge_kind(first: Rule, matched: list[Rule]) -> ChallengeKind:
 
 def classify(signals: PageSignals) -> Classification:
     matched = [rule for rule in CONTENT_RULES if _matches(rule, signals)]
-    flags = tuple(rule.name for rule in matched if rule.page_class is None)
+    decisive = [
+        rule
+        for rule in matched
+        if rule.page_class is not None and confirmed(rule, signals)
+    ]
+    decisive_names = {rule.name for rule in decisive}
+    flags = tuple(rule.name for rule in matched if rule.name not in decisive_names)
     for page_class in CLASS_PRECEDENCE:
-        for rule in matched:
+        for rule in decisive:
             if rule.page_class is page_class:
                 return Classification(
                     page_class,
                     rule.vendor,
                     rule.name,
                     flags,
-                    challenge_kind(rule, matched)
+                    challenge_kind(rule, decisive)
                     if page_class is PageClass.CHALLENGE
                     else None,
                 )

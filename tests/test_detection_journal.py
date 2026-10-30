@@ -220,6 +220,22 @@ class PageLoadJournalTests(unittest.TestCase):
         self.assertEqual((committed,), page.records)
         self.assertEqual(event, page.records[0].event)
 
+    def test_an_unconfirmed_suspect_round_trips_as_a_flag_on_an_ok_load(
+        self,
+    ) -> None:
+        journal = self.open()
+        event = PageLoadEvent(
+            CONTEXT,
+            "example.com",
+            PageClass.OK,
+            http_status=200,
+            flags=("cloudflare_blocked_text", "captcha_badge_or_form"),
+            launch_config=HEADED.config_id,
+        )
+        journal.append(event)
+        page = journal.query(QueryScope.administrator(), JournalQuery())
+        self.assertEqual(event, page.records[0].event)
+
     def test_matched_classes_require_a_vendor_and_declared_rule(self) -> None:
         with self.assertRaises(JournalValidationError):
             PageLoadEvent(CONTEXT, "example.com", PageClass.CHALLENGE)

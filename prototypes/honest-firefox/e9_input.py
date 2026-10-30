@@ -39,6 +39,9 @@ VISIBLE = (
     " return r.width > 0 && r.height > 0 && node.checkVisibility({ visibilityProperty: true }); }"
 )
 VIEWPORT = "() => ({ width: window.innerWidth, height: window.innerHeight })"
+CLICK_MOVES = 12
+CLICK_SPACING_MS = 8
+CLICK_HOLD_MS = 60
 
 
 class HonestLocator:
@@ -61,6 +64,21 @@ class HonestLocator:
     async def evaluate(self, fn: str, arg: object = None) -> Any:
         return await self._query(fn, arg)
 
+    async def click(self) -> None:
+        box = await self.bounding_box()
+        assert box is not None
+        goal = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        await self._page.mouse.glide_click(goal)
+
+    async def type(self, text: str) -> None:
+        await self.click()
+        await self._page.socket.call(
+            "keys", tabId=self._page.tab_id, mode="tip", keys=list(text), delayMs=0
+        )
+
+    async def fill(self, text: str) -> None:
+        raise NotImplementedError("the honest driver has no fill; it types")
+
     async def is_visible(self) -> bool:
         return bool(await self._query(VISIBLE))
 
@@ -77,6 +95,30 @@ class HonestMouse:
     def __init__(self, page: HonestPage) -> None:
         self._page = page
         self.position = (0.0, 0.0)
+        self.moved = False
+
+    async def glide_click(self, goal: tuple[float, float]) -> None:
+        start = self.position if self.moved else (goal[0] - 120, goal[1] + 80)
+        steps: list[dict[str, object]] = [
+            {
+                "type": "move",
+                "x": start[0] + (goal[0] - start[0]) * eased,
+                "y": start[1] + (goal[1] - start[1]) * eased,
+                "delayMs": CLICK_SPACING_MS,
+            }
+            for eased in (
+                (index / CLICK_MOVES) ** 2 * (3 - 2 * index / CLICK_MOVES)
+                for index in range(1, CLICK_MOVES + 1)
+            )
+        ]
+        steps += [
+            {"type": "down", "x": goal[0], "y": goal[1], "delayMs": CLICK_HOLD_MS},
+            {"type": "up", "x": goal[0], "y": goal[1]},
+        ]
+        await self._page.socket.call(
+            "mouse", tabId=self._page.tab_id, mode="native", steps=steps
+        )
+        self.position, self.moved = goal, True
 
     async def _step(self, kind: str, x: float, y: float) -> None:
         await self._page.socket.call(
@@ -87,7 +129,7 @@ class HonestMouse:
         )
 
     async def move(self, x: float, y: float, steps: int = 1) -> None:
-        self.position = (x, y)
+        self.position, self.moved = (x, y), True
         await self._step("move", x, y)
 
     async def down(self) -> None:

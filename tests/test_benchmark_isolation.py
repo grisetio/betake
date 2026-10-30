@@ -24,7 +24,6 @@ PATH_VARIABLES = (
     "LIVE_WEB_DATA_DIR",
     "LIVE_WEB_RUNTIME_DIR",
     "LIVE_WEB_SOCKET_PATH",
-    "LIVE_WEB_CREDENTIAL_PATH",
 )
 
 
@@ -98,34 +97,23 @@ class ProcessEnvironmentTests(unittest.TestCase):
         "LIVE_WEB_CREDENTIAL_PATH": "/managed/credential",
     }
 
-    def environment(self, *, broker: bool) -> dict[str, str]:
+    def environment(self) -> dict[str, str]:
         variables = isolated_variables(Path("/tmp/lwb-x"), Path("/b"), None)
-        return process_environment(
-            self.inherited, variables, Path("/venv/bin"), broker=broker
-        )
+        return process_environment(self.inherited, variables, Path("/venv/bin"))
 
-    def test_agent_receives_no_credential_of_any_kind(self) -> None:
-        environment = self.environment(broker=False)
+    def test_inherited_live_web_variables_are_replaced_by_isolated_ones(self) -> None:
+        environment = self.environment()
 
         self.assertEqual("/tmp/lwb-x/broker.sock", environment["LIVE_WEB_SOCKET_PATH"])
         self.assertEqual([], [name for name in environment if "CREDENTIAL" in name])
 
-    def test_broker_receives_the_installation_credential(self) -> None:
-        environment = self.environment(broker=True)
-
-        self.assertEqual(
-            "/tmp/lwb-x/secrets/admin.credential",
-            environment["LIVE_WEB_CREDENTIAL_PATH"],
-        )
-
     def test_worktree_executables_come_first_on_path(self) -> None:
-        for broker in (False, True):
-            with self.subTest(broker=broker):
-                path = self.environment(broker=broker)["PATH"].split(os.pathsep)
-                self.assertEqual(["/venv/bin", "/usr/bin"], path)
+        path = self.environment()["PATH"].split(os.pathsep)
+
+        self.assertEqual(["/venv/bin", "/usr/bin"], path)
 
     def test_unrelated_variables_pass_through(self) -> None:
-        self.assertEqual("/home/someone", self.environment(broker=False)["HOME"])
+        self.assertEqual("/home/someone", self.environment()["HOME"])
 
 
 class PiExecutableTests(unittest.TestCase):

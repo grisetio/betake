@@ -7,7 +7,6 @@ from pathlib import Path
 
 BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 ADDON_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
-BROKER_ONLY_VARIABLES = ("LIVE_WEB_CREDENTIAL_PATH",)
 
 
 class IsolationError(RuntimeError):
@@ -40,12 +39,10 @@ def refuse_managed_paths(
 def isolated_variables(
     root: Path, browser_dir: Path, addon_path: str | None
 ) -> dict[str, str]:
-    secrets = root / "secrets"
     variables = {
         "LIVE_WEB_DATA_DIR": str(root / "data"),
         "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
         "LIVE_WEB_SOCKET_PATH": str(root / "broker.sock"),
-        "LIVE_WEB_CREDENTIAL_PATH": str(secrets / "admin.credential"),
         BROWSER_DIR_ENV: str(browser_dir),
     }
     if addon_path:
@@ -68,17 +65,13 @@ def process_environment(
     inherited: Mapping[str, str],
     variables: Mapping[str, str],
     executable_dir: Path,
-    *,
-    broker: bool,
 ) -> dict[str, str]:
     environment = {
         name: value
         for name, value in inherited.items()
         if not name.startswith("LIVE_WEB_")
     }
-    for name, value in variables.items():
-        if broker or name not in BROKER_ONLY_VARIABLES:
-            environment[name] = value
+    environment.update(variables)
     existing = environment.get("PATH", "")
     environment["PATH"] = str(executable_dir) + (
         os.pathsep + existing if existing else ""

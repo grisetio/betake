@@ -46,7 +46,6 @@ from benchmark.efficiency.usage import (
     process_records,
 )
 from benchmark.isolation import refuse_managed_paths
-from live_web.authority import AdministratorCredential
 from live_web.broker import Broker
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
@@ -61,7 +60,6 @@ from live_web.session import SESSION_ENVIRONMENT_VARIABLE
 ROOT_PREFIX = "lwe-"
 SESSION_PREFIX = "efficiency-"
 SESSION_TAB_LIMIT = 8
-ADMIN_PRINCIPAL = "efficiency-administrator"
 BROKER_START_TIMEOUT_SECONDS = 10
 BROKER_CLOSE_TIMEOUT_SECONDS = 60
 ADDON_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
@@ -138,15 +136,7 @@ class Workspace:
                 disable_addons=not self.settings.addons,
             )
         )
-        return Broker(
-            self.socket_path,
-            administrator_credentials=(
-                AdministratorCredential.create(
-                    principal=ADMIN_PRINCIPAL, credential=os.urandom(16).hex()
-                ),
-            ),
-            driver=driver,
-        )
+        return Broker(self.socket_path, driver=driver)
 
     def close(self) -> None:
         subprocess.run(

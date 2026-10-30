@@ -42,8 +42,10 @@ class EvaluateTests(unittest.TestCase):
             importance=False,
         )
 
-        self.assertGreater(result["best_behavioural"]["auc"], 0.95)
-        self.assertEqual(result["univariate"][0]["feature"], "a")
+        best, univariate = result["best_behavioural"], result["univariate"]
+        assert isinstance(best, dict) and isinstance(univariate, list)
+        self.assertGreater(best["auc"], 0.95)
+        self.assertEqual(univariate[0]["feature"], "a")
 
     def test_identical_classes_score_near_chance(self) -> None:
         from benchmark.input.experiment import evaluate
@@ -58,7 +60,9 @@ class EvaluateTests(unittest.TestCase):
             importance=False,
         )
 
-        self.assertLess(abs(result["models"]["boosting"]["auc"] - 0.5), 0.1)
+        models = result["models"]
+        assert isinstance(models, dict)
+        self.assertLess(abs(models["boosting"]["auc"] - 0.5), 0.1)
 
     def test_distance_matching_follows_the_agent_histogram(self) -> None:
         from benchmark.input.experiment import _distance_matched

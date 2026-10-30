@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import tempfile
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from benchmark.input.traces import (
@@ -45,7 +46,10 @@ def _button(kind: str, at: float, x: float, y: float) -> list[object]:
 
 
 def _record(
-    pointer: list[list[object]], targets: list[dict[str, object]], keys=(), phrases=()
+    pointer: list[list[object]],
+    targets: Sequence[Mapping[str, object]],
+    keys=(),
+    phrases=(),
 ) -> dict[str, object]:
     return {
         "schema": 1,

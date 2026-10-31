@@ -56,7 +56,7 @@ A session can also browse privately, for a page that should not see the user's a
 
 Agents gain speed from parallel work across sites, never from pushing one site harder. Each site and each logged-in account has fixed limits, stricter for accounts, because the detection threshold is invisible and finding it live means crossing it from the user's own address. Any block, and any challenge the tool could not clear, pauses automated traffic to that site for a growing cooldown, and the agent is told when the site is available again. Limits loosen only when the detection report shows a site stays clean.
 
-The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. The agent does not solve puzzles, because failed or unusual attempts escalate and put accounts at risk. Puzzles that cannot be avoided go to the human as the last resort.
+The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. The tool does not attempt puzzles itself, because failed or unusual attempts escalate and put accounts at risk. Model-facing prose says nothing about puzzles, so the agent's own judgement decides; the person is the last resort.
 
 ## Handing a tab to the user
 

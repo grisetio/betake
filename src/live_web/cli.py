@@ -262,6 +262,8 @@ def render_help(prefix: Sequence[str] = ()) -> str:
         )
         lines.append(f"  {syntax}")
         lines.append(f"      {command.summary}")
+        if command.details and command.path == path:
+            lines.append(f"      {command.details}")
     if audience is Audience.MODEL:
         lines.extend(["", "Options:", *_shared_option_lines(commands)])
         lines.extend(["", "Durations use ms, s, m, or h units."])

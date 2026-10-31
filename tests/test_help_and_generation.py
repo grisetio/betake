@@ -92,6 +92,16 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("--debug", render_help(("logs",)))
         self.assertNotIn("--debug", detection_help)
 
+    def test_command_details_appear_only_in_that_commands_help(self) -> None:
+        detailed = [command for command in REGISTRY if command.details]
+        self.assertTrue(detailed)
+        overview, skill = render_help(), render_skill()
+        for command in detailed:
+            with self.subTest(command=command.path):
+                self.assertIn(command.details, render_help(command.path))
+                self.assertNotIn(command.details, overview)
+                self.assertNotIn(command.details, skill)
+
     def test_model_help_states_each_shared_option_once_with_its_exceptions(
         self,
     ) -> None:

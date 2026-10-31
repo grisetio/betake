@@ -346,6 +346,7 @@ class Command:
     recovery_tags: frozenset[str] = frozenset()
     targets_existing_tab: bool = False
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
+    details: str = ""
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -685,6 +686,7 @@ def _session(
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
     targets_existing_tab: bool | None = None,
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = (),
+    details: str = "",
 ) -> Command:
     return Command(
         path=path,
@@ -712,6 +714,7 @@ def _session(
             else targets_existing_tab
         ),
         mutually_exclusive_arguments=mutually_exclusive_arguments,
+        details=details,
     )
 
 
@@ -881,6 +884,16 @@ REGISTRY: Final[tuple[Command, ...]] = (
             REF(False),
             OPTION("region", "--region", ArgumentType.BOX, "X,Y,W,H", required=False),
         ),
+        details=(
+            "A plain look, without --region, images the page or the ref and sets "
+            "the pixels that every later --region counts. A region box always "
+            "counts pixels of that plain look, even right after another region, "
+            "so move from one region to the next without looking again. The "
+            "image line names the space: the plain look, or the region's box in "
+            "the plain look and how many times the region image enlarges it. "
+            "Points given after a look count pixels of that look's image, region "
+            "or plain, until the next look. Looking keeps a held drag held."
+        ),
         plain_result=PlainResult.IMAGE,
         recovery_tags=frozenset({"fresh_look"}),
     ),
@@ -964,6 +977,14 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "of that ref or else of the page.",
         ACT,
         arguments=(REF(False), POINT("at", "--at")),
+        details=(
+            "--at X,Y counts pixels of the latest look of the ref, or without a "
+            "ref of the page; after look --region it counts pixels of the "
+            "region image. The pointer lands on whole page pixels, so an "
+            "enlarged image picks finer spots than the plain look. When a click "
+            "adds no control, the report says whether the page's pixels around "
+            "the point changed."
+        ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
@@ -1038,6 +1059,19 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "down at the end; drag --to or --by without --from then moves on, and "
         "drag --release lets go.",
         ACT,
+        details=(
+            "--from, --to and --by count pixels of the latest look, as click "
+            "--at does; after look --region they count the region image's "
+            "pixels, so the same --by moves a shorter way on the page. To place "
+            "something where it must line up by eye: drag --from X,Y --to X,Y "
+            "--hold presses, moves and keeps the button down; look, or look "
+            "--region on the part that must line up; drag --by DX,DY --hold or "
+            "drag --to X,Y --hold corrects while holding; drag --release lets "
+            "go, which is when most pages act on the drop, and says whether the "
+            "page's pixels changed. While the button is down, other input is "
+            "refused. Each move glides like a hand and lands on whole page "
+            "pixels."
+        ),
         arguments=(
             REF(False),
             Argument("to_ref", ArgumentType.REF, "@REF", required=False),

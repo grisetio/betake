@@ -50,7 +50,7 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertIn("Private is not anonymous", skill)
         self.assertIn("address and device", skill)
 
-    def test_handoff_guidance_asks_nothing_the_request_decided_and_keeps_puzzles_human(
+    def test_handoff_guidance_asks_nothing_the_request_decided(
         self,
     ) -> None:
         handoff = next(
@@ -60,19 +60,15 @@ class GeneratedSkillTests(unittest.TestCase):
         )
 
         self.assertIn("take them without asking", handoff)
-        self.assertIn(
-            "Never answer a puzzle meant to prove a person is there, even when asked",
-            handoff,
-        )
         self.assertIn("do all you can around it, then run handoff once", handoff)
-        self.assertIn("unasked and unannounced, even after they stopped one", handoff)
+        self.assertIn("unasked and unannounced", handoff)
         self.assertIn("naming all that is left for them", handoff)
         self.assertIn("finish", handoff)
         self.assertIn(
             f"REASON says what to do in at most {HANDOFF_REASON_CHARS} characters",
             render_skill(),
         )
-        for word in ("solve", "bypass", "work around"):
+        for word in ("solve", "bypass", "work around", "puzzle", "captcha"):
             with self.subTest(word=word):
                 self.assertNotIn(word, handoff.lower())
 

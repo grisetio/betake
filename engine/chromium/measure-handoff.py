@@ -2,6 +2,7 @@ import argparse
 import base64
 import ctypes
 import importlib.util
+import itertools
 import json
 import os
 import shlex
@@ -75,7 +76,7 @@ libc.mach_timebase_info(ctypes.byref(timebase))
 
 
 def tree_cpu_seconds(root: int) -> float:
-    listing = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+    listing = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=True).stdout
     children: dict[int, list[int]] = {}
     for line in listing.splitlines():
         pid, parent = map(int, line.split())
@@ -131,7 +132,7 @@ def frame_stats(frames: list[tuple[float, dict]], seconds: float) -> dict:
     if not frames:
         return {"frames": 0, "fps": 0.0}
     sizes = {jpeg_size(base64.b64decode(params["data"])) for _, params in frames[-5:]}
-    gaps = [b[0] - a[0] for a, b in zip(frames, frames[1:])]
+    gaps = [b[0] - a[0] for a, b in itertools.pairwise(frames)]
     return {
         "frames": len(frames),
         "fps": round(len(frames) / seconds, 1),

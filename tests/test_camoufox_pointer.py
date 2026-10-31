@@ -246,6 +246,44 @@ CENTRE_IN_VIEW = FREE.replace(
 CENTRE_BELOW_VIEW = CENTRE_IN_VIEW.replace("100vh - 100px", "100vh - 40px")
 
 
+SHAPES = (
+    "<html><head><title>Shapes</title><style>body{margin:0}"
+    "#field{position:absolute;left:0;top:0;width:800px;height:400px;"
+    "background:repeating-linear-gradient(45deg,#7a9 0 14px,#596 14px 30px)}"
+    '</style></head><body><svg id="field" width="800" height="400">'
+    '<g fill="rgba(255,255,255,.6)" stroke="#fff" stroke-width="2">'
+    '<rect x="40" y="150" width="60" height="60"/>'
+    '<circle cx="100" cy="180" r="14"/></g>'
+    '<g fill="rgba(0,0,0,.45)" stroke="#eee" stroke-width="2">'
+    '<rect x="300" y="150" width="60" height="60"/>'
+    '<circle cx="330" cy="150" r="14"/>'
+    '<rect x="560" y="152" width="60" height="60"/>'
+    '<circle cx="620" cy="182" r="14"/></g>'
+    "</svg></body></html>"
+)
+
+DIAL = (
+    "<html><head><title>Dial</title><style>body{margin:0}"
+    "#disc{position:absolute;left:300px;top:120px;width:200px;height:200px;"
+    "border-radius:50%;background:conic-gradient(#d33 0 40deg,#fd3 40deg 75deg,"
+    "#3a6 75deg 160deg,#36d 160deg 230deg,#222 230deg 260deg,#eee 260deg)}"
+    "#knob{position:absolute;left:300px;top:400px;width:40px;height:40px;"
+    "background:#555;cursor:grab;touch-action:none}"
+    '</style></head><body><div id="disc"></div><div id="knob"></div>'
+    "<script>"
+    "const disc=document.getElementById('disc');"
+    "const knob=document.getElementById('knob');let held=null;let angle=0;"
+    "knob.addEventListener('pointerdown',(event)=>{"
+    "held={x:event.clientX,angle:angle};});"
+    "document.addEventListener('pointermove',(event)=>{if(!held)return;"
+    "angle=held.angle+(event.clientX-held.x)/2;"
+    "disc.style.transform='rotate('+angle+'deg)';"
+    "knob.style.left=300+angle*2+'px';});"
+    "document.addEventListener('pointerup',()=>{held=null;});"
+    "</script></body></html>"
+)
+
+
 class MovedRef(TypedDict):
     ref: str
     by: list[int]
@@ -438,6 +476,48 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
                 for got, wanted in zip(moved[0]["by"], expected, strict=True):
                     self.assertAlmostEqual(wanted, got, delta=1)
+
+    def test_match_finds_the_dark_twin_of_a_light_shape(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("shapes.html", SHAPES)
+            self.session_result(session, "look")
+            matched = self.session_result(session, "match", "30,128,80,64")
+
+        matches = cast("list[dict[str, object]]", matched["matches"])
+        best = cast("list[int]", matches[0]["box"])
+        self.assertAlmostEqual(492, best[0], delta=3)
+        self.assertAlmostEqual(130, best[1], delta=3)
+        self.assertGreater(
+            cast("float", matches[0]["score"]), cast("float", matches[1]["score"])
+        )
+
+    def test_a_held_step_and_two_looks_measure_how_far_a_dial_turned(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("dial.html", DIAL)
+            self.session_result(session, "look")
+            stepped = self.session_result(
+                session,
+                "drag",
+                "--from",
+                "284,373",
+                "--by",
+                "80,0",
+                "--hold",
+                "--measure",
+                "268,108,176,176",
+            )
+            self.session_result(session, "look")
+            self.session_result(session, "drag", "--by", "-40,0", "--hold")
+            self.session_result(session, "look")
+            measured = self.session_result(session, "measure", "268,108,176,176")
+            self.session_result(session, "drag", "--release")
+
+        step = cast("dict[str, object]", stepped["measured"])
+        self.assertAlmostEqual(45, cast("float", step["turned"]), delta=2)
+        self.assertGreater(cast("float", step["turn_score"]), 0.8)
+        self.assertAlmostEqual(-22.5, cast("float", measured["turned"]), delta=2)
 
     def test_a_held_drag_keeps_the_button_down_until_it_is_released(
         self,

@@ -792,6 +792,35 @@ def _match_text(match: Mapping[str, object], centre: str, x: int, y: int) -> str
     )
 
 
+def _render_round_turns(result: Mapping[str, object], out: TextIO) -> None:
+    centre, radius = result.get("centre"), result.get("radius")
+    if (
+        not isinstance(centre, list)
+        or len(centre) != 2
+        or not all(type(value) in (int, float) for value in centre)
+        or type(radius) not in (int, float)
+    ):
+        raise RuntimeError("broker returned an invalid orient result")
+    x, y = cast("list[float]", centre)
+    out.write(
+        f"in pixels of the latest look, round part centred {x:g},{y:g} "
+        f"radius {radius:g}\n"
+    )
+    turns = _mappings(result, "turns")
+    if not turns:
+        out.write(
+            "no picture around the part to compare; box the round part snugly "
+            "where picture surrounds it\n"
+        )
+    for rank, turn in enumerate(turns, start=1):
+        degrees, score = turn.get("turned"), turn.get("score")
+        if type(degrees) not in (int, float) or type(score) not in (int, float):
+            raise RuntimeError("broker returned an invalid orient result")
+        turned = cast("float", degrees)
+        direction = "clockwise" if turned >= 0 else "anticlockwise"
+        out.write(f"{rank}. turn {abs(turned):g}° {direction}, score {score:g}\n")
+
+
 def _change_text(result: Mapping[str, object]) -> str:
     moved, turned = result.get("moved"), result.get("turned")
     move_score, turn_score = result.get("move_score"), result.get("turn_score")
@@ -1236,6 +1265,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.IMAGE_MATCHES:
         _render_image_matches(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.ROUND_TURNS:
+        _render_round_turns(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.IMAGE_CHANGE:
         _render_image_change(response.result, out)

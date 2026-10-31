@@ -8,7 +8,15 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from .look_image import MEASURE_MIN_SIDE, Change, LooseMatch, Match, PixelBox
+from .look_image import (
+    MEASURE_MIN_SIDE,
+    Change,
+    LooseMatch,
+    Match,
+    PixelBox,
+    RoundPart,
+    Turn,
+)
 
 SHIFT_BAND: Final = 0.12
 TURN_STEPS: Final = 720
@@ -20,6 +28,17 @@ LOOSE_AREA_LIMIT: Final = 200_000
 LOOSE_SPARSE_SHARE: Final = 0.5
 LOOSE_MIN_SIDE: Final = 7
 LOOSE_NULL_SPREAD: Final = 4.0
+ROUND_SEARCH_SHIFT: Final = 5
+ROUND_SEARCH_GROWTH: Final = 0.1
+ROUND_FIT_REACH: Final = 3.0
+ROUND_BAND_REACH: Final = 0.3
+ROUND_BAND_FALLOFF: Final = 0.04
+ROUND_BOUNDARY_GAP: Final = 3.0
+ROUND_QUIET_SHARE: Final = 0.35
+ROUND_QUIET_MARGIN: Final = 3
+ROUND_EXTRAPOLATION: Final = 0.5
+ROUND_SMOOTHING_DEGREES: Final = 4.0
+ROUND_TURN_SEPARATION: Final = 12
 INK_BACKGROUND_DISTANCE: Final = 60.0
 INK_PLAIN_BORDER: Final = 24.0
 INK_CLUSTERS: Final = 3
@@ -532,3 +551,165 @@ def change_of_pixels(before: bytes, after: bytes) -> Change | None:
     if first.shape != second.shape or min(first.shape) < MEASURE_MIN_SIDE:
         return None
     return change_between(first, second)
+
+
+def _ring_samples(rgb: Plane, x: float, y: float, radii: Plane, angles: Plane) -> Plane:
+    xs = x + radii[:, None] * np.cos(angles)[None, :]
+    ys = y + radii[:, None] * np.sin(angles)[None, :]
+    return np.stack(
+        [_sample(rgb[..., channel], xs, ys) for channel in range(rgb.shape[2])],
+        axis=2,
+    )
+
+
+def _ridge(rgb: Plane, x: float, y: float, radii: Plane, angles: Plane) -> Plane:
+    def ring(offset: float) -> Plane:
+        return _ring_samples(rgb, x, y, radii + offset, angles)
+
+    inner, outer = ring(-1.0), ring(1.0)
+    across = np.linalg.norm(outer - inner, axis=2)
+    beside = np.linalg.norm(inner - ring(-3.5), axis=2) + np.linalg.norm(
+        ring(3.5) - outer, axis=2
+    )
+    return across - beside / 2
+
+
+def _circle_through(xs: Plane, ys: Plane) -> tuple[float, float, float]:
+    terms = np.stack((xs, ys, np.ones_like(xs)), axis=1)
+    solution = np.linalg.lstsq(terms, xs**2 + ys**2, rcond=None)[0]
+    x, y = float(solution[0]) / 2, float(solution[1]) / 2
+    return x, y, float(np.sqrt(max(float(solution[2]) + x**2 + y**2, 1e-9)))
+
+
+def _round_outline(rgb: Plane, box: PixelBox) -> tuple[float, float, float]:
+    given_x = box.x + (box.width - 1) / 2
+    given_y = box.y + (box.height - 1) / 2
+    given_radius = min(box.width, box.height) / 2
+    coarse = np.arange(120, dtype=np.float64) * (2 * np.pi / 120)
+    radii = np.arange(
+        given_radius * (1 - ROUND_SEARCH_GROWTH),
+        given_radius * (1 + ROUND_SEARCH_GROWTH) + 0.5,
+        0.5,
+    )
+    best = (-np.inf, given_x, given_y, given_radius)
+    for dx in range(-ROUND_SEARCH_SHIFT, ROUND_SEARCH_SHIFT + 1):
+        for dy in range(-ROUND_SEARCH_SHIFT, ROUND_SEARCH_SHIFT + 1):
+            strength = _ridge(rgb, given_x + dx, given_y + dy, radii, coarse).mean(
+                axis=1
+            )
+            index = int(np.argmax(strength))
+            if strength[index] > best[0]:
+                best = (
+                    float(strength[index]),
+                    given_x + dx,
+                    given_y + dy,
+                    float(radii[index]),
+                )
+    _strength, x, y, radius = best
+    fine = np.arange(360, dtype=np.float64) * (2 * np.pi / 360)
+    offsets = radius + np.arange(-ROUND_FIT_REACH, ROUND_FIT_REACH + 1e-9, 0.25)
+    edges = offsets[np.argmax(_ridge(rgb, x, y, offsets, fine), axis=0)]
+    xs = x + edges * np.cos(fine)
+    ys = y + edges * np.sin(fine)
+    kept = np.ones(len(fine), dtype=bool)
+    for _round in range(3):
+        x, y, radius = _circle_through(xs[kept], ys[kept])
+        misses = np.abs(np.hypot(xs - x, ys - y) - radius)
+        kept = misses < max(1.0, float(np.median(misses[kept])) * 2.5)
+    return x, y, radius
+
+
+def _edge_profile(
+    rings: Plane, radii: Plane, lively: npt.NDArray[np.bool_], edge: int, toward: float
+) -> Plane:
+    side = np.nonzero(lively)[0]
+    if toward > 0:
+        nearest, further = side[-1], side[max(0, len(side) - 5)]
+    else:
+        nearest, further = side[0], side[min(len(side) - 1, 4)]
+    distance = np.abs(radii - radii[edge])
+    weights = np.where(lively, np.exp(-distance / (ROUND_BAND_FALLOFF * radii[-1])), 0)
+    band = (rings * weights[:, None, None]).sum(axis=0) / max(
+        float(weights.sum()), 1e-9
+    )
+    slope = (rings[nearest] - rings[further]) / float(
+        radii[nearest] - radii[further] or 1.0
+    )
+    return band + ROUND_EXTRAPOLATION * toward * slope
+
+
+def turns_continuing(
+    rgb: Plane, x: float, y: float, radius: float
+) -> npt.NDArray[np.float64] | None:
+    steps = 360
+    radii = np.arange(
+        max(2.0, radius * (1 - ROUND_BAND_REACH)), radius * (1 + ROUND_BAND_REACH), 1.0
+    )
+    angles = np.arange(steps, dtype=np.float64) * (2 * np.pi / steps)
+    rings = _ring_samples(rgb, x, y, radii, angles)
+    rings = rings - rings.mean(axis=1, keepdims=True)
+    spread = np.sqrt((rings**2).mean(axis=(1, 2)))
+    quiet = spread <= ROUND_QUIET_SHARE * float(np.median(spread))
+    near_quiet = quiet.copy()
+    for step in range(1, ROUND_QUIET_MARGIN + 1):
+        near_quiet[step:] |= quiet[:-step]
+        near_quiet[:-step] |= quiet[step:]
+    lively = ~near_quiet & (np.abs(radii - radius) >= ROUND_BOUNDARY_GAP)
+    inner = lively & (radii < radius)
+    outer = lively & (radii > radius)
+    if not inner.any() or not outer.any():
+        return None
+    inner_edge = int(np.nonzero(inner)[0][-1])
+    outer_edge = int(np.nonzero(outer)[0][0])
+    middle = (radii[inner_edge] + radii[outer_edge]) / 2
+    inside = _edge_profile(
+        rings, radii, inner, inner_edge, float(middle - radii[inner_edge])
+    )
+    outside = _edge_profile(
+        rings, radii, outer, outer_edge, float(middle - radii[outer_edge])
+    )
+    frequencies = np.fft.rfftfreq(steps) * steps
+    smoothing = np.exp(-0.5 * (frequencies * np.radians(ROUND_SMOOTHING_DEGREES)) ** 2)[
+        :, None
+    ]
+    inside_spectrum = np.fft.rfft(inside, axis=0) * smoothing
+    outside_spectrum = np.fft.rfft(outside, axis=0) * smoothing
+    inside = np.fft.irfft(inside_spectrum, steps, axis=0)
+    outside = np.fft.irfft(outside_spectrum, steps, axis=0)
+    energy = float(np.sqrt((inside**2).sum() * (outside**2).sum()))
+    if energy == 0:
+        return None
+    return (
+        np.fft.irfft(
+            (np.conj(np.fft.rfft(inside, axis=0)) * np.fft.rfft(outside, axis=0)).sum(
+                axis=1
+            ),
+            steps,
+        )
+        / energy
+    )
+
+
+def round_part(png: bytes, box: PixelBox, limit: int) -> RoundPart:
+    rgb = colour_plane(png)
+    x, y, radius = _round_outline(rgb, box)
+    profile = turns_continuing(rgb, x, y, radius)
+    if profile is None:
+        return RoundPart(x, y, radius, ())
+    steps = len(profile)
+    remaining = profile.copy()
+    turns: list[Turn] = []
+    while len(turns) < limit:
+        step = int(np.argmax(remaining))
+        if not np.isfinite(remaining[step]):
+            break
+        offset = _peak_offset(
+            profile[(step - 1) % steps], profile[step], profile[(step + 1) % steps]
+        )
+        degrees = (step + offset) * 360 / steps
+        turns.append(
+            Turn(degrees - 360 if degrees > 180 else degrees, float(profile[step]))
+        )
+        for nearby in range(-ROUND_TURN_SEPARATION, ROUND_TURN_SEPARATION + 1):
+            remaining[(step + nearby) % steps] = -np.inf
+    return RoundPart(x, y, radius, tuple(turns))

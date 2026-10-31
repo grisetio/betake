@@ -34,6 +34,20 @@ class LooseMatch:
 
 
 @dataclass(frozen=True)
+class Turn:
+    degrees: float
+    score: float
+
+
+@dataclass(frozen=True)
+class RoundPart:
+    x: float
+    y: float
+    radius: float
+    turns: tuple[Turn, ...]
+
+
+@dataclass(frozen=True)
 class Change:
     dx: float
     dy: float

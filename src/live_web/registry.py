@@ -80,6 +80,7 @@ class PlainResult(Enum):
     IMAGE = "image"
     IMAGE_MATCHES = "image_matches"
     IMAGE_CHANGE = "image_change"
+    ROUND_TURNS = "round_turns"
     SAVED = "saved"
     HANDOFF = "handoff"
 
@@ -906,8 +907,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("match",),
         "page.match",
         "Rank where each box X,Y,W,H of the latest look reappears, by outline "
-        "not colour, within --in X,Y,W,H or the whole look. --loose also finds "
-        "copies turned, resized or recoloured.",
+        "not colour, within --in X,Y,W,H or the whole look; --loose allows "
+        "turned, resized or recoloured copies.",
         OBS,
         arguments=(
             Argument("boxes", ArgumentType.BOX, "X,Y,W,H", max_items=MATCH_BOX_LIMIT),
@@ -953,6 +954,27 @@ REGISTRY: Final[tuple[Command, ...]] = (
             "with sliders that pan, zoom or rotate something, look, move the "
             "control a known amount, look again and measure, then scale the "
             "remaining move."
+        ),
+    ),
+    _session(
+        ("orient",),
+        "page.orient",
+        "Rank clockwise turns that make the round part in box X,Y,W,H continue "
+        "the picture around it.",
+        OBS,
+        arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
+        plain_result=PlainResult.ROUND_TURNS,
+        details=(
+            "Box the round part snugly. It finds the part's edge within a few "
+            "pixels, then compares the picture just inside the edge with the "
+            "picture just outside, across any plain ring between them. Scores "
+            "run up to 1; a clear leader is a good answer, close scores need a "
+            "look at each. To turn the part, learn how far its control turns it: "
+            "drag --hold the control a short way with --measure on the part's "
+            "box, divide the remaining turn by the degrees each pixel gave, drag "
+            "on by that, look, and run orient again: a leader near 0° means it "
+            "fits. It needs picture around the part; a part alone cannot be set "
+            "upright this way."
         ),
     ),
     _session(
@@ -1470,6 +1492,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", "page.look"): ("fresh_look",),
     ("invalid_target", "page.match"): ("fresh_look",),
     ("invalid_target", "page.measure"): ("fresh_look",),
+    ("invalid_target", "page.orient"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),

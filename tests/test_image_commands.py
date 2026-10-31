@@ -205,6 +205,38 @@ def turned_middle(image: Image.Image, clockwise: float) -> Image.Image:
 
 
 @unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
+class OrientCommandTests(unittest.TestCase):
+    def test_orient_ranks_the_turn_that_puts_a_round_part_back(self) -> None:
+        driver = scripted_driver(png_of(turned_middle(textured(320, 200), 40)))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(Broker(root / "broker.sock", driver=driver)):
+                unseen = cli_json(root, "orient", "110,50,100,100")
+                self.assertIn("result", cli_json(root, "look"))
+                found = cli_json(root, "orient", "112,49,100,100")
+                plain = run_cli(root, ("orient", "110,50,100,100"))
+
+        self.assertEqual("invalid_target", error_of(unseen)["code"])
+        result = result_of(found)
+        centre = result["centre"]
+        assert isinstance(centre, list)
+        self.assertAlmostEqual(159.5, centre[0], delta=1.5)
+        self.assertAlmostEqual(99.5, centre[1], delta=1.5)
+        turns = result["turns"]
+        assert isinstance(turns, list)
+        self.assertAlmostEqual(-40, turns[0]["turned"], delta=4)
+        self.assertGreater(turns[0]["score"], turns[1]["score"])
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        lines = plain.stdout.splitlines()
+        self.assertRegex(
+            lines[0],
+            r"^in pixels of the latest look, round part centred [\d.]+,[\d.]+ "
+            r"radius [\d.]+$",
+        )
+        self.assertRegex(lines[1], r"^1\. turn (3[6-9]|4[0-4])° anticlockwise, score ")
+
+
+@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
 class MeasureCommandTests(unittest.TestCase):
     def test_measure_reports_shift_and_turn_since_the_previous_look(self) -> None:
         image = textured(320, 200)

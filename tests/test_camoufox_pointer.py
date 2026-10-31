@@ -282,6 +282,20 @@ SYMBOLS = (
     "</svg></body></html>"
 )
 
+ROUND = (
+    "<html><head><title>Round</title><style>body{margin:0}"
+    ".scene{position:absolute;left:0;top:0;width:800px;height:480px;background:"
+    "radial-gradient(circle at 30% 40%,#e33 0 60px,transparent 61px),"
+    "radial-gradient(circle at 62% 38%,#3c6 0 70px,transparent 71px),"
+    "linear-gradient(35deg,#224 0 30%,#fd3 30% 45%,#3af 45% 70%,#a5c 70%)}"
+    "#disc{position:absolute;left:300px;top:140px;width:200px;height:200px;"
+    "border-radius:50%;overflow:hidden;transform:rotate(40deg);"
+    "box-shadow:0 0 0 4px #fff}"
+    "#disc .scene{left:-300px;top:-140px}"
+    '</style></head><body><div class="scene"></div>'
+    '<div id="disc"><div class="scene"></div></div></body></html>'
+)
+
 DIAL = (
     "<html><head><title>Dial</title><style>body{margin:0}"
     "#disc{position:absolute;left:300px;top:120px;width:200px;height:200px;"
@@ -538,6 +552,20 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertAlmostEqual(x, left + width / 2, delta=6)
             self.assertAlmostEqual(y, top + height / 2, delta=6)
             self.assertAlmostEqual(clockwise, cast("float", best["turned"]), delta=12)
+
+    def test_orient_ranks_the_turn_that_returns_a_round_part_to_its_picture(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("round.html", ROUND)
+            self.session_result(session, "look")
+            found = self.session_result(session, "orient", "267,124,178,178")
+
+        centre = cast("list[float]", found["centre"])
+        self.assertAlmostEqual(355.6, centre[0], delta=2)
+        self.assertAlmostEqual(213.3, centre[1], delta=2)
+        turns = cast("list[dict[str, object]]", found["turns"])
+        self.assertAlmostEqual(-40, cast("float", turns[0]["turned"]), delta=4)
 
     def test_a_held_step_and_two_looks_measure_how_far_a_dial_turned(
         self,

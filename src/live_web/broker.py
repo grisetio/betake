@@ -5062,6 +5062,23 @@ class Broker:
                 ],
                 **({} if picks is None else {"picks": list(picks)}),
             }
+        if operation == "page.orient":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            frame = self._look_frame((workspace_id, tab.tab_id), None, None)
+            box = self._pixel_box(frame, arguments.get("box"), "the box")
+            from .image_measure import round_part
+
+            part = await asyncio.to_thread(round_part, frame.png, box, MATCH_LIMIT)
+            return {
+                "centre": [round(part.x, 1), round(part.y, 1)],
+                "radius": round(part.radius, 1),
+                "turns": [
+                    {"turned": round(turn.degrees), "score": round(turn.score, 2)}
+                    for turn in part.turns
+                ],
+            }
         if operation == "page.measure":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

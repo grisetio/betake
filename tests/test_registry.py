@@ -40,7 +40,10 @@ AGENT_SYNTAXES = {
     "live-web fill @REF TEXT",
     "live-web type @REF TEXT",
     "live-web press [@REF] KEY",
-    "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY]",
+    (
+        "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] "
+        "[--release]"
+    ),
     "live-web select @REF VALUE",
     "live-web scroll [@REF] DIRECTION PIXELS",
     "live-web upload @REF FILE",
@@ -268,25 +271,45 @@ class RegistryContractTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 look.validate_wire_arguments({"region": value})
 
-    def test_drag_without_a_ref_needs_a_start_and_one_end(self) -> None:
+    def test_drag_without_a_ref_needs_one_end(self) -> None:
         drag = registry.command_for_operation("page.drag")
         assert drag is not None
 
         drag.validate_wire_arguments({"from_point": [1, 2], "to_point": [3, 4]})
         drag.validate_wire_arguments({"from_point": [1, 2], "by": [3, 0]})
+        drag.validate_wire_arguments({"to_point": [3, 4], "hold": True})
+        drag.validate_wire_arguments({"by": [3, 0], "hold": False})
         for invalid in (
-            {"to_point": [3, 4]},
             {"from_point": [1, 2]},
+            {"hold": True},
             {"from_point": [1, 2], "to_point": [3, 4], "by": [3, 0]},
             {"from_point": [1, 2], "to_ref": "@e2"},
         ):
             with (
                 self.subTest(arguments=invalid),
                 self.assertRaisesRegex(
-                    ValueError, "drag without a @REF needs --from X,Y"
+                    ValueError, "drag without a @REF needs --to X,Y or --by DX,DY"
                 ),
             ):
                 drag.validate_wire_arguments(invalid)
+
+    def test_drag_release_stands_alone(self) -> None:
+        drag = registry.command_for_operation("page.drag")
+        assert drag is not None
+
+        drag.validate_wire_arguments({"release": True, "hold": False})
+        for extra in (
+            {"hold": True},
+            {"by": [1, 0]},
+            {"to_point": [1, 1]},
+            {"from_point": [1, 1]},
+            {"ref": "@e1"},
+        ):
+            with (
+                self.subTest(extra=extra),
+                self.assertRaisesRegex(ValueError, "--release takes no"),
+            ):
+                drag.validate_wire_arguments({"release": True, **extra})
 
     def test_semantic_find_commands_share_find_option_policy(self) -> None:
         commands = [

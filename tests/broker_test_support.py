@@ -24,6 +24,7 @@ from typing import ClassVar, Self, cast
 from live_web.broker import Broker
 from live_web.downloads import DownloadedFile
 from live_web.driver import (
+    PAGE_ORIGIN,
     DriverBox,
     DriverClickable,
     DriverDialog,
@@ -157,6 +158,7 @@ class FakeDriver:
         self.view_scroll = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
         self.view_regions: list[DriverBox | None] = []
+        self.held_pointers: dict[str, DriverPoint] = {}
         self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -712,9 +714,12 @@ class FakeDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("drag_at", tab_id, start, end, scroll))
+        if hold:
+            self.held_pointers[tab_id] = end
 
     async def drag(
         self,
@@ -726,6 +731,7 @@ class FakeDriver:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(
@@ -739,6 +745,36 @@ class FakeDriver:
                 offset,
             )
         )
+        if hold:
+            self.held_pointers[tab_id] = (
+                destination_point or source_point or PAGE_ORIGIN
+            )
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        return self.held_pointers.get(tab_id)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("drag_held", tab_id, end, scroll, hold))
+        if hold:
+            self.held_pointers[tab_id] = end
+        else:
+            self.held_pointers.pop(tab_id, None)
+
+    async def release_drag(
+        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("release_drag", tab_id))
+        self.held_pointers.pop(tab_id, None)
 
     async def hover(
         self,

@@ -679,11 +679,17 @@ class PrivateBrowsing:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         return await self._run(
             tab_id,
             lambda driver: driver.drag_at(
-                tab_id, start, end, scroll=scroll, mark_visible_input=mark_visible_input
+                tab_id,
+                start,
+                end,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
             ),
         )
 
@@ -697,6 +703,7 @@ class PrivateBrowsing:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         return await self._run(
             tab_id,
@@ -708,6 +715,40 @@ class PrivateBrowsing:
                 destination=destination,
                 destination_point=destination_point,
                 offset=offset,
+                hold=hold,
+            ),
+        )
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        return self._driver(tab_id).held_pointer(tab_id)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.drag_held(
+                tab_id,
+                end,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
+            ),
+        )
+
+    async def release_drag(
+        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
+    ) -> None:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.release_drag(
+                tab_id, mark_visible_input=mark_visible_input
             ),
         )
 

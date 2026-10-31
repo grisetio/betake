@@ -28,6 +28,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     error_of,
+    result_of,
     run_cli,
 )
 
@@ -436,6 +437,60 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(0, points.returncode, points.stdout)
         self.assertEqual(
             [("click_at", "tab-1", DriverPoint(10, 10), DriverPoint(0, 0))],
+            driver.action_calls,
+        )
+
+    def test_a_held_drag_moves_on_and_lets_go_only_when_asked(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_scroll = DriverPoint(0, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                idle = cli_json(root, "drag", "--release")
+                self.assertIn("result", cli_json(root, "look"))
+                pressed = run_cli(
+                    root, ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                )
+                clicked = cli_json(root, "click", "--at", "10,20")
+                restarted = cli_json(root, "drag", "--from", "1,1", "--to", "2,2")
+                nudged = cli_json(root, "drag", "--by", "5,0", "--hold")
+                dropped = cli_json(root, "drag", "--to", "40,40")
+                late = cli_json(root, "drag", "--by", "5,0")
+                cli_json(root, "drag", "--from", "1,1", "--to", "2,2", "--hold")
+                released = cli_json(root, "drag", "--release")
+
+        self.assertEqual("invalid_target", error_of(idle)["code"])
+        self.assertEqual(0, pressed.returncode, pressed.stdout)
+        self.assertIn("the button is still down", pressed.stdout)
+        for refused in (clicked, restarted):
+            self.assertEqual("invalid_target", error_of(refused)["code"])
+            self.assertIn("drag --release", cast("str", error_of(refused)["detail"]))
+        self.assertIs(True, result_of(nudged)["holding"])
+        self.assertNotIn("holding", result_of(dropped))
+        self.assertEqual("invalid_target", error_of(late)["code"])
+        self.assertNotIn("holding", result_of(released))
+        self.assertEqual(
+            [
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(20, 40),
+                    DriverPoint(60, 80),
+                    DriverPoint(0, 900),
+                ),
+                ("drag_held", "tab-1", DriverPoint(70, 80), None, True),
+                ("drag_held", "tab-1", DriverPoint(80, 80), DriverPoint(0, 900), False),
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(2, 2),
+                    DriverPoint(4, 4),
+                    DriverPoint(0, 900),
+                ),
+                ("release_drag", "tab-1"),
+            ],
             driver.action_calls,
         )
 

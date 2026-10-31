@@ -248,6 +248,10 @@ _TAB_LOAD_BY_OPERATION = {
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 _SCROLL_TOLERANCE = 1.0
+_HELD_BUTTON_DETAIL = (
+    "the mouse button is still down from drag --hold; move on with drag --to X,Y "
+    "or --by DX,DY, or let go with drag --release"
+)
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
@@ -3658,6 +3662,47 @@ class Broker:
             target=target,
             mark_visible_input=mark_visible_input,
         )
+        hold = arguments.get("hold") is True
+        held = self._driver.held_pointer(tab_id)
+        continuing = (
+            operation == "page.drag"
+            and public_ref is None
+            and arguments.get("from_point") is None
+        )
+        if held is not None and not continuing:
+            raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
+        if continuing and held is None:
+            raise ProtocolError(
+                INVALID_TARGET,
+                "no drag holds the button; start one with --from X,Y or a @REF",
+            )
+        if continuing and arguments.get("release") is True:
+            await self._driver.release_drag(
+                tab_id, mark_visible_input=mark_visible_input
+            )
+            return _DrivenInput()
+        if continuing:
+            assert held is not None
+            if arguments.get("to_point") is None:
+                scale = self._latest_look_scale(key)
+                dx, dy = cast("list[int]", arguments.get("by"))
+                await self._driver.drag_held(
+                    tab_id,
+                    DriverPoint(held.x + dx * scale, held.y + dy * scale),
+                    scroll=None,
+                    mark_visible_input=mark_visible_input,
+                    hold=hold,
+                )
+                return _DrivenInput(start=held)
+            page_look = self._look_frame(key, None, None)
+            await self._driver.drag_held(
+                tab_id,
+                self._image_point(page_look, arguments.get("to_point")),
+                scroll=page_look.scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
+            )
+            return _DrivenInput(page_look, held)
         if operation == "page.click":
             if target is None:
                 page_look = self._look_frame(key, None, None)
@@ -3690,6 +3735,7 @@ class Broker:
                 end,
                 scroll=page_look.scroll,
                 mark_visible_input=mark_visible_input,
+                hold=hold,
             )
             return _DrivenInput(page_look, start)
         elif operation == "page.drag":
@@ -3713,6 +3759,7 @@ class Broker:
                     tab_id,
                     source_point=source_point,
                     offset=self._image_offset(offset_frame, arguments.get("by")),
+                    hold=hold,
                     **input_call,
                 )
                 return _DrivenInput(offset_frame)
@@ -3735,6 +3782,7 @@ class Broker:
                     source_point=source_point,
                     destination=destination,
                     destination_point=destination_point,
+                    hold=hold,
                     **input_call,
                 )
 
@@ -4871,12 +4919,13 @@ class Broker:
                     await self._modal_close_ref(workspace_id, tab_id, modals.open),
                 )
             )
+            releasing = arguments.get("release") is True
             baseline = await self._action_changes.begin(
                 workspace_id,
                 tab_id,
                 modal=modals.open,
-                gesture=operation in _GESTURE_OPERATIONS,
-                drag=operation == "page.drag",
+                gesture=operation in _GESTURE_OPERATIONS and not releasing,
+                drag=operation == "page.drag" and not releasing,
                 hover=operation == "page.hover",
             )
             report = await self._report_holding_dialogs(
@@ -4890,6 +4939,8 @@ class Broker:
                 report = self._with_scroll(
                     (workspace_id, tab_id), report, scrolled, arguments
                 )
+            if self._driver.held_pointer(tab_id) is not None:
+                report = {**report, "holding": True}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:
@@ -5124,6 +5175,11 @@ class Broker:
             )
         if operation == "tab.handoff":
             assert workspace_action_target is not None
+            if (
+                self._driver.held_pointer(workspace_action_target.tab.tab_id)
+                is not None
+            ):
+                raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
             return await self._hand_off(
                 workspace_action_target,
                 cast("str", arguments["reason"]),

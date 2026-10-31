@@ -628,6 +628,7 @@ class SemanticDriver(Protocol):
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None: ...
 
     async def drag(
@@ -640,6 +641,23 @@ class SemanticDriver(Protocol):
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
+    ) -> None: ...
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None: ...
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None: ...
+
+    async def release_drag(
+        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
     ) -> None: ...
 
     async def hover(

@@ -17,6 +17,7 @@ _POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
 _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
 _BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
+_DRAG_ENDS: Final = frozenset({"ref", "to_ref", "from_point", "to_point", "by"})
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
 HANDOFF_REASON_CHARS: Final = 200
@@ -471,14 +472,14 @@ class Command:
             str(values.get("key", ""))
         ):
             raise ValueError("KEY is missing after @REF")
-        if self.operation == "page.drag" and "ref" not in values:
-            if (
-                "to_ref" in values
-                or "from_point" not in values
-                or ("to_point" in values) == ("by" in values)
-            ):
+        if self.operation == "page.drag" and values.get("release") is True:
+            if values.get("hold") is True or _DRAG_ENDS & values.keys():
+                raise ValueError("drag --release takes no ref, point, offset or --hold")
+        elif self.operation == "page.drag" and "ref" not in values:
+            if "to_ref" in values or ("to_point" in values) == ("by" in values):
                 raise ValueError(
-                    "drag without a @REF needs --from X,Y and --to X,Y or --by DX,DY"
+                    "drag without a @REF needs --to X,Y or --by DX,DY, from "
+                    "--from X,Y or from where drag --hold holds the button"
                 )
         elif self.operation == "page.drag":
             if ("to_ref" in values) == ("by" in values):
@@ -1033,7 +1034,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Drag a ref onto another ref or --by DX,DY, or without a ref from "
         "--from X,Y to --to X,Y or --by DX,DY; points are pixels of the latest "
         "look of that ref or else of the page, and --by without --from is pixels "
-        "of the latest look of the page or the ref.",
+        "of the latest look of the page or the ref. --hold keeps the button "
+        "down at the end; drag --to or --by without --from then moves on, and "
+        "drag --release lets go.",
         ACT,
         arguments=(
             REF(False),
@@ -1041,6 +1044,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
             POINT("from_point", "--from"),
             POINT("to_point", "--to"),
             OPTION("by", "--by", ArgumentType.OFFSET, "DX,DY", required=False),
+            FLAG("hold", "--hold"),
+            FLAG("release", "--release"),
         ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,

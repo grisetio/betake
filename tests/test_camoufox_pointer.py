@@ -208,6 +208,17 @@ POINTS = (
     "</script></body></html>"
 )
 
+HELD = FREE.replace(
+    '<div id="tile"></div>', '<div id="tile"></div><p id="status">idle</p>'
+).replace(
+    "document.addEventListener('pointerup',()=>{held=null;});",
+    "tile.addEventListener('pointerdown',()=>{"
+    "document.getElementById('status').textContent='pressed';});"
+    "document.addEventListener('pointerup',(event)=>{held=null;"
+    "document.getElementById('status').textContent="
+    "'released at '+event.clientX+','+event.clientY;});",
+)
+
 PARTLY = FREE.replace("top:200px", "top:760px").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
@@ -386,6 +397,50 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
                 for got, wanted in zip(moved[0]["by"], expected, strict=True):
                     self.assertAlmostEqual(wanted, got, delta=1)
+
+    def test_a_held_drag_keeps_the_button_down_until_it_is_released(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("held.html", HELD)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
+            )
+            x, y, width, height = tile["box"]
+            start = f"{x + width // 2},{y + height // 2}"
+
+            held = self.session_result(
+                session, "drag", "--from", start, "--by", "120,0", "--hold"
+            )
+            self.session_result(session, "wait", "--text", "pressed")
+            refused = self.session_error(session, "click", "--at", start)
+            nudged = self.session_result(session, "drag", "--by", "-40,0", "--hold")
+            self.session_result(session, "wait", "--text", "pressed")
+            released = self.session_result(session, "drag", "--release")
+            self.session_result(session, "wait", "--text", "released at")
+            relooked = self.session_result(session, "look")
+            assert isinstance(relooked, dict)
+            box = next(
+                listed["box"]
+                for listed in looked_refs(relooked)
+                if listed["ref"] == tile["ref"]
+            )
+
+        self.assertIs(True, held["holding"])
+        self.assertIs(True, nudged["holding"])
+        self.assertNotIn("holding", released)
+        self.assertEqual("invalid_target", refused["code"])
+        self.assertIn("drag --release", str(refused["detail"]))
+        for report, expected in ((held, 120), (nudged, -40)):
+            moved = cast("list[MovedRef]", report["moved"])
+            self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
+            self.assertAlmostEqual(expected, moved[0]["by"][0], delta=1)
+        self.assertAlmostEqual(x + 80, box[0], delta=1)
+        self.assertEqual(y, box[1])
 
     def test_a_drag_from_an_empty_point_says_it_had_no_effect(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

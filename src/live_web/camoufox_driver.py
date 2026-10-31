@@ -1238,6 +1238,7 @@ _LOOK_FRAME_LIMIT: Final = 16
 _MIN_MARK_SIDE: Final = 4.0
 _DRAG_HOLD_SECONDS: Final = (0.55, 0.75)
 _DRAG_DROP_PAUSE_SECONDS: Final = (0.2, 0.35)
+_NOTHING_HELD_DETAIL: Final = "no drag holds the button; drag --hold starts one"
 _LOOK_SETTLE_MS: Final = 1500
 _LOOK_QUIET_MS: Final = 120
 _LOOK_SETTLE_SCRIPT = r"""
@@ -3679,6 +3680,7 @@ class CamoufoxDriver:
         self._context_lost = False
         self._pages: dict[str, CamoufoxPage] = {}
         self._pointers: dict[str, Point] = {}
+        self._held: set[str] = set()
         self._pointer_rng = random.Random()
         self._tab_ids: dict[CamoufoxPage, str] = {}
         self._startup_pages: list[CamoufoxPage] = []
@@ -5159,6 +5161,7 @@ class CamoufoxDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         page = self._page(tab_id)
         await _require_page_look_view(page, scroll, (start, end))
@@ -5166,9 +5169,56 @@ class CamoufoxDriver:
         await self._dialogs.until_dialog(
             tab_id,
             self._drag_between(
-                tab_id, page, Point(start.x, start.y), Point(end.x, end.y)
+                tab_id, page, Point(start.x, start.y), Point(end.x, end.y), hold=hold
             ),
         )
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        point = self._pointers.get(tab_id)
+        if tab_id not in self._held or point is None:
+            return None
+        return DriverPoint(point.x, point.y)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        page = self._page(tab_id)
+        start = self.held_pointer(tab_id)
+        if start is None:
+            raise invalid_target(_NOTHING_HELD_DETAIL)
+        if scroll is None:
+            viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+            if not _in_viewport(viewport, Point(end.x, end.y)):
+                raise invalid_target("the drag would leave the viewport")
+        else:
+            await _require_page_look_view(page, scroll, (end,))
+        mark_visible_input()
+        await self._dialogs.until_dialog(
+            tab_id,
+            self._drag_along(
+                tab_id,
+                page,
+                Point(start.x, start.y),
+                Point(end.x, end.y),
+                hold=hold,
+            ),
+        )
+
+    async def release_drag(
+        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
+    ) -> None:
+        page = self._page(tab_id)
+        if self.held_pointer(tab_id) is None:
+            raise invalid_target(_NOTHING_HELD_DETAIL)
+        mark_visible_input()
+        self._held.discard(tab_id)
+        await self._dialogs.until_dialog(tab_id, page.mouse.up())
 
     async def drag(
         self,
@@ -5180,6 +5230,7 @@ class CamoufoxDriver:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         page = self._page(tab_id)
         drop_target = None if destination is None else self._scoped_target(destination)
@@ -5208,23 +5259,38 @@ class CamoufoxDriver:
             planned.append((start, end))
 
         async def drag_along(_element: CamoufoxElement) -> None:
-            await self._drag_between(tab_id, page, *planned[-1])
+            await self._drag_between(tab_id, page, *planned[-1], hold=hold)
 
         await self._run_element_input(
             tab_id, target, mark_visible_input, plan, drag_along
         )
 
     async def _drag_between(
-        self, tab_id: str, page: CamoufoxPage, start: Point, end: Point
+        self,
+        tab_id: str,
+        page: CamoufoxPage,
+        start: Point,
+        end: Point,
+        *,
+        hold: bool = False,
     ) -> None:
         await self._glide_to(tab_id, page, start)
         await page.mouse.down()
+        self._held.add(tab_id)
         await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_HOLD_SECONDS))
+        await self._drag_along(tab_id, page, start, end, hold=hold)
+
+    async def _drag_along(
+        self, tab_id: str, page: CamoufoxPage, start: Point, end: Point, *, hold: bool
+    ) -> None:
         await glide(page.mouse, start, end, self._pointer_rng, asyncio.sleep)
         await page.mouse.move(end.x + 1, end.y)
         await page.mouse.move(end.x, end.y)
         self._pointers[tab_id] = end
+        if hold:
+            return
         await asyncio.sleep(self._pointer_rng.uniform(*_DRAG_DROP_PAUSE_SECONDS))
+        self._held.discard(tab_id)
         await page.mouse.up()
 
     async def _glide_to(self, tab_id: str, page: CamoufoxPage, end: Point) -> None:
@@ -5810,6 +5876,7 @@ class CamoufoxDriver:
         self._dialogs.forget(tab_id)
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
+        self._held.discard(tab_id)
         if (
             page not in self._expected_page_closes
             and self._page_closed_handler is not None
@@ -6001,6 +6068,7 @@ class CamoufoxDriver:
             return
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
+        self._held.discard(tab_id)
         self._tab_ids.pop(page, None)
         self._bodies.forget(page)
         self._media.forget(page)

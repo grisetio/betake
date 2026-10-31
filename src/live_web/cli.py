@@ -909,6 +909,11 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         not changed and result.get("no_effect") is not True and unobserved_near is None
     ):
         out.write("no interactive changes\n")
+    if result.get("holding") is True:
+        out.write(
+            "the button is still down; look, then drag --to X,Y or --by DX,DY "
+            "to move on, or drag --release to let go\n"
+        )
 
 
 def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:

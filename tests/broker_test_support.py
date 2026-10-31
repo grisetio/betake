@@ -156,6 +156,7 @@ class FakeDriver:
         self.view_origin = DriverPoint(0.0, 0.0)
         self.view_scroll = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
+        self.view_regions: list[DriverBox | None] = []
         self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -518,9 +519,11 @@ class FakeDriver:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         self.view_calls.append((tab_id, target, tuple(marks)))
         self.view_media.append(tuple(media))
+        self.view_regions.append(region)
         if self.view_png is None:
             raise RuntimeError("no page view was scripted")
         return DriverView(
@@ -529,7 +532,11 @@ class FakeDriver:
             self.view_size[1],
             tuple(self.mark_boxes.get(mark) for mark in marks),
             self.view_clickables,
-            self.view_origin,
+            self.view_origin
+            if region is None
+            else DriverPoint(
+                self.view_origin.x + region.x, self.view_origin.y + region.y
+            ),
             self.view_scroll,
             tuple(self.mark_boxes.get(item) for item in media),
         )

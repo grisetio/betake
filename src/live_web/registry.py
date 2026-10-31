@@ -15,6 +15,7 @@ _REF = re.compile(r"@e[1-9]\d*")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 _POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
 _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
+_BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
@@ -51,6 +52,7 @@ class ArgumentType(Enum):
     BOOLEAN = "boolean"
     POINT = "point"
     OFFSET = "offset"
+    BOX = "box"
     FILE = "file"
 
 
@@ -186,6 +188,14 @@ class Argument:
                     else f"{label} must be a nonzero pixel offset such as -40,0"
                 )
             return pair
+        if self.kind is ArgumentType.BOX:
+            match = _BOX.fullmatch(value)
+            box = None if match is None else [int(number) for number in match.groups()]
+            if box is None or not self._is_valid_wire_item(box):
+                raise ValueError(
+                    f"{label} must be a pixel box X,Y,WIDTH,HEIGHT such as 40,12,200,80"
+                )
+            return box
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
     def validate_wire_value(self, value: object) -> None:
@@ -245,6 +255,16 @@ class Argument:
                     for item in value
                 )
                 and (self.kind is ArgumentType.POINT or any(value))
+            )
+        elif self.kind is ArgumentType.BOX:
+            valid = (
+                isinstance(value, list)
+                and len(value) == 4
+                and all(
+                    type(item) is int and 0 <= item <= POINTER_COORDINATE_LIMIT
+                    for item in value
+                )
+                and all(side > 0 for side in value[2:])
             )
         else:
             valid = False
@@ -851,10 +871,15 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("look",),
         "page.look",
-        "Save an image of the page, or of a ref enlarged when small, print its "
-        "path, and list its visible refs with their boxes in the image's pixels.",
+        "Save an image of the page or a ref, print its path, and list its "
+        "visible refs with their boxes in the image's pixels. --region X,Y,W,H "
+        "enlarges that part of the latest look, as a small ref is enlarged, and "
+        "later points use the enlarged image.",
         OBS,
-        arguments=(REF(False),),
+        arguments=(
+            REF(False),
+            OPTION("region", "--region", ArgumentType.BOX, "X,Y,W,H", required=False),
+        ),
         plain_result=PlainResult.IMAGE,
         recovery_tags=frozenset({"fresh_look"}),
     ),

@@ -27,6 +27,7 @@ async def look_at(
     *,
     target: object | None = None,
     target_ref: str | None = None,
+    region: DriverBox | None = None,
 ) -> LookImage:
     try:
         survey = await observations.survey(workspace_id, tab_id, target=target)
@@ -52,6 +53,7 @@ async def look_at(
         target=target,
         marks=[element.target for element in controls],
         media=[element.target for element in media],
+        region=region,
     )
     visible_controls = [
         element
@@ -92,7 +94,7 @@ async def look_at(
             await observations.held_refs(
                 workspace_id, tab_id, [element.target for element in attached]
             ),
-            supersede=target is None,
+            supersede=target is None and region is None,
         )
     by_target = {
         id(element.target): ref for element, ref in zip(visible, refs, strict=False)
@@ -110,7 +112,7 @@ async def look_at(
         functools.partial(
             scale_view,
             max_edge=LOOK_MAX_EDGE,
-            max_zoom=1.0 if target is None else LOOK_MAX_ZOOM,
+            max_zoom=1.0 if target is None and region is None else LOOK_MAX_ZOOM,
             zoom_edge=LOOK_ZOOM_EDGE,
         ),
         listed,

@@ -50,6 +50,8 @@ from .diagnostics import (
 )
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
+    PAGE_ORIGIN,
+    DriverBox,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
@@ -245,6 +247,7 @@ _TAB_LOAD_BY_OPERATION = {
 }
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
+_SCROLL_TOLERANCE = 1.0
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
@@ -329,6 +332,8 @@ class _LookFrame:
     origin: DriverPoint
     scale: float
     scroll: DriverPoint
+    width: int
+    height: int
     scrolled: bool = False
 
 
@@ -1763,7 +1768,12 @@ class Broker:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
         frames[public_ref] = _LookFrame(
-            target, image.origin, image.page_pixels_per_pixel, image.scroll
+            target,
+            image.origin,
+            image.page_pixels_per_pixel,
+            image.scroll,
+            image.width,
+            image.height,
         )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
@@ -1779,6 +1789,22 @@ class Broker:
         x, y = cast("list[int]", value)
         return DriverPoint(
             frame.origin.x + x * frame.scale, frame.origin.y + y * frame.scale
+        )
+
+    @staticmethod
+    def _image_region(frame: _LookFrame, value: object) -> DriverBox:
+        x, y, width, height = cast("list[int]", value)
+        if x + width > frame.width or y + height > frame.height:
+            raise ProtocolError(
+                INVALID_TARGET,
+                "--region must lie inside the latest look image, "
+                f"{frame.width}x{frame.height}",
+            )
+        return DriverBox(
+            frame.origin.x + x * frame.scale,
+            frame.origin.y + y * frame.scale,
+            width * frame.scale,
+            height * frame.scale,
         )
 
     @staticmethod
@@ -1832,7 +1858,7 @@ class Broker:
         return next(reversed(frames.values())).scale if frames else 1.0
 
     def _store_look(
-        self, image: LookImage, public_ref: str | None
+        self, image: LookImage, public_ref: str | None, *, region: bool = False
     ) -> dict[str, object]:
         store = self._look_store
         if store is None:
@@ -1853,6 +1879,8 @@ class Broker:
         }
         if public_ref is not None:
             result["ref"] = public_ref
+        if region:
+            result["region"] = True
         result["refs"] = [
             {
                 "ref": listed.ref,
@@ -4663,17 +4691,37 @@ class Broker:
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
+            look_key = (workspace_id, tab.tab_id)
+            region_value = arguments.get("region")
+            region_from: _LookFrame | None = None
+
+            def region_in(
+                framed_ref: str | None, target: object | None
+            ) -> DriverBox | None:
+                nonlocal region_from
+                if region_value is None:
+                    return None
+                if region_from is None:
+                    region_from = self._look_frame(look_key, framed_ref, target)
+                return self._image_region(region_from, region_value)
 
             async def look_at_page() -> LookImage:
+                region = region_in(None, None)
                 image = await look_at(
                     self._driver,
                     self._observations,
                     workspace_id,
                     tab.tab_id,
+                    region=region,
                 )
-                self._remember_look_frame(
-                    (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
-                )
+                if region_from is not None and (
+                    abs(image.scroll.x - region_from.scroll.x) > _SCROLL_TOLERANCE
+                    or abs(image.scroll.y - region_from.scroll.y) > _SCROLL_TOLERANCE
+                ):
+                    raise ProtocolError(
+                        INVALID_TARGET, "the page scrolled since look; run look again"
+                    )
+                self._remember_look_frame(look_key, _PAGE_LOOK, None, image)
                 return image
 
             async def look_at_ref(target: object) -> LookImage:
@@ -4684,6 +4732,7 @@ class Broker:
                     tab.tab_id,
                     target=target,
                     target_ref=cast("str", public_ref),
+                    region=region_in(cast("str", public_ref), target),
                 )
                 self._remember_look_frame(
                     (workspace_id, tab.tab_id),
@@ -4709,7 +4758,11 @@ class Broker:
                     open=late.open, dismissed=(*modals.dismissed, *late.dismissed)
                 )
             return {
-                **self._store_look(image, cast("str | None", public_ref)),
+                **self._store_look(
+                    image,
+                    cast("str | None", public_ref),
+                    region=region_value is not None,
+                ),
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
         if operation == "page.snapshot":
@@ -4886,6 +4939,7 @@ class Broker:
                     found.matches,
                     found.refs,
                     None if page_look is None else page_look.scale,
+                    PAGE_ORIGIN if page_look is None else page_look.origin,
                 ),
             )
             if not found.matches:

@@ -19,6 +19,7 @@ from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .downloads import DownloadedFile
 from .driver import (
     DocumentChangedHandler,
+    DriverBox,
     DriverDialog,
     DriverElementInspection,
     DriverGeometry,
@@ -570,11 +571,12 @@ class PrivateBrowsing:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         return await self._run(
             tab_id,
             lambda driver: driver.capture_view(
-                tab_id, target=target, marks=marks, media=media
+                tab_id, target=target, marks=marks, media=media, region=region
             ),
         )
 

@@ -11,6 +11,7 @@ from typing import cast
 from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
+    DriverBox,
     DriverDialog,
     DriverInertness,
     DriverPageSnapshot,
@@ -121,9 +122,10 @@ class LateModalDriver(FakeDriver):
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         view = await super().capture_view(
-            tab_id, target=target, marks=marks, media=media
+            tab_id, target=target, marks=marks, media=media, region=region
         )
         if self.during_view:
             self.during_view.pop(0)()

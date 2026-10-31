@@ -5,6 +5,7 @@ import re
 import unittest
 from typing import TypedDict, cast
 
+from live_web.device_identity import WINDOW_WIDTH
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     SMOKE_ENV,
@@ -195,6 +196,18 @@ FREE = (
     "</script></body></html>"
 )
 
+POINTS = (
+    "<html><head><title>Points</title><style>"
+    "body{margin:0;height:100vh;background:#eee}"
+    "#status{position:absolute;left:600px;top:400px}</style></head><body>"
+    '<p id="status">idle</p>'
+    "<script>"
+    "document.body.addEventListener('click',(event)=>{"
+    "document.getElementById('status').textContent="
+    "'at '+event.clientX+','+event.clientY;});"
+    "</script></body></html>"
+)
+
 PARTLY = FREE.replace("top:200px", "top:760px").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
@@ -248,6 +261,30 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 "invalid_target",
                 self.session_error(session, "click", "@e1", "--at", "700,10")["code"],
             )
+
+    def test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("points.html", POINTS)
+            page = self.session_result(session, "look")
+            assert isinstance(page, dict)
+            self.assertEqual(WINDOW_WIDTH * 8 // 9, page["width"])
+
+            region = self.session_result(session, "look", "--region", "200,100,40,20")
+            assert isinstance(region, dict)
+            self.assertEqual(
+                (180, 92, 4, True),
+                (region["width"], region["height"], region["zoom"], region["region"]),
+            )
+            self.session_result(session, "click", "--at", "12,8")
+            self.session_result(session, "wait", "--text", "at 228,114")
+            self.session_result(session, "click", "--at", "16,8")
+            self.session_result(session, "wait", "--text", "at 229,114")
+
+            self.session_result(session, "look")
+            self.session_result(session, "click", "--at", "200,104")
+            self.session_result(session, "wait", "--text", "at 225,117")
 
     def test_a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
         self,

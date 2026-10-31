@@ -566,6 +566,7 @@ class SemanticDriver(Protocol):
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView: ...
 
     async def inspect_element(

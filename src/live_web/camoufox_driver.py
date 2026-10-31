@@ -3260,6 +3260,14 @@ def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
     )
 
 
+def _pixel_aligned(within: DriverBox, region: DriverBox) -> DriverBox:
+    left = math.floor(within.x + region.x)
+    top = math.floor(within.y + region.y)
+    right = math.ceil(within.x + region.x + region.width)
+    bottom = math.ceil(within.y + region.y + region.height)
+    return DriverBox(left, top, right - left, bottom - top)
+
+
 def _intersect(box: DriverBox | None, area: DriverBox) -> DriverBox | None:
     if box is None:
         return None
@@ -4403,6 +4411,7 @@ class CamoufoxDriver:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         page = self._page(tab_id)
         scoped_target = None if target is None else self._scoped_target(target)
@@ -4427,6 +4436,10 @@ class CamoufoxDriver:
                 area = _intersect(target_box, viewport)
                 if area is None or target_box is None:
                     raise ProtocolError(NOT_FOUND, "the ref has no visible area")
+            if region is not None:
+                area = _intersect(_pixel_aligned(target_box, region), area)
+                if area is None:
+                    raise ProtocolError(NOT_FOUND, "the region has no visible area")
             boxes = await asyncio.gather(
                 *(_uncovered_box(mark.element, area) for mark in mark_targets)
             )

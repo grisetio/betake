@@ -27,7 +27,7 @@ AGENT_SYNTAXES = {
     "live-web reload",
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
-    "live-web look [@REF]",
+    "live-web look [@REF] [--region X,Y,W,H]",
     "live-web save @REF",
     "live-web data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
     "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
@@ -248,6 +248,25 @@ class RegistryContractTests(unittest.TestCase):
         click.validate_wire_arguments({"at": [10, 20]})
         with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
             click.validate_wire_arguments({})
+
+    def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
+        look = registry.command_for_operation("page.look")
+        assert look is not None
+
+        self.assertEqual(
+            [5, 6, 70, 80],
+            parse_command(["look", "--region", "5,6,70,80"]).arguments["region"],
+        )
+        look.validate_wire_arguments({"region": [0, 0, 1, 1]})
+        for text in ("5,6,0,80", "5,6,70", "x,6,70,80", "5,6,70,80,1"):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(ValueError, "X,Y,WIDTH,HEIGHT"),
+            ):
+                parse_command(["look", "--region", text])
+        for value in ([0, 0, 0, 1], [0, 0, 1], [0, -1, 1, 1], [0, 0, 1.5, 1]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                look.validate_wire_arguments({"region": value})
 
     def test_drag_without_a_ref_needs_a_start_and_one_end(self) -> None:
         drag = registry.command_for_operation("page.drag")

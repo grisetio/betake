@@ -380,6 +380,65 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_a_region_of_the_pages_look_is_enlarged_and_points_use_its_pixels(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_scroll = DriverPoint(0, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                unseen = cli_json(root, "look", "--region", "0,0,10,10")
+                self.assertIn("result", cli_json(root, "look"))
+                driver.view_png = blank_png(40, 20)
+                driver.view_size = (40, 20)
+                zoomed = run_cli(root, ("look", "--region", "100,50,20,10"))
+                clicked = run_cli(root, ("click", "--at", "8,4", "--json"))
+                outside = cli_json(root, "look", "--region", "100,50,61,10")
+                nested = cli_json(root, "look", "--region", "40,20,80,40")
+
+        self.assertEqual("invalid_target", error_of(unseen)["code"])
+        self.assertEqual(0, zoomed.returncode, zoomed.stderr)
+        self.assertEqual(
+            "image 160x80 of a region of the page at 4x; "
+            "points without a ref use its pixels",
+            zoomed.stdout.splitlines()[1],
+        )
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual("invalid_target", error_of(outside)["code"])
+        self.assertIn("160x80", cast("str", error_of(outside)["detail"]))
+        self.assertIn("result", nested)
+        self.assertEqual(
+            [None, DriverBox(200, 100, 40, 20), DriverBox(210, 105, 20, 10)],
+            driver.view_regions,
+        )
+        self.assertEqual(
+            [("click_at", "tab-1", DriverPoint(202, 101), DriverPoint(0, 900))],
+            driver.action_calls,
+        )
+
+    def test_a_region_is_refused_once_the_page_scrolled_since_its_look(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                driver.view_scroll = DriverPoint(0, 300)
+                moved = cli_json(root, "look", "--region", "10,10,40,40")
+                points = run_cli(root, ("click", "--at", "10,10", "--json"))
+
+        self.assertEqual("invalid_target", error_of(moved)["code"])
+        self.assertIn("scrolled", cast("str", error_of(moved)["detail"]))
+        self.assertEqual(0, points.returncode, points.stdout)
+        self.assertEqual(
+            [("click_at", "tab-1", DriverPoint(10, 10), DriverPoint(0, 0))],
+            driver.action_calls,
+        )
+
     def test_look_at_a_ref_captures_that_element(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         with tempfile.TemporaryDirectory() as directory:

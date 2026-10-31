@@ -7,7 +7,7 @@ import unittest
 from live_web.cli import render_help
 from live_web.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 8 * 1024
+MAX_SKILL_BYTES = 9 * 1024
 
 
 class GeneratedSkillTests(unittest.TestCase):

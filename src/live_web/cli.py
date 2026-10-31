@@ -657,12 +657,14 @@ def _render_saved(result: Mapping[str, object], out: TextIO) -> None:
 def _render_image(result: Mapping[str, object], out: TextIO) -> None:
     path, width, height = result.get("path"), result.get("width"), result.get("height")
     zoom, public_ref = result.get("zoom"), result.get("ref")
+    region = result.get("region", False)
     if (
         not isinstance(path, str)
         or type(width) is not int
         or type(height) is not int
         or type(zoom) not in (int, float)
         or (public_ref is not None and not isinstance(public_ref, str))
+        or not isinstance(region, bool)
     ):
         raise RuntimeError("broker returned an invalid image result")
     scaled = "" if zoom == 1 else f" at {zoom:g}x"
@@ -670,9 +672,11 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         frame = "points without a ref use its pixels"
     else:
         frame = f"points and offsets for {public_ref} use its pixels"
+    shown = public_ref or "the page"
     out.write(f"{path}\n")
     out.write(
-        f"image {width}x{height} of {public_ref or 'the page'}{scaled}; {frame}\n"
+        f"image {width}x{height} of {'a region of ' if region else ''}{shown}"
+        f"{scaled}; {frame}\n"
     )
     for row in _mappings(result, "refs"):
         listed, role, name = row.get("ref"), row.get("role"), row.get("name")

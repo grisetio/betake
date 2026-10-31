@@ -110,7 +110,7 @@ from .journal import (
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
-from .look_image import MEASURE_MIN_SIDE, LookImage, PixelBox
+from .look_image import MEASURE_MIN_SIDE, Change, LookImage, PixelBox
 from .modals import (
     Modal,
     ModalCheck,
@@ -249,6 +249,8 @@ _TAB_LOAD_BY_OPERATION = {
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 MATCH_LIMIT = 3
+LOOK_HISTORY_LIMIT = 6
+_EDGE_TOLERANCE = 1.0
 _SCROLL_TOLERANCE = 1.0
 _CLICK_WATCH_PX = 24.0
 _VIEWPORT_WATCH = DriverBox(0, 0, POINTER_COORDINATE_LIMIT, POINTER_COORDINATE_LIMIT)
@@ -336,6 +338,18 @@ class _VisibleInputState:
 
 def _box_list(box: PixelBox) -> list[int]:
     return [box.x, box.y, box.width, box.height]
+
+
+def _change_fields(change: Change, page_pixels_per_pixel: float) -> dict[str, object]:
+    return {
+        "moved": [
+            round(change.dx / page_pixels_per_pixel, 1),
+            round(change.dy / page_pixels_per_pixel, 1),
+        ],
+        "move_score": round(change.shift_score, 2),
+        "turned": round(change.degrees, 1),
+        "turn_score": round(change.turn_score, 2),
+    }
 
 
 @dataclass(frozen=True)
@@ -553,6 +567,7 @@ class Broker:
             *map(Path, protected_paths),
         )
         self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
+        self._look_history: dict[tuple[str, str], list[_LookFrame]] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -650,6 +665,8 @@ class Broker:
     def _forget_look_frames(self, tab_id: str) -> None:
         for key in [key for key in self._look_frames if key[1] == tab_id]:
             del self._look_frames[key]
+        for key in [key for key in self._look_history if key[1] == tab_id]:
+            del self._look_history[key]
 
     def _page_closed(self, tab_id: str) -> None:
         self._end_handoffs(lambda key: key.tab_id == tab_id)
@@ -1784,7 +1801,7 @@ class Broker:
     ) -> None:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
-        frames[public_ref] = _LookFrame(
+        frame = frames[public_ref] = _LookFrame(
             target,
             image.origin,
             image.page_pixels_per_pixel,
@@ -1796,6 +1813,10 @@ class Broker:
         )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
+        if public_ref == _PAGE_LOOK:
+            history = self._look_history.setdefault(key, [])
+            history.append(frame)
+            del history[:-LOOK_HISTORY_LIMIT]
 
     def _page_look_scrolled(self, key: tuple[str, str]) -> None:
         frames = self._look_frames.get(key, {})
@@ -1841,6 +1862,50 @@ class Broker:
                 f"{name} must be at least {MEASURE_MIN_SIDE} pixels on each side",
             )
         return PixelBox(x, y, width, height)
+
+    @staticmethod
+    def _page_area(frame: _LookFrame, box: PixelBox) -> DriverBox:
+        return DriverBox(
+            frame.origin.x + box.x * frame.scale,
+            frame.origin.y + box.y * frame.scale,
+            box.width * frame.scale,
+            box.height * frame.scale,
+        )
+
+    @staticmethod
+    def _shown_area(
+        frame: _LookFrame, area: DriverBox
+    ) -> tuple[float, float, float, float] | None:
+        x = (area.x - frame.origin.x) / frame.scale
+        y = (area.y - frame.origin.y) / frame.scale
+        width, height = area.width / frame.scale, area.height / frame.scale
+        if (
+            x < -_EDGE_TOLERANCE
+            or y < -_EDGE_TOLERANCE
+            or x + width > frame.width + _EDGE_TOLERANCE
+            or y + height > frame.height + _EDGE_TOLERANCE
+        ):
+            return None
+        return x, y, width, height
+
+    def _earlier_look(
+        self, key: tuple[str, str], latest: _LookFrame, area: DriverBox
+    ) -> tuple[_LookFrame, tuple[float, float, float, float]]:
+        for frame in reversed(self._look_history.get(key, [])):
+            if frame is latest or not frame.png:
+                continue
+            shown = self._shown_area(frame, area)
+            if (
+                shown is not None
+                and abs(frame.scroll.x - latest.scroll.x) <= _SCROLL_TOLERANCE
+                and abs(frame.scroll.y - latest.scroll.y) <= _SCROLL_TOLERANCE
+            ):
+                return frame, shown
+        raise ProtocolError(
+            INVALID_TARGET,
+            "measure compares the latest look with an earlier look of the page "
+            "that shows the whole box; look before and after the change",
+        )
 
     @staticmethod
     def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
@@ -4895,6 +4960,25 @@ class Broker:
                     for match in found
                 ],
             }
+        if operation == "page.measure":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            look_key = (workspace_id, tab.tab_id)
+            latest = self._look_frame(look_key, None, None)
+            box = self._pixel_box(latest, arguments.get("box"), "the box")
+            earlier, shown = self._earlier_look(
+                look_key, latest, self._page_area(latest, box)
+            )
+            from .image_measure import change_across
+
+            change = await asyncio.to_thread(
+                change_across,
+                (earlier.png, shown),
+                (latest.png, (box.x, box.y, box.width, box.height)),
+                (box.width, box.height),
+            )
+            return {"box": _box_list(box), **_change_fields(change, 1.0)}
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")

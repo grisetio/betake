@@ -79,6 +79,7 @@ class PlainResult(Enum):
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
     IMAGE_MATCHES = "image_matches"
+    IMAGE_CHANGE = "image_change"
     SAVED = "saved"
     HANDOFF = "handoff"
 
@@ -923,6 +924,25 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ),
     ),
     _session(
+        ("measure",),
+        "page.measure",
+        "Report how box X,Y,W,H's content shifted and turned since the "
+        "previous look showing it, in latest-look pixels and degrees clockwise.",
+        OBS,
+        arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
+        plain_result=PlainResult.IMAGE_CHANGE,
+        details=(
+            "The box counts pixels of the latest look of the page, region or "
+            "plain. The shift fits content that slides; the turn fits roughly "
+            "round content spinning about the box's centre. Each has a score up "
+            "to 1, and a low score means that kind of change does not explain "
+            "the difference. To learn how a control drives what it changes, as "
+            "with sliders that pan, zoom or rotate something, look, move the "
+            "control a known amount, look again and measure, then scale the "
+            "remaining move."
+        ),
+    ),
+    _session(
         ("save",),
         "page.save",
         "Save the media a ref shows in its original form, and print its path, "
@@ -1427,6 +1447,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", "page.drag"): ("fresh_look",),
     ("invalid_target", "page.look"): ("fresh_look",),
     ("invalid_target", "page.match"): ("fresh_look",),
+    ("invalid_target", "page.measure"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),

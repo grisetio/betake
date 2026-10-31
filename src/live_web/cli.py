@@ -750,6 +750,35 @@ def _render_image_matches(result: Mapping[str, object], out: TextIO) -> None:
         )
 
 
+def _change_text(result: Mapping[str, object]) -> str:
+    moved, turned = result.get("moved"), result.get("turned")
+    move_score, turn_score = result.get("move_score"), result.get("turn_score")
+    if (
+        not isinstance(moved, list)
+        or len(moved) != 2
+        or not all(type(item) in (int, float) for item in moved)
+        or type(turned) not in (int, float)
+        or type(move_score) not in (int, float)
+        or type(turn_score) not in (int, float)
+    ):
+        raise RuntimeError("broker returned an invalid change result")
+    degrees = cast("float", turned)
+    direction = "clockwise" if degrees >= 0 else "anticlockwise"
+    dx, dy = cast("list[float]", moved)
+    return (
+        f"shifted {dx:g},{dy:g} (score {move_score:g}) and turned "
+        f"{abs(degrees):g}° {direction} (score {turn_score:g})"
+    )
+
+
+def _render_image_change(result: Mapping[str, object], out: TextIO) -> None:
+    x, y, width, height = _pixel_box(result.get("box"))
+    out.write(
+        f"in pixels of the latest look, since the previous look showing it, box "
+        f"at {x},{y} size {width}x{height} {_change_text(result)}\n"
+    )
+
+
 _MODAL_NOTICE_RESULTS: Final = frozenset(
     {
         PlainResult.CONTENT,
@@ -1150,6 +1179,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.IMAGE_MATCHES:
         _render_image_matches(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.IMAGE_CHANGE:
+        _render_image_change(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
         _render_search_results(response.result, out)

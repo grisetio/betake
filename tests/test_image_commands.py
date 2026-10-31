@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from live_web.broker import Broker
-from live_web.driver import DriverPageSnapshot, DriverSnapshotDocument
+from live_web.driver import DriverPageSnapshot, DriverPoint, DriverSnapshotDocument
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -117,3 +117,65 @@ class MatchCommandTests(unittest.TestCase):
         )
         for refused in (outside, tiny, narrow):
             self.assertEqual("invalid_target", error_of(refused)["code"])
+
+
+def turned_middle(image: Image.Image, clockwise: float) -> Image.Image:
+    turned = image.copy()
+    disc = image.crop((110, 50, 210, 150)).rotate(
+        -clockwise, resample=Image.Resampling.BICUBIC
+    )
+    mask = Image.new("L", (100, 100))
+    ImageDraw.Draw(mask).ellipse((0, 0, 99, 99), fill=255)
+    turned.paste(disc, (110, 50), mask)
+    return turned
+
+
+@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
+class MeasureCommandTests(unittest.TestCase):
+    def test_measure_reports_shift_and_turn_since_the_previous_look(self) -> None:
+        image = textured(320, 200)
+        shifted = Image.new("RGB", image.size)
+        shifted.paste(image, (6, 0))
+        driver = scripted_driver(png_of(image))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(Broker(root / "broker.sock", driver=driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                alone = cli_json(root, "measure", "110,50,100,100")
+                driver.view_png = png_of(shifted)
+                self.assertIn("result", cli_json(root, "look"))
+                slid = cli_json(root, "measure", "110,50,100,100")
+                driver.view_png = png_of(turned_middle(shifted, 20))
+                self.assertIn("result", cli_json(root, "look"))
+                spun = run_cli(root, ("measure", "110,50,100,100"))
+                spun_result = cli_json(root, "measure", "110,50,100,100")
+
+        self.assertEqual("invalid_target", error_of(alone)["code"])
+        moved = result_of(slid)["moved"]
+        assert isinstance(moved, list)
+        self.assertAlmostEqual(6, moved[0], delta=0.3)
+        self.assertAlmostEqual(0, moved[1], delta=0.3)
+        turned = result_of(spun_result)["turned"]
+        assert isinstance(turned, float)
+        self.assertAlmostEqual(20, turned, delta=1)
+        self.assertEqual(0, spun.returncode, spun.stderr)
+        self.assertRegex(
+            spun.stdout,
+            r"^in pixels of the latest look, since the previous look showing it, "
+            r"box at 110,50 size 100x100 shifted -?\d+(\.\d)?,-?\d+(\.\d)? "
+            r"\(score [\d.]+\) and turned (19|20|21)(\.\d)?° clockwise "
+            r"\(score [\d.]+\)\n$",
+        )
+
+    def test_measure_skips_looks_taken_at_another_scroll(self) -> None:
+        driver = scripted_driver(png_of(textured(320, 200)))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(Broker(root / "broker.sock", driver=driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                driver.view_scroll = DriverPoint(0, 300)
+                self.assertIn("result", cli_json(root, "look"))
+                refused = cli_json(root, "measure", "10,10,50,50")
+
+        self.assertEqual("invalid_target", error_of(refused)["code"])
+        self.assertIn("earlier look", str(error_of(refused)["detail"]))

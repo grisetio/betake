@@ -874,7 +874,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.look",
         "Save an image of the page or a ref, print its path, and list its "
         "visible refs with their boxes in the image's pixels. --region X,Y,W,H "
-        "enlarges that part of the latest look, as a small ref is enlarged, and "
+        "enlarges that box of the plain look, the last look without --region; "
         "later points use the enlarged image.",
         OBS,
         arguments=(

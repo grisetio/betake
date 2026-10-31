@@ -300,13 +300,25 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             region = self.session_result(session, "look", "--region", "200,100,40,20")
             assert isinstance(region, dict)
             self.assertEqual(
-                (180, 92, 4, True),
-                (region["width"], region["height"], region["zoom"], region["region"]),
+                (180, 92, 4, [200, 100, 40, 20], 4.5),
+                (
+                    region["width"],
+                    region["height"],
+                    region["zoom"],
+                    region["region"],
+                    region["enlarged"],
+                ),
             )
             self.session_result(session, "click", "--at", "12,8")
             self.session_result(session, "wait", "--text", "at 228,114")
             self.session_result(session, "click", "--at", "16,8")
             self.session_result(session, "wait", "--text", "at 229,114")
+
+            beside = self.session_result(session, "look", "--region", "190,100,40,20")
+            assert isinstance(beside, dict)
+            self.assertEqual([189, 100, 41, 20], beside["region"])
+            self.session_result(session, "click", "--at", "12,8")
+            self.session_result(session, "wait", "--text", "at 216,114")
 
             self.session_result(session, "look")
             self.session_result(session, "click", "--at", "200,104")

@@ -340,6 +340,7 @@ class _LookFrame:
     width: int
     height: int
     scrolled: bool = False
+    base: _LookFrame | None = None
 
 
 @dataclass(frozen=True)
@@ -1771,6 +1772,7 @@ class Broker:
         public_ref: str,
         target: object | None,
         image: LookImage,
+        base: _LookFrame | None = None,
     ) -> None:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
@@ -1781,6 +1783,7 @@ class Broker:
             image.scroll,
             image.width,
             image.height,
+            base=base,
         )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
@@ -1804,7 +1807,7 @@ class Broker:
         if x + width > frame.width or y + height > frame.height:
             raise ProtocolError(
                 INVALID_TARGET,
-                "--region must lie inside the latest look image, "
+                "--region must lie inside the plain look image, "
                 f"{frame.width}x{frame.height}",
             )
         return DriverBox(
@@ -1865,7 +1868,11 @@ class Broker:
         return next(reversed(frames.values())).scale if frames else 1.0
 
     def _store_look(
-        self, image: LookImage, public_ref: str | None, *, region: bool = False
+        self,
+        image: LookImage,
+        public_ref: str | None,
+        *,
+        region_of: _LookFrame | None = None,
     ) -> dict[str, object]:
         store = self._look_store
         if store is None:
@@ -1886,8 +1893,15 @@ class Broker:
         }
         if public_ref is not None:
             result["ref"] = public_ref
-        if region:
-            result["region"] = True
+        if region_of is not None:
+            scale = region_of.scale
+            result["region"] = [
+                round((image.origin.x - region_of.origin.x) / scale),
+                round((image.origin.y - region_of.origin.y) / scale),
+                round(image.width * image.page_pixels_per_pixel / scale),
+                round(image.height * image.page_pixels_per_pixel / scale),
+            ]
+            result["enlarged"] = round(scale / image.page_pixels_per_pixel, 2)
         result["refs"] = [
             {
                 "ref": listed.ref,
@@ -4761,7 +4775,8 @@ class Broker:
                 if region_value is None:
                     return None
                 if region_from is None:
-                    region_from = self._look_frame(look_key, framed_ref, target)
+                    latest = self._look_frame(look_key, framed_ref, target)
+                    region_from = latest.base or latest
                 return self._image_region(region_from, region_value)
 
             async def look_at_page() -> LookImage:
@@ -4780,7 +4795,9 @@ class Broker:
                     raise ProtocolError(
                         INVALID_TARGET, "the page scrolled since look; run look again"
                     )
-                self._remember_look_frame(look_key, _PAGE_LOOK, None, image)
+                self._remember_look_frame(
+                    look_key, _PAGE_LOOK, None, image, region_from
+                )
                 return image
 
             async def look_at_ref(target: object) -> LookImage:
@@ -4798,6 +4815,7 @@ class Broker:
                     cast("str", public_ref),
                     target,
                     image,
+                    region_from,
                 )
                 return image
 
@@ -4820,7 +4838,7 @@ class Broker:
                 **self._store_look(
                     image,
                     cast("str | None", public_ref),
-                    region=region_value is not None,
+                    region_of=region_from,
                 ),
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }

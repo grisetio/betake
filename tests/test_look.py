@@ -381,7 +381,7 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
-    def test_a_region_of_the_pages_look_is_enlarged_and_points_use_its_pixels(
+    def test_regions_are_parts_of_the_plain_look_and_points_use_the_enlargement(
         self,
     ) -> None:
         driver, _link, _hidden = self.scripted_driver()
@@ -397,22 +397,26 @@ class LookContractTests(unittest.TestCase):
                 driver.view_size = (40, 20)
                 zoomed = run_cli(root, ("look", "--region", "100,50,20,10"))
                 clicked = run_cli(root, ("click", "--at", "8,4", "--json"))
-                outside = cli_json(root, "look", "--region", "100,50,61,10")
-                nested = cli_json(root, "look", "--region", "40,20,80,40")
+                outside = cli_json(root, "look", "--region", "1200,50,81,10")
+                driver.view_png = blank_png(160, 80)
+                driver.view_size = (160, 80)
+                again = cli_json(root, "look", "--region", "40,20,80,40")
 
         self.assertEqual("invalid_target", error_of(unseen)["code"])
         self.assertEqual(0, zoomed.returncode, zoomed.stderr)
         self.assertEqual(
-            "image 160x80 of a region of the page at 4x; "
-            "points without a ref use its pixels",
+            "image 160x80: region 100,50,20,10 of the page's plain look, "
+            "enlarged 8x; points without a ref use this image's pixels; "
+            "--region still uses the plain look's pixels",
             zoomed.stdout.splitlines()[1],
         )
         self.assertEqual(0, clicked.returncode, clicked.stdout)
         self.assertEqual("invalid_target", error_of(outside)["code"])
-        self.assertIn("160x80", cast("str", error_of(outside)["detail"]))
-        self.assertIn("result", nested)
+        self.assertIn("1280x200", cast("str", error_of(outside)["detail"]))
+        self.assertEqual([40, 20, 80, 40], result_of(again)["region"])
+        self.assertEqual(8, result_of(again)["enlarged"])
         self.assertEqual(
-            [None, DriverBox(200, 100, 40, 20), DriverBox(210, 105, 20, 10)],
+            [None, DriverBox(200, 100, 40, 20), DriverBox(80, 40, 160, 80)],
             driver.view_regions,
         )
         self.assertEqual(
@@ -539,7 +543,10 @@ class LookContractTests(unittest.TestCase):
         self.assertTrue(exists)
         self.assertEqual(
             [
-                "image 320x200 of the page; points without a ref use its pixels",
+                (
+                    "image 320x200: plain look of the page; points without a ref "
+                    "and look --region use this image's pixels"
+                ),
                 '@e1 link "Next page" at 40,60 size 80x20',
             ],
             lines[1:],
@@ -586,7 +593,11 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
             [
-                "image 640x400 of @e1 at 4x; points and offsets for @e1 use its pixels",
+                (
+                    "image 640x400: plain look of @e1 at 4x the page's size; "
+                    "points and offsets for @e1 and look @e1 --region "
+                    "use this image's pixels"
+                ),
                 '@e1 link "Next page" at 0,0 size 640x400',
             ],
             completed.stdout.splitlines()[1:],

@@ -1,0 +1,175 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>E15 identity</title>
+<p>identity probe</p>
+<script>
+const run = new URLSearchParams(location.search).get("run") || "none";
+const post = (name, value) => fetch(`/report/${run}-${name}`, { method: "POST", body: JSON.stringify(value) });
+const settle = (promise, ms = 3000) => Promise.race([
+  Promise.resolve(promise).then((value) => value, (error) => `error: ${error && error.name}: ${error && error.message}`),
+  new Promise((resolve) => setTimeout(() => resolve("timeout"), ms)),
+]);
+const PERMISSIONS = [
+  "geolocation", "notifications", "camera", "microphone", "clipboard-read", "clipboard-write",
+  "midi", "persistent-storage", "background-sync", "accelerometer", "gyroscope", "magnetometer",
+  "local-fonts", "storage-access", "window-management", "screen-wake-lock", "idle-detection",
+  "payment-handler", "background-fetch", "display-capture", "keyboard-lock", "pointer-lock",
+];
+const FONTS = ["Helvetica Neue", "Menlo", "Hack Nerd Font", "JetBrains Mono", "Arial Unicode MS", "Apple Color Emoji"];
+const MEDIA = [
+  "(color-gamut: p3)", "(color-gamut: rec2020)", "(dynamic-range: high)", "(video-dynamic-range: high)",
+  "(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(prefers-contrast: more)",
+  "(pointer: fine)", "(hover: hover)", "(any-pointer: coarse)", "(display-mode: browser)",
+  "(forced-colors: active)", "(inverted-colors: inverted)", "(monochrome)", "(update: fast)",
+];
+function webgl(kind) {
+  try {
+    const gl = document.createElement("canvas").getContext(kind);
+    if (!gl) return null;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return {
+      vendor: gl.getParameter(gl.VENDOR),
+      renderer: gl.getParameter(gl.RENDERER),
+      unmaskedVendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null,
+      unmaskedRenderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
+      version: gl.getParameter(gl.VERSION),
+      maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      extensions: (gl.getSupportedExtensions() || []).length,
+    };
+  } catch (error) {
+    return String(error);
+  }
+}
+function shape(value, depth = 0) {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value === "function") return "function";
+  if (typeof value !== "object" || depth > 1) return typeof value;
+  const out = {};
+  for (const key of Object.getOwnPropertyNames(value).sort()) {
+    try { out[key] = shape(value[key], depth + 1); } catch (error) { out[key] = "throws"; }
+  }
+  return out;
+}
+function worker(kind) {
+  return new Promise((resolve) => {
+    try {
+      if (kind === "dedicated") {
+        const w = new Worker("identity-worker.js");
+        w.onmessage = (event) => { resolve(event.data.value); w.terminate(); };
+        w.onerror = (event) => resolve(`error: ${event.message}`);
+      } else if (kind === "shared") {
+        const w = new SharedWorker("identity-worker.js");
+        w.port.onmessage = (event) => resolve(event.data.value);
+        w.onerror = (event) => resolve(`error: ${event.message || "shared"}`);
+        w.port.start();
+      } else {
+        navigator.serviceWorker.register("identity-worker.js", { scope: "/" }).then(async () => {
+          const ready = await navigator.serviceWorker.ready;
+          navigator.serviceWorker.onmessage = (event) => resolve(event.data.value);
+          ready.active.postMessage("facts");
+        }, (error) => resolve(`error: ${error}`));
+      }
+    } catch (error) {
+      resolve(`error: ${error}`);
+    }
+  });
+}
+async function collect() {
+  const nav = navigator;
+  const data = nav.userAgentData;
+  const permissions = {};
+  for (const name of PERMISSIONS) {
+    permissions[name] = await settle(nav.permissions.query({ name }).then((s) => s.state), 1500);
+  }
+  permissions["push(userVisibleOnly)"] = await settle(nav.permissions.query({ name: "push", userVisibleOnly: true }).then((s) => s.state), 1500);
+  const media = {};
+  for (const query of MEDIA) media[query] = matchMedia(query).matches;
+  const fonts = {};
+  for (const name of FONTS) fonts[name] = document.fonts.check(`12px "${name}"`);
+  let gpu = null;
+  if (nav.gpu) {
+    gpu = await settle(nav.gpu.requestAdapter().then((adapter) => adapter ? {
+      vendor: adapter.info.vendor, architecture: adapter.info.architecture, device: adapter.info.device,
+      description: adapter.info.description, fallback: adapter.info.isFallbackAdapter,
+    } : "no adapter"), 4000);
+  }
+  const battery = nav.getBattery ? await settle(nav.getBattery().then((b) => ({
+    charging: b.charging, level: b.level, chargingTime: b.chargingTime, dischargingTime: b.dischargingTime,
+  }))) : null;
+  const devices = await settle(nav.mediaDevices.enumerateDevices().then((list) => list.map((d) => [d.kind, d.label, d.deviceId ? "id" : ""])));
+  const voices = speechSynthesis.getVoices().length;
+  const estimate = await settle(nav.storage.estimate().then((e) => e.quota));
+  const navEntry = performance.getEntriesByType("navigation")[0];
+  const result = {
+    userAgent: nav.userAgent,
+    appVersion: nav.appVersion,
+    platform: nav.platform,
+    vendor: nav.vendor,
+    product: nav.product,
+    productSub: nav.productSub,
+    webdriver: nav.webdriver,
+    webdriverDescriptor: Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver") ? "prototype" : "absent",
+    language: nav.language,
+    languages: nav.languages,
+    hardwareConcurrency: nav.hardwareConcurrency,
+    deviceMemory: nav.deviceMemory,
+    maxTouchPoints: nav.maxTouchPoints,
+    pdfViewerEnabled: nav.pdfViewerEnabled,
+    cookieEnabled: nav.cookieEnabled,
+    doNotTrack: nav.doNotTrack,
+    onLine: nav.onLine,
+    connection: nav.connection ? { effectiveType: nav.connection.effectiveType, rtt: nav.connection.rtt, downlink: nav.connection.downlink, saveData: nav.connection.saveData } : null,
+    brands: data ? data.brands : null,
+    mobile: data ? data.mobile : null,
+    uaPlatform: data ? data.platform : null,
+    high: data ? await settle(data.getHighEntropyValues([
+      "architecture", "bitness", "model", "platformVersion", "fullVersionList", "uaFullVersion", "wow64", "formFactors",
+    ])) : null,
+    chrome: typeof window.chrome === "undefined" ? "undefined" : shape(window.chrome),
+    chromeRuntimeId: window.chrome && window.chrome.runtime ? String(window.chrome.runtime.id) : null,
+    plugins: Array.from(nav.plugins, (p) => [p.name, p.filename, p.description, p.length]),
+    mimeTypes: Array.from(nav.mimeTypes, (m) => [m.type, m.suffixes, m.enabledPlugin && m.enabledPlugin.name]),
+    notification: typeof Notification === "undefined" ? "undefined" : Notification.permission,
+    permissions,
+    webgl: webgl("webgl"),
+    webgl2: webgl("webgl2"),
+    gpu,
+    screen: {
+      width: screen.width, height: screen.height, availWidth: screen.availWidth, availHeight: screen.availHeight,
+      availTop: screen.availTop, availLeft: screen.availLeft, colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+      isExtended: screen.isExtended, orientation: screen.orientation && screen.orientation.type,
+    },
+    window: {
+      dpr: devicePixelRatio, innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY,
+      visualViewport: visualViewport ? [visualViewport.width, visualViewport.height, visualViewport.scale] : null,
+    },
+    media,
+    fonts,
+    battery,
+    devices,
+    voices,
+    quota: estimate,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    locale: Intl.DateTimeFormat().resolvedOptions().locale,
+    numberFormat: (1234567.891).toLocaleString(),
+    dateString: new Date(0).toString(),
+    historyLength: history.length,
+    activation: navigation && navigation.activation ? navigation.activation.navigationType : null,
+    navigationType: navEntry ? navEntry.type : null,
+    referrer: document.referrer,
+    hasFocus: document.hasFocus(),
+    visibilityState: document.visibilityState,
+    userActivation: nav.userActivation ? [nav.userActivation.hasBeenActive, nav.userActivation.isActive] : null,
+    headlessStrings: [nav.userAgent, nav.appVersion, JSON.stringify(data ? data.brands : [])].filter((s) => /headless/i.test(s)),
+    workers: {
+      dedicated: await settle(worker("dedicated"), 4000),
+      shared: await settle(worker("shared"), 4000),
+      service: await settle(worker("service"), 6000),
+    },
+  };
+  await fetch(`/hints?run=${run}`);
+  await post("identity", result);
+  document.title = "E15 identity ready";
+}
+addEventListener("load", () => setTimeout(collect, 300));
+</script>

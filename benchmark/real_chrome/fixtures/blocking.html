@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>E15 blocking</title>
+<style>.box { width: 300px; height: 50px; background: #ddd; margin: 4px; }</style>
+<h1>blocking probe</h1>
+<div class="adsbygoogle-noablate box">.adsbygoogle-noablate</div>
+<div id="ad-banner-atf" class="box">#ad-banner-atf</div>
+<div class="advertisement-1 box">.advertisement-1</div>
+<ins class="adsbygoogle box" data-ad-client="ca-pub-0000" style="display:block">ins.adsbygoogle[data-ad-client]</ins>
+<div id="div-gpt-ad-1234-0" class="box">div-gpt-ad</div>
+<div id="ad_banner" class="box">#ad_banner</div>
+<div class="sponsored-post box">.sponsored-post</div>
+<div class="ad-slot box">.ad-slot</div>
+<div id="sidebar-ad" class="box">#sidebar-ad</div>
+<div class="ad-wrapper box">.ad-wrapper</div>
+<div class="ad-unit box">.ad-unit</div>
+<div id="top-ad" class="box">#top-ad</div>
+<div id="control-box" class="box">control</div>
+<div id="cookie-banner" class="box">cookie banner</div>
+<script>
+const run = new URLSearchParams(location.search).get("run") || "none";
+const port = location.port;
+const RESOURCES = JSON.parse(decodeURIComponent(new URLSearchParams(location.search).get("resources") || "[]"));
+const status = {};
+const load = (url) => new Promise((resolve) => {
+  const full = url.replace("{port}", port);
+  const element = full.endsWith(".js") ? document.createElement("script") : document.createElement("img");
+  element.src = full;
+  element.onload = () => resolve([url, "loaded"]);
+  element.onerror = () => resolve([url, "error"]);
+  setTimeout(() => resolve([url, "timeout"]), 5000);
+  document.body.appendChild(element);
+});
+const SELECTORS = [".adsbygoogle-noablate", "#ad-banner-atf", ".advertisement-1", "ins.adsbygoogle[data-ad-client]", "#div-gpt-ad-1234-0", "#ad_banner", ".sponsored-post", ".ad-slot", "#sidebar-ad", ".ad-wrapper", ".ad-unit", "#top-ad", "#control-box", "#cookie-banner"];
+addEventListener("load", async () => {
+  const results = await Promise.all(RESOURCES.map(load));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const hidden = {};
+  for (const selector of SELECTORS) {
+    const node = document.querySelector(selector);
+    hidden[selector] = node ? getComputedStyle(node).display === "none" || node.offsetHeight === 0 : "removed";
+  }
+  await fetch(`/report/${run}-blocking`, {
+    method: "POST",
+    body: JSON.stringify({ resources: Object.fromEntries(results), hidden, loaded: window.loaded || [] }),
+  });
+  document.title = "E15 blocking ready";
+});
+</script>

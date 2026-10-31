@@ -1401,6 +1401,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("stale_ref", None): ("fresh_snapshot", "semantic_lookup"),
     ("navigation_failed", None): ("confirm_url",),
     ("invalid_target", "page.drag"): ("fresh_look",),
+    ("invalid_target", "page.look"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),

@@ -202,6 +202,18 @@ class RecoveryContractTests(unittest.TestCase):
             text,
         )
 
+    def test_a_refused_region_points_at_a_fresh_look(self) -> None:
+        text = format_recovery(
+            "invalid_target",
+            "--region must lie inside the plain look image, 1280x724",
+            "page.look",
+        )
+        self.assertEqual(
+            "invalid_target: --region must lie inside the plain look image, "
+            "1280x724\nTry:\n  live-web look\n",
+            text,
+        )
+
     def test_typed_failures_have_registry_valid_continuations(self) -> None:
         expected = {
             "navigation_failed": ("live-web get url",),

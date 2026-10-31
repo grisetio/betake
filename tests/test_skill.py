@@ -58,6 +58,8 @@ class GeneratedSkillTests(unittest.TestCase):
             "drag --release",
             "match",
             "drag --measure",
+            "match --loose",
+            "orient",
             "help COMMAND",
         ):
             with self.subTest(usage=usage):

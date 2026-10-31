@@ -78,6 +78,7 @@ class PlainResult(Enum):
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
+    IMAGE_MATCHES = "image_matches"
     SAVED = "saved"
     HANDOFF = "handoff"
 
@@ -898,6 +899,31 @@ REGISTRY: Final[tuple[Command, ...]] = (
         recovery_tags=frozenset({"fresh_look"}),
     ),
     _session(
+        ("match",),
+        "page.match",
+        "Find where box X,Y,W,H of the latest look appears again, by outline "
+        "rather than colour, inside --in X,Y,W,H or the whole look; list the "
+        "best places with scores, in the same pixels.",
+        OBS,
+        arguments=(
+            Argument("box", ArgumentType.BOX, "X,Y,W,H"),
+            OPTION("within", "--in", ArgumentType.BOX, "X,Y,W,H", required=False),
+        ),
+        plain_result=PlainResult.IMAGE_MATCHES,
+        details=(
+            "Use it to pick which of several similar slots, gaps, tiles or icons "
+            "fits a part, or to find a repeated mark. Boxes count pixels of the "
+            "latest look of the page, region or plain. Matching compares edges, "
+            "so a part and its shadow, hole or outline match although their "
+            "colours differ; places mostly covering the box itself are skipped. "
+            "Scores run up to 1: a clear leader is a good answer, close scores "
+            "need a look. The offset from the box is how far the part must "
+            "travel in the look's pixels, which is the drag needed only when the "
+            "part follows the pointer one to one; otherwise measure a known move "
+            "first."
+        ),
+    ),
+    _session(
         ("save",),
         "page.save",
         "Save the media a ref shows in its original form, and print its path, "
@@ -1402,6 +1428,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("navigation_failed", None): ("confirm_url",),
     ("invalid_target", "page.drag"): ("fresh_look",),
     ("invalid_target", "page.look"): ("fresh_look",),
+    ("invalid_target", "page.match"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),

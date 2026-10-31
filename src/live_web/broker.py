@@ -110,7 +110,7 @@ from .journal import (
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
-from .look_image import LookImage
+from .look_image import MEASURE_MIN_SIDE, LookImage, PixelBox
 from .modals import (
     Modal,
     ModalCheck,
@@ -248,6 +248,7 @@ _TAB_LOAD_BY_OPERATION = {
 }
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
+MATCH_LIMIT = 3
 _SCROLL_TOLERANCE = 1.0
 _CLICK_WATCH_PX = 24.0
 _VIEWPORT_WATCH = DriverBox(0, 0, POINTER_COORDINATE_LIMIT, POINTER_COORDINATE_LIMIT)
@@ -333,6 +334,10 @@ class _VisibleInputState:
         self.started = True
 
 
+def _box_list(box: PixelBox) -> list[int]:
+    return [box.x, box.y, box.width, box.height]
+
+
 @dataclass(frozen=True)
 class _LookFrame:
     target: object | None
@@ -343,6 +348,7 @@ class _LookFrame:
     height: int
     scrolled: bool = False
     base: _LookFrame | None = None
+    png: bytes = dataclasses.field(default=b"", repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1786,6 +1792,7 @@ class Broker:
             image.width,
             image.height,
             base=base,
+            png=image.png if public_ref == _PAGE_LOOK else b"",
         )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
@@ -1818,6 +1825,22 @@ class Broker:
             width * frame.scale,
             height * frame.scale,
         )
+
+    @staticmethod
+    def _pixel_box(frame: _LookFrame, value: object, name: str) -> PixelBox:
+        x, y, width, height = cast("list[int]", value)
+        if x + width > frame.width or y + height > frame.height:
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"{name} must lie inside the latest look image, "
+                f"{frame.width}x{frame.height}",
+            )
+        if min(width, height) < MEASURE_MIN_SIDE:
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"{name} must be at least {MEASURE_MIN_SIDE} pixels on each side",
+            )
+        return PixelBox(x, y, width, height)
 
     @staticmethod
     def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
@@ -4843,6 +4866,34 @@ class Broker:
                     region_of=region_from,
                 ),
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
+            }
+        if operation == "page.match":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            frame = self._look_frame((workspace_id, tab.tab_id), None, None)
+            template = self._pixel_box(frame, arguments.get("box"), "the box")
+            within = arguments.get("within")
+            area = (
+                PixelBox(0, 0, frame.width, frame.height)
+                if within is None
+                else self._pixel_box(frame, within, "--in")
+            )
+            if area.width < template.width or area.height < template.height:
+                raise ProtocolError(
+                    INVALID_TARGET, "--in must be at least as large as the box"
+                )
+            from .image_measure import matches_in
+
+            found = await asyncio.to_thread(
+                matches_in, frame.png, template, area, MATCH_LIMIT
+            )
+            return {
+                "box": _box_list(template),
+                "matches": [
+                    {"box": _box_list(match.box), "score": round(match.score, 2)}
+                    for match in found
+                ],
             }
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(

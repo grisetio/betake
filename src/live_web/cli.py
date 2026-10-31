@@ -721,6 +721,35 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         )
 
 
+def _pixel_box(value: object) -> tuple[int, int, int, int]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 4
+        or not all(type(item) is int for item in value)
+    ):
+        raise RuntimeError("broker returned an invalid pixel box")
+    x, y, width, height = cast("list[int]", value)
+    return x, y, width, height
+
+
+def _render_image_matches(result: Mapping[str, object], out: TextIO) -> None:
+    x, y, width, height = _pixel_box(result.get("box"))
+    out.write(f"in pixels of the latest look: box at {x},{y} size {width}x{height}\n")
+    matches = _mappings(result, "matches")
+    if not matches:
+        out.write("nothing else matches the box\n")
+    for rank, match in enumerate(matches, start=1):
+        found_x, found_y, _width, _height = _pixel_box(match.get("box"))
+        score = match.get("score")
+        if type(score) not in (int, float):
+            raise RuntimeError("broker returned an invalid match result")
+        out.write(
+            f"{rank}. at {found_x},{found_y}, centre {found_x + width // 2},"
+            f"{found_y + height // 2}, offset {found_x - x},{found_y - y} from "
+            f"the box, score {score:g}\n"
+        )
+
+
 _MODAL_NOTICE_RESULTS: Final = frozenset(
     {
         PlainResult.CONTENT,
@@ -1118,6 +1147,9 @@ def _render_success(
     if parsed.command.plain_result is PlainResult.IMAGE:
         _render_image(response.result, out)
         _render_modals(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.IMAGE_MATCHES:
+        _render_image_matches(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
         _render_search_results(response.result, out)

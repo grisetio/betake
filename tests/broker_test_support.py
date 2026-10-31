@@ -159,6 +159,9 @@ class FakeDriver:
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
         self.view_regions: list[DriverBox | None] = []
         self.held_pointers: dict[str, DriverPoint] = {}
+        self.watched: list[DriverBox | None] = []
+        self.pixels_before: bytes | None = None
+        self.pixels_after: bytes | None = None
         self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -679,9 +682,15 @@ class FakeDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         mark_visible_input()
         self.action_calls.append(("click_at", tab_id, point, scroll))
+        self.watched.append(watch)
+        return None if watch is None else self.pixels_before
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        return self.pixels_after
 
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]

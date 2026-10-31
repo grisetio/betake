@@ -3261,6 +3261,9 @@ def _driver_box(value: Mapping[str, float] | None) -> DriverBox | None:
     )
 
 
+_VIEWPORT_ORIGIN_BOX: Final = DriverBox(0.0, 0.0, 0.0, 0.0)
+
+
 def _pixel_aligned(within: DriverBox, region: DriverBox) -> DriverBox:
     left = math.floor(within.x + region.x)
     top = math.floor(within.y + region.y)
@@ -5144,14 +5147,43 @@ class CamoufoxDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         page = self._page(tab_id)
         await _require_page_look_view(page, scroll, (point,))
         mark_visible_input()
         await self._glide_to(tab_id, page, Point(point.x, point.y))
+        before = None if watch is None else await self._pixels(page, watch)
         await page.mouse.down()
         await asyncio.sleep(self._pointer_rng.uniform(*PRESS_DELAY_SECONDS))
         await self._dialogs.until_dialog(tab_id, page.mouse.up())
+        return before
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        return await self._pixels(self._page(tab_id), box)
+
+    @staticmethod
+    async def _pixels(page: CamoufoxPage, box: DriverBox) -> bytes | None:
+        try:
+            viewport = _viewport_box(await page.evaluate(_VIEWPORT_SCRIPT))
+            area = _intersect(_pixel_aligned(_VIEWPORT_ORIGIN_BOX, box), viewport)
+            if area is None:
+                return None
+            return await page.screenshot(
+                type="png",
+                clip={
+                    "x": area.x,
+                    "y": area.y,
+                    "width": area.width,
+                    "height": area.height,
+                },
+                scale="css",
+                caret="initial",
+                timeout=engine_timeout_ms(),
+            )
+        except Exception as error:  # noqa: BLE001
+            _raise_if_timeout(error)
+            return None
 
     async def drag_at(
         self,

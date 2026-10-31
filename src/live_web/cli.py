@@ -909,6 +909,15 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         not changed and result.get("no_effect") is not True and unobserved_near is None
     ):
         out.write("no interactive changes\n")
+    drawn = result.get("drawn_at_point")
+    if drawn is not None:
+        if not isinstance(drawn, bool):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            "the page's pixels around the point changed\n"
+            if drawn is True
+            else "the page's pixels around the point did not change\n"
+        )
     if result.get("holding") is True:
         out.write(
             "the button is still down; look, then drag --to X,Y or --by DX,DY "

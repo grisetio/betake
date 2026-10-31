@@ -618,7 +618,10 @@ class SemanticDriver(Protocol):
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None: ...
+        watch: DriverBox | None = None,
+    ) -> bytes | None: ...
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None: ...
 
     async def drag_at(
         self,

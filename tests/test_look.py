@@ -494,6 +494,26 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_a_point_click_says_whether_the_pixels_around_it_changed(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                driver.pixels_after = b"after"
+                changed = run_cli(root, ("click", "--at", "100,50"))
+                driver.pixels_after = b"before"
+                unchanged = run_cli(root, ("click", "--at", "100,50"))
+                driver.pixels_after = None
+                unseen = cli_json(root, "click", "--at", "100,50")
+
+        self.assertEqual(0, changed.returncode, changed.stderr)
+        self.assertIn("the page's pixels around the point changed", changed.stdout)
+        self.assertIn("pixels around the point did not change", unchanged.stdout)
+        self.assertNotIn("drawn_at_point", result_of(unseen))
+        self.assertEqual(DriverBox(76, 26, 48, 48), driver.watched[0])
+
     def test_look_at_a_ref_captures_that_element(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         with tempfile.TemporaryDirectory() as directory:

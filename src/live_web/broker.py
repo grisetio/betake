@@ -248,6 +248,7 @@ _TAB_LOAD_BY_OPERATION = {
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 _SCROLL_TOLERANCE = 1.0
+_CLICK_WATCH_PX = 24.0
 _HELD_BUTTON_DETAIL = (
     "the mouse button is still down from drag --hold; move on with drag --to X,Y "
     "or --by DX,DY, or let go with drag --release"
@@ -346,6 +347,8 @@ class _DrivenInput:
     frame: _LookFrame | None = None
     start: DriverPoint | None = None
     scroll: DriverScroll | None = None
+    watched: DriverBox | None = None
+    pixels: bytes | None = None
 
 
 class _VisibleInputCall(TypedDict):
@@ -3706,13 +3709,21 @@ class Broker:
         if operation == "page.click":
             if target is None:
                 page_look = self._look_frame(key, None, None)
-                await self._driver.click_at(
+                point = self._image_point(page_look, arguments.get("at"))
+                watched = DriverBox(
+                    point.x - _CLICK_WATCH_PX,
+                    point.y - _CLICK_WATCH_PX,
+                    2 * _CLICK_WATCH_PX,
+                    2 * _CLICK_WATCH_PX,
+                )
+                pixels = await self._driver.click_at(
                     tab_id,
-                    self._image_point(page_look, arguments.get("at")),
+                    point,
                     scroll=page_look.scroll,
                     mark_visible_input=mark_visible_input,
+                    watch=watched,
                 )
-                return _DrivenInput(page_look)
+                return _DrivenInput(page_look, watched=watched, pixels=pixels)
             if arguments.get("at") is None:
                 await self._driver.click(tab_id, **input_call)
                 return _DrivenInput()
@@ -4869,9 +4880,10 @@ class Broker:
                 )
 
             scrolled: DriverScroll | None = None
+            watched: tuple[DriverBox, bytes] | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled
+                nonlocal baseline, scrolled, watched
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -4897,6 +4909,8 @@ class Broker:
                     start=driven.start,
                 )
                 scrolled = driven.scroll
+                if driven.watched is not None and driven.pixels is not None:
+                    watched = (driven.watched, driven.pixels)
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -4941,6 +4955,10 @@ class Broker:
                 )
             if self._driver.held_pointer(tab_id) is not None:
                 report = {**report, "holding": True}
+            if watched is not None and not {"navigated", "dialog"} & report.keys():
+                after = await self._driver.capture_pixels(tab_id, watched[0])
+                if after is not None:
+                    report = {**report, "drawn_at_point": after != watched[1]}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

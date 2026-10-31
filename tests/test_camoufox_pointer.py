@@ -196,6 +196,21 @@ FREE = (
     "</script></body></html>"
 )
 
+MARKER = (
+    "<html><head><title>Marker</title><style>body{margin:0}"
+    "#board{position:absolute;left:40px;top:40px;width:300px;height:200px;"
+    "background:#9ad}.dot{position:absolute;width:16px;height:16px;"
+    "margin:-8px 0 0 -8px;border-radius:8px;background:#d33}"
+    '</style></head><body><div id="board"></div>'
+    "<script>"
+    "const board=document.getElementById('board');"
+    "board.addEventListener('click',(event)=>{"
+    "const dot=document.createElement('div');dot.className='dot';"
+    "dot.style.left=event.offsetX+'px';dot.style.top=event.offsetY+'px';"
+    "board.appendChild(dot);});"
+    "</script></body></html>"
+)
+
 POINTS = (
     "<html><head><title>Points</title><style>"
     "body{margin:0;height:100vh;background:#eee}"
@@ -296,6 +311,20 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "look")
             self.session_result(session, "click", "--at", "200,104")
             self.session_result(session, "wait", "--text", "at 225,117")
+
+    def test_a_point_click_says_when_it_drew_something_without_a_new_control(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("marker.html", MARKER)
+            self.session_result(session, "look")
+
+            drawn = self.session_result(session, "click", "--at", "150,120")
+            blank = self.session_result(session, "click", "--at", "600,500")
+
+        self.assertIs(False, drawn["changed"])
+        self.assertIs(True, drawn["drawn_at_point"])
+        self.assertIs(False, blank["drawn_at_point"])
 
     def test_a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
         self,

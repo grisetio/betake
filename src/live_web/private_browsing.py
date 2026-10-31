@@ -663,12 +663,22 @@ class PrivateBrowsing:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         return await self._run(
             tab_id,
             lambda driver: driver.click_at(
-                tab_id, point, scroll=scroll, mark_visible_input=mark_visible_input
+                tab_id,
+                point,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                watch=watch,
             ),
+        )
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        return await self._run(
+            tab_id, lambda driver: driver.capture_pixels(tab_id, box)
         )
 
     async def drag_at(

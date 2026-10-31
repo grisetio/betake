@@ -1,0 +1,19 @@
+{
+  "manifest_version": 2,
+  "name": "E14 window journal",
+  "version": "0.1",
+  "browser_specific_settings": {
+    "gecko": { "id": "e14-journal@live-web.invalid" }
+  },
+  "experiment_apis": {
+    "e14journal": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "events": ["startup"],
+        "script": "parent.js",
+        "paths": [["e14journal"]]
+      }
+    }
+  }
+}

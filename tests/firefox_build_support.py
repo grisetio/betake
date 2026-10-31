@@ -1,0 +1,549 @@
+from __future__ import annotations
+
+import ctypes
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Self
+
+REPOSITORY = Path(__file__).resolve().parent.parent
+ENGINE_DIR = REPOSITORY / "engine" / "firefox"
+PROBE_DIR = Path(__file__).resolve().parent / "firefox_probe"
+FIXTURE_DIR = Path(__file__).resolve().parent / "firefox_fixtures"
+PROBE_ID = "firefox-probe@live-web.invalid"
+PATCHED_APP_ENV = "LIVE_WEB_FIREFOX_PATCHED_APP"
+MOZILLA_APP_ENV = "LIVE_WEB_FIREFOX_MOZILLA_APP"
+LAUNCH_TIMEOUT_SECONDS = 90.0
+STOP_TIMEOUT_SECONDS = 15.0
+TIMING_KEYS = frozenset({"rafMedianMs"})
+
+LOOPBACK_ONLY_PREFS: dict[str, object] = {
+    "network.proxy.type": 1,
+    "network.proxy.http": "127.0.0.1",
+    "network.proxy.http_port": 9,
+    "network.proxy.ssl": "127.0.0.1",
+    "network.proxy.ssl_port": 9,
+    "network.proxy.socks": "127.0.0.1",
+    "network.proxy.socks_port": 9,
+    "network.proxy.no_proxies_on": "",
+    "network.proxy.allow_hijacking_localhost": False,
+    "network.proxy.failover_direct": False,
+    "network.trr.mode": 5,
+    "network.captive-portal-service.enabled": False,
+    "network.connectivity-service.enabled": False,
+    "network.dns.disablePrefetch": True,
+    "network.prefetch-next": False,
+    "browser.safebrowsing.malware.enabled": False,
+    "browser.safebrowsing.phishing.enabled": False,
+    "browser.safebrowsing.downloads.enabled": False,
+    "services.settings.server": "http://127.0.0.1:9/",
+    "extensions.update.enabled": False,
+    "extensions.getAddons.cache.enabled": False,
+    "app.update.disabledForTesting": True,
+    "app.normandy.enabled": False,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "datareporting.healthreport.uploadEnabled": False,
+    "toolkit.telemetry.enabled": False,
+    "toolkit.telemetry.reportingpolicy.firstRun": False,
+    "dom.push.connection.enabled": False,
+    "media.gmp-manager.url": "http://127.0.0.1:9/",
+    "media.navigator.streams.fake": True,
+    "geo.provider.network.url": "",
+    "browser.region.network.url": "",
+}
+
+QUIET_STARTUP_PREFS: dict[str, object] = {
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "startup.homepage_welcome_url": "",
+    "browser.aboutwelcome.enabled": False,
+    "browser.startup.page": 0,
+    "browser.newtabpage.enabled": False,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.tabs.warnOnClose": False,
+    "toolkit.startup.max_resumed_crashes": -1,
+    "termsofuse.acceptedVersion": 4,
+}
+
+PROBE_PREFS: dict[str, object] = {
+    "xpinstall.signatures.required": False,
+    "extensions.experiments.enabled": True,
+    "extensions.autoDisableScopes": 0,
+    "extensions.enabledScopes": 15,
+}
+
+
+def load_patchset() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "live_web_engine_patchset", ENGINE_DIR / "patchset.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def app_from_environment(name: str) -> Path | None:
+    value = os.environ.get(name)
+    return Path(value) if value else None
+
+
+def main_display_asleep() -> bool:
+    graphics = ctypes.CDLL(
+        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+    )
+    graphics.CGMainDisplayID.restype = ctypes.c_uint32
+    graphics.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]
+    graphics.CGDisplayIsAsleep.restype = ctypes.c_bool
+    return bool(graphics.CGDisplayIsAsleep(graphics.CGMainDisplayID()))
+
+
+class FixtureServer:
+    def __init__(self) -> None:
+        self.reports: dict[str, list[Any]] = defaultdict(list)
+        self.condition = threading.Condition()
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}"
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def wait_for(self, name: str, timeout: float) -> Any:
+        deadline = time.monotonic() + timeout
+        with self.condition:
+            while not self.reports[name]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"no {name} report within {timeout:.0f} s")
+                self.condition.wait(remaining)
+            return self.reports[name][0]
+
+    def latest(self, name: str) -> Any:
+        with self.condition:
+            return self.reports[name][0] if self.reports[name] else None
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+            def _send(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                path = self.path.split("?", 1)[0]
+                if path.startswith("/await/"):
+                    value = server.latest(path.removeprefix("/await/"))
+                    if value is None:
+                        self._send(204, b"", "text/plain")
+                    else:
+                        self._send(200, json.dumps(value).encode(), "application/json")
+                    return
+                fixture = FIXTURE_DIR / path.lstrip("/")
+                if path.endswith(".html") and fixture.is_file():
+                    self._send(200, fixture.read_bytes(), "text/html; charset=utf-8")
+                    return
+                self._send(404, b"not found", "text/plain")
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(length)
+                path = self.path.split("?", 1)[0]
+                if path.startswith("/report/"):
+                    with server.condition:
+                        server.reports[path.removeprefix("/report/")].append(
+                            json.loads(body or b"null")
+                        )
+                        server.condition.notify_all()
+                self._send(204, b"", "text/plain")
+
+        return Handler
+
+
+def pref_line(name: str, value: object) -> str:
+    return f"user_pref({json.dumps(name)}, {json.dumps(value)});"
+
+
+def write_probe_xpi(destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(PROBE_DIR.rglob("*")):
+            if path.is_file():
+                archive.write(path, path.relative_to(PROBE_DIR).as_posix())
+
+
+def launch_environment(scratch: Path, variables: Mapping[str, str]) -> dict[str, str]:
+    home = scratch / "home"
+    temporary = scratch / "tmp"
+    home.mkdir()
+    temporary.mkdir()
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("MOZ_")
+    }
+    environment.update(
+        {
+            "HOME": str(home),
+            "CFFIXED_USER_HOME": str(home),
+            "TMPDIR": str(temporary),
+            "MOZ_CRASHREPORTER_DISABLE": "1",
+        }
+    )
+    environment.update(variables)
+    return environment
+
+
+def process_group_members(group: int) -> list[int]:
+    listed = subprocess.run(
+        ["/usr/bin/pgrep", "-g", str(group)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [int(pid) for pid in listed.stdout.split()]
+
+
+def stop_process_group(process: subprocess.Popen[bytes]) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        process.wait(timeout=STOP_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=STOP_TIMEOUT_SECONDS)
+    deadline = time.monotonic() + STOP_TIMEOUT_SECONDS
+    while members := process_group_members(process.pid):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"browser processes {members} outlived their launch")
+        for pid in members:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(0.2)
+
+
+@dataclass(frozen=True)
+class BrowserRun:
+    reports: dict[str, Any]
+    origin: str
+    log_text: str = field(repr=False)
+
+
+def run_browser(
+    app: Path,
+    *,
+    variables: Mapping[str, str],
+    page: str,
+    wait_for: str,
+    steps: Sequence[Mapping[str, object]] | None,
+) -> BrowserRun:
+    scratch = Path(tempfile.mkdtemp(prefix="live-web-firefox-"))
+    try:
+        return _run_browser(scratch, app, variables, page, wait_for, steps)
+    finally:
+        subprocess.run(["/bin/chmod", "-RN", str(scratch)], check=False)
+        shutil.rmtree(scratch)
+
+
+def _run_browser(
+    scratch: Path,
+    app: Path,
+    variables: Mapping[str, str],
+    page: str,
+    wait_for: str,
+    steps: Sequence[Mapping[str, object]] | None,
+) -> BrowserRun:
+    with FixtureServer() as server:
+        profile = scratch / "profile"
+        profile.mkdir()
+        prefs = {
+            **LOOPBACK_ONLY_PREFS,
+            **QUIET_STARTUP_PREFS,
+            "termsofuse.acceptedDate": str(int(time.time() * 1000)),
+        }
+        url = f"{server.base_url}/{page}"
+        arguments = [
+            str(app / "Contents" / "MacOS" / "firefox"),
+            "-headless",
+            "-no-remote",
+            "-profile",
+            str(profile),
+        ]
+        if steps is None:
+            arguments.append(url)
+        else:
+            prefs.update(PROBE_PREFS)
+            prefs["liveweb.probe.config"] = json.dumps(
+                {"server": server.base_url, "url": url, "steps": list(steps)}
+            )
+            write_probe_xpi(profile / "extensions" / f"{PROBE_ID}.xpi")
+        (profile / "user.js").write_text(
+            "\n".join(pref_line(name, value) for name, value in prefs.items()) + "\n"
+        )
+        log_path = scratch / "browser.log"
+        with log_path.open("wb") as log:
+            process = subprocess.Popen(
+                arguments,
+                env=launch_environment(scratch, variables),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                server.wait_for(wait_for, LAUNCH_TIMEOUT_SECONDS)
+            finally:
+                stop_process_group(process)
+        with server.condition:
+            reports = {
+                name: values[0] for name, values in server.reports.items() if values
+            }
+        return BrowserRun(
+            reports, server.base_url, log_path.read_text(errors="replace")
+        )
+
+
+def percentile(values: Sequence[float], fraction: float) -> float:
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, round(fraction * (len(ordered) - 1)))]
+
+
+def segments_from_dragstart(
+    log: Sequence[Mapping[str, Any]],
+) -> list[list[Mapping[str, Any]]]:
+    segments: list[list[Mapping[str, Any]]] = []
+    for entry in log:
+        if entry["type"] == "dragstart":
+            segments.append([])
+        if segments:
+            segments[-1].append(entry)
+    return segments
+
+
+def held_button_problems(report: Mapping[str, Any]) -> list[str]:
+    log = report["page"]["log"]
+    downs = [e for e in log if e["type"] == "pointerdown"]
+    if not downs:
+        return ["no pointerdown reached the page"]
+    problems: list[str] = []
+    down = downs[0]
+    if down["buttons"] != 1 or down["pressure"] != 0.5:
+        problems.append(
+            f"pointerdown reported buttons {down['buttons']} pressure {down['pressure']}"
+        )
+    start = log.index(down)
+    end = next(
+        (i for i in range(start, len(log)) if log[i]["type"] == "pointerup"), len(log)
+    )
+    held = [e for e in log[start:end] if e["type"] == "pointermove"]
+    if not held:
+        problems.append("no pointermove while held")
+    wrong = [e for e in held if e["buttons"] != 1 or e["pressure"] != 0.5]
+    if wrong:
+        problems.append(
+            f"{len(wrong)} of {len(held)} held moves reported buttons"
+            f" {wrong[0]['buttons']} pressure {wrong[0]['pressure']}"
+        )
+    return problems
+
+
+def colour_problems(report: Mapping[str, Any]) -> list[str]:
+    display = report["page"]["display"]
+    problems: list[str] = []
+    if display["colorDepth"] != 30:
+        problems.append(f"screen.colorDepth is {display['colorDepth']}")
+    if display["dynamicRangeHigh"] is not True:
+        problems.append("(dynamic-range: high) does not match")
+    return problems
+
+
+def drag_problems(report: Mapping[str, Any]) -> list[str]:
+    segments = segments_from_dragstart(report["page"]["log"])
+    if len(segments) != 2:
+        return [f"expected 2 drags, saw {len(segments)} dragstart"]
+    problems: list[str] = []
+    accepted, refused = segments
+    drops = [e for e in accepted if e["type"] == "drop" and e["target"] == "accept"]
+    if not drops or drops[0].get("data") != "payload":
+        problems.append("the accepting target got no drop with the payload")
+    accepted_end = next((e for e in accepted if e["type"] == "dragend"), None)
+    if accepted_end is None or accepted_end.get("dropEffect") != "move":
+        problems.append(
+            "the accepted drag ended with dropEffect"
+            f" {accepted_end and accepted_end.get('dropEffect')}"
+        )
+    target_events = [
+        e["type"]
+        for e in refused
+        if e["target"] == "refuse"
+        and e["type"] in {"dragenter", "dragover", "dragleave", "drop"}
+    ]
+    if not target_events or target_events[-1] != "dragleave":
+        problems.append(
+            f"the refusing target saw {target_events[-3:] or 'no drag events'}"
+        )
+    return problems
+
+
+def cadence_problems(report: Mapping[str, Any]) -> list[str]:
+    idle = report["page"]["idleFrames"]
+    moves = sum(e["type"] == "pointermove" for e in report["page"]["log"])
+    problems: list[str] = []
+    if not idle or percentile(idle, 0.95) >= 9.0:
+        problems.append(
+            f"idle rAF p95 {idle and round(percentile(idle, 0.95), 2)} ms,"
+            f" median {idle and round(statistics.median(idle), 2)} ms"
+        )
+    if moves < CADENCE_MOVES - 2:
+        problems.append(f"{moves} pointermove for {CADENCE_MOVES} moves")
+    return problems
+
+
+CADENCE_MOVES = 71
+
+
+def held_button_steps() -> list[dict[str, object]]:
+    steps: list[dict[str, object]] = [
+        {"type": "move", "x": 100, "y": 450, "delayMs": 30},
+        {"type": "down", "x": 100, "y": 450, "delayMs": 30},
+    ]
+    steps += [
+        {"type": "move", "x": 100 + 8 * i, "y": 450 + 2 * i, "delayMs": 16}
+        for i in range(1, 11)
+    ]
+    steps.append({"type": "up", "x": 180, "y": 470, "delayMs": 16})
+    return steps
+
+
+def drag_to(x: int, y: int, pause_ms: int) -> list[dict[str, object]]:
+    start_x, start_y = 100, 70
+    steps: list[dict[str, object]] = [
+        {"type": "move", "x": start_x, "y": start_y, "delayMs": pause_ms},
+        {"type": "down", "x": start_x, "y": start_y, "delayMs": 30},
+    ]
+    count = 20
+    steps += [
+        {
+            "type": "move",
+            "x": start_x + (x - start_x) * i // count,
+            "y": start_y + (y - start_y) * i // count,
+            "delayMs": 16,
+        }
+        for i in range(1, count + 1)
+    ]
+    steps.append({"type": "up", "x": x, "y": y, "delayMs": 30})
+    return steps
+
+
+def drag_steps() -> list[dict[str, object]]:
+    return drag_to(400, 100, 30) + drag_to(400, 300, 800)
+
+
+def cadence_steps() -> list[dict[str, object]]:
+    return [
+        {"type": "move", "x": 60 + 8 * i, "y": 420 + (i % 20) * 4, "delayMs": 8}
+        for i in range(CADENCE_MOVES)
+    ]
+
+
+@dataclass(frozen=True)
+class Behaviour:
+    patch_number: str
+    variables: Mapping[str, str]
+    steps: Callable[[], list[dict[str, object]]]
+    problems: Callable[[Mapping[str, Any]], list[str]]
+
+    def run(self, app: Path, *, enabled: bool) -> list[str]:
+        result = run_browser(
+            app,
+            variables=self.variables if enabled else {},
+            page="input.html",
+            wait_for="page",
+            steps=self.steps(),
+        )
+        if "error" in result.reports.get("driver", {}):
+            raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
+        return self.problems(result.reports)
+
+
+BEHAVIOURS: tuple[Behaviour, ...] = (
+    Behaviour(
+        "0001",
+        {"MOZ_HEADLESS_MOUSE_BUTTONS": "1"},
+        held_button_steps,
+        held_button_problems,
+    ),
+    Behaviour(
+        "0002",
+        {"MOZ_HEADLESS_COLOR_DEPTH": "30", "MOZ_HEADLESS_HDR": "1"},
+        list,
+        colour_problems,
+    ),
+    Behaviour("0003", {"MOZ_HEADLESS_DRAG": "1"}, drag_steps, drag_problems),
+    Behaviour(
+        "0004", {"MOZ_HEADLESS_REFRESH_RATE": "120"}, cadence_steps, cadence_problems
+    ),
+)
+
+
+def detection_report(app: Path) -> dict[str, Any]:
+    result = run_browser(
+        app, variables={}, page="detect.html", wait_for="detect", steps=None
+    )
+    return json.loads(
+        json.dumps(result.reports["detect"]).replace(result.origin, "ORIGIN")
+    )
+
+
+def environment_differences(left: Any, right: Any, prefix: str = "") -> list[str]:
+    if isinstance(left, dict) and isinstance(right, dict):
+        differences: list[str] = []
+        for key in sorted(set(left) | set(right)):
+            if not prefix and key in TIMING_KEYS:
+                continue
+            if key not in left or key not in right:
+                differences.append(f"{prefix}{key}: present in one build only")
+                continue
+            differences.extend(
+                environment_differences(left[key], right[key], f"{prefix}{key}.")
+            )
+        return differences
+    if left != right:
+        return [
+            f"{prefix.rstrip('.')}: {json.dumps(left)[:120]} != {json.dumps(right)[:120]}"
+        ]
+    return []

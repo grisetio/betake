@@ -5243,14 +5243,20 @@ class CamoufoxDriver:
         )
 
     async def release_drag(
-        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
-    ) -> None:
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         page = self._page(tab_id)
         if self.held_pointer(tab_id) is None:
             raise invalid_target(_NOTHING_HELD_DETAIL)
         mark_visible_input()
+        before = None if watch is None else await self._pixels(page, watch)
         self._held.discard(tab_id)
         await self._dialogs.until_dialog(tab_id, page.mouse.up())
+        return before
 
     async def drag(
         self,

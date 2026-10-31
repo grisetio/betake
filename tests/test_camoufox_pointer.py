@@ -474,6 +474,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertIs(True, held["holding"])
         self.assertIs(True, nudged["holding"])
         self.assertNotIn("holding", released)
+        self.assertIs(True, released["redrawn_on_release"])
         self.assertEqual("invalid_target", refused["code"])
         self.assertIn("drag --release", str(refused["detail"]))
         for report, expected in ((held, 120), (nudged, -40)):

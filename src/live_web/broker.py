@@ -208,6 +208,7 @@ from .registry import (
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
+    POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
     SESSION_TABS_RECLAIM_SECONDS,
@@ -249,6 +250,7 @@ LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
 _SCROLL_TOLERANCE = 1.0
 _CLICK_WATCH_PX = 24.0
+_VIEWPORT_WATCH = DriverBox(0, 0, POINTER_COORDINATE_LIMIT, POINTER_COORDINATE_LIMIT)
 _HELD_BUTTON_DETAIL = (
     "the mouse button is still down from drag --hold; move on with drag --to X,Y "
     "or --by DX,DY, or let go with drag --release"
@@ -3694,10 +3696,10 @@ class Broker:
                 "no drag holds the button; start one with --from X,Y or a @REF",
             )
         if continuing and arguments.get("release") is True:
-            await self._driver.release_drag(
-                tab_id, mark_visible_input=mark_visible_input
+            pixels = await self._driver.release_drag(
+                tab_id, mark_visible_input=mark_visible_input, watch=_VIEWPORT_WATCH
             )
-            return _DrivenInput()
+            return _DrivenInput(watched=_VIEWPORT_WATCH, pixels=pixels)
         if continuing:
             assert held is not None
             if arguments.get("to_point") is None:
@@ -4976,7 +4978,8 @@ class Broker:
             if watched is not None and not {"navigated", "dialog"} & report.keys():
                 after = await self._driver.capture_pixels(tab_id, watched[0])
                 if after is not None:
-                    report = {**report, "drawn_at_point": after != watched[1]}
+                    redrawn = "redrawn_on_release" if releasing else "drawn_at_point"
+                    report = {**report, redrawn: after != watched[1]}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

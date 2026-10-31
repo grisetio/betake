@@ -941,6 +941,15 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             if drawn is True
             else "the page's pixels around the point did not change\n"
         )
+    redrawn = result.get("redrawn_on_release")
+    if redrawn is not None:
+        if not isinstance(redrawn, bool):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            "let go; the page's pixels changed, so look to see what the drop did\n"
+            if redrawn is True
+            else "let go; the page's pixels did not change\n"
+        )
     if result.get("holding") is True:
         out.write(
             "the button is still down; look, then drag --to X,Y or --by DX,DY "

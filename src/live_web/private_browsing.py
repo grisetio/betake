@@ -753,12 +753,16 @@ class PrivateBrowsing:
         )
 
     async def release_drag(
-        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
-    ) -> None:
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         return await self._run(
             tab_id,
             lambda driver: driver.release_drag(
-                tab_id, mark_visible_input=mark_visible_input
+                tab_id, mark_visible_input=mark_visible_input, watch=watch
             ),
         )
 

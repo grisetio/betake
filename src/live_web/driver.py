@@ -660,8 +660,12 @@ class SemanticDriver(Protocol):
     ) -> None: ...
 
     async def release_drag(
-        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
-    ) -> None: ...
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None: ...
 
     async def hover(
         self,

@@ -498,6 +498,27 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_letting_go_says_whether_the_pages_pixels_changed(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                self.assertIn("result", cli_json(root, "look", "--region", "0,0,8,8"))
+                driver.pixels_after = b"after"
+                changed = run_cli(root, ("drag", "--release"))
+                self.assertIn("result", cli_json(root, *drag))
+                driver.pixels_after = b"before"
+                unchanged = run_cli(root, ("drag", "--release"))
+
+        self.assertEqual(0, changed.returncode, changed.stderr)
+        self.assertIn("let go; the page's pixels changed", changed.stdout)
+        self.assertIn("let go; the page's pixels did not change", unchanged.stdout)
+        self.assertNotIn("pixels around the point", changed.stdout)
+
     def test_a_point_click_says_whether_the_pixels_around_it_changed(self) -> None:
         driver, _link, _hidden = self.scripted_driver()
         driver.pixels_before = b"before"

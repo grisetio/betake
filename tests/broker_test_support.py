@@ -779,11 +779,17 @@ class FakeDriver:
             self.held_pointers.pop(tab_id, None)
 
     async def release_drag(
-        self, tab_id: str, *, mark_visible_input: VisibleInputMarker
-    ) -> None:
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         mark_visible_input()
         self.action_calls.append(("release_drag", tab_id))
         self.held_pointers.pop(tab_id, None)
+        self.watched.append(watch)
+        return None if watch is None else self.pixels_before
 
     async def hover(
         self,

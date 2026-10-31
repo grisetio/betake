@@ -11,7 +11,7 @@ from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
-from .driver import ScrollStop
+from .driver import RELEASE_WATCH_SECONDS, ScrollStop
 from .reference import (
     dismissed_notice,
     format_recovery,
@@ -1017,7 +1017,8 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(
             "let go; the page's pixels changed, so look to see what the drop did\n"
             if redrawn is True
-            else "let go; the page's pixels did not change\n"
+            else "let go; the page's pixels did not change in the "
+            f"{RELEASE_WATCH_SECONDS:g} s after\n"
         )
     if result.get("nudged") is True:
         out.write(

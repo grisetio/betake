@@ -151,6 +151,7 @@ class DriverPoint:
 
 
 PAGE_ORIGIN: Final = DriverPoint(0.0, 0.0)
+RELEASE_WATCH_SECONDS: Final = 1.5
 
 
 @dataclass(frozen=True)

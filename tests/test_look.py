@@ -519,6 +519,22 @@ class LookContractTests(unittest.TestCase):
         self.assertIn("let go; the page's pixels did not change", unchanged.stdout)
         self.assertNotIn("pixels around the point", changed.stdout)
 
+    def test_letting_go_watches_the_pixels_while_the_page_settles(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        driver.pixels_after = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                driver.pixel_captures = [b"before", b"before", b"after"]
+                late = cli_json(root, "drag", "--release")
+
+        self.assertIs(True, result_of(late)["redrawn_on_release"])
+        self.assertEqual([], driver.pixel_captures)
+
     def test_a_sub_pixel_nudge_moves_one_page_pixel(self) -> None:
         driver, _link, _hidden = self.scripted_driver()
         with tempfile.TemporaryDirectory() as directory:

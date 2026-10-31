@@ -52,6 +52,7 @@ from .diagnostics import (
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
     PAGE_ORIGIN,
+    RELEASE_WATCH_SECONDS,
     DriverBox,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
@@ -254,6 +255,7 @@ LOOK_HISTORY_LIMIT = 6
 _EDGE_TOLERANCE = 1.0
 _SCROLL_TOLERANCE = 1.0
 _CLICK_WATCH_PX = 24.0
+_SETTLE_POLL_SECONDS = 0.1
 _VIEWPORT_WATCH = DriverBox(0, 0, POINTER_COORDINATE_LIMIT, POINTER_COORDINATE_LIMIT)
 _HELD_BUTTON_DETAIL = (
     "the mouse button is still down from drag --hold; move on with drag --to X,Y "
@@ -1836,6 +1838,18 @@ class Broker:
         frame = frames.get(_PAGE_LOOK)
         if frame is not None:
             frames[_PAGE_LOOK] = dataclasses.replace(frame, scrolled=True)
+
+    async def _pixels_changed(
+        self, tab_id: str, box: DriverBox, before: bytes, *, settle: float
+    ) -> bool | None:
+        deadline = asyncio.get_running_loop().time() + settle
+        while True:
+            after = await self._driver.capture_pixels(tab_id, box)
+            if after is None or after != before:
+                return None if after is None else True
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(_SETTLE_POLL_SECONDS)
 
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
@@ -5167,10 +5181,14 @@ class Broker:
                 if measured is not None:
                     report = {**report, "measured": measured}
             if watched is not None and not {"navigated", "dialog"} & report.keys():
-                after = await self._driver.capture_pixels(tab_id, watched[0])
-                if after is not None:
+                changed = await self._pixels_changed(
+                    tab_id,
+                    *watched,
+                    settle=RELEASE_WATCH_SECONDS if releasing else 0.0,
+                )
+                if changed is not None:
                     redrawn = "redrawn_on_release" if releasing else "drawn_at_point"
-                    report = {**report, redrawn: after != watched[1]}
+                    report = {**report, redrawn: changed}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

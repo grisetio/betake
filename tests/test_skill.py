@@ -56,7 +56,9 @@ class GeneratedSkillTests(unittest.TestCase):
             "drag --hold",
             "drag --by",
             "drag --release",
-            "help drag",
+            "match",
+            "drag --measure",
+            "help COMMAND",
         ):
             with self.subTest(usage=usage):
                 self.assertIn(usage, precise)

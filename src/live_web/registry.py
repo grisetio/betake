@@ -901,9 +901,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("match",),
         "page.match",
-        "Find where box X,Y,W,H of the latest look appears again, by outline "
-        "rather than colour, inside --in X,Y,W,H or the whole look; list the "
-        "best places with scores, in the same pixels.",
+        "Rank where box X,Y,W,H of the latest look reappears, by outline not "
+        "colour, within --in X,Y,W,H or the whole look.",
         OBS,
         arguments=(
             Argument("box", ArgumentType.BOX, "X,Y,W,H"),
@@ -1100,7 +1099,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y "
         "or --by DX,DY, in latest-look pixels. --hold keeps the button down "
         "for later drag --to or --by steps until drag --release. --measure "
-        "X,Y,W,H reports how that box's content shifted and turned.",
+        "X,Y,W,H reports that box's shift and turn.",
         ACT,
         details=(
             "--from, --to and --by count pixels of the latest look, as click "

@@ -23,7 +23,7 @@
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
-    ruff check src tests "$@"
+    ruff check src tests engine "$@"
   '';
 
   scripts.typecheck.exec = ''
@@ -34,7 +34,7 @@
 
   enterTest = ''
     uv lock --check
-    ruff format --check src tests
+    ruff format --check src tests engine
     lint
     typecheck
     uv run python -c "import live_web"

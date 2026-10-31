@@ -56,8 +56,11 @@ async () => {
 }
 """
 MAX_FRAMES_PER_SECOND = 65
-GRANTED_WITHOUT_PRIMING_HOST_VOICE_PROCESSING: Mapping[str, object] = {
+GRANTED_WITH_FAKE_CAPTURE_DEVICES: Mapping[str, object] = {
     "media.navigator.permission.disabled": True,
+    "media.navigator.streams.fake": True,
+    "media.audio_loopback_dev": "",
+    "media.video_loopback_dev": "",
     "media.getusermedia.microphone.voice_stream_priming.enabled": False,
 }
 GRANTED_DEVICES_SCRIPT = """
@@ -287,7 +290,7 @@ class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
             identity,
             profile,
             script=GRANTED_DEVICES_SCRIPT,
-            extra_preferences=GRANTED_WITHOUT_PRIMING_HOST_VOICE_PROCESSING,
+            extra_preferences=GRANTED_WITH_FAKE_CAPTURE_DEVICES,
         )
 
         labels = cast("list[str]", device["labels"])

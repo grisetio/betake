@@ -56,7 +56,9 @@ A session can also browse privately, for a page that should not see the user's a
 
 Agents gain speed from parallel work across sites, never from pushing one site harder. Each site and each logged-in account has fixed limits, stricter for accounts, because the detection threshold is invisible and finding it live means crossing it from the user's own address. Any block, and any challenge the tool could not clear, pauses automated traffic to that site for a growing cooldown, and the agent is told when the site is available again. Limits loosen only when the detection report shows a site stays clean.
 
-The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. The agent does not solve puzzles, because failed or unusual attempts escalate and put accounts at risk. Puzzles that cannot be avoided go to the human as the last resort.
+The tool handles challenges before anyone else: it waits out automatic checks and answers single-click checks with realistic input. Puzzles that cannot be avoided go to the human as the last resort, unless their family has a solver proven on live targets.
+
+The tool may carry code built for puzzle challenges, preferring one solver per puzzle family, such as slide-into-gap, rotation, or ordered clicks, over one per site or vendor. Local benchmarks showed agents with general visual commands still failing the families that need judgement rather than precision, at about half on rotation and ordered glyph clicks. A family is attempted on live sites only after its solver passes reliably on the first try in local benchmarks, and then only where per-site measurement shows it stays clean, because failed or unusual attempts escalate and put accounts at risk.
 
 ## Handing a tab to the user
 

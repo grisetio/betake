@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from benchmark.frame_cadence.analysis import summarise
+
 
 def dig(record: dict[str, Any], dotted: str) -> Any:
     value: Any = record
@@ -65,6 +67,8 @@ def table(records: list[dict[str, Any]], scenario: str) -> str:
     columns = COLUMNS[scenario]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for record in records:
+        if "report" in record and record.get("scenario") == "cadence":
+            record["summary"] = summarise(record["report"])
         if record.get("scenario") == scenario and "error" not in record:
             grouped[record["label"]].append(record)
     lines = [

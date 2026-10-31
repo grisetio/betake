@@ -10,6 +10,8 @@ from typing import Any
 
 FRAME_120_MS = 1000 / 120
 NEAR_FRAME_MS = 1.0
+BURST_GAP_MS = 150.0
+BURST_MIN_EVENTS = 3
 
 
 def percentile(values: Sequence[float], fraction: float) -> float:
@@ -91,6 +93,31 @@ def moves_per_frame(
     return Counter(buckets.get(index, 0) for index in range(first, last + 1))
 
 
+def bursts(
+    times: Sequence[float], gap_ms: float = BURST_GAP_MS
+) -> list[tuple[float, float]]:
+    spans: list[list[float]] = []
+    for at in sorted(times):
+        if spans and at - spans[-1][-1] <= gap_ms:
+            spans[-1].append(at)
+        else:
+            spans.append([at])
+    return [(span[0], span[-1]) for span in spans if len(span) >= BURST_MIN_EVENTS]
+
+
+def moves_per_frame_in_bursts(
+    frame_dispatch: Sequence[float],
+    move_dispatch: Sequence[float],
+    spans: Sequence[tuple[float, float]],
+) -> Counter[int]:
+    total: Counter[int] = Counter()
+    for start, end in spans:
+        inside = [at for at in move_dispatch if start <= at <= end]
+        if inside:
+            total.update(moves_per_frame(frame_dispatch, inside))
+    return total
+
+
 def share_table(counter: Counter[int], top: int = 3) -> dict[str, float]:
     total = sum(counter.values())
     if not total:
@@ -130,7 +157,11 @@ def summarise(report: dict[str, Any]) -> dict[str, Any]:
         if coalesced
         else math.nan,
         "moves_per_frame": share_table(
-            moves_per_frame([row[1] for row in frames], move_dispatch)
+            moves_per_frame_in_bursts(
+                [row[1] for row in frames],
+                move_dispatch,
+                bursts([row[1] for row in raws] + move_dispatch),
+            )
         ),
     }
     return out

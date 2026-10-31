@@ -11,8 +11,10 @@ from collections import Counter
 from pathlib import Path
 
 from benchmark.frame_cadence.analysis import (
+    bursts,
     interval_stats,
     moves_per_frame,
+    moves_per_frame_in_bursts,
     percentile,
     share_table,
     summarise,
@@ -95,6 +97,18 @@ class AnalysisTests(unittest.TestCase):
             moves_per_frame(frames, [1.0, 2.0, 25.0]), Counter({2: 1, 0: 1, 1: 1})
         )
         self.assertEqual(moves_per_frame([], [1.0]), Counter())
+
+    def test_bursts_split_on_pauses_and_drop_strays(self) -> None:
+        times = [0.0, 200.0, 208.0, 216.0, 224.0, 700.0, 708.0, 716.0]
+        self.assertEqual(bursts(times), [(200.0, 224.0), (700.0, 716.0)])
+
+    def test_moves_per_frame_ignores_frames_between_bursts(self) -> None:
+        frames = [float(t) for t in range(0, 1000, 10)]
+        moves = [205.0, 215.0, 225.0, 705.0, 715.0]
+        spans = [(205.0, 225.0), (705.0, 715.0)]
+        self.assertEqual(
+            moves_per_frame_in_bursts(frames, moves, spans), Counter({1: 5})
+        )
 
     def test_share_table(self) -> None:
         self.assertEqual(

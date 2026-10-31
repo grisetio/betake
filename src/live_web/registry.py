@@ -795,10 +795,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "and a longer page ends with the command that continues it. "
         "For specific facts, --find PATTERN returns only the lines around those "
         "matching PATTERN, a case-insensitive regular expression such as "
-        "'price|cost', or the page itself when no line matches. "
-        f"Fetching it again within {FETCH_LIMITS.reuse_seconds // 60} minutes, "
-        "to continue or try another pattern, reuses that load unless the "
-        "session has since acted on a page. --private reads through private tabs.",
+        "'price|cost', or the page itself when no line matches. --private reads "
+        "through private tabs.",
         OBS,
         arguments=(
             Argument(
@@ -820,6 +818,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
         plain_result=PlainResult.FETCH_PAGES,
         timeout_default_ms=90_000,
+        details=(
+            f"Fetching a page again within {FETCH_LIMITS.reuse_seconds // 60} "
+            "minutes, to continue or try another pattern, reuses that load "
+            "unless the session has since acted on a page."
+        ),
     ),
     _session(
         ("open",),
@@ -972,10 +975,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("data",),
         "page.data",
         "List the JSON the page received and the data it embeds, with each "
-        "source's size and top-level keys; sends no request. --find PATTERN, a "
-        "case-insensitive regular expression, lists matching keys and values "
-        "with their paths and neighbouring fields; SOURCE prints one source, or "
-        "its value at --path.",
+        "source's size and top-level keys; sends no request. --find PATTERN, as "
+        "in fetch, lists matching keys and values in context; SOURCE prints one "
+        "source, or its value at --path.",
         OBS,
         arguments=(
             Argument("source", ArgumentType.IDENTIFIER, "SOURCE", required=False),

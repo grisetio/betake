@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import unittest
@@ -13,12 +12,12 @@ from urllib.parse import parse_qs, urlparse
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     QuietHandler,
     looked_refs,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 RECORDED_EVENTS = (
     "pointerover",
@@ -323,10 +322,7 @@ class Delivery:
     received: list[Event]
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox real input tests",
-)
+@engine_neutral
 class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()

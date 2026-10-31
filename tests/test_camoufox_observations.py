@@ -1,23 +1,19 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox observation tests",
-)
+@engine_neutral
 class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_observation_edge_cases_over_the_pinned_camoufox_core(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

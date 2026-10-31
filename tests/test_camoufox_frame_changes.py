@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 CHALLENGE = (
     "<html><body><p id=prompt>Pick every tile</p><div id=tiles>"
@@ -56,10 +56,7 @@ def marker_ref(content: str, label: str) -> str:
     return match.group(1)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox frame change tests",
-)
+@engine_neutral
 class CamoufoxFrameChangeTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

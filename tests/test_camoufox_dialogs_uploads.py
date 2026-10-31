@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from collections.abc import Iterator
@@ -24,10 +23,10 @@ from benchmark.studio_fixtures import (
 from benchmark.tasks import KNOWN_TASKS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 RECEIPT = re.compile(r"REF-[0-9A-F]{6}")
 
@@ -72,10 +71,7 @@ NEWSLETTER = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox dialog and upload tests",
-)
+@engine_neutral
 class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:

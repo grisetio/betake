@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,17 +8,15 @@ from typing import cast
 
 from live_web.registry import SEARCH_ENGINES, SearchEngine
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import public_target
 
 PUBLIC_ENV = "LIVE_WEB_PUBLIC_SEARCH"
 QUERY = "python programming language"
 PUBLIC_CHECK_TIMEOUT = "90s"
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1" and os.environ.get(PUBLIC_ENV) == "1",
-    f"set {SMOKE_ENV}=1 and {PUBLIC_ENV}=1 to search the public engines once each",
-)
+@public_target(PUBLIC_ENV)
 class PublicSearchEngineTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def only(self, engine: SearchEngine) -> Iterator[str]:

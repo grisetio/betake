@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.live_engines import engine_neutral
 
 SWATCH = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40'"
@@ -109,10 +109,7 @@ CONFIGURATOR = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox choice tests",
-)
+@engine_neutral
 class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, html: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")

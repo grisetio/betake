@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import os
 import unittest
 from pathlib import Path
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     looked_refs,
 )
+from tests.live_engines import engine_neutral
 
 STUDIO = (
     "<html><head><title>Studio</title><style>"
@@ -144,10 +143,7 @@ FADING = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox look tests",
-)
+@engine_neutral
 class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

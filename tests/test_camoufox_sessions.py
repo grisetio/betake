@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-import os
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     BROWSER_TIMEOUT,
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(os.environ.get(SMOKE_ENV) == "1", f"set {SMOKE_ENV}=1")
+@engine_neutral
 class CamoufoxSessionTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_two_sessions_open_and_read_their_own_pages_and_cannot_see_each_other(
         self,

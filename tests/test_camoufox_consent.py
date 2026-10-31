@@ -23,7 +23,7 @@ from tests.addon_support import (
     instrumented_consent_addon,
     instrumented_ublock,
 )
-from tests.camoufox_live_support import BROWSER_DIR_ENV, SMOKE_ENV
+from tests.live_engines import Engine, LiveEngineCase, engine_specific
 
 STARTUP_TIMEOUT = 240.0
 CONSENT_TIMEOUT = 90.0
@@ -34,20 +34,17 @@ BANNER_STATE_EXPRESSION = """() => {
 }"""
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox consent test",
-)
-class CamoufoxConsentTests(unittest.IsolatedAsyncioTestCase):
+@engine_specific(Engine.CAMOUFOX, covered_by="#301")
+class CamoufoxConsentTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         values = {
             name: os.environ.get(name)
-            for name in (BROWSER_DIR_ENV, UBLOCK_PATH_ENV, CONSENT_O_MATIC_PATH_ENV)
+            for name in (UBLOCK_PATH_ENV, CONSENT_O_MATIC_PATH_ENV)
         }
         for name, value in values.items():
             if value is None:
                 raise RuntimeError(f"set {name}")
-        self.browser_dir = Path(values[BROWSER_DIR_ENV] or "")
+        self.browser_dir = self.engine.browser_dir
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.server = RecordingServer()

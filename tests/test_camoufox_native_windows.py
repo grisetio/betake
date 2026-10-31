@@ -12,10 +12,10 @@ from typing import Final, cast
 from live_web.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 from tests.macos_windows import OnScreenWindow, on_screen_windows
 
 OPEN_AND_SAVE_PANEL_OWNER: Final = "Open and Save Panel Service"
@@ -69,10 +69,7 @@ def browser_processes() -> frozenset[int]:
     return frozenset(tree)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox native window tests",
-)
+@engine_neutral
 class CamoufoxNativeWindowTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def pickers(self) -> Iterator[tuple[str, str]]:

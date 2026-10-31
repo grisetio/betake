@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import socket
 import time
 import unittest
@@ -17,7 +16,7 @@ from tests.broker_test_support import (
     receive_message,
     result_of,
 )
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
 from tests.handoff_viewer_support import (
     RecordingNotifier,
     ScriptedViewer,
@@ -25,6 +24,7 @@ from tests.handoff_viewer_support import (
     http_request,
     wait_until,
 )
+from tests.live_engines import engine_neutral
 
 SIGN_IN = (
     "<html><head><title>Sign in</title><style>"
@@ -56,10 +56,7 @@ EVENT_TIMEOUT = 10.0
 REASON = "Enter the code we texted you"
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox handoff tests",
-)
+@engine_neutral
 class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()

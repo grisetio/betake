@@ -27,6 +27,8 @@
   const text = document.getElementById("text");
   let raf = [], ticks = [], tasks = [], events = [], downs = [], observed = [];
   let lit = false;
+  let moves = 0, lastMove = null;
+  window.addEventListener("pointermove", event => { moves += 1; lastMove = [event.clientX, event.clientY, event.screenX, event.screenY]; }, true);
   let count = 0;
 
   function frame(time) {
@@ -79,7 +81,7 @@
     return {
       innerWidth, innerHeight, outerWidth, outerHeight, devicePixelRatio,
       visibility: document.visibilityState, hidden: document.hidden, focus: document.hasFocus(),
-      screenX, screenY,
+      screenX, screenY, mozInnerScreenX, mozInnerScreenY, moves, lastMove,
     };
   }
 

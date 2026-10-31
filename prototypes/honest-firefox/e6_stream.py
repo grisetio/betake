@@ -33,7 +33,19 @@ REPORT = "e6stream"
 HEADER = struct.Struct("<6d")
 PROBE_CSS = 80
 PAD_CENTER = (550, 400)
+CLICK = [
+    {"type": "move", "x": PAD_CENTER[0] - 40, "y": PAD_CENTER[1] - 20, "delayMs": 16},
+    {"type": "move", "x": PAD_CENTER[0], "y": PAD_CENTER[1], "delayMs": 16},
+    {"type": "down", "x": PAD_CENTER[0], "y": PAD_CENTER[1], "delayMs": 30},
+    {"type": "up", "x": PAD_CENTER[0], "y": PAD_CENTER[1]},
+]
+WARMUP_ATTEMPTS = 5
+LAUNCH_ATTEMPTS = 4
 METHODS = ("snapshot", "widget", "captureTab")
+
+
+class InputNeverArrived(RuntimeError):
+    pass
 
 
 @dataclass
@@ -187,24 +199,26 @@ async def measure_method(
             top=identity.window_top,
         )
         tab = opened["tabId"]
-        await sock.call(
-            "mouse",
-            tabId=tab,
-            steps=[
-                {"type": "down", "x": PAD_CENTER[0], "y": PAD_CENTER[1], "delayMs": 30},
-                {"type": "up", "x": PAD_CENTER[0], "y": PAD_CENTER[1]},
-            ],
-        )
-        await asyncio.sleep(2)
-        first = server.wait_for(REPORT)
+        first: list[dict[str, Any]] = []
+        warmups = 0
+        while warmups < WARMUP_ATTEMPTS and not any(
+            report["downs"] for report in first
+        ):
+            warmups += 1
+            await sock.call("activate", tabId=tab)
+            await sock.call("mouse", tabId=tab, steps=CLICK)
+            await asyncio.sleep(1)
+            first.extend(server.wait_for(REPORT))
+        if not any(report["downs"] for report in first):
+            raise InputNeverArrived(name)
         state = first[-1]["state"]
         viewer = Viewer(state["innerWidth"], state["innerHeight"])
-        lit = first[-1]["downs"][-1][2] if first[-1]["downs"] else True
         reports: list[dict[str, Any]] = []
         width = round(state["innerWidth"] * scale)
         result: dict[str, Any] = {
             "method": method,
             "run": run,
+            "warmup_clicks": warmups,
             "width": width,
             "quality": quality,
             "interval_ms": interval_ms,
@@ -241,28 +255,16 @@ async def measure_method(
         stream_end = time.time() * 1000
         quiet_frames = list(viewer.frames)
 
-        latencies, input_ms = [], []
-        sends: list[tuple[float, float]] = []
+        latencies, down_to_frame = [], []
+        arrivals: list[float | None] = []
         misses = 0
+        epoch_offset = time.time() * 1000 - time.perf_counter() * 1000
         for _ in range(clicks):
-            lit = not lit
+            lit = not viewer.frames[-1].lit
             viewer.want_lit = lit
             viewer.flipped.clear()
-            sent_epoch = time.time() * 1000
             sent = time.perf_counter()
-            await sock.call(
-                "mouse",
-                tabId=tab,
-                steps=[
-                    {
-                        "type": "down",
-                        "x": PAD_CENTER[0],
-                        "y": PAD_CENTER[1],
-                        "delayMs": 30,
-                    },
-                    {"type": "up", "x": PAD_CENTER[0], "y": PAD_CENTER[1]},
-                ],
-            )
+            await sock.call("mouse", tabId=tab, steps=CLICK)
             try:
                 await asyncio.wait_for(viewer.flipped.wait(), 2)
                 arrival = next(
@@ -271,9 +273,10 @@ async def measure_method(
                     if frame.arrived >= sent and frame.lit == lit
                 )
                 latencies.append((arrival - sent) * 1000)
+                arrivals.append(arrival * 1000 + epoch_offset)
             except TimeoutError:
                 misses += 1
-            sends.append((sent_epoch, lit))
+                arrivals.append(None)
             await asyncio.sleep(random.uniform(0.3, 0.5))
         viewer.want_lit = None
         stopped = await sock.call("streamStop", tabId=tab)
@@ -283,13 +286,19 @@ async def measure_method(
         reports.extend(server.take(REPORT))
         reports.extend(server.wait_for(REPORT, 2))
 
-        downs = [row for report in reports for row in report["downs"]]
-        for sent_epoch, want in sends:
-            match = next(
-                (row for row in downs if row[0] >= sent_epoch and row[2] == want), None
-            )
-            if match:
-                input_ms.append(match[0] - sent_epoch)
+        downs = sorted(
+            row[0]
+            for report in reports
+            for row in report["downs"]
+            if row[0] >= stream_end
+        )
+        if len(downs) == len(arrivals):
+            down_to_frame = [
+                arrival - down
+                for arrival, down in zip(arrivals, downs)
+                if arrival is not None
+            ]
+        result["page_downs"] = len(downs)
 
         seconds = (
             (quiet_frames[-1].arrived - quiet_frames[0].arrived)
@@ -311,7 +320,7 @@ async def measure_method(
                 if quiet_frames
                 else None,
                 "latency_ms": summary(latencies),
-                "input_to_page_ms": summary(input_ms),
+                "down_to_frame_ms": summary(down_to_frame),
                 "latency_misses": misses,
                 "stream": stopped,
                 "page_idle": page_window(reports, idle_start, idle_end),
@@ -347,25 +356,30 @@ async def run_all(arguments: argparse.Namespace) -> list[dict[str, Any]]:
     results = []
     for run in range(arguments.runs):
         for method in arguments.method or METHODS:
-            results.append(
-                await measure_method(
-                    arguments.app,
-                    arguments.work,
-                    identity,
-                    method,
-                    run=run,
-                    quiet_s=arguments.quiet,
-                    stream_s=arguments.stream,
-                    clicks=arguments.clicks,
-                    interval_ms=arguments.interval,
-                    quality=arguments.quality,
-                    scale=arguments.scale,
-                    extra_prefs={
-                        name: json.loads(value) for name, value in arguments.pref
-                    },
-                )
-            )
-            print(json.dumps(results[-1], default=str), flush=True)
+            for launch in range(LAUNCH_ATTEMPTS):
+                try:
+                    result = await measure_method(
+                        arguments.app,
+                        arguments.work,
+                        identity,
+                        method,
+                        run=run,
+                        quiet_s=arguments.quiet,
+                        stream_s=arguments.stream,
+                        clicks=arguments.clicks,
+                        interval_ms=arguments.interval,
+                        quality=arguments.quality,
+                        scale=arguments.scale,
+                        extra_prefs={
+                            name: json.loads(value) for name, value in arguments.pref
+                        },
+                    )
+                except InputNeverArrived:
+                    continue
+                result["failed_launches"] = launch
+                results.append(result)
+                print(json.dumps(result, default=str), flush=True)
+                break
     return results
 
 

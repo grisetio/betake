@@ -944,14 +944,18 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("save",),
         "page.save",
-        "Save the media a ref shows in its original form, and print its path, "
-        "type, and size: an image at its largest source, an SVG, a CSS "
-        "background image, a video poster, or a canvas as drawn. It reuses what "
-        "the page already received, and loads anything else as the page would.",
+        "Save the media a ref shows in its original form, such as an image at "
+        "its largest source or a canvas as drawn, and print its path, type, and "
+        "size.",
         OBS,
         arguments=(REF(),),
         plain_result=PlainResult.SAVED,
         timeout_default_ms=30_000,
+        details=(
+            "It saves an image at its largest source, an SVG, a CSS background "
+            "image, a video poster, or a canvas as drawn. It reuses what the page "
+            "already received, and loads anything else as the page would."
+        ),
     ),
     _session(
         ("data",),

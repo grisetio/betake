@@ -86,6 +86,8 @@ async def launch(
     prefs: dict[str, object],
     env: dict[str, str],
     xpi: Path,
+    settle: float = 0.0,
+    observe: bool = False,
 ) -> dict[str, Any]:
     root = Path(tempfile.mkdtemp(prefix="race-", dir=work))
     journal = root / "journal.json"
@@ -120,6 +122,9 @@ async def launch(
                 result["openedAt"] = time.time()
                 tab = opened["tabId"]
                 await asyncio.to_thread(site.wait_for, f"{run}-static", 30)
+                if observe:
+                    await sock.call("observe", tabId=tab)
+                await asyncio.sleep(settle)
                 for attempt in range(1, ATTEMPTS + 1):
                     before = site.latest(f"{run}-dynamic")
                     at = time.time()
@@ -167,6 +172,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--launches", type=int, default=30)
     parser.add_argument("--placement", choices=("identity", "none"), default="identity")
     parser.add_argument("--apz", choices=("on", "off"), default="on")
+    parser.add_argument("--settle", type=float, default=0.0)
+    parser.add_argument("--observe", action="store_true")
     parser.add_argument(
         "--pref", action="append", nargs=2, metavar=("NAME", "JSON"), default=[]
     )
@@ -199,6 +206,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     prefs,
                     env,
                     xpi,
+                    arguments.settle,
+                    arguments.observe,
                 )
             )
         except (RuntimeError, TimeoutError, OSError) as error:
@@ -208,7 +217,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "firstAttempt": False,
                 "arrived": False,
             }
-        result.update({"label": arguments.label, "apz": arguments.apz, "prefs": prefs})
+        result.update(
+            {
+                "label": arguments.label,
+                "apz": arguments.apz,
+                "settle": arguments.settle,
+                "observe": arguments.observe,
+                "prefs": prefs,
+            }
+        )
         result["outcome"] = classify(result)
         (arguments.out / f"{run}.json").write_text(json.dumps(result, indent=1) + "\n")
         first += result["firstAttempt"]

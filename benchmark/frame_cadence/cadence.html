@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E16 cadence</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.4 system-ui, sans-serif; }
+  #pad { position: absolute; inset: 0; }
+  #spinner { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; background: #36c; }
+  main { position: absolute; left: 40px; top: 120px; max-width: 46em; }
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<div id="spinner"></div>
+<main>
+  <h1>Frame cadence fixture</h1>
+  <p>This page records its own animation frames, pointer events and timer wakeups and reports them to the loopback server that served it.</p>
+</main>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const run = params.get("run") || "unnamed";
+  const mode = params.get("mode") || "probe";
+  const idleMs = Number(params.get("idle") || 4000);
+  const timerMs = Number(params.get("timer") || 10);
+  const timerCount = Number(params.get("timers") || 100);
+  const pending = { frames: [], moves: [], raws: [], timeouts: [], marks: [] };
+  const spinner = document.getElementById("spinner");
+
+  const post = (final) => {
+    const body = JSON.stringify({ run, final, ...pending });
+    for (const key of Object.keys(pending)) pending[key] = [];
+    return fetch(`/report?run=${encodeURIComponent(run)}`, { method: "POST", body, keepalive: true });
+  };
+
+  const mark = (name) => pending.marks.push([name, performance.now()]);
+
+  if (mode === "static") {
+    mark("static");
+    post(false);
+    return;
+  }
+
+  let angle = 0;
+  const frame = (t) => {
+    pending.frames.push([t, performance.now()]);
+    if (mode === "animate") {
+      angle = (angle + 3) % 360;
+      spinner.style.transform = `rotate(${angle}deg)`;
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  if (mode === "animate") {
+    mark("animate");
+    setInterval(() => post(false), 1000);
+    return;
+  }
+
+  document.addEventListener("pointermove", (event) => {
+    const coalesced = event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+    const stamps = coalesced.map((e) => e.timeStamp);
+    pending.moves.push([
+      event.timeStamp,
+      performance.now(),
+      coalesced.length,
+      stamps.length ? stamps[0] : null,
+      stamps.length ? stamps[stamps.length - 1] : null,
+      event.isTrusted,
+      event.clientX,
+      event.clientY,
+    ]);
+  });
+  document.addEventListener("pointerrawupdate", (event) => {
+    pending.raws.push([event.timeStamp, performance.now()]);
+  });
+  document.addEventListener("pointerdown", () => mark("pointerdown"));
+
+  const timerProbe = () => new Promise((resolve) => {
+    let last = performance.now();
+    let left = timerCount;
+    const tick = () => {
+      const now = performance.now();
+      pending.timeouts.push(now - last);
+      last = now;
+      if (--left > 0) setTimeout(tick, timerMs);
+      else resolve();
+    };
+    setTimeout(tick, timerMs);
+  });
+
+  mark("load");
+  setTimeout(async () => {
+    mark("idle-start");
+    await new Promise((resolve) => setTimeout(resolve, idleMs));
+    mark("idle-end");
+    await timerProbe();
+    mark("timers-end");
+    await post(false);
+    document.title = "E16 ready";
+    setInterval(() => post(false), 1000);
+  }, 1000);
+})();
+</script>
+</body>
+</html>

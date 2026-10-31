@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sat, 31 Oct 2026 23:29:50 +0100
+Subject: [PATCH] Drive in-process drag sessions from synthesized headless
+ mouse events.
+
+The Cocoa drag service needs the last ChildView to start an AppKit drag
+session, which a headless window never has, so drags ended at once and
+the following mouse events reached content. When MOZ_HEADLESS_DRAG is 1
+in headless mode, the session keeps its transferables and the headless
+widget dispatches dragenter, dragover, drop or dragexit and ends the
+session from synthesized moves and the release, following
+-[ChildView doDragAction:sender:] and
+-draggingSession:endedAtPoint:operation:.
+
+Live-Web-Gate: MOZ_HEADLESS_DRAG
+---
+ widget/cocoa/nsDragService.mm      | 19 +++++-
+ widget/headless/HeadlessWidget.cpp | 99 ++++++++++++++++++++++++++++++
+ widget/headless/HeadlessWidget.h   |  9 +++
+ 3 files changed, 126 insertions(+), 1 deletion(-)
+
+diff --git a/widget/cocoa/nsDragService.mm b/widget/cocoa/nsDragService.mm
+index b1750efd11..dd7ab57a09 100644
+--- a/widget/cocoa/nsDragService.mm
++++ b/widget/cocoa/nsDragService.mm
+@@ -232,6 +232,14 @@ NSImage* nsDragSession::ConstructDragImage(nsINode* aDOMNode,
+   NS_OBJC_END_TRY_BLOCK_RETURN(nil);
+ }
+ 
++static bool HeadlessDragSessionsEnabled() {
++  static const bool sEnabled = [] {
++    const char* value = getenv("MOZ_HEADLESS_DRAG");
++    return gfxPlatform::IsHeadless() && value && atoi(value) != 0;
++  }();
++  return sEnabled;
++}
++
+ nsresult nsDragSession::InvokeDragSessionImpl(
+     nsIWidget* aWidget, nsIArray* aTransferableArray,
+     const Maybe<CSSIntRegion>& aRegion, uint32_t aActionType) {
+@@ -241,6 +249,13 @@ nsresult nsDragSession::InvokeDragSessionImpl(
+   MOZ_RELEASE_ASSERT(NS_IsMainThread());
+ #endif
+ 
++  if (HeadlessDragSessionsEnabled()) {
++    gUserCancelledDrag = false;
++    gDraggedTransferables = aTransferableArray;
++    mDataItems = aTransferableArray;
++    return NS_OK;
++  }
++
+   if (!gLastDragView) {
+     // gLastDragView is non-null between -[ChildView mouseDown:] and -[ChildView
+     // mouseUp:]. If we get here with gLastDragView being null, that means that
+@@ -394,7 +409,9 @@ nsDragSession::IsDataFlavorSupported(const char* aDataFlavor, bool* _retval) {
+ 
+   *_retval = false;
+ 
+-  if (!globalDragPboard) return NS_ERROR_FAILURE;
++  if (!globalDragPboard && !(HeadlessDragSessionsEnabled() && mDataItems)) {
++    return NS_ERROR_FAILURE;
++  }
+ 
+   nsDependentCString dataFlavor(aDataFlavor);
+ 
+diff --git a/widget/headless/HeadlessWidget.cpp b/widget/headless/HeadlessWidget.cpp
+index e6c4d1ed2c..cecdb2b49d 100644
+--- a/widget/headless/HeadlessWidget.cpp
++++ b/widget/headless/HeadlessWidget.cpp
+@@ -17,10 +17,13 @@
+ #include "mozilla/TextEventDispatcher.h"
+ #include "mozilla/TextEvents.h"
+ #include "mozilla/WritingModes.h"
++#include "mozilla/dom/DataTransfer.h"
+ #include "mozilla/gfx/gfxVars.h"
+ #include "mozilla/widget/HeadlessWidgetTypes.h"
+ #include "mozilla/widget/PlatformWidgetTypes.h"
+ #include "mozilla/widget/Screen.h"
++#include "nsBaseDragService.h"
++#include "nsIDragService.h"
+ #include "nsIScreen.h"
+ 
+ using namespace mozilla;
+@@ -423,11 +426,107 @@ nsresult HeadlessWidget::SynthesizeNativeMouseEvent(
+   if (msg == eMouseDown) {
+     event.mClickCount = 1;
+   }
++  if (SynthesizeDragFromMouse(msg, event.mRefPoint)) {
++    return NS_OK;
++  }
++
+   event.AssignEventTime(WidgetEventTime());
+   DispatchInputEvent(&event);
+   return NS_OK;
+ }
+ 
++static bool HeadlessDragSessionsEnabled() {
++  static const bool sEnabled = [] {
++    const char* value = getenv("MOZ_HEADLESS_DRAG");
++    return value && atoi(value) != 0;
++  }();
++  return sEnabled;
++}
++
++bool HeadlessWidget::SynthesizeDragFromMouse(
++    EventMessage aMessage, const LayoutDeviceIntPoint& aRefPoint) {
++  if (!HeadlessDragSessionsEnabled()) {
++    return false;
++  }
++  nsCOMPtr<nsIDragService> dragService =
++      do_GetService("@mozilla.org/widget/dragservice;1");
++  nsCOMPtr<nsIDragSession> session =
++      dragService ? dragService->GetCurrentSession(this) : nullptr;
++  if (!session) {
++    mSynthesizedDragEntered = false;
++    return false;
++  }
++  if (aMessage != eMouseMove && aMessage != eMouseUp) {
++    return false;
++  }
++  RefPtr<HeadlessWidget> kungFuDeathGrip(this);
++  if (aMessage == eMouseMove) {
++    if (!mSynthesizedDragEntered) {
++      mSynthesizedDragEntered = true;
++      DispatchSynthesizedDragEvent(eDragEnter, session, aRefPoint);
++    } else {
++      DispatchSynthesizedDragEvent(eDragOver, session, aRefPoint);
++    }
++    return true;
++  }
++
++  mSynthesizedDragEntered = false;
++  bool dropped = false;
++  if (mSynthesizedDragAction & (nsIDragService::DRAGDROP_ACTION_MOVE |
++                                nsIDragService::DRAGDROP_ACTION_COPY |
++                                nsIDragService::DRAGDROP_ACTION_LINK)) {
++    dropped = DispatchSynthesizedDragEvent(eDrop, session, aRefPoint);
++  } else {
++    DispatchSynthesizedDragEvent(eDragExit, session, aRefPoint);
++  }
++  LayoutDeviceIntPoint endPoint = aRefPoint + WidgetToTopLevelWidgetOffset();
++  session->SetDragEndPoint(endPoint.x, endPoint.y);
++  if (!dropped) {
++    if (RefPtr<dom::DataTransfer> dataTransfer = session->GetDataTransfer()) {
++      dataTransfer->SetDropEffectInt(nsIDragService::DRAGDROP_ACTION_NONE);
++    }
++  }
++  session->EndDragSession(true, 0);
++  return true;
++}
++
++bool HeadlessWidget::DispatchSynthesizedDragEvent(
++    EventMessage aMessage, nsIDragSession* aSession,
++    const LayoutDeviceIntPoint& aRefPoint) {
++  nsCOMPtr<nsIDragSession> session(aSession);
++  if (aMessage == eDragOver) {
++    session->FireDragEventAtSource(eDrag, 0);
++    session->SetCanDrop(false);
++  } else if (aMessage == eDrop) {
++    bool canDrop = false;
++    if (NS_FAILED(session->GetCanDrop(&canDrop)) || !canDrop) {
++      DispatchSynthesizedDragEvent(eDragExit, session, aRefPoint);
++      return false;
++    }
++  }
++  session->SetDragAction(nsIDragService::DRAGDROP_ACTION_MOVE);
++
++  WidgetDragEvent event(true, aMessage, this);
++  event.mRefPoint = aRefPoint;
++  event.AssignEventTime(WidgetEventTime());
++  DispatchInputEvent(&event);
++  if (mDestroyed) {
++    return false;
++  }
++  if (aMessage == eDragEnter || aMessage == eDragOver) {
++    uint32_t dragAction = nsIDragService::DRAGDROP_ACTION_NONE;
++    session->GetDragAction(&dragAction);
++    int32_t childDragAction =
++        static_cast<nsBaseDragSession*>(session.get())
++            ->TakeChildProcessDragAction();
++    if (childDragAction != nsIDragService::DRAGDROP_ACTION_UNINITIALIZED) {
++      dragAction = childDragAction;
++    }
++    mSynthesizedDragAction = dragAction;
++  }
++  return true;
++}
++
+ nsresult HeadlessWidget::SynthesizeNativeMouseScrollEvent(
+     mozilla::LayoutDeviceIntPoint aPoint, uint32_t aNativeMessage,
+     double aDeltaX, double aDeltaY, double aDeltaZ,
+diff --git a/widget/headless/HeadlessWidget.h b/widget/headless/HeadlessWidget.h
+index 1031bf358b..aa10451a35 100644
+--- a/widget/headless/HeadlessWidget.h
++++ b/widget/headless/HeadlessWidget.h
+@@ -10,6 +10,8 @@
+ #include "mozilla/widget/InProcessCompositorWidget.h"
+ #include "nsIWidget.h"
+ 
++class nsIDragSession;
++
+ // The various synthesized event values are hardcoded to avoid pulling
+ // in the platform specific widget code.
+ #if defined(MOZ_WIDGET_GTK)
+@@ -142,6 +144,13 @@ class HeadlessWidget final : public nsIWidget {
+   mozilla::ScreenCoord mLastPinchSpan;
+   InputContext mInputContext;
+   mozilla::UniquePtr<mozilla::MultiTouchInput> mSynthesizedTouchInput;
++  bool mSynthesizedDragEntered = false;
++  uint32_t mSynthesizedDragAction = 0;
++  bool SynthesizeDragFromMouse(EventMessage aMessage,
++                               const LayoutDeviceIntPoint& aRefPoint);
++  bool DispatchSynthesizedDragEvent(EventMessage aMessage,
++                                    nsIDragSession* aSession,
++                                    const LayoutDeviceIntPoint& aRefPoint);
+   // In headless there is no window manager to track window bounds
+   // across size mode changes, so we must track it to emulate.
+   LayoutDeviceIntRect mRestoreBounds;

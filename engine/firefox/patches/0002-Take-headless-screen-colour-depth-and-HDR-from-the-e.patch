@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Fri, 30 Oct 2026 15:51:40 +0100
+Subject: [PATCH] Take headless screen colour depth and HDR from the
+ environment.
+
+MOZ_HEADLESS_COLOR_DEPTH and MOZ_HEADLESS_HDR set the depth and HDR flag
+of the headless screen, as MOZ_HEADLESS_WIDTH and MOZ_HEADLESS_HEIGHT set
+its size. Unset values keep the existing defaults.
+
+Live-Web-Gate: MOZ_HEADLESS_COLOR_DEPTH
+Live-Web-Gate: MOZ_HEADLESS_HDR
+---
+ widget/headless/HeadlessScreenHelper.cpp | 18 ++++++++++++++++--
+ widget/headless/HeadlessScreenHelper.h   |  2 ++
+ 2 files changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/widget/headless/HeadlessScreenHelper.cpp b/widget/headless/HeadlessScreenHelper.cpp
+index 02bd76ba38..5b64d24d26 100644
+--- a/widget/headless/HeadlessScreenHelper.cpp
++++ b/widget/headless/HeadlessScreenHelper.cpp
+@@ -27,13 +27,27 @@ LayoutDeviceIntRect HeadlessScreenHelper::GetScreenRect() {
+   return LayoutDeviceIntRect(0, 0, width, height);
+ }
+ 
++/* static */
++uint32_t HeadlessScreenHelper::GetColorDepth() {
++  char* ev = PR_GetEnv("MOZ_HEADLESS_COLOR_DEPTH");
++  int depth = ev ? atoi(ev) : 24;
++  return depth > 0 ? depth : 24;
++}
++
++/* static */
++bool HeadlessScreenHelper::GetIsHDR() {
++  char* ev = PR_GetEnv("MOZ_HEADLESS_HDR");
++  return ev && atoi(ev) != 0;
++}
++
+ HeadlessScreenHelper::HeadlessScreenHelper() {
+   AutoTArray<RefPtr<Screen>, 1> screenList;
+   LayoutDeviceIntRect rect = GetScreenRect();
++  uint32_t depth = GetColorDepth();
+   auto ret = MakeRefPtr<Screen>(
+-      rect, rect, 24, 24, 0, DesktopToLayoutDeviceScale(),
++      rect, rect, depth, depth, 0, DesktopToLayoutDeviceScale(),
+       CSSToLayoutDeviceScale(), 96.0f, Screen::IsPseudoDisplay::No,
+-      Screen::IsHDR::No, 80.0f, 1000.0f);
++      Screen::IsHDR(GetIsHDR()), 80.0f, 1000.0f);
+   screenList.AppendElement(ret.forget());
+   ScreenManager::Refresh(std::move(screenList));
+ }
+diff --git a/widget/headless/HeadlessScreenHelper.h b/widget/headless/HeadlessScreenHelper.h
+index fbc122b5df..7872eea2f6 100644
+--- a/widget/headless/HeadlessScreenHelper.h
++++ b/widget/headless/HeadlessScreenHelper.h
+@@ -17,6 +17,8 @@ class HeadlessScreenHelper final : public ScreenManager::Helper {
+ 
+  private:
+   static LayoutDeviceIntRect GetScreenRect();
++  static uint32_t GetColorDepth();
++  static bool GetIsHDR();
+ };
+ 
+ }  // namespace widget

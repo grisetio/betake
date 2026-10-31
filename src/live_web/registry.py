@@ -1053,11 +1053,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("drag",),
         "page.drag",
         "Drag a ref onto another ref or --by DX,DY, or without a ref from "
-        "--from X,Y to --to X,Y or --by DX,DY; points are pixels of the latest "
-        "look of that ref or else of the page, and --by without --from is pixels "
-        "of the latest look of the page or the ref. --hold keeps the button "
-        "down at the end; drag --to or --by without --from then moves on, and "
-        "drag --release lets go.",
+        "--from X,Y to --to X,Y or --by DX,DY, in pixels of the latest look. "
+        "--hold keeps the button down at the end; drag --to or --by without "
+        "--from then moves on, and drag --release lets go.",
         ACT,
         details=(
             "--from, --to and --by count pixels of the latest look, as click "

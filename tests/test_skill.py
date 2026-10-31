@@ -50,7 +50,14 @@ class GeneratedSkillTests(unittest.TestCase):
             if paragraph.startswith("Points are pixels of the latest look")
         )
 
-        for usage in ("look --region", "drag --hold", "drag --by", "drag --release"):
+        for usage in (
+            "look --region",
+            "plain look's pixels",
+            "drag --hold",
+            "drag --by",
+            "drag --release",
+            "help drag",
+        ):
             with self.subTest(usage=usage):
                 self.assertIn(usage, precise)
 

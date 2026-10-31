@@ -52,7 +52,7 @@ class GeneratedSkillTests(unittest.TestCase):
 
         for usage in (
             "look --region",
-            "plain look's pixels",
+            "plain-look pixels",
             "drag --hold",
             "drag --by",
             "drag --release",

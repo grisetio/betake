@@ -877,9 +877,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         ("look",),
         "page.look",
         "Save an image of the page or a ref, print its path, and list its "
-        "visible refs with their boxes in the image's pixels. --region X,Y,W,H "
-        "enlarges that box of the plain look, the last look without --region; "
-        "later points use the enlarged image.",
+        "visible refs with boxes in its pixels. --region X,Y,W,H enlarges that "
+        "box of the latest plain look.",
         OBS,
         arguments=(
             REF(False),
@@ -999,8 +998,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("click",),
         "page.click",
-        "Click a ref, or the point --at X,Y in pixels of the latest look image "
-        "of that ref or else of the page.",
+        "Click a ref, or --at X,Y in pixels of the latest look of that ref or "
+        "else the page.",
         ACT,
         arguments=(REF(False), POINT("at", "--at")),
         details=(
@@ -1078,10 +1077,9 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("drag",),
         "page.drag",
-        "Drag a ref onto another ref or --by DX,DY, or without a ref from "
-        "--from X,Y to --to X,Y or --by DX,DY, in pixels of the latest look. "
-        "--hold keeps the button down at the end; drag --to or --by without "
-        "--from then moves on, and drag --release lets go.",
+        "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y "
+        "or --by DX,DY, in latest-look pixels. --hold keeps the button down "
+        "for later drag --to or --by steps until drag --release.",
         ACT,
         details=(
             "--from, --to and --by count pixels of the latest look, as click "

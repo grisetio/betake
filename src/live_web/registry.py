@@ -968,9 +968,10 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
         plain_result=PlainResult.ROUND_TURNS,
         details=(
-            "Box the round part snugly. It finds the part's edge within a few "
-            "pixels, then compares the picture just inside the edge with the "
-            "picture just outside, across any plain ring between them. Scores "
+            "Box the round part snugly in a plain look; an enlarged region look "
+            "makes it less reliable. It finds the part's edge within a few "
+            "pixels, then compares the colours and grain just inside the edge "
+            "with those just outside, across any plain ring between them. Scores "
             "run up to 1; a clear leader is a good answer, close scores need a "
             "look at each. To turn the part, learn how far its control turns it: "
             "drag --hold the control a short way with --measure on the part's "

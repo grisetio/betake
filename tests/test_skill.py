@@ -43,6 +43,17 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertNotIn("Before reading numbers off an image", visual)
         self.assertIn("Skip data when the image already answered.", visual)
 
+    def test_precision_guidance_names_region_zoom_and_held_drags(self) -> None:
+        precise = next(
+            paragraph
+            for paragraph in render_skill().split("\n\n")
+            if paragraph.startswith("Points are pixels of the latest look")
+        )
+
+        for usage in ("look --region", "drag --hold", "drag --by", "drag --release"):
+            with self.subTest(usage=usage):
+                self.assertIn(usage, precise)
+
     def test_the_skill_says_private_tabs_are_not_anonymous(self) -> None:
         skill = render_skill()
 

@@ -56,3 +56,37 @@ with its license, source repository, pinned version, and local changes.
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
+
+## mozilla-firefox/firefox headless vsync research patch
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, copied at `licenses/firefox-MPL-2.0.txt`
+- Pinned version: Firefox 159.0 release, commit
+  `2ddd48ebdb95d109fdc666d23a0c5d2330225b39`, the revision of E6's
+  `engine/firefox/REVISION`. The patch applies after E6's patches 0001–0003.
+- Adapted, not copied:
+  `prototypes/frame-cadence/firefox/0004-Drive-headless-vsync-from-a-strict-timer-at-MOZ_HEAD.patch`
+  modifies `gfx/thebes/gfxPlatformMac.cpp`. It adds a vsync source modelled on
+  that file's `OSXVsyncSource`, driven by a strict dispatch timer, and selects
+  it in `CreateGlobalHardwareVsyncSource` when Firefox is headless and
+  `MOZ_HEADLESS_REFRESH_RATE` is set. Research only; not built or shipped by
+  live-web.
+
+## chromium/src message pump and user-agent research patches
+
+- Source repository: https://chromium.googlesource.com/chromium/src
+- License: BSD-3-Clause, copied at `licenses/chromium-BSD-3-Clause.txt`
+- Pinned version: Chromium 156.0.8078.80, commit
+  `fb096c0011f9d50f0a264a9376420cdea9c421e3`, the revision of E13's
+  `engine/chromium/REVISION`. The patches apply after E13's patches 0001–0004.
+- Adapted, not copied:
+  - `prototypes/frame-cadence/chromium/0005-Wake-precise-delayed-work-on-macOS-with-a-strict-dis.patch`
+    modifies `base/message_loop/message_pump_apple.{h,mm}`. Behind the
+    disabled-by-default feature `StrictPreciseWakeUpsMac`, delayed work with
+    zero leeway also arms a strict dispatch timer that signals the pump's work
+    source.
+  - `prototypes/frame-cadence/chromium/0006-Let-UserAgentAsChrome-keep-the-Chromium-brand.patch`
+    modifies `components/embedder_support/user_agent_utils.cc` on top of E13
+    patch 0004. It adds the feature parameter `brand` to
+    `UserAgentAsChrome`; `brand/false` keeps the Chromium brand list.
+  - Research only; not built or shipped by live-web.

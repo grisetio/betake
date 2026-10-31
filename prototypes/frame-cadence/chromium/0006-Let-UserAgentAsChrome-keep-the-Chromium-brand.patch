@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sat, 31 Oct 2026 00:00:00 +0000
+Subject: [PATCH] Let UserAgentAsChrome keep the Chromium brand with brand/false.
+
+Applies on top of E13 patch 0004.
+---
+ components/embedder_support/user_agent_utils.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index 4838879..e9d4ed1 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -16,6 +16,7 @@
+ #include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/feature_list.h"
+ #include "base/logging.h"
++#include "base/metrics/field_trial_params.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/strcat.h"
+@@ -155,6 +156,8 @@ const std::string& GetWindowsPlatformVersion() {
+ #endif  // BUILDFLAG(IS_WIN)
+ 
+ BASE_FEATURE(kUserAgentAsChrome, base::FEATURE_DISABLED_BY_DEFAULT);
++constexpr base::FeatureParam<bool> kUserAgentAsChromeBrand{
++    &kUserAgentAsChrome, "brand", true};
+ 
+ const blink::UserAgentBrandList GetUserAgentBrandList(
+     const std::string& major_version,
+@@ -168,7 +171,8 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ #if !BUILDFLAG(CHROMIUM_BRANDING)
+   brand = version_info::GetProductName();
+ #endif
+-  if (base::FeatureList::IsEnabled(kUserAgentAsChrome)) {
++  if (base::FeatureList::IsEnabled(kUserAgentAsChrome) &&
++      kUserAgentAsChromeBrand.Get()) {
+     brand = "Google Chrome";
+   }
+ 

@@ -1,0 +1,140 @@
+From 0dc0de8f9e27fa7505e838ac902c9b998dbaeee1 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sat, 31 Oct 2026 00:00:00 +0000
+Subject: [PATCH] Wake precise delayed work on macOS with a strict dispatch
+ timer.
+
+---
+ base/message_loop/message_pump_apple.h  |  4 ++
+ base/message_loop/message_pump_apple.mm | 66 +++++++++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+
+diff --git a/base/message_loop/message_pump_apple.h b/base/message_loop/message_pump_apple.h
+index b9c32f7ddd..67349889c8 100644
+--- a/base/message_loop/message_pump_apple.h
++++ b/base/message_loop/message_pump_apple.h
+@@ -201,6 +201,9 @@ class BASE_EXPORT MessagePumpCFRunLoopBase : public MessagePump {
+   // additional processing on the basis of run loops starting and stopping.
+   virtual void EnterExitRunLoop(CFRunLoopActivity activity);
+ 
++  struct StrictWakeTimer;
++  void ScheduleStrictWakeUp(const Delegate::NextWorkInfo& next_work_info);
++
+   // Gets rid of the top work item scope.
+   void PopWorkItemScope();
+ 
+@@ -213,6 +216,7 @@ class BASE_EXPORT MessagePumpCFRunLoopBase : public MessagePump {
+   // The timer, sources, and observers are described above alongside their
+   // callbacks.
+   apple::ScopedCFTypeRef<CFRunLoopTimerRef> delayed_work_timer_;
++  std::unique_ptr<StrictWakeTimer> strict_wake_timer_;
+   apple::ScopedCFTypeRef<CFRunLoopSourceRef> work_source_;
+   apple::ScopedCFTypeRef<CFRunLoopSourceRef> nesting_deferred_work_source_;
+   apple::ScopedCFTypeRef<CFRunLoopObserverRef> pre_wait_observer_;
+diff --git a/base/message_loop/message_pump_apple.mm b/base/message_loop/message_pump_apple.mm
+index 3f3d7b8e83..2685673b1f 100644
+--- a/base/message_loop/message_pump_apple.mm
++++ b/base/message_loop/message_pump_apple.mm
+@@ -6,6 +6,7 @@
+ 
+ #import <Foundation/Foundation.h>
+ 
++#include <algorithm>
+ #include <array>
+ #include <atomic>
+ #include <limits>
+@@ -42,6 +43,9 @@ namespace {
+ // Caches the state of the "TimerSlackMac" feature for efficiency.
+ std::atomic_bool g_timer_slack = false;
+ 
++BASE_FEATURE(kStrictPreciseWakeUpsMac, FEATURE_DISABLED_BY_DEFAULT);
++std::atomic_bool g_strict_precise_wake_ups = false;
++
+ void NoOp(void* info) {}
+ 
+ constexpr CFTimeInterval kCFTimeIntervalMax =
+@@ -160,6 +164,64 @@ void MessagePumpCFRunLoopBase::ScheduleDelayedWork(
+ 
+     delayed_work_scheduled_at_ = next_work_info.delayed_run_time;
+   }
++
++  if (g_strict_precise_wake_ups.load(std::memory_order_relaxed)) {
++    ScheduleStrictWakeUp(next_work_info);
++  }
++}
++
++struct MessagePumpCFRunLoopBase::StrictWakeTimer {
++  StrictWakeTimer(CFRunLoopSourceRef work_source, CFRunLoopRef run_loop)
++      : source(dispatch_source_create(
++            DISPATCH_SOURCE_TYPE_TIMER,
++            0,
++            DISPATCH_TIMER_STRICT,
++            dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0))) {
++    CFRetain(work_source);
++    CFRetain(run_loop);
++    dispatch_source_set_event_handler(source, ^{
++      CFRunLoopSourceSignal(work_source);
++      CFRunLoopWakeUp(run_loop);
++    });
++    dispatch_source_set_cancel_handler(source, ^{
++      CFRelease(work_source);
++      CFRelease(run_loop);
++    });
++    Disarm();
++    dispatch_activate(source);
++  }
++  ~StrictWakeTimer() { dispatch_source_cancel(source); }
++
++  void Arm(TimeDelta delay) {
++    dispatch_source_set_timer(
++        source,
++        dispatch_time(DISPATCH_TIME_NOW,
++                      std::max<int64_t>(0, delay.InNanoseconds())),
++        DISPATCH_TIME_FOREVER, 0);
++  }
++  void Disarm() {
++    dispatch_source_set_timer(source, DISPATCH_TIME_FOREVER,
++                              DISPATCH_TIME_FOREVER, 0);
++  }
++
++  dispatch_source_t __strong source;
++};
++
++void MessagePumpCFRunLoopBase::ScheduleStrictWakeUp(
++    const Delegate::NextWorkInfo& next_work_info) {
++  const bool precise = !next_work_info.delayed_run_time.is_max() &&
++                       next_work_info.leeway.is_zero();
++  if (!precise) {
++    if (strict_wake_timer_) {
++      strict_wake_timer_->Disarm();
++    }
++    return;
++  }
++  if (!strict_wake_timer_) {
++    strict_wake_timer_ = std::make_unique<StrictWakeTimer>(work_source_.get(),
++                                                           run_loop_.get());
++  }
++  strict_wake_timer_->Arm(next_work_info.remaining_delay());
+ }
+ 
+ TimeTicks MessagePumpCFRunLoopBase::AdjustDelayedRunTime(
+@@ -275,12 +337,16 @@ MessagePumpCFRunLoopBase::~MessagePumpCFRunLoopBase() {
+   CFRunLoopSourceInvalidate(nesting_deferred_work_source_.get());
+   CFRunLoopSourceInvalidate(work_source_.get());
+   CFRunLoopTimerInvalidate(delayed_work_timer_.get());
++  strict_wake_timer_.reset();
+ }
+ 
+ // static
+ void MessagePumpCFRunLoopBase::InitializeFeatures() {
+   g_timer_slack.store(FeatureList::IsEnabled(kTimerSlackMac),
+                       std::memory_order_relaxed);
++  g_strict_precise_wake_ups.store(
++      FeatureList::IsEnabled(kStrictPreciseWakeUpsMac),
++      std::memory_order_relaxed);
+ }
+ 
+ #if BUILDFLAG(IS_IOS)
+-- 
+2.56.0
+

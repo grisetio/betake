@@ -43,6 +43,8 @@ ROUND_QUIET_SHARE: Final = 0.35
 ROUND_QUIET_MARGIN: Final = 3
 ROUND_EXTRAPOLATION: Final = 0.5
 ROUND_SMOOTHING_DEGREES: Final = 4.0
+ROUND_GRAIN_WEIGHT: Final = 3.0
+ROUND_GRAIN_SIGMA: Final = 2.5
 ROUND_TURN_SEPARATION: Final = 12
 INK_BACKGROUND_DISTANCE: Final = 60.0
 INK_PLAIN_BORDER: Final = 24.0
@@ -791,7 +793,7 @@ def turns_continuing(
     energy = float(np.sqrt((inside**2).sum() * (outside**2).sum()))
     if energy == 0:
         return None
-    return (
+    colour = (
         np.fft.irfft(
             (np.conj(np.fft.rfft(inside, axis=0)) * np.fft.rfft(outside, axis=0)).sum(
                 axis=1
@@ -800,6 +802,46 @@ def turns_continuing(
         )
         / energy
     )
+    grain = _grain_continuing(rgb, (x, y, radius), radii, angles, lively)
+    return (colour + ROUND_GRAIN_WEIGHT * grain) / (1 + ROUND_GRAIN_WEIGHT)
+
+
+def _grain_continuing(
+    rgb: Plane,
+    circle: tuple[float, float, float],
+    radii: Plane,
+    angles: Plane,
+    lively: npt.NDArray[np.bool_],
+) -> Plane:
+    x, y, radius = circle
+    steps = len(angles)
+    xx, yy, xy = (_blurred(part, ROUND_GRAIN_SIGMA) for part in _structure(rgb))
+    total = xx + yy
+    field = ((xx - yy) + 2j * xy) / (total + float(np.median(total)) + 1e-9)
+    xs = x + radii[:, None] * np.cos(angles)[None, :]
+    ys = y + radii[:, None] * np.sin(angles)[None, :]
+    rings = (_sample(field.real, xs, ys) + 1j * _sample(field.imag, xs, ys)) * np.exp(
+        -2j * angles
+    )[None, :]
+    smoothing = np.exp(
+        -0.5
+        * (np.fft.fftfreq(steps) * steps * np.radians(ROUND_SMOOTHING_DEGREES)) ** 2
+    )
+
+    def band(side: npt.NDArray[np.bool_]) -> npt.NDArray[np.complex128]:
+        if not side.any():
+            return np.zeros(steps, dtype=np.complex128)
+        distance = np.abs(radii - radius)
+        distance = distance - distance[side].min()
+        weights = np.where(
+            side, np.exp(-distance / (ROUND_BAND_FALLOFF * radii[-1])), 0
+        )
+        grain = (rings * weights[:, None]).sum(axis=0) / float(weights.sum())
+        return np.fft.fft(grain - grain.mean()) * smoothing
+
+    inside = band(lively & (radii < radius))
+    outside = band(lively & (radii > radius))
+    return np.real(np.fft.ifft(np.conj(inside) * outside)) / steps
 
 
 def round_part(png: bytes, box: PixelBox, limit: int) -> RoundPart:

@@ -21,6 +21,9 @@ WIDGET_READY_DELAY_SECONDS: Final[tuple[float, float]] = (1.0, 2.0)
 WIDGET_CHECKBOX_INSET: Final[float] = 17.0
 WIDGET_CHECKBOX_SIDE: Final[float] = 24.0
 PATH_STEPS: Final[range] = range(14, 23)
+PATH_STEP_MIN_PX: Final[float] = 2.0
+PATH_BEND_PX: Final[float] = 60.0
+PATH_BEND_SHARE: Final[float] = 0.25
 STEP_DELAY_SECONDS: Final[tuple[float, float]] = (0.008, 0.024)
 SETTLE_DELAY_SECONDS: Final[tuple[float, float]] = (0.08, 0.2)
 PRESS_DELAY_SECONDS: Final[tuple[float, float]] = (0.04, 0.12)
@@ -50,11 +53,13 @@ def _bezier(start: Point, end: Point, bend: Point, fraction: float) -> Point:
 
 
 def pointer_path(start: Point, end: Point, rng: random.Random) -> list[Point]:
+    distance = math.hypot(end.x - start.x, end.y - start.y)
+    reach = min(PATH_BEND_PX, distance * PATH_BEND_SHARE)
     bend = Point(
-        (start.x + end.x) / 2 + rng.uniform(-60, 60),
-        (start.y + end.y) / 2 + rng.uniform(-60, 60),
+        (start.x + end.x) / 2 + rng.uniform(-reach, reach),
+        (start.y + end.y) / 2 + rng.uniform(-reach, reach),
     )
-    steps = rng.choice(PATH_STEPS)
+    steps = max(1, min(rng.choice(PATH_STEPS), math.ceil(distance / PATH_STEP_MIN_PX)))
     points = [_bezier(start, end, bend, index / steps) for index in range(1, steps)]
     return [*points, end]
 

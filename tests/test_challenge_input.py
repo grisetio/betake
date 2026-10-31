@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from live_web.challenge_input import (
     CHECKBOX_SELECTORS,
+    PATH_STEP_MIN_PX,
     PATH_STEPS,
     PRESS_DELAY_SECONDS,
     SETTLE_DELAY_SECONDS,
@@ -139,6 +140,21 @@ class PointerPathTests(unittest.TestCase):
             for a, b in zip([start, *path], path, strict=False)
         ]
         self.assertLess(max(steps), total / 3)
+
+    def test_a_short_move_takes_few_steps_close_to_its_line(self) -> None:
+        start, end = Point(400.0, 300.0), Point(406.0, 300.0)
+
+        for seed in range(20):
+            path = pointer_path(start, end, random.Random(seed))
+            with self.subTest(seed=seed):
+                self.assertLessEqual(len(path), 6 / PATH_STEP_MIN_PX)
+                self.assertEqual(end, path[-1])
+                self.assertTrue(all(abs(point.y - 300.0) <= 1.5 for point in path))
+
+    def test_a_still_pointer_moves_once(self) -> None:
+        point = Point(400.0, 300.0)
+
+        self.assertEqual([point], pointer_path(point, point, random.Random(1)))
 
     def test_paths_differ_between_clicks(self) -> None:
         start, end = Point(900.0, 100.0), Point(412.0, 312.0)

@@ -1,0 +1,33 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index e699a6a394..48388799c1 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -154,6 +154,8 @@ const std::string& GetWindowsPlatformVersion() {
+ }
+ #endif  // BUILDFLAG(IS_WIN)
+ 
++BASE_FEATURE(kUserAgentAsChrome, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ const blink::UserAgentBrandList GetUserAgentBrandList(
+     const std::string& major_version,
+     const std::string& full_version,
+@@ -166,6 +168,9 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ #if !BUILDFLAG(CHROMIUM_BRANDING)
+   brand = version_info::GetProductName();
+ #endif
++  if (base::FeatureList::IsEnabled(kUserAgentAsChrome)) {
++    brand = "Google Chrome";
++  }
+ 
+   std::string brand_version =
+       output_version_type == blink::UserAgentBrandVersionType::kFullVersion
+@@ -215,7 +220,8 @@ const blink::UserAgentBrandList GetUserAgentBrandFullVersionListInternal(
+ // depending on the Reduce User-Agent reduction phase features.
+ std::string GetUserAgentInternal() {
+   std::string product = GetProductAndVersion();
+-  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kHeadless)) {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kHeadless) &&
++      !base::FeatureList::IsEnabled(kUserAgentAsChrome)) {
+     product.insert(0, "Headless");
+   }
+ 

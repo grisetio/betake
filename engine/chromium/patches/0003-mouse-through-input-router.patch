@@ -1,0 +1,74 @@
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index 8468f4d256..4b088c7f63 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -765,6 +765,44 @@ class InputHandler::InputInjector
+     }
+   }
+ 
++  void RouteMouseEvent(blink::WebMouseEvent& mouse_event,
++                       std::unique_ptr<DispatchMouseEventCallback> callback) {
++    if (!widget_host_ || !widget_host_->GetView() ||
++        !widget_host_->GetInputEventRouter()) {
++      callback->sendFailure(Response::InternalError());
++      return;
++    }
++
++    RenderWidgetHostViewBase* view = widget_host_->GetView();
++    mouse_event.SetPositionInScreen(
++        ConvertWidgetPointToScreenPoint(*view, mouse_event.PositionInWidget()));
++
++    if (owner_->drag_controller_.HandleMouseEvent(*widget_host_, mouse_event,
++                                                  callback)) {
++      return;
++    }
++
++    if (mouse_event.GetType() == blink::WebInputEvent::Type::kMouseDown) {
++      widget_host_->Focus();
++    }
++    input_queued_ = false;
++    pending_mouse_callbacks_.push_back(std::move(callback));
++    base::WeakPtr<InputHandler::InputInjector> weak_this =
++        weak_ptr_factory_.GetWeakPtr();
++    ui::LatencyInfo latency_info;
++    latency_info.AddLatencyNumber(ui::INPUT_EVENT_LATENCY_UI_COMPONENT);
++    widget_host_->GetInputEventRouter()->RouteMouseEvent(view, &mouse_event,
++                                                         latency_info);
++    if (!weak_this) {
++      return;
++    }
++    if (!input_queued_) {
++      pending_mouse_callbacks_.back()->sendSuccess();
++      pending_mouse_callbacks_.pop_back();
++      MaybeSelfDestruct();
++    }
++  }
++
+   void InjectKeyboardEvent(const input::NativeWebKeyboardEvent& keyboard_event,
+                            std::unique_ptr<Array<std::string>> commands,
+                            std::unique_ptr<DispatchKeyEventCallback> callback) {
+@@ -1392,6 +1430,11 @@ void InputHandler::DispatchMouseEvent(
+   HandleMouseEvent(std::move(maybe_event).value(), std::move(callback));
+ }
+ 
++namespace {
++BASE_FEATURE(kDevToolsMouseThroughInputRouter,
++             base::FEATURE_DISABLED_BY_DEFAULT);
++}  // namespace
++
+ void InputHandler::HandleMouseEvent(
+     std::unique_ptr<blink::WebMouseEvent> event,
+     std::unique_ptr<DispatchMouseEventCallback> callback) {
+@@ -1406,6 +1449,12 @@ void InputHandler::HandleMouseEvent(
+     return;
+   }
+ 
++  if (!is_wheel_event &&
++      base::FeatureList::IsEnabled(kDevToolsMouseThroughInputRouter)) {
++    EnsureInjector(widget_host)->RouteMouseEvent(*event, std::move(callback));
++    return;
++  }
++
+   auto findWidgetAndDispatchEvent = base::BindOnce(
+       [](base::WeakPtr<InputHandler> self,
+          base::WeakPtr<RenderWidgetHostImpl> widget_host,

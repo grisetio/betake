@@ -1,0 +1,115 @@
+diff --git a/components/headless/screen_info/headless_screen_info.cc b/components/headless/screen_info/headless_screen_info.cc
+index f2ceb9f2fc..a353a82de5 100644
+--- a/components/headless/screen_info/headless_screen_info.cc
++++ b/components/headless/screen_info/headless_screen_info.cc
+@@ -31,6 +31,9 @@ constexpr char kInvalidScreenDevicePixelRatio[] =
+     "Invalid screen device pixel ratio: ";
+ constexpr char kInvalidWorkAreaInset[] = "Invalid work area inset: ";
+ constexpr char kInvalidRotation[] = "Invalid rotation: ";
++constexpr char kInvalidRefreshRate[] = "Invalid refresh rate: ";
++constexpr char kInvalidHdrMaxLuminanceRelative[] =
++    "Invalid HDR max luminance relative: ";
+ constexpr char kNonZeroPrimaryScreenOrigin[] =
+     "Primary screen origin can only be at {0,0}";
+ 
+@@ -44,6 +47,8 @@ constexpr char kWorkAreaRight[] = "workAreaRight";
+ constexpr char kWorkAreaTop[] = "workAreaTop";
+ constexpr char kWorkAreaBottom[] = "workAreaBottom";
+ constexpr char kRotation[] = "rotation";
++constexpr char kRefreshRate[] = "refreshRate";
++constexpr char kHdrMaxLuminanceRelative[] = "hdrMaxLuminanceRelative";
+ 
+ constexpr int kMinColorDepth = 1;
+ constexpr float kMinDevicePixelRatio = 0.5f;
+@@ -178,6 +183,30 @@ std::string ParseScreenInfoParameter(std::string_view key,
+     return {};
+   }
+ 
++  // refreshRate=120
++  if (key == kRefreshRate) {
++    double refresh_rate;
++    if (!base::StringToDouble(value, &refresh_rate) || refresh_rate <= 0) {
++      return kInvalidRefreshRate + std::string(value);
++    }
++
++    screen_info->refresh_rate = static_cast<float>(refresh_rate);
++    return {};
++  }
++
++  // hdrMaxLuminanceRelative=16
++  if (key == kHdrMaxLuminanceRelative) {
++    double hdr_max_luminance_relative;
++    if (!base::StringToDouble(value, &hdr_max_luminance_relative) ||
++        hdr_max_luminance_relative < 1) {
++      return kInvalidHdrMaxLuminanceRelative + std::string(value);
++    }
++
++    screen_info->hdr_max_luminance_relative =
++        static_cast<float>(hdr_max_luminance_relative);
++    return {};
++  }
++
+   return kUnknownScreenInfoParam + std::string(key);
+ }
+ 
+diff --git a/components/headless/screen_info/headless_screen_info.h b/components/headless/screen_info/headless_screen_info.h
+index 4de34f5065..7b68386b88 100644
+--- a/components/headless/screen_info/headless_screen_info.h
++++ b/components/headless/screen_info/headless_screen_info.h
+@@ -23,6 +23,8 @@ struct HeadlessScreenInfo {
+   bool is_internal = false;
+   std::string label;
+   int rotation = 0;
++  float refresh_rate = 0.0f;
++  float hdr_max_luminance_relative = 1.0f;
+ 
+   bool operator==(const HeadlessScreenInfo& other) const;
+ 
+@@ -44,6 +46,8 @@ struct HeadlessScreenInfo {
+   //  workAreaTop=0
+   //  workAreaBottom=0
+   //  rotation=0|90|180|270
++  //  refreshRate=0
++  //  hdrMaxLuminanceRelative=1
+   //
+   // The first screen specified is assumed to be the primary screen. If origin
+   // is omitted for a secondary screen it will be automatically calculated to
+diff --git a/ui/display/mac/screen_mac_headless.mm b/ui/display/mac/screen_mac_headless.mm
+index 07adf400a5..725ccf6c73 100644
+--- a/ui/display/mac/screen_mac_headless.mm
++++ b/ui/display/mac/screen_mac_headless.mm
+@@ -13,8 +13,11 @@
+ #include "base/containers/flat_set.h"
+ #include "base/types/expected.h"
+ #include "components/headless/screen_info/headless_screen_info.h"
++#include "components/viz/common/resources/shared_image_format.h"
+ #include "ui/display/headless/headless_screen_util.h"
+ #include "ui/display/util/display_util.h"
++#include "ui/gfx/color_space.h"
++#include "ui/gfx/display_color_spaces.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/mac/coordinate_conversion.h"
+ #include "ui/gfx/switches.h"
+@@ -71,6 +74,22 @@ void ScreenMacHeadless::CreateDisplayList() {
+     headless::SetDisplayGeometry(display, it.bounds, it.work_area_insets,
+                                  it.device_pixel_ratio);
+ 
++    if (it.refresh_rate > 0) {
++      display.set_display_frequency(it.refresh_rate);
++    }
++
++    if (it.hdr_max_luminance_relative > 1) {
++      gfx::DisplayColorSpaces color_spaces = display.GetColorSpaces();
++      for (bool needs_alpha : {true, false}) {
++        color_spaces.SetOutputColorSpaceAndFormat(
++            gfx::ContentColorUsage::kHDR, needs_alpha,
++            gfx::ColorSpace::CreateExtendedSRGB(),
++            viz::SinglePlaneFormat::kRGBA_F16);
++      }
++      color_spaces.SetHDRMaxLuminanceRelative(it.hdr_max_luminance_relative);
++      display.SetColorSpaces(color_spaces);
++    }
++
+     if (it.rotation) {
+       CHECK(Display::IsValidRotation(it.rotation));
+       display.SetRotationAsDegree(it.rotation);

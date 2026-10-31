@@ -1,0 +1,95 @@
+diff --git a/content/browser/devtools/protocol/input_handler.cc b/content/browser/devtools/protocol/input_handler.cc
+index 8468f4d256..ebe713526f 100644
+--- a/content/browser/devtools/protocol/input_handler.cc
++++ b/content/browser/devtools/protocol/input_handler.cc
+@@ -889,11 +889,16 @@ class InputHandler::InputInjector
+   base::WeakPtrFactory<InputHandler::InputInjector> weak_ptr_factory_{this};
+ };
+ 
++namespace {
++BASE_FEATURE(kDevToolsDragScreenPoints, base::FEATURE_DISABLED_BY_DEFAULT);
++}  // namespace
++
+ struct InputHandler::DragController::DragState {
+   DropData data;
+   blink::DragOperationsMask mask;
+   base::WeakPtr<RenderWidgetHostImpl> host;
+   gfx::PointF pos;
++  gfx::PointF screen_pos;
+   // Acts as a counting semaphore for concurrent updates.
+   size_t updating;
+   base::OnceClosure updated_callback;
+@@ -989,11 +994,12 @@ void InputHandler::DragController::EnsureDraggingEntered(
+   }
+   // If we entered a widget previously, we need to leave it.
+   if (drag_state_->host) {
+-    drag_state_->host->DragTargetDragLeave(drag_state_->pos, drag_state_->pos);
++    drag_state_->host->DragTargetDragLeave(drag_state_->pos,
++                                           drag_state_->screen_pos);
+   }
+   drag_state_->data.view_id = host.GetRoutingID();
+   host.DragTargetDragEnter(drag_state_->data, drag_state_->pos,
+-                           drag_state_->pos, drag_state_->mask,
++                           drag_state_->screen_pos, drag_state_->mask,
+                            event.GetModifiers(), base::DoNothing());
+   drag_state_->host = host.GetWeakPtr();
+ }
+@@ -1007,8 +1013,8 @@ void InputHandler::DragController::StartDragging(
+   }
+ 
+   drag_state_ = std::make_unique<DragState>(
+-      DragState{drop_data, drag_operations_mask, nullptr, gfx::PointF(), 0,
+-                base::DoNothing()});
++      DragState{drop_data, drag_operations_mask, nullptr, gfx::PointF(),
++                gfx::PointF(), 0, base::DoNothing()});
+   UpdateDragging(*initial_state_->host,
+                  // Note we don't move it here. See
+                  // InputHandler::DragController::HandleMouseEvent.
+@@ -1025,8 +1031,10 @@ void InputHandler::DragController::CancelDragging(base::OnceClosure callback) {
+     return;
+   }
+ 
+-  drag_state_->host->DragTargetDragLeave(drag_state_->pos, drag_state_->pos);
+-  drag_state_->host->DragSourceEndedAt(drag_state_->pos, drag_state_->pos,
++  drag_state_->host->DragTargetDragLeave(drag_state_->pos,
++                                         drag_state_->screen_pos);
++  drag_state_->host->DragSourceEndedAt(drag_state_->pos,
++                                       drag_state_->screen_pos,
+                                        ui::mojom::DragOperation::kNone,
+                                        std::move(callback));
+ }
+@@ -1038,11 +1046,15 @@ void InputHandler::DragController::UpdateDragging(
+   ++drag_state_->updating;
+ 
+   drag_state_->pos = event->PositionInWidget();
++  drag_state_->screen_pos =
++      base::FeatureList::IsEnabled(kDevToolsDragScreenPoints)
++          ? event->PositionInScreen()
++          : drag_state_->pos;
+ 
+   EnsureDraggingEntered(host, *event);
+   const int modifiers = event->GetModifiers();
+   drag_state_->host->DragTargetDragOver(
+-      drag_state_->pos, drag_state_->pos, drag_state_->mask, modifiers,
++      drag_state_->pos, drag_state_->screen_pos, drag_state_->mask, modifiers,
+       base::BindOnce(&InputHandler::DragController::DragUpdated,
+                      weak_factory_.GetWeakPtr(), std::move(event),
+                      std::move(callback)));
+@@ -1125,11 +1137,14 @@ void InputHandler::DragController::EndDraggingWithRenderWidgetHostAtPoint(
+   }
+   auto* host = RenderWidgetHostImpl::From(view->GetRenderWidgetHost());
+   auto point = *maybe_point;
++  auto screen_point = base::FeatureList::IsEnabled(kDevToolsDragScreenPoints)
++                          ? ConvertWidgetPointToScreenPoint(*view, point)
++                          : point;
+ 
+-  host->DragTargetDrop(drag_state_->data, point, point, event->GetModifiers(),
+-                       base::DoNothing());
++  host->DragTargetDrop(drag_state_->data, point, screen_point,
++                       event->GetModifiers(), base::DoNothing());
+   host->DragSourceEndedAt(
+-      point, point, drag_state_->data.operation,
++      point, screen_point, drag_state_->data.operation,
+       base::BindOnce(&FailSafe<DispatchMouseEventCallback>::sendSuccess,
+                      std::move(callback)));
+ }

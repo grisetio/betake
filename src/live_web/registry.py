@@ -1199,8 +1199,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("handoff",),
         "tab.handoff",
-        "Give the tab to the user until they press Done or Cancel; REASON "
-        "says what to do.",
+        "Give the tab to the user until Done or Cancel; REASON says what to do "
+        f"in at most {HANDOFF_REASON_CHARS} characters.",
         ACT,
         arguments=(TEXT("reason", "REASON"),),
         plain_result=PlainResult.HANDOFF,

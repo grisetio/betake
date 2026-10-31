@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from live_web.broker import Broker
-from live_web.driver import DriverPageSnapshot, DriverPoint, DriverSnapshotDocument
+from live_web.driver import (
+    DriverBox,
+    DriverPageSnapshot,
+    DriverPoint,
+    DriverSnapshotDocument,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -179,3 +184,63 @@ class MeasureCommandTests(unittest.TestCase):
 
         self.assertEqual("invalid_target", error_of(refused)["code"])
         self.assertIn("earlier look", str(error_of(refused)["detail"]))
+
+
+@unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")
+class DragMeasureTests(unittest.TestCase):
+    def test_a_drag_reports_how_the_measured_box_changed(self) -> None:
+        image = textured(320, 200)
+        before = image.crop((110, 50, 210, 150))
+        after = turned_middle(image, -15).crop((110, 50, 210, 150))
+        driver = scripted_driver(png_of(image))
+        driver.view_png = png_of(image.resize((2560, 1600)))
+        driver.view_size = (2560, 1600)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(Broker(root / "broker.sock", driver=driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                outside = cli_json(
+                    root,
+                    "drag",
+                    "--from",
+                    "1,1",
+                    "--by",
+                    "5,0",
+                    "--measure",
+                    "1200,0,100,100",
+                )
+                driver.pixel_captures = [png_of(before), png_of(after)]
+                plain = run_cli(
+                    root,
+                    (
+                        "drag",
+                        "--from",
+                        "10,10",
+                        "--by",
+                        "20,0",
+                        "--hold",
+                        "--measure",
+                        "55,25,50,50",
+                    ),
+                )
+                driver.pixel_captures = [png_of(before), png_of(before)]
+                released = cli_json(
+                    root, "drag", "--release", "--measure", "55,25,50,50"
+                )
+
+        self.assertEqual("invalid_target", error_of(outside)["code"])
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        self.assertRegex(
+            plain.stdout,
+            r"in pixels of the latest look, box at 55,25 size 50x50 shifted "
+            r"-?[\d.]+,-?[\d.]+ \(score [\d.]+\) and turned 1[456](\.\d)?° "
+            r"anticlockwise \(score [\d.]+\)\n",
+        )
+        self.assertEqual([DriverBox(110, 50, 100, 100)] * 4, driver.captured_boxes)
+        measured = result_of(released)["measured"]
+        assert isinstance(measured, dict)
+        self.assertEqual([0.0, 0.0], measured["moved"])
+        self.assertEqual(
+            ["drag_at", "release_drag"],
+            [call[0] for call in driver.action_calls],
+        )

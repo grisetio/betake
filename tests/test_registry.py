@@ -44,7 +44,7 @@ AGENT_SYNTAXES = {
     "live-web press [@REF] KEY",
     (
         "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] "
-        "[--release]"
+        "[--release] [--measure X,Y,W,H]"
     ),
     "live-web select @REF VALUE",
     "live-web scroll [@REF] DIRECTION PIXELS",

@@ -162,6 +162,8 @@ class FakeDriver:
         self.watched: list[DriverBox | None] = []
         self.pixels_before: bytes | None = None
         self.pixels_after: bytes | None = None
+        self.pixel_captures: list[bytes] = []
+        self.captured_boxes: list[DriverBox] = []
         self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -690,6 +692,9 @@ class FakeDriver:
         return None if watch is None else self.pixels_before
 
     async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        self.captured_boxes.append(box)
+        if self.pixel_captures:
+            return self.pixel_captures.pop(0)
         return self.pixels_after
 
     async def same_elements(

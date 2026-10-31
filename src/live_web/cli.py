@@ -1001,6 +1001,15 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             if drawn is True
             else "the page's pixels around the point did not change\n"
         )
+    measured = result.get("measured")
+    if measured is not None:
+        if not isinstance(measured, Mapping):
+            raise RuntimeError("broker returned an invalid action result")
+        x, y, width, height = _pixel_box(measured.get("box"))
+        out.write(
+            f"in pixels of the latest look, box at {x},{y} size {width}x{height} "
+            f"{_change_text(measured)}\n"
+        )
     redrawn = result.get("redrawn_on_release")
     if redrawn is not None:
         if not isinstance(redrawn, bool):

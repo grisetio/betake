@@ -1099,7 +1099,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "page.drag",
         "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y "
         "or --by DX,DY, in latest-look pixels. --hold keeps the button down "
-        "for later drag --to or --by steps until drag --release.",
+        "for later drag --to or --by steps until drag --release. --measure "
+        "X,Y,W,H reports how that box's content shifted and turned.",
         ACT,
         details=(
             "--from, --to and --by count pixels of the latest look, as click "
@@ -1112,7 +1113,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
             "go, which is when most pages act on the drop, and says whether the "
             "page's pixels changed. While the button is down, other input is "
             "refused. Each move glides like a hand and lands on whole page "
-            "pixels."
+            "pixels. --measure X,Y,W,H, a box of the latest look, compares that "
+            "box before and after the drag, as measure does between looks, so a "
+            "held step shows what it changed even where no ref changes: move a "
+            "control a known amount, read the shift or turn it caused, and scale "
+            "the remaining move."
         ),
         arguments=(
             REF(False),
@@ -1122,6 +1127,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
             OPTION("by", "--by", ArgumentType.OFFSET, "DX,DY", required=False),
             FLAG("hold", "--hold"),
             FLAG("release", "--release"),
+            OPTION("measure", "--measure", ArgumentType.BOX, "X,Y,W,H", required=False),
         ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,

@@ -1907,6 +1907,40 @@ class Broker:
             "that shows the whole box; look before and after the change",
         )
 
+    async def _measuring(
+        self,
+        key: tuple[str, str],
+        tab_id: str,
+        operation: str,
+        arguments: Mapping[str, object],
+    ) -> tuple[DriverBox, float, bytes] | None:
+        if operation != "page.drag" or arguments.get("measure") is None:
+            return None
+        frame = self._look_frame(key, None, None)
+        area = self._page_area(
+            frame, self._pixel_box(frame, arguments.get("measure"), "--measure")
+        )
+        before = await self._driver.capture_pixels(tab_id, area)
+        return None if before is None else (area, frame.scale, before)
+
+    async def _measured(
+        self,
+        tab_id: str,
+        arguments: Mapping[str, object],
+        area: DriverBox,
+        scale: float,
+        before: bytes,
+    ) -> dict[str, object] | None:
+        after = await self._driver.capture_pixels(tab_id, area)
+        if after is None:
+            return None
+        from .image_measure import change_of_pixels
+
+        change = await asyncio.to_thread(change_of_pixels, before, after)
+        if change is None:
+            return None
+        return {"box": arguments.get("measure"), **_change_fields(change, scale)}
+
     @staticmethod
     def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
         x, y = cast("list[int]", value)
@@ -5088,6 +5122,9 @@ class Broker:
                     await self._modal_close_ref(workspace_id, tab_id, modals.open),
                 )
             )
+            measuring = await self._measuring(
+                (workspace_id, tab_id), tab_id, operation, arguments
+            )
             releasing = arguments.get("release") is True
             baseline = await self._action_changes.begin(
                 workspace_id,
@@ -5110,6 +5147,10 @@ class Broker:
                 )
             if self._driver.held_pointer(tab_id) is not None:
                 report = {**report, "holding": True}
+            if measuring is not None and not {"navigated", "dialog"} & report.keys():
+                measured = await self._measured(tab_id, arguments, *measuring)
+                if measured is not None:
+                    report = {**report, "measured": measured}
             if watched is not None and not {"navigated", "dialog"} & report.keys():
                 after = await self._driver.capture_pixels(tab_id, watched[0])
                 if after is not None:

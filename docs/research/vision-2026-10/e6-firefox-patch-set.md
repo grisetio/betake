@@ -2,7 +2,7 @@
 
 Date: 2026-10-30. Evidence, not requirements.
 
-E5 ([#252](https://github.com/grisetio/live-web/pull/252)) drove Mozilla's unbranded Firefox 159 build headless and found impossible or inconsistent signals. E9 ([#256](https://github.com/grisetio/live-web/pull/256)) and E2b ([#261](https://github.com/grisetio/live-web/pull/261)) measured them against E4's, E2's and the user's own record. Under the identity decision (#259), the browser presents the user's machine and may be any real release of what it claims to be. E6 builds that release from source on this Mac, adds the smallest patch set that removes the remaining signals, and measures what owning the build costs.
+E5 ([#252](https://github.com/grisetio/live-web/pull/252)) drove Mozilla's unbranded Firefox 159 build headless and found impossible or inconsistent signals. E9 ([#256](https://github.com/grisetio/live-web/pull/256)) and E2b ([#261](https://github.com/grisetio/live-web/pull/261)) measured them against E4's, E2's and the user's own record. Under the identity decision (#259), the browser presents the user's machine and may be any real release of what it claims to be. E6 builds that release from source on this Mac, adds the smallest patch set that removes the remaining signals, and measures what owning the build costs. It also checks what can carry the handoff stream without Juggler.
 
 | Component | Identifier |
 | --- | --- |
@@ -215,6 +215,70 @@ Reading:
 - **Cold start.** Cold start with the identity is 1.4–2.1 s against 1.06–1.31 s, on both the official and the patched build, so it comes from the identity configuration rather than the patches. The cause was not investigated.
 - **The shippable build is faster and slightly smaller.** Against the add-on-devel build under the same conditions, cold start is 11–14% faster, `open` 15% and `observe` 26%. Footprint at 20 tabs is 4% smaller (2289 against 2374 MiB), and idle CPU at 20 tabs falls from 3.2% to 2.4% of a core. Frame-bound commands are equal, because the frame clock sets them.
 
+## Handoff stream without Juggler
+
+Today the handoff streams the tab through Camoufox's Juggler screencast. Stock Firefox offers three capture paths that the Experiment can reach without Juggler:
+
+| Path | What it is | On the patched shippable build |
+| --- | --- | --- |
+| Experiment `drawSnapshot` | `WindowGlobalParent.drawSnapshot` at the viewer's scale, encoded to JPEG through an `OffscreenCanvas` | works |
+| `tabs.captureTab` | the WebExtension API, which calls the same `drawSnapshot` and returns a base64 data URL | works, with the same frames |
+| Widget readback | `drawWindow` with `DRAWWINDOW_USE_WIDGET_LAYERS` on the browser window, i.e. the compositor's output | unusable: it draws the browser chrome, but the page area stays blank. All 150 frames were byte-identical while the page took 5 clicks |
+
+A compositor-level stream needs an engine patch. Juggler gets compositor frames from Playwright's patch, which gives the headless compositor widget a Skia draw target and snapshots it every 40 ms: about 150 lines in `widget/headless`, plus a 20 KB screencast service. Stock headless has no such target, and its log reports `RenderCompositorSWGL failed mapping default framebuffer`.
+
+The probe, `e6_stream.py` with `fixtures/e6-stream.html`, sets up each run as follows:
+- It launches with the identity and APZ on, and streams the tab at its CSS size (1497×864) at JPEG quality 70 to the driver over the loopback WebSocket.
+- The receiver decodes every frame in memory.
+- Each run has 6 s idle, then 10 s of streaming without input, then 20 clicks forwarded on the native input path.
+- Each click toggles a square on the page. Latency runs from the page's `pointerdown` to the first received frame that shows the change.
+- The fixture animates continuously.
+
+The host display was asleep, so the page drew about 9 frames per second. Each column has three runs unless marked otherwise.
+
+| Metric | `drawSnapshot`, 30 fps cap | `captureTab`, 30 fps cap | `drawSnapshot`, back to back (2 runs) | `captureTab`, back to back |
+| --- | ---: | ---: | ---: | ---: |
+| Frames per second | 30.2 (30.2–30.3) | 30.2 (30.1–30.3) | 272 (265–278) | 293 (268–298) |
+| Capture + encode per frame, median (ms) | 1.6 + 4.8 | 6.0 together | 0.8 + 2.5 | 3.0 together |
+| Frame size (KB) | 24.9 | 24.8 | 24.9 | 24.8 |
+| `pointerdown` to frame at the receiver, median (ms) | 24.0 (21.7–31.5) | 19.8 (18.4–24.9) | 4.8 (4.8–4.8) | 6.1 (6.0–20.2) |
+| `pointerdown` to frame, p95 (ms) | 38.1 (36.8–38.9) | 35.6 (34.9–37.0) | 6.0 (5.5–6.5) | 6.9 (6.7–66.4) |
+| Clicks with no frame showing them | 0 of 60 | 0 of 60 | 0 of 40 | 0 of 60 |
+| Firefox CPU, idle → streaming (% of a core) | 20.0 → 27.8 | 19.4 → 27.5 | 18.0 → 109.8 | 15.4 → 107.1 |
+| Receiver CPU, decoding included (% of a core) | 2.0 | 1.9 | 9.8 | 8.9 |
+
+The background page's clock has whole-millisecond resolution, so `captureTab`'s time covers the capture, the encoding and the data-URL round trip together.
+
+What the page saw, idle against streaming, over all 11 runs:
+
+| Signal | Idle | Streaming |
+| --- | --- | --- |
+| `visibilitychange`, `focus`, `blur`, `resize`, `scroll`, `pagehide`, `pageshow`, `freeze`, `resume` | none | none |
+| IntersectionObserver and ResizeObserver callbacks | none | none |
+| Window and screen size, devicePixelRatio, `visibilityState`, `hasFocus` | unchanged | unchanged |
+| Long tasks | 0 | 0 |
+| 10 ms timer lateness, p95 | 1 ms | 1 ms |
+| rAF rate | 7.8–10.8 Hz | 8.5–12.5 Hz |
+
+Reading:
+- **The best option is the Experiment's `drawSnapshot`, capped at the viewer's rate.**
+  - At 30 fps it costs about 8% of a core over an idle animating tab, and frames show a click within 24 ms median of the page's `pointerdown`.
+  - It fits the handoff rules: it is the engine's own rendering of the tab, it runs only while the loop runs, it scales through the snapshot scale, it never resizes the tab, and frames stay in memory.
+  - It needs no engine patch: about 30 lines in the Experiment and 50 in the background page.
+  - `captureTab` performs about the same. It is a public API, but each frame takes a base64 round trip.
+- **The page saw no event, observer callback, size change or long task.** `drawSnapshot` still runs in the page's process: every frame flushes layout and records a display-list paint on the page's main thread (`PaintFragment::Record`). On this fixture that took under 2 ms and left the timers unchanged. On a heavy page it grows with the page, and a page that measures its event-loop lag finely could in principle see 30 short pauses a second. Real sites were not measured.
+- **rAF ran slightly faster while streaming in 10 of 11 runs**, by 0.1 to 2.7 Hz. With the display asleep the frame clock is throttled (see the finding above), and streaming activity appears to loosen that throttle. This is the only signal that moved. It was not measured with the display awake, when the clock runs at 120 Hz.
+- **Frames do not follow the page's frame clock.** `drawSnapshot` paints the current DOM on demand, so the receiver can see a change before the page draws its own next frame. The page cannot observe this.
+- **Back to back wastes a core** on about 280 near-identical frames a second. The loop needs a rate cap, as here. Capturing only after the page paints is the alternative; it was not tried.
+- **Compositor-level stream: not done.** It needs a new engine patch like Playwright's, plus a chrome API to fetch frames. Against `drawSnapshot`, its only gain is moving the per-frame paint off the page's main thread. That is a release-tracked patch and a full ThinLTO relink, about 50 min at 4 threads here, for an effect this probe could not see.
+- **Juggler was not measured beside these paths.**
+- **Forwarded input failed in some launches.** In 6 of 17 measured launches, and in 3–5 of 10 in diagnostic batches, no native mouse event reached the window the driver had just opened, and the page never gained focus:
+  - It happened on the official build and the patched one, with APZ on or off.
+  - Firefox reported the window active, with focus on a chrome `<main>` element.
+  - Re-activating the tab did not recover it; a relaunch did.
+  - It was not root-caused, and it was not checked whether E6's earlier probes ran into it. Those probes click through the driver's hover check, which retries moves.
+  - The handoff forwards input on this path, so the cause must be found before the handoff relies on it.
+
 ## Ownership cost
 
 Two configurations were built from the same patched source:
@@ -296,6 +360,7 @@ What a derivation for this build needs. It was not added to `nix-hosts`.
 - `prototypes/honest-firefox/e6_patches.py`, `fixtures/e6.html`: the probe for a–d.
 - `prototypes/honest-firefox/e6_run.py`: runs E9's efficiency harness and E2b's input runs with the identity and APZ on.
 - `honest.py` and the extension gained launch environment, window placement and the input guard wait.
+- `prototypes/honest-firefox/e6_stream.py`, `fixtures/e6-stream.html`: the handoff-stream probe. The Experiment gained `capture`, the background page `streamStart` and `streamStop`, and the driver socket binary frames.
 
 ## Limits
 
@@ -306,3 +371,4 @@ What a derivation for this build needs. It was not added to `nix-hosts`.
 - The identity's window comes from the capture. E9's harness opens 1440×900 windows at the default position.
 - HDR here is a flag. Cocoa reports HDR only with depth above 24 and EDR headroom, so the launcher must take depth and HDR from the same capture.
 - `clickCount` is always 1 headless, so no `dblclick` was tested.
+- The handoff stream was measured on one fixture with the host display asleep, at the tab's CSS size. Heavier pages, real sites and an awake display were not measured.

@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass
 from io import BytesIO
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -23,9 +23,14 @@ TURN_STEPS: Final = 720
 TURN_INNER_SHARE: Final = 0.2
 MATCH_SELF_OVERLAP: Final = 0.5
 LOOSE_TURN_STEP: Final = 10
-LOOSE_SCALES: Final = tuple(2 ** (step / 4) for step in range(-2, 7))
+LOOSE_SCALES: Final = tuple(2 ** (step / 4) for step in range(-1, 4))
 LOOSE_AREA_LIMIT: Final = 200_000
-LOOSE_SPARSE_SHARE: Final = 0.5
+LOOSE_UPSCALE_LIMIT: Final = 2.0
+LOOSE_CROP_MARGIN: Final = 2
+LOOSE_CANDIDATES: Final = 8
+LOOSE_REFINE_SHIFT: Final = 2
+LOOSE_REFINE_SCALES: Final = tuple(2 ** (step / 16) for step in range(-2, 3))
+LOOSE_REFINE_TURNS: Final = (-5.0, -2.5, 0.0, 2.5, 5.0)
 LOOSE_MIN_SIDE: Final = 7
 LOOSE_NULL_SPREAD: Final = 4.0
 ROUND_SEARCH_SHIFT: Final = 5
@@ -42,6 +47,9 @@ ROUND_TURN_SEPARATION: Final = 12
 INK_BACKGROUND_DISTANCE: Final = 60.0
 INK_PLAIN_BORDER: Final = 24.0
 INK_CLUSTERS: Final = 3
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 Plane = npt.NDArray[np.float64]
 Field = npt.NDArray[np.complex128]
@@ -87,7 +95,12 @@ def _sobel(plane: Plane) -> tuple[Plane, Plane]:
     return gx, gy
 
 
-def orientation_field(rgb: Plane) -> Field:
+def _field_knee(rgb: Plane) -> float:
+    xx, yy, xy = _structure(rgb)
+    return float(np.median(np.sqrt(np.abs((xx - yy) + 2j * xy)))) + 1e-9
+
+
+def _structure(rgb: Plane) -> tuple[Plane, Plane, Plane]:
     xx = np.zeros(rgb.shape[:2])
     yy = np.zeros(rgb.shape[:2])
     xy = np.zeros(rgb.shape[:2])
@@ -96,10 +109,16 @@ def orientation_field(rgb: Plane) -> Field:
         xx += gx * gx
         yy += gy * gy
         xy += gx * gy
+    return xx, yy, xy
+
+
+def orientation_field(rgb: Plane, knee: float | None = None) -> Field:
+    xx, yy, xy = _structure(rgb)
     doubled = (xx - yy) + 2j * xy
     energy = np.abs(doubled)
     strength = np.sqrt(energy)
-    knee = float(np.median(strength)) + 1e-9
+    if knee is None:
+        knee = float(np.median(strength)) + 1e-9
     unit = np.where(energy > 0, doubled / np.maximum(energy, 1e-12), 0)
     return (unit * (strength / (strength + knee))).astype(np.complex128)
 
@@ -184,24 +203,34 @@ def _turned(field: Field, scale: float, degrees: float) -> tuple[Field, Plane]:
 
 @dataclass
 class _LooseSurface:
-    standout: Plane
     score: Plane
+    standout: Plane
     degrees: Plane
     scale: Plane
 
     def keep(
         self,
         placed: tuple[slice, slice],
-        standout: Plane,
         score: Plane,
+        standout: Plane,
         degrees: Plane,
         scale: float,
     ) -> None:
-        better = standout > self.standout[placed]
-        self.standout[placed] = np.where(better, standout, self.standout[placed])
+        better = score > self.score[placed]
         self.score[placed] = np.where(better, score, self.score[placed])
+        self.standout[placed] = np.where(better, standout, self.standout[placed])
         self.degrees[placed] = np.where(better, degrees, self.degrees[placed])
         self.scale[placed] = np.where(better, scale, self.scale[placed])
+
+
+@dataclass(frozen=True)
+class _LooseCandidate:
+    row: int
+    column: int
+    score: float
+    standout: float
+    degrees: float
+    scale: float
 
 
 def _standout(scores: Plane, count: float) -> Plane:
@@ -213,10 +242,23 @@ def _standout(scores: Plane, count: float) -> Plane:
     return (scores - middle) / spread
 
 
+def _fast_length(size: int) -> int:
+    length = size
+    while True:
+        rest = length
+        for factor in (2, 3, 5):
+            while rest % factor == 0:
+                rest //= factor
+        if rest == 1:
+            return length
+        length += 1
+
+
 def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
     height, width = searched.shape
-    spectrum = np.fft.fft2(searched)
-    power = np.fft.fft2(np.abs(searched) ** 2)
+    shape = (_fast_length(height), _fast_length(width))
+    spectrum = np.fft.fft2(searched, shape)
+    power = np.fft.fft2(np.abs(searched) ** 2, shape)
     surface = _LooseSurface(
         np.full((height, width), -np.inf),
         np.zeros((height, width)),
@@ -230,7 +272,7 @@ def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
             continue
         rows, columns = height - side + 1, width - side + 1
         inside = disc > 0
-        disc_spectrum = np.conj(np.fft.fft2(disc, (height, width)))
+        disc_spectrum = np.conj(np.fft.fft2(disc, shape))
         sums = np.fft.ifft2(spectrum * disc_spectrum)[:rows, :columns]
         squares = np.real(np.fft.ifft2(power * disc_spectrum))[:rows, :columns]
         spread = np.sqrt(np.maximum(squares - np.abs(sums) ** 2 / inside.sum(), 1e-9))
@@ -242,9 +284,9 @@ def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
             norm = float(np.sqrt((np.abs(centred) ** 2).sum()))
             if norm == 0:
                 continue
-            correlated = np.fft.ifft2(
-                spectrum * np.conj(np.fft.fft2(centred, (height, width)))
-            )[:rows, :columns].real
+            correlated = np.fft.ifft2(spectrum * np.conj(np.fft.fft2(centred, shape)))[
+                :rows, :columns
+            ].real
             scores = correlated / spread / norm
             better = scores > level
             level = np.where(better, scores, level)
@@ -256,101 +298,174 @@ def _loose_surface(searched: Field, pattern: Field) -> _LooseSurface:
             slice(side // 2, side // 2 + columns),
         )
         surface.keep(
-            placed, _standout(level, float(inside.sum())), level, level_degrees, scale
+            placed, level, _standout(level, float(inside.sum())), level_degrees, scale
         )
     return surface
+
+
+def _resampled_crop(image: Image.Image, box: PixelBox, factor: float) -> Plane:
+    from PIL import Image
+
+    before_x = min(LOOSE_CROP_MARGIN, box.x)
+    before_y = min(LOOSE_CROP_MARGIN, box.y)
+    after_x = min(LOOSE_CROP_MARGIN, image.width - box.x - box.width)
+    after_y = min(LOOSE_CROP_MARGIN, image.height - box.y - box.height)
+    left, top = box.x - before_x, box.y - before_y
+    right = box.x + box.width + max(0, after_x)
+    bottom = box.y + box.height + max(0, after_y)
+    resized = image.resize(
+        (
+            max(1, round((right - left) * factor)),
+            max(1, round((bottom - top) * factor)),
+        ),
+        Image.Resampling.BICUBIC,
+        box=(left, top, right, bottom),
+    )
+    pixels = np.asarray(resized, dtype=np.float64)
+    trim_y, trim_x = round(before_y * factor), round(before_x * factor)
+    return pixels[
+        trim_y : trim_y + round(box.height * factor),
+        trim_x : trim_x + round(box.width * factor),
+    ]
 
 
 def loose_matches(
     png: bytes, templates: tuple[PixelBox, ...], area: PixelBox, limit: int
 ) -> tuple[tuple[LooseMatch, ...], ...]:
-    rgb = colour_plane(png)
-    shrink = min(1.0, float(np.sqrt(LOOSE_AREA_LIMIT / (area.width * area.height))))
-    field = orientation_field(rgb)
-    searched = field[area.y : area.y + area.height, area.x : area.x + area.width]
-    if shrink < 1.0:
-        searched = _resized(searched, shrink)
+    from PIL import Image
+
+    image = Image.open(BytesIO(png)).convert("RGB")
+    factor = min(
+        LOOSE_UPSCALE_LIMIT,
+        float(np.sqrt(LOOSE_AREA_LIMIT / (area.width * area.height))),
+    )
+    searched_rgb = _resampled_crop(image, area, factor)
+    knee = _field_knee(searched_rgb)
+    searched = orientation_field(searched_rgb, knee)
     found: list[tuple[LooseMatch, ...]] = []
     for template in templates:
-        pattern = field[
-            template.y : template.y + template.height,
-            template.x : template.x + template.width,
-        ]
-        weight = ink_weight(
-            rgb[
-                template.y : template.y + template.height,
-                template.x : template.x + template.width,
-            ]
-        )
+        template_rgb = _resampled_crop(image, template, factor)
+        pattern = orientation_field(template_rgb, knee)
+        weight = ink_weight(template_rgb)
         if weight is not None:
             pattern = pattern * weight
-        if shrink < 1.0:
-            pattern = _resized(pattern, shrink)
         surface = _loose_surface(searched, pattern)
-        found.append(_loose_peaks(surface, template, area, shrink, limit))
+        candidates = _loose_candidates(surface, template, area, factor)
+        refined = sorted(
+            (_refined(searched, pattern, candidate) for candidate in candidates),
+            key=lambda candidate: -candidate.score,
+        )
+        found.append(
+            tuple(
+                _loose_match(candidate, template, area, factor)
+                for candidate in refined[:limit]
+            )
+        )
     return tuple(found)
 
 
-def _resized(field: Field, shrink: float) -> Field:
-    height, width = field.shape
-    rows = max(1, round(height * shrink))
-    columns = max(1, round(width * shrink))
-    ys = np.repeat(
-        ((np.arange(rows, dtype=np.float64) + 0.5) / shrink - 0.5)[:, None],
-        columns,
-        axis=1,
-    )
-    xs = np.repeat(
-        ((np.arange(columns, dtype=np.float64) + 0.5) / shrink - 0.5)[None, :],
-        rows,
-        axis=0,
-    )
-    return _sample(field.real, xs, ys) + 1j * _sample(field.imag, xs, ys)
-
-
-def _loose_peaks(
-    surface: _LooseSurface,
-    template: PixelBox,
-    area: PixelBox,
-    shrink: float,
-    limit: int,
-) -> tuple[LooseMatch, ...]:
-    standout = surface.standout.copy()
+def _loose_candidates(
+    surface: _LooseSurface, template: PixelBox, area: PixelBox, factor: float
+) -> list[_LooseCandidate]:
+    score = surface.score.copy()
     radius = min(template.width, template.height) / 2
-    found: list[LooseMatch] = []
-    while len(found) < limit:
-        row, column = np.unravel_index(int(np.argmax(standout)), standout.shape)
-        if not np.isfinite(standout[row, column]):
+    found: list[_LooseCandidate] = []
+    while len(found) < LOOSE_CANDIDATES:
+        row, column = np.unravel_index(int(np.argmax(score)), score.shape)
+        if not np.isfinite(score[row, column]):
             break
         scale = float(surface.scale[row, column])
-        reach = max(1, int(radius * scale * shrink * 0.8))
-        centre_x = area.x + (column + 0.5) / shrink - 0.5
-        centre_y = area.y + (row + 0.5) / shrink - 0.5
-        standout[
+        reach = max(1, int(radius * scale * factor * 0.8))
+        score[
             max(0, row - reach) : row + reach + 1,
             max(0, column - reach) : column + reach + 1,
         ] = -np.inf
+        centre_x = area.x + (column + 0.5) / factor - 0.5
+        centre_y = area.y + (row + 0.5) / factor - 0.5
         if (
             template.x <= centre_x < template.x + template.width
             and template.y <= centre_y < template.y + template.height
         ):
             continue
-        side = 2 * radius * scale
         found.append(
-            LooseMatch(
-                PixelBox(
-                    round(centre_x - side / 2),
-                    round(centre_y - side / 2),
-                    round(side),
-                    round(side),
-                ),
+            _LooseCandidate(
+                int(row),
+                int(column),
                 float(surface.score[row, column]),
                 float(surface.standout[row, column]),
                 float(surface.degrees[row, column]),
                 scale,
             )
         )
-    return tuple(found)
+    return found
+
+
+def _refined(
+    searched: Field, pattern: Field, candidate: _LooseCandidate
+) -> _LooseCandidate:
+    best = candidate
+    height, width = searched.shape
+    reach = LOOSE_REFINE_SHIFT
+    for scale_step in LOOSE_REFINE_SCALES:
+        scale = candidate.scale * scale_step
+        _flat, disc = _turned(pattern, scale, 0.0)
+        side = disc.shape[0]
+        half = side // 2
+        top = candidate.row - half - reach
+        left = candidate.column - half - reach
+        if top < 0 or left < 0 or top + side + 2 * reach > height:
+            continue
+        if left + side + 2 * reach > width:
+            continue
+        patch = searched[top : top + side + 2 * reach, left : left + side + 2 * reach]
+        windows = np.lib.stride_tricks.sliding_window_view(patch, (side, side))
+        inside = disc > 0
+        count = float(inside.sum())
+        sums = np.einsum("ijkl,kl->ij", windows, disc)
+        squares = np.einsum("ijkl,kl->ij", np.abs(windows) ** 2, disc)
+        spread = np.sqrt(np.maximum(squares - np.abs(sums) ** 2 / count, 1e-9))
+        for turn_step in LOOSE_REFINE_TURNS:
+            degrees = candidate.degrees + turn_step
+            turned, _disc = _turned(pattern, scale, degrees)
+            centred = np.where(inside, turned - turned[inside].mean(), 0)
+            norm = float(np.sqrt((np.abs(centred) ** 2).sum()))
+            if norm == 0:
+                continue
+            scores = (
+                np.einsum("ijkl,kl->ij", windows, np.conj(centred)).real / spread / norm
+            )
+            row, column = np.unravel_index(int(np.argmax(scores)), scores.shape)
+            if scores[row, column] > best.score:
+                best = _LooseCandidate(
+                    candidate.row + int(row) - reach,
+                    candidate.column + int(column) - reach,
+                    float(scores[row, column]),
+                    candidate.standout,
+                    degrees,
+                    scale,
+                )
+    return best
+
+
+def _loose_match(
+    candidate: _LooseCandidate, template: PixelBox, area: PixelBox, factor: float
+) -> LooseMatch:
+    radius = min(template.width, template.height) / 2
+    centre_x = area.x + (candidate.column + 0.5) / factor - 0.5
+    centre_y = area.y + (candidate.row + 0.5) / factor - 0.5
+    side = 2 * radius * candidate.scale
+    return LooseMatch(
+        PixelBox(
+            round(centre_x - side / 2),
+            round(centre_y - side / 2),
+            round(side),
+            round(side),
+        ),
+        candidate.score,
+        candidate.standout,
+        (candidate.degrees + 180) % 360 - 180,
+        candidate.scale,
+    )
 
 
 def distinct_picks(
@@ -364,10 +479,7 @@ def distinct_picks(
             for first, second in itertools.combinations(picked, 2)
         ):
             continue
-        total = sum(
-            match.standout if isinstance(match, LooseMatch) else match.score
-            for match in picked
-        )
+        total = sum(match.score for match in picked)
         if best is None or total > best[0]:
             best = (total, choice)
     return None if best is None else best[1]

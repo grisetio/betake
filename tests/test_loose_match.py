@@ -149,7 +149,7 @@ def puzzle(seed: int, *, letters: bool, lines: int = 4, asked: int = 4) -> Puzzl
 
     for name, (x, y) in zip(names, places, strict=True):
         shown = symbol(
-            name, int(rng.integers(36, 48)), colour_apart(rng, behind[int(y), int(x)])
+            name, int(rng.integers(28, 39)), colour_apart(rng, behind[int(y), int(x)])
         ).rotate(float(rng.uniform(-50, 50)), Image.Resampling.BICUBIC, expand=True)
         picture.paste(
             shown, (int(x - shown.width / 2), int(y - shown.height / 2)), shown
@@ -162,7 +162,7 @@ def puzzle(seed: int, *, letters: bool, lines: int = 4, asked: int = 4) -> Puzzl
         red, green, blue = (int(value) for value in rng.integers(0, 200, 3))
         sample = symbol(
             name,
-            int(rng.integers(20, 26)),
+            int(rng.integers(22, 29)),
             (red, green, blue),
         ).rotate(float(rng.uniform(-20, 20)), Image.Resampling.BICUBIC, expand=True)
         x, y = 22 + index * 44, 25

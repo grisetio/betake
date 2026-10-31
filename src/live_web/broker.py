@@ -112,7 +112,14 @@ from .journal import (
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
-from .look_image import MEASURE_MIN_SIDE, Change, LookImage, PixelBox
+from .look_image import (
+    MEASURE_MIN_SIDE,
+    Change,
+    LookImage,
+    LooseMatch,
+    Match,
+    PixelBox,
+)
 from .modals import (
     Modal,
     ModalCheck,
@@ -341,6 +348,20 @@ class _VisibleInputState:
 
 def _box_list(box: PixelBox) -> list[int]:
     return [box.x, box.y, box.width, box.height]
+
+
+def _match_fields(match: Match | LooseMatch) -> dict[str, object]:
+    fields: dict[str, object] = {
+        "box": _box_list(match.box),
+        "score": round(match.score, 2),
+    }
+    if isinstance(match, LooseMatch):
+        fields |= {
+            "standout": round(match.standout, 1),
+            "turned": round(match.degrees),
+            "scale": round(match.scale, 2),
+        }
+    return fields
 
 
 def _change_fields(change: Change, page_pixels_per_pixel: float) -> dict[str, object]:
@@ -4996,28 +5017,50 @@ class Broker:
                 caller, arguments.get("tab_id")
             )
             frame = self._look_frame((workspace_id, tab.tab_id), None, None)
-            template = self._pixel_box(frame, arguments.get("box"), "the box")
+            templates = tuple(
+                self._pixel_box(frame, box, "each box")
+                for box in cast("list[object]", arguments.get("boxes"))
+            )
             within = arguments.get("within")
             area = (
                 PixelBox(0, 0, frame.width, frame.height)
                 if within is None
                 else self._pixel_box(frame, within, "--in")
             )
-            if area.width < template.width or area.height < template.height:
+            loose = arguments.get("loose") is True
+            if not loose and any(
+                area.width < template.width or area.height < template.height
+                for template in templates
+            ):
                 raise ProtocolError(
-                    INVALID_TARGET, "--in must be at least as large as the box"
+                    INVALID_TARGET, "--in must be at least as large as each box"
                 )
-            from .image_measure import matches_in
+            from .image_measure import distinct_picks, loose_matches, matches_in
 
-            found = await asyncio.to_thread(
-                matches_in, frame.png, template, area, MATCH_LIMIT
-            )
+            ranked: tuple[tuple[Match, ...] | tuple[LooseMatch, ...], ...]
+            if loose:
+                ranked = await asyncio.to_thread(
+                    loose_matches, frame.png, templates, area, MATCH_LIMIT
+                )
+            else:
+                ranked = tuple(
+                    [
+                        await asyncio.to_thread(
+                            matches_in, frame.png, template, area, MATCH_LIMIT
+                        )
+                        for template in templates
+                    ]
+                )
+            picks = distinct_picks(ranked) if len(templates) > 1 else None
             return {
-                "box": _box_list(template),
-                "matches": [
-                    {"box": _box_list(match.box), "score": round(match.score, 2)}
-                    for match in found
+                "templates": [
+                    {
+                        "box": _box_list(template),
+                        "matches": [_match_fields(match) for match in matches],
+                    }
+                    for template, matches in zip(templates, ranked, strict=True)
                 ],
+                **({} if picks is None else {"picks": list(picks)}),
             }
         if operation == "page.measure":
             workspace_id, tab = await self._workspace_tab(

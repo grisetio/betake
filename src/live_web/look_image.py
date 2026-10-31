@@ -25,6 +25,15 @@ class Match:
 
 
 @dataclass(frozen=True)
+class LooseMatch:
+    box: PixelBox
+    score: float
+    standout: float
+    degrees: float
+    scale: float
+
+
+@dataclass(frozen=True)
 class Change:
     dx: float
     dy: float

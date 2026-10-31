@@ -28,7 +28,7 @@ AGENT_SYNTAXES = {
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
     "live-web look [@REF] [--region X,Y,W,H]",
-    "live-web match X,Y,W,H [--in X,Y,W,H]",
+    "live-web match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]",
     "live-web measure X,Y,W,H",
     "live-web save @REF",
     "live-web data [SOURCE] [--find PATTERN] [--path PATH] [--full]",

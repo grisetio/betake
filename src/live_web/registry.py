@@ -597,6 +597,7 @@ TEXT = lambda name, metavar=None, required=True: Argument(
 )
 ID = lambda name, metavar: Argument(name, ArgumentType.IDENTIFIER, metavar)
 URL = lambda required=True: Argument("url", ArgumentType.URL, "URL", required=required)
+MATCH_BOX_LIMIT: Final = 6
 FLAG = lambda name, flag: Argument(
     name, ArgumentType.BOOLEAN, flags=(flag,), required=False, default=False
 )
@@ -901,12 +902,14 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("match",),
         "page.match",
-        "Rank where box X,Y,W,H of the latest look reappears, by outline not "
-        "colour, within --in X,Y,W,H or the whole look.",
+        "Rank where each box X,Y,W,H of the latest look reappears, by outline "
+        "not colour, within --in X,Y,W,H or the whole look. --loose also finds "
+        "copies turned, resized or recoloured.",
         OBS,
         arguments=(
-            Argument("box", ArgumentType.BOX, "X,Y,W,H"),
+            Argument("boxes", ArgumentType.BOX, "X,Y,W,H", max_items=MATCH_BOX_LIMIT),
             OPTION("within", "--in", ArgumentType.BOX, "X,Y,W,H", required=False),
+            FLAG("loose", "--loose"),
         ),
         plain_result=PlainResult.IMAGE_MATCHES,
         details=(
@@ -919,7 +922,15 @@ REGISTRY: Final[tuple[Command, ...]] = (
             "need a look. The offset from the box is how far the part must "
             "travel in the look's pixels, which is the drag needed only when the "
             "part follows the pointer one to one; otherwise measure a known move "
-            "first."
+            "first. --loose suits symbols, glyphs or icons shown again turned, "
+            "larger or smaller, or in other colours, as when a sample row asks "
+            "for its symbols to be clicked in a picture: box each sample snugly, "
+            "pass them in order with --in around the picture, and it reports "
+            "each place's centre, turn and size against the box, ranked by how "
+            "far it stands out from other places at that size. With several "
+            "boxes it also names the best set of distinct places, one per box, "
+            "in box order. Lines or clutter crossing a symbol lower its score; "
+            "look again when the leaders are close."
         ),
     ),
     _session(

@@ -262,6 +262,26 @@ SHAPES = (
     "</svg></body></html>"
 )
 
+SYMBOLS = (
+    "<html><head><title>Symbols</title><style>body{margin:0}"
+    "svg{position:absolute;left:0;top:0}</style></head><body>"
+    '<svg width="800" height="480" font-family="sans-serif" font-weight="bold" '
+    'text-anchor="middle" dominant-baseline="central">'
+    '<rect width="800" height="360" fill="#596"/>'
+    '<g stroke="#7a9" stroke-width="14">'
+    '<path d="M0 60 L800 300 M0 300 L800 20 M120 0 L640 360"/></g>'
+    '<text x="200" y="150" font-size="56" fill="#fd3" '
+    'transform="rotate(30 200 150)">F</text>'
+    '<text x="380" y="110" font-size="56" fill="#fd3" '
+    'transform="rotate(10 380 110)">K</text>'
+    '<text x="560" y="230" font-size="56" fill="#fd3" '
+    'transform="rotate(-45 560 230)">4</text>'
+    '<rect y="400" width="200" height="70" fill="#fff"/>'
+    '<text x="60" y="435" font-size="32" fill="#36d">F</text>'
+    '<text x="130" y="435" font-size="32" fill="#36d">4</text>'
+    "</svg></body></html>"
+)
+
 DIAL = (
     "<html><head><title>Dial</title><style>body{margin:0}"
     "#disc{position:absolute;left:300px;top:120px;width:200px;height:200px;"
@@ -483,13 +503,41 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "look")
             matched = self.session_result(session, "match", "30,128,80,64")
 
-        matches = cast("list[dict[str, object]]", matched["matches"])
+        templates = cast("list[dict[str, object]]", matched["templates"])
+        matches = cast("list[dict[str, object]]", templates[0]["matches"])
         best = cast("list[int]", matches[0]["box"])
         self.assertAlmostEqual(492, best[0], delta=3)
         self.assertAlmostEqual(130, best[1], delta=3)
         self.assertGreater(
             cast("float", matches[0]["score"]), cast("float", matches[1]["score"])
         )
+
+    def test_loose_match_finds_turned_larger_recoloured_symbols_in_order(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("symbols.html", SYMBOLS)
+            self.session_result(session, "look")
+            matched = self.session_result(
+                session,
+                "match",
+                "32,365,43,43",
+                "94,365,43,43",
+                "--in",
+                "0,0,711,320",
+                "--loose",
+            )
+
+        self.assertEqual([0, 0], matched["picks"])
+        templates = cast("list[dict[str, object]]", matched["templates"])
+        for template, (x, y), clockwise in zip(
+            templates, ((178, 133), (498, 204)), (30, -45), strict=True
+        ):
+            best = cast("list[dict[str, object]]", template["matches"])[0]
+            left, top, width, height = cast("list[int]", best["box"])
+            self.assertAlmostEqual(x, left + width / 2, delta=6)
+            self.assertAlmostEqual(y, top + height / 2, delta=6)
+            self.assertAlmostEqual(clockwise, cast("float", best["turned"]), delta=12)
 
     def test_a_held_step_and_two_looks_measure_how_far_a_dial_turned(
         self,

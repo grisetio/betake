@@ -26,7 +26,7 @@ from tests.broker_test_support import (
 HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 if TYPE_CHECKING or HAS_NUMPY:
     import numpy as np
-    from PIL import Image, ImageDraw, ImageFilter
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 URL = "https://example.test/"
 LIGHT = (255, 255, 255, 120)
@@ -103,7 +103,9 @@ class MatchCommandTests(unittest.TestCase):
                 narrow = cli_json(root, "match", "16,66,60,60", "--in", "0,0,50,200")
 
         self.assertEqual("invalid_target", error_of(unseen)["code"])
-        result = result_of(matched)
+        templates = result_of(matched)["templates"]
+        assert isinstance(templates, list)
+        result = templates[0]
         self.assertEqual([16, 66, 60, 60], result["box"])
         assert isinstance(result["matches"], list)
         best, runner_up = result["matches"][0], result["matches"][1]
@@ -122,6 +124,73 @@ class MatchCommandTests(unittest.TestCase):
         )
         for refused in (outside, tiny, narrow):
             self.assertEqual("invalid_target", error_of(refused)["code"])
+
+    def test_loose_match_finds_turned_resized_recoloured_copies_in_order(
+        self,
+    ) -> None:
+        png, places = samples_and_picture()
+        driver = scripted_driver(png)
+        boxes = ("10,155,36,36", "60,155,36,36")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(Broker(root / "broker.sock", driver=driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                found = cli_json(
+                    root, "match", *boxes, "--in", "130,0,190,150", "--loose"
+                )
+                plain = run_cli(
+                    root, ("match", *boxes, "--in", "130,0,190,150", "--loose")
+                )
+
+        result = result_of(found)
+        templates = result["templates"]
+        assert isinstance(templates, list)
+        self.assertEqual([0, 0], result["picks"])
+        for template, place, clockwise in zip(
+            templates, places, (30, -45), strict=True
+        ):
+            best = template["matches"][0]
+            x, y, width, height = best["box"]
+            self.assertAlmostEqual(place[0], x + width / 2, delta=4)
+            self.assertAlmostEqual(place[1], y + height / 2, delta=4)
+            self.assertAlmostEqual(clockwise, best["turned"], delta=10)
+            self.assertGreater(best["scale"], 1.1)
+        self.assertEqual(0, plain.returncode, plain.stderr)
+        lines = plain.stdout.splitlines()
+        self.assertEqual("in pixels of the latest look:", lines[0])
+        self.assertEqual("box 1 at 10,155 size 36x36", lines[1])
+        self.assertRegex(
+            lines[2],
+            r"^1\. centre \d+,\d+, turned \d+° clockwise, [\d.]+x the box's size, "
+            r"score [\d.]+, stands out [\d.]+$",
+        )
+        self.assertTrue(lines[-1].startswith("best distinct places, in box order: "))
+
+
+def samples_and_picture() -> tuple[bytes, list[tuple[float, float]]]:
+    image = textured(320, 200)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 150, 120, 199), fill=(250, 250, 250))
+    font = ImageFont.load_default(24)
+    places = []
+    for index, (text, clockwise, place) in enumerate(
+        (("F", 30, (170, 50)), ("4", -45, (270, 100)))
+    ):
+        draw.text(
+            (28 + 50 * index, 173), text, font=font, fill=(30, 30, 160), anchor="mm"
+        )
+        copy = Image.new("RGBA", (80, 80))
+        ImageDraw.Draw(copy).text(
+            (40, 40),
+            text,
+            font=ImageFont.load_default(36),
+            fill=(250, 220, 40),
+            anchor="mm",
+        )
+        copy = copy.rotate(-clockwise, Image.Resampling.BICUBIC)
+        image.paste(copy, (place[0] - 40, place[1] - 40), copy)
+        places.append(place)
+    return png_of(image), places
 
 
 def turned_middle(image: Image.Image, clockwise: float) -> Image.Image:

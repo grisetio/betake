@@ -733,21 +733,63 @@ def _pixel_box(value: object) -> tuple[int, int, int, int]:
 
 
 def _render_image_matches(result: Mapping[str, object], out: TextIO) -> None:
-    x, y, width, height = _pixel_box(result.get("box"))
-    out.write(f"in pixels of the latest look: box at {x},{y} size {width}x{height}\n")
-    matches = _mappings(result, "matches")
-    if not matches:
-        out.write("nothing else matches the box\n")
-    for rank, match in enumerate(matches, start=1):
-        found_x, found_y, _width, _height = _pixel_box(match.get("box"))
-        score = match.get("score")
-        if type(score) not in (int, float):
-            raise RuntimeError("broker returned an invalid match result")
+    templates = _mappings(result, "templates")
+    several = len(templates) > 1
+    if several:
+        out.write("in pixels of the latest look:\n")
+    centres: list[list[str]] = []
+    for number, template in enumerate(templates, start=1):
+        x, y, width, height = _pixel_box(template.get("box"))
         out.write(
-            f"{rank}. at {found_x},{found_y}, centre {found_x + width // 2},"
-            f"{found_y + height // 2}, offset {found_x - x},{found_y - y} from "
-            f"the box, score {score:g}\n"
+            f"box {number} at {x},{y} size {width}x{height}\n"
+            if several
+            else f"in pixels of the latest look: box at {x},{y} size {width}x{height}\n"
         )
+        matches = _mappings(template, "matches")
+        if not matches:
+            out.write("nothing else matches the box\n")
+        centres.append([])
+        for rank, match in enumerate(matches, start=1):
+            found_x, found_y, found_width, found_height = _pixel_box(match.get("box"))
+            centre = f"{found_x + found_width // 2},{found_y + found_height // 2}"
+            centres[-1].append(centre)
+            out.write(f"{rank}. {_match_text(match, centre, x, y)}\n")
+    picks = result.get("picks")
+    if picks is None:
+        return
+    if not isinstance(picks, list) or len(picks) != len(centres):
+        raise RuntimeError("broker returned an invalid match result")
+    chosen = []
+    for index, places in zip(cast("list[object]", picks), centres, strict=True):
+        if type(index) is not int or not 0 <= index < len(places):
+            raise RuntimeError("broker returned an invalid match result")
+        chosen.append(places[index])
+    out.write(f"best distinct places, in box order: {'; '.join(chosen)}\n")
+
+
+def _match_text(match: Mapping[str, object], centre: str, x: int, y: int) -> str:
+    found_x, found_y, _width, _height = _pixel_box(match.get("box"))
+    score = match.get("score")
+    if type(score) not in (int, float):
+        raise RuntimeError("broker returned an invalid match result")
+    if "turned" not in match:
+        return (
+            f"at {found_x},{found_y}, centre {centre}, offset {found_x - x},"
+            f"{found_y - y} from the box, score {score:g}"
+        )
+    turned, scale, standout = (
+        match.get("turned"),
+        match.get("scale"),
+        match.get("standout"),
+    )
+    if not all(type(value) in (int, float) for value in (turned, scale, standout)):
+        raise RuntimeError("broker returned an invalid match result")
+    degrees = cast("float", turned)
+    direction = "clockwise" if degrees >= 0 else "anticlockwise"
+    return (
+        f"centre {centre}, turned {abs(degrees):g}° {direction}, {scale:g}x the "
+        f"box's size, score {score:g}, stands out {standout:g}"
+    )
 
 
 def _change_text(result: Mapping[str, object]) -> str:

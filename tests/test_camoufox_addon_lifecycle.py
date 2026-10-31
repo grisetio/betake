@@ -23,7 +23,7 @@ from tests.addon_support import (
     instrumented_consent_addon,
     instrumented_ublock,
 )
-from tests.camoufox_live_support import BROWSER_DIR_ENV, SMOKE_ENV
+from tests.live_engines import Engine, LiveEngineCase, engine_specific
 
 if TYPE_CHECKING:
     from playwright.async_api import Response
@@ -33,24 +33,18 @@ NAVIGATION_TIMEOUT_MS = 20_000
 STARTUP_TIMEOUT = 240.0
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox add-on lifecycle test",
-)
-class CamoufoxAddonLifecycleTests(unittest.IsolatedAsyncioTestCase):
+@engine_specific(Engine.CAMOUFOX, covered_by="#301")
+class CamoufoxAddonLifecycleTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        browser_value = os.environ.get(BROWSER_DIR_ENV)
         ublock_value = os.environ.get(UBLOCK_PATH_ENV)
         consent_value = os.environ.get(CONSENT_O_MATIC_PATH_ENV)
-        if browser_value is None:
-            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
         if ublock_value is None:
             raise RuntimeError(f"set {UBLOCK_PATH_ENV} to an unpacked uBlock Origin")
         if consent_value is None:
             raise RuntimeError(
                 f"set {CONSENT_O_MATIC_PATH_ENV} to an unpacked Consent-O-Matic"
             )
-        self.browser_dir = Path(browser_value)
+        self.browser_dir = self.engine.browser_dir
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.server = RecordingServer()

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,8 +13,8 @@ from live_web.camoufox_driver import (
     executable_path,
     read_browser_build,
 )
-from tests.camoufox_live_support import BROWSER_DIR_ENV, SMOKE_ENV
 from tests.device_probe_script import RUN_PROBE_IN_PAGE
+from tests.live_engines import Engine, LiveEngineCase, engine_specific
 from tests.test_camoufox_device_identity import LoopbackServer
 
 UNREGISTERED_PACKAGE = "live-web-unregistered"
@@ -59,16 +58,10 @@ async () => {
 """
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox Juggler probe tests",
-)
-class CamoufoxJugglerProbeTests(unittest.IsolatedAsyncioTestCase):
+@engine_specific(Engine.CAMOUFOX, covered_by="#292")
+class CamoufoxJugglerProbeTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
-        browser_value = os.environ.get(BROWSER_DIR_ENV)
-        if browser_value is None:
-            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
-        self.browser_dir = Path(browser_value)
+        self.browser_dir = self.engine.browser_dir
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.server = LoopbackServer()

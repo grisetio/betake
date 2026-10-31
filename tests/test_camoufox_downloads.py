@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import stat
 import threading
@@ -27,10 +26,10 @@ from benchmark.tasks import KNOWN_TASKS
 from live_web.downloads import DOWNLOAD_MAX_BYTES
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
 class EndlessDownload:
@@ -73,10 +72,7 @@ class EndlessDownload:
         self._thread.join(5)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox download tests",
-)
+@engine_neutral
 class CamoufoxDownloadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:

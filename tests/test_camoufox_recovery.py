@@ -11,10 +11,10 @@ from typing import cast
 from live_web.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
 def refused_loopback_url() -> str:
@@ -24,10 +24,7 @@ def refused_loopback_url() -> str:
     return f"http://127.0.0.1:{port}/"
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox recovery tests",
-)
+@engine_neutral
 class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
     def tab_ids(self, session: str) -> list[str]:
         tabs = self.session_result(session, "tab", "list")["tabs"]

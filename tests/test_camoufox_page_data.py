@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import unittest
 from collections.abc import Iterator
@@ -15,7 +14,8 @@ from benchmark.tasks import KNOWN_TASKS
 from benchmark.visual_fixtures import CONFIGURATOR_DATA_PATH, CONFIGURATOR_PATH
 from live_web.page_data import REDACTED
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 TOKEN_SENTINEL = "tok-sentinel-51b7"
 QUERY_SENTINEL = "query-sentinel-9e02"
@@ -111,10 +111,7 @@ class HeldJson:
         self._thread.join()
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox page data tests",
-)
+@engine_neutral
 class CamoufoxPageDataTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def browsing(self) -> Iterator[tuple[FixtureServer, str]]:

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import os
 import unittest
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 HOPS = 12
 HOP_DELAY_MS = 40
@@ -30,10 +30,7 @@ PAGES = {
 }
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox text wait tests",
-)
+@engine_neutral
 class CamoufoxWaitTextTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name

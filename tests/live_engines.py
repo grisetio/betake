@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import fnmatch
+import importlib
+import os
+import unittest
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from types import ModuleType
+from typing import TYPE_CHECKING, ClassVar, Protocol
+
+from live_web.camoufox_driver import (
+    CamoufoxDriverConfig,
+    create_or_load_identity,
+    executable_path,
+    read_browser_build,
+)
+from live_web.private_browsing import camoufox_browsing
+
+if TYPE_CHECKING:
+    from live_web.driver import SemanticDriver
+
+TESTS_DIR = Path(__file__).resolve().parent
+LIVE_PATTERN = "test_camoufox_*.py"
+SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
+ENGINE_ENV = "LIVE_WEB_ENGINE"
+
+
+class Engine(StrEnum):
+    CAMOUFOX = "camoufox"
+    FIREFOX_PATCHED = "firefox-patched"
+    FIREFOX_SIGNED = "firefox-signed"
+
+
+DEFAULT_ENGINE = Engine.CAMOUFOX
+BROWSER_DIR_ENVS: Mapping[Engine, str] = {
+    Engine.CAMOUFOX: "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
+    Engine.FIREFOX_PATCHED: "LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR",
+    Engine.FIREFOX_SIGNED: "LIVE_WEB_FIREFOX_SIGNED_BROWSER_DIR",
+}
+
+
+class LiveEngineSetupError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class BrowsingSettings:
+    profile_dir: Path
+    profile_authority_path: Path
+    ignore_https_errors: bool
+    disable_addons: bool
+    idle_stop_seconds: float
+
+
+@dataclass(frozen=True)
+class EngineDriver:
+    executable: Callable[[Path], str]
+    prepare_profile: Callable[[Path], None]
+    browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
+
+
+def _prepare_camoufox_profile(profile_dir: Path) -> None:
+    create_or_load_identity(profile_dir / "identity.json")
+
+
+def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+    return camoufox_browsing(
+        CamoufoxDriverConfig(
+            profile_dir=settings.profile_dir,
+            browser_dir=browser_dir,
+            identity_path=settings.profile_dir / "identity.json",
+            browser_build=read_browser_build(browser_dir),
+            profile_authority_path=settings.profile_authority_path,
+            ignore_https_errors=settings.ignore_https_errors,
+            disable_addons=settings.disable_addons,
+        ),
+        idle_stop_seconds=settings.idle_stop_seconds,
+    )
+
+
+ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
+    Engine.CAMOUFOX: EngineDriver(
+        executable_path, _prepare_camoufox_profile, _camoufox_browsing
+    ),
+}
+DRIVER_ISSUE = "#292"
+
+
+@dataclass(frozen=True)
+class LiveEngine:
+    name: Engine
+    browser_dir: Path
+    driver: EngineDriver
+
+    @property
+    def executables(self) -> frozenset[str]:
+        executable = self.driver.executable(self.browser_dir)
+        return frozenset({executable, os.path.realpath(executable)})
+
+    def prepare_profile(self, profile_dir: Path) -> None:
+        self.driver.prepare_profile(profile_dir)
+
+    def browsing(self, settings: BrowsingSettings) -> SemanticDriver:
+        return self.driver.browsing(self.browser_dir, settings)
+
+
+def live_suite_enabled(environ: Mapping[str, str]) -> bool:
+    return environ.get(SMOKE_ENV) == "1" or ENGINE_ENV in environ
+
+
+def selected_engine_name(environ: Mapping[str, str]) -> str:
+    return environ.get(ENGINE_ENV, DEFAULT_ENGINE.value)
+
+
+def known_engine(name: str) -> Engine | None:
+    try:
+        return Engine(name)
+    except ValueError:
+        return None
+
+
+def live_engine(
+    environ: Mapping[str, str] = os.environ,
+    drivers: Mapping[Engine, EngineDriver] = ENGINE_DRIVERS,
+) -> LiveEngine:
+    name = selected_engine_name(environ)
+    engine = known_engine(name)
+    if engine is None:
+        choices = ", ".join(engine.value for engine in Engine)
+        raise LiveEngineSetupError(
+            f"{ENGINE_ENV}={name!r} names no engine; choose one of {choices}"
+        )
+    variable = BROWSER_DIR_ENVS[engine]
+    value = environ.get(variable)
+    if not value:
+        raise LiveEngineSetupError(f"set {variable} to the {engine} browser directory")
+    browser_dir = Path(value)
+    if not browser_dir.is_dir():
+        raise LiveEngineSetupError(f"{variable}={value} is not a directory")
+    driver = drivers.get(engine)
+    if driver is None:
+        raise LiveEngineSetupError(
+            f"the live suite has no {engine} driver; {DRIVER_ISSUE} adds it"
+        )
+    return LiveEngine(engine, browser_dir, driver)
+
+
+@dataclass(frozen=True)
+class EngineNeutral:
+    pass
+
+
+@dataclass(frozen=True)
+class EngineSpecific:
+    engines: frozenset[Engine]
+    covered_by: str
+
+
+@dataclass(frozen=True)
+class PublicTarget:
+    opt_in_env: str
+
+
+LiveDeclaration = EngineNeutral | EngineSpecific | PublicTarget
+LIVE_DECLARATIONS: dict[type, LiveDeclaration] = {}
+
+
+class CaseDecorator(Protocol):
+    def __call__[Case: type](self, case: Case, /) -> Case: ...
+
+
+def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:
+    for path in sorted(TESTS_DIR.glob(LIVE_PATTERN)):
+        if fnmatch.fnmatch(path.name, pattern):
+            yield importlib.import_module(f"tests.{path.stem}")
+
+
+def declaration_of(case: type) -> LiveDeclaration | None:
+    for ancestor in case.__mro__:
+        declaration = LIVE_DECLARATIONS.get(ancestor)
+        if declaration is not None:
+            return declaration
+    return None
+
+
+def skip_reason(declaration: LiveDeclaration, environ: Mapping[str, str]) -> str | None:
+    if not live_suite_enabled(environ):
+        return f"set {SMOKE_ENV}=1 or {ENGINE_ENV} to run the live suite"
+    if isinstance(declaration, PublicTarget):
+        if environ.get(declaration.opt_in_env) != "1":
+            return f"set {declaration.opt_in_env}=1 to load public targets"
+        return None
+    if isinstance(declaration, EngineSpecific):
+        engine = known_engine(selected_engine_name(environ))
+        if engine is not None and engine not in declaration.engines:
+            engines = ", ".join(sorted(declaration.engines))
+            return (
+                f"{engine} is outside this test's engines ({engines}); "
+                f"{declaration.covered_by} covers the behaviour"
+            )
+    return None
+
+
+def _declared(declaration: LiveDeclaration) -> CaseDecorator:
+    def declare[Case: type](case: Case) -> Case:
+        LIVE_DECLARATIONS[case] = declaration
+        reason = skip_reason(declaration, os.environ)
+        return case if reason is None else unittest.skip(reason)(case)
+
+    return declare
+
+
+def engine_neutral[Case: type](case: Case) -> Case:
+    return _declared(EngineNeutral())(case)
+
+
+def engine_specific(*engines: Engine, covered_by: str) -> CaseDecorator:
+    return _declared(EngineSpecific(frozenset(engines), covered_by))
+
+
+def public_target(opt_in_env: str) -> CaseDecorator:
+    return _declared(PublicTarget(opt_in_env))
+
+
+if TYPE_CHECKING:
+    _CaseBase = unittest.TestCase
+else:
+    _CaseBase = object
+
+
+class LiveEngineCase(_CaseBase):
+    engine: ClassVar[LiveEngine]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.engine = live_engine()

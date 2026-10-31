@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import time
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.live_engines import engine_neutral
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
 
@@ -163,10 +163,7 @@ def editor(cover: str, delay_ms: int) -> str:
     return EDITOR.replace("__COVER__", cover).replace("__DELAY__", str(delay_ms))
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox modal tests",
-)
+@engine_neutral
 class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

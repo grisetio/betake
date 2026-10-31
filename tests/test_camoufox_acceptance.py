@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import time
 import unittest
@@ -13,16 +12,13 @@ from tests.broker_test_support import (
     receive_message,
 )
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
-)
+@engine_neutral
 class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
     def wait_for_popup(self, session: str) -> dict[str, object]:
         deadline = time.monotonic() + 5
@@ -332,10 +328,7 @@ class CamoufoxAcceptanceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.stop_browser()
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox acceptance tests",
-)
+@engine_neutral
 class CamoufoxDisabledAddonsTests(CamoufoxLiveHarness, unittest.TestCase):
     disable_addons = True
 

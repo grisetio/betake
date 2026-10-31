@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 LONG = (
     "<html><head><title>Long</title><style>"
@@ -35,10 +35,7 @@ SHORT = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox scroll tests",
-)
+@engine_neutral
 class CamoufoxScrollTests(CamoufoxLiveHarness, unittest.TestCase):
     def opened(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import os
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.live_engines import engine_neutral
 
 TOOLBAR = (
     "<html><head><title>Toolbar</title></head><body>"
@@ -18,10 +18,7 @@ TOOLBAR = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox find tests",
-)
+@engine_neutral
 class CamoufoxFindMissTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_a_partial_name_misses_names_the_button_and_keeps_earlier_refs(
         self,

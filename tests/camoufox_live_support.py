@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import tempfile
 import threading
 import time
-import unittest
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
@@ -17,18 +15,12 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from live_web.broker import Broker
-from live_web.camoufox_driver import (
-    CamoufoxDriverConfig,
-    create_or_load_identity,
-    read_browser_build,
-)
 from live_web.handoff_notice import HandoffNotifier
 from live_web.journal import SQLiteJournal
-from live_web.private_browsing import camoufox_browsing
 from live_web.registry import (
     CHALLENGE_WAIT_SECONDS,
     PRIVATE_BROWSER_IDLE_STOP_SECONDS,
@@ -36,9 +28,8 @@ from live_web.registry import (
     SearchEngine,
 )
 from tests.broker_test_support import RunningBroker, run_cli
+from tests.live_engines import BrowsingSettings, LiveEngineCase
 
-SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
-BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
 PROCESS_TIMEOUT = 180.0
@@ -925,13 +916,7 @@ class FixturePages:
         self._thread.join(5)
 
 
-if TYPE_CHECKING:
-    _LiveHarnessBase = unittest.TestCase
-else:
-    _LiveHarnessBase = object
-
-
-class CamoufoxLiveHarness(_LiveHarnessBase):
+class CamoufoxLiveHarness(LiveEngineCase):
     disable_addons = False
     ignore_https_errors = False
     journaled = False
@@ -945,12 +930,8 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.pages = FixturePages(self.root)
-        browser_dir = os.environ.get(BROWSER_DIR_ENV)
-        if browser_dir is None:
-            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
-        self.browser_dir = Path(browser_dir)
         self.profile_dir = self.root / "profile"
-        create_or_load_identity(self.profile_dir / "identity.json")
+        self.engine.prepare_profile(self.profile_dir)
 
     def tearDown(self) -> None:
         self.pages.close()
@@ -986,17 +967,14 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
         return payload["error"]
 
     def broker(self) -> Broker:
-        driver = camoufox_browsing(
-            CamoufoxDriverConfig(
+        driver = self.engine.browsing(
+            BrowsingSettings(
                 profile_dir=self.profile_dir,
-                browser_dir=self.browser_dir,
-                identity_path=self.profile_dir / "identity.json",
-                browser_build=read_browser_build(self.browser_dir),
                 profile_authority_path=self.root / "profile-authority.json",
                 ignore_https_errors=self.ignore_https_errors,
                 disable_addons=self.disable_addons,
-            ),
-            idle_stop_seconds=self.private_idle_seconds,
+                idle_stop_seconds=self.private_idle_seconds,
+            )
         )
         self.current_broker = Broker(
             self.root / "broker.sock",

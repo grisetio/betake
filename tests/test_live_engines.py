@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import inspect
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,7 @@ from tests.live_engines import (
     live_modules,
     skip_reason,
 )
+from tests.live_gate import EngineResult, GateOutcome, gate_engine
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (SMOKE_ENV, ENGINE_ENV, *BROWSER_DIR_ENVS.values())
@@ -41,6 +44,14 @@ def live_test_classes() -> list[type[unittest.TestCase]]:
         if member.__module__ == module.__name__
         and issubclass(member, unittest.TestCase)
     ]
+
+
+def without_live_environment() -> dict[str, str]:
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in LIVE_ENVIRONMENT
+    }
 
 
 class LiveClassificationTests(unittest.TestCase):
@@ -162,6 +173,62 @@ class LiveSkipTests(unittest.TestCase):
         self.assertIsNone(
             skip_reason(public, {SMOKE_ENV: "1", "LIVE_WEB_PUBLIC_FIXTURE": "1"})
         )
+
+
+class LiveGateTests(unittest.TestCase):
+    def test_the_gate_fails_on_any_failure_or_undeclared_skip(self) -> None:
+        passed = GateOutcome("a", "passed")
+        declared = GateOutcome("b", "skipped", declared_skip=True)
+        self.assertTrue(EngineResult("camoufox", [passed, declared]).passed_gate)
+        for problem in (
+            GateOutcome("c", "failed"),
+            GateOutcome("c", "error"),
+            GateOutcome("c", "skipped"),
+        ):
+            with self.subTest(outcome=problem.outcome):
+                result = EngineResult("camoufox", [passed, declared, problem])
+                self.assertFalse(result.passed_gate)
+                self.assertEqual([problem], result.problems)
+        self.assertFalse(EngineResult("camoufox", []).passed_gate)
+        self.assertFalse(EngineResult("camoufox", [passed], exit_code=2).passed_gate)
+
+    def test_an_engine_without_its_browser_fails_every_live_class_at_setup(
+        self,
+    ) -> None:
+        classes = [
+            case
+            for case in live_test_classes()
+            if declaration_of(case) is not None
+            and not isinstance(declaration_of(case), PublicTarget)
+        ]
+        for engine in (Engine.CAMOUFOX, Engine.FIREFOX_PATCHED):
+            applicable = {
+                f"setUpClass ({case.__module__}.{case.__qualname__})"
+                for case in classes
+                if not isinstance(declaration := declaration_of(case), EngineSpecific)
+                or engine in declaration.engines
+            }
+            with self.subTest(engine=engine):
+                result = gate_engine(
+                    engine,
+                    LIVE_PATTERN,
+                    without_live_environment(),
+                    subprocess.DEVNULL,
+                )
+                self.assertFalse(result.passed_gate)
+                self.assertEqual(0, result.count("passed"))
+                self.assertEqual([], result.undeclared_skips)
+                errors = {
+                    entry.test for entry in result.outcomes if entry.outcome == "error"
+                }
+                self.assertEqual(applicable, errors)
+                self.assertTrue(
+                    all(
+                        BROWSER_DIR_ENVS[engine] in entry.detail
+                        for entry in result.outcomes
+                        if entry.outcome == "error"
+                    )
+                )
 
 
 if __name__ == "__main__":

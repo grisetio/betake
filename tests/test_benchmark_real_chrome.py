@@ -28,7 +28,18 @@ from benchmark.real_chrome.site import (
     client_hints,
     third_party_body,
 )
-from benchmark.real_chrome.tuning import ACTIONS, LOCAL_STATE, delta, process_kind
+from benchmark.real_chrome.tuning import (
+    ACTIONS,
+    LOCAL_STATE,
+    SETUPS,
+    delay,
+    delta,
+    detaches,
+    enables_page,
+    navigates_from_blank,
+    process_kind,
+    steps,
+)
 
 
 def fake_app(root: Path, name: str, version: str) -> Path:
@@ -363,6 +374,30 @@ class TuningTests(unittest.TestCase):
         )
         self.assertEqual(
             process_kind("/x/chrome_crashpad_handler --database=/d"), "crashpad"
+        )
+
+    def test_setups_separate_each_e11_trait(self) -> None:
+        self.assertEqual(
+            {
+                s: (
+                    enables_page(s),
+                    detaches(s),
+                    navigates_from_blank(s),
+                    steps(s),
+                    delay(s),
+                )
+                for s in SETUPS
+            },
+            {
+                "attached": (False, False, False, (), 0.0),
+                "page-enable": (True, False, False, (), 0.0),
+                "detach": (False, True, False, (), 0.0),
+                "page-enable-detach": (True, True, False, (), 0.0),
+                "blank-navigate": (False, False, True, (), 0.0),
+                "stepped": (False, False, False, (5, 10), 0.0),
+                "e11": (True, True, True, (5, 10), 0.0),
+                "late": (False, False, False, (), 60.0),
+            },
         )
 
     def test_only_discarding_enables_the_debug_web_uis(self) -> None:

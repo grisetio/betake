@@ -275,3 +275,9 @@ class Tab:
 
     def detach(self) -> None:
         self.browser.call("Target.detachFromTarget", {"sessionId": self.session})
+
+    def reattach(self) -> None:
+        self.session = self.browser.call(
+            "Target.attachToTarget", {"targetId": self.target, "flatten": True}
+        )["sessionId"]
+        self._worlds.clear()

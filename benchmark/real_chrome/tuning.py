@@ -47,6 +47,63 @@ DISCARD = (
     " states: after.map(i => [i.state, i.visibility, i.discardCount, i.canDiscard, i.cannotDiscardReasons.join('; ').slice(0, 120), i.tabUrl.slice(0, 40)])}; })()"
 )
 
+SETUPS: dict[str, frozenset[str]] = {
+    "attached": frozenset(),
+    "page-enable": frozenset({"page-enable"}),
+    "detach": frozenset({"detach"}),
+    "page-enable-detach": frozenset({"page-enable", "detach"}),
+    "blank-navigate": frozenset({"blank-navigate"}),
+    "stepped": frozenset({"stepped"}),
+    "e11": frozenset({"page-enable", "detach", "blank-navigate", "stepped"}),
+    "late": frozenset({"late"}),
+}
+STEPS = (5, 10)
+LATE_SECONDS = 60.0
+
+
+def enables_page(setup: str) -> bool:
+    return "page-enable" in SETUPS[setup]
+
+
+def detaches(setup: str) -> bool:
+    return "detach" in SETUPS[setup]
+
+
+def navigates_from_blank(setup: str) -> bool:
+    return "blank-navigate" in SETUPS[setup]
+
+
+def steps(setup: str) -> tuple[int, ...]:
+    return STEPS if "stepped" in SETUPS[setup] else ()
+
+
+def delay(setup: str) -> float:
+    return LATE_SECONDS if "late" in SETUPS[setup] else 0.0
+
+
+def loaded(tab: Tab, timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            if tab.read("document.readyState") == "complete":
+                return
+        except ProtocolError:
+            pass
+        time.sleep(0.1)
+    raise TimeoutError("page never finished loading")
+
+
+def open_tab(browser: Browser, url: str, new_window: bool, setup: str) -> Tab:
+    if not navigates_from_blank(setup):
+        return Tab(browser, url, new_window=new_window, close_others=False)
+    tab = Tab(browser, new_window=new_window, close_others=False)
+    if enables_page(setup):
+        tab.call("Page.enable")
+    tab.navigate(url)
+    loaded(tab)
+    return tab
+
+
 LOCAL_STATE: dict[str, dict[str, object]] = {
     "discard": {"internal_only_uis_enabled": True},
 }
@@ -166,6 +223,7 @@ def tuning_run(
     settings: HarnessSettings,
     work: Path,
     new_window: bool,
+    setup: str = "attached",
 ) -> dict[str, Any]:
     root = Path(tempfile.mkdtemp(prefix="tune-", dir=work))
     load = os.getloadavg()[0]
@@ -185,17 +243,21 @@ def tuning_run(
                 startup_ms = (time.perf_counter() - launched) * 1000
                 version = browser.call("Browser.getVersion")["product"]
                 sampler = Sampler(app_of(binary), settings)
+                time.sleep(delay(setup))
                 for index in range(1, TABS):
+                    if index in steps(setup):
+                        sampler.memory()
+                        sampler.idle_cpu_percent()
                     tabs.append(
-                        Tab(
-                            browser,
-                            site.tab_url(index),
-                            new_window=new_window,
-                            close_others=False,
-                        )
+                        open_tab(browser, site.tab_url(index), new_window, setup)
                     )
                 for tab in tabs:
+                    if enables_page(setup):
+                        tab.call("Page.enable")
                     tab.read(WATCH)
+                if detaches(setup):
+                    for tab in tabs[1:]:
+                        tab.detach()
                 line = timeline(sampler) if action == "timeline" else None
                 before = sampler.memory()
                 before["idle_cpu_percent"] = sampler.idle_cpu_percent()
@@ -206,6 +268,9 @@ def tuning_run(
                 after = sampler.memory()
                 after["idle_cpu_percent"] = sampler.idle_cpu_percent()
                 after["by_kind"] = by_kind(sampler)
+                if detaches(setup):
+                    for tab in tabs[1:]:
+                        tab.reattach()
                 if action in RESTORE:
                     RESTORE[action](browser, tabs)
                 seen = []
@@ -222,6 +287,7 @@ def tuning_run(
             "action": action,
             "switches": list(switches),
             "new_window": new_window,
+            "setup": setup,
             "browser_build": version,
             "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "load_average_1m_at_start_and_end": [
@@ -249,6 +315,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--env", action="append", nargs=2, default=[])
     parser.add_argument("--action", choices=(*ACTIONS, "timeline"), required=True)
     parser.add_argument("--one-window", action="store_true")
+    parser.add_argument("--setup", choices=list(SETUPS), default="attached")
     parser.add_argument("--round", type=int, default=1)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -264,6 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings,
         arguments.work.resolve(),
         new_window=not arguments.one_window,
+        setup=arguments.setup,
     )
     result["label"] = arguments.label
     path = arguments.out / f"{arguments.label}-{arguments.round}.json"

@@ -31,15 +31,14 @@ GUIDANCE: Final[str] = (
     "live-web dismisses cookie banners and clears routine bot checks itself. "
     "Each page load can still trip them, so get what you need from a page you "
     "already fetched, with another --find, before loading more from that site. "
-    "Never retry a site that blocked or challenged you before it reopens.\n\n"
-    "A request decides the steps it implies; take them without asking. Never "
-    "answer a puzzle meant to prove a person is there, even when asked. When "
-    "it, a sign-in, or a code sent to the user needs the person, do all you "
-    "can around it, then run handoff once, unasked and unannounced, even after "
-    "they stopped one: its alert lets them decline. Give a REASON naming all "
-    "that is left for them, such as a password they choose. They can click, "
-    "type, and paste, but not use passkeys or browser pop-ups. Then read again "
-    "and finish."
+    "When a command fails or warns, it says why and what to run next. Never "
+    "retry a site that blocked or challenged you before it reopens.\n\n"
+    "A request decides the steps it implies; take them without asking. When "
+    "a step needs the person, such as a sign-in or a code sent to them, do "
+    "all you can around it, then run handoff once, unasked and unannounced. "
+    "Give a REASON naming all that is left for them, such as a password they "
+    "choose. They can click, type, and paste, but not use passkeys or browser "
+    "pop-ups. Then read again and finish."
 )
 
 

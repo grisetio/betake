@@ -297,6 +297,7 @@ dependencies = [
 [package.optional-dependencies]
 camoufox = [
     { name = "camoufox" },
+    { name = "numpy" },
     { name = "pillow" },
     { name = "playwright" },
 ]
@@ -304,6 +305,7 @@ camoufox = [
 [package.metadata]
 requires-dist = [
     { name = "camoufox", marker = "extra == 'camoufox'", specifier = "==0.5.8" },
+    { name = "numpy", marker = "extra == 'camoufox'", specifier = "==2.5.3" },
     { name = "pillow", marker = "extra == 'camoufox'", specifier = "==13.0.0" },
     { name = "playwright", marker = "extra == 'camoufox'", specifier = "==1.62.0" },
     { name = "publicsuffixlist", specifier = "==1.1.2.20261023" },

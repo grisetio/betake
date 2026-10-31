@@ -34,7 +34,7 @@ from live_web.driver import (
     HistoryDirection,
     LoadState,
 )
-from live_web.look_image import PINNED_PILLOW_VERSION
+from live_web.look_image import PINNED_NUMPY_VERSION, PINNED_PILLOW_VERSION
 from live_web.protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
@@ -808,6 +808,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             {
                 f"camoufox=={PINNED_CAMOUFOX_VERSION}",
+                f"numpy=={PINNED_NUMPY_VERSION}",
                 f"pillow=={PINNED_PILLOW_VERSION}",
                 f"playwright=={PINNED_PLAYWRIGHT_VERSION}",
             },

@@ -6,6 +6,31 @@ from io import BytesIO
 from .driver import PAGE_ORIGIN, DriverBox, DriverPoint, DriverView
 
 PINNED_PILLOW_VERSION = "13.0.0"
+PINNED_NUMPY_VERSION = "2.5.3"
+MEASURE_MIN_SIDE = 8
+
+
+@dataclass(frozen=True)
+class PixelBox:
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class Match:
+    box: PixelBox
+    score: float
+
+
+@dataclass(frozen=True)
+class Change:
+    dx: float
+    dy: float
+    shift_score: float
+    degrees: float
+    turn_score: float
 
 
 @dataclass(frozen=True)

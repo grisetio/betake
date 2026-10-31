@@ -519,6 +519,29 @@ class LookContractTests(unittest.TestCase):
         self.assertIn("let go; the page's pixels did not change", unchanged.stdout)
         self.assertNotIn("pixels around the point", changed.stdout)
 
+    def test_a_sub_pixel_nudge_moves_one_page_pixel(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                self.assertIn("result", cli_json(root, "look", "--region", "0,0,8,8"))
+                held = driver.held_pointers["tab-1"]
+                down = run_cli(root, ("drag", "--by", "0,1", "--hold"))
+                moved = driver.held_pointers["tab-1"]
+                left = cli_json(root, "drag", "--by", "-1,0", "--hold")
+                shifted = driver.held_pointers["tab-1"]
+                coarse = cli_json(root, "drag", "--by", "0,40", "--hold")
+
+        self.assertEqual(0, down.returncode, down.stderr)
+        self.assertIn("under one page pixel", down.stdout)
+        self.assertEqual(DriverPoint(held.x, held.y + 1), moved)
+        self.assertIs(True, result_of(left)["nudged"])
+        self.assertEqual(DriverPoint(moved.x - 1, moved.y), shifted)
+        self.assertNotIn("nudged", result_of(coarse))
+
     def test_a_point_click_says_whether_the_pixels_around_it_changed(self) -> None:
         driver, _link, _hidden = self.scripted_driver()
         driver.pixels_before = b"before"

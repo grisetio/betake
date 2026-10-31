@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import dataclasses
 import json
+import math
 import os
 import shlex
 import socket
@@ -372,6 +373,18 @@ class _DrivenInput:
     scroll: DriverScroll | None = None
     watched: DriverBox | None = None
     pixels: bytes | None = None
+    nudged: bool = False
+
+
+def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
+    x, y = cast("list[int]", value)
+    widened = [
+        math.copysign(max(abs(step * scale), 1.0), step) if step else 0.0
+        for step in (x, y)
+    ]
+    return DriverPoint(widened[0], widened[1]), any(
+        step and abs(step * scale) < 1.0 for step in (x, y)
+    )
 
 
 class _VisibleInputCall(TypedDict):
@@ -1940,11 +1953,6 @@ class Broker:
         if change is None:
             return None
         return {"box": arguments.get("measure"), **_change_fields(change, scale)}
-
-    @staticmethod
-    def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
-        x, y = cast("list[int]", value)
-        return DriverPoint(x * frame.scale, y * frame.scale)
 
     def _look_frame(
         self, key: tuple[str, str], public_ref: str | None, target: object | None
@@ -3825,16 +3833,17 @@ class Broker:
         if continuing:
             assert held is not None
             if arguments.get("to_point") is None:
-                scale = self._latest_look_scale(key)
-                dx, dy = cast("list[int]", arguments.get("by"))
+                offset, nudged = _page_offset(
+                    self._latest_look_scale(key), arguments.get("by")
+                )
                 await self._driver.drag_held(
                     tab_id,
-                    DriverPoint(held.x + dx * scale, held.y + dy * scale),
+                    DriverPoint(held.x + offset.x, held.y + offset.y),
                     scroll=None,
                     mark_visible_input=mark_visible_input,
                     hold=hold,
                 )
-                return _DrivenInput(start=held)
+                return _DrivenInput(start=held, nudged=nudged)
             page_look = self._look_frame(key, None, None)
             await self._driver.drag_held(
                 tab_id,
@@ -3873,8 +3882,9 @@ class Broker:
         elif operation == "page.drag" and target is None:
             page_look = self._look_frame(key, None, None)
             start = self._image_point(page_look, arguments.get("from_point"))
+            nudged = False
             if arguments.get("to_point") is None:
-                offset = self._image_offset(page_look, arguments.get("by"))
+                offset, nudged = _page_offset(page_look.scale, arguments.get("by"))
                 end = DriverPoint(start.x + offset.x, start.y + offset.y)
             else:
                 end = self._image_point(page_look, arguments.get("to_point"))
@@ -3886,7 +3896,7 @@ class Broker:
                 mark_visible_input=mark_visible_input,
                 hold=hold,
             )
-            return _DrivenInput(page_look, start)
+            return _DrivenInput(page_look, start, nudged=nudged)
         elif operation == "page.drag":
             assert public_ref is not None
             source_frame = (
@@ -3904,14 +3914,15 @@ class Broker:
                 offset_frame = source_frame or self._offset_frame(
                     key, public_ref, target
                 )
+                offset, nudged = _page_offset(offset_frame.scale, arguments.get("by"))
                 await self._driver.drag(
                     tab_id,
                     source_point=source_point,
-                    offset=self._image_offset(offset_frame, arguments.get("by")),
+                    offset=offset,
                     hold=hold,
                     **input_call,
                 )
-                return _DrivenInput(offset_frame)
+                return _DrivenInput(offset_frame, nudged=nudged)
             destination_frame: _LookFrame | None = None
 
             async def drop_on(destination: object) -> None:
@@ -5070,9 +5081,10 @@ class Broker:
 
             scrolled: DriverScroll | None = None
             watched: tuple[DriverBox, bytes] | None = None
+            nudged = False
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled, watched
+                nonlocal baseline, scrolled, watched, nudged
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -5100,6 +5112,7 @@ class Broker:
                 scrolled = driven.scroll
                 if driven.watched is not None and driven.pixels is not None:
                     watched = (driven.watched, driven.pixels)
+                nudged = driven.nudged
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -5145,6 +5158,8 @@ class Broker:
                 report = self._with_scroll(
                     (workspace_id, tab_id), report, scrolled, arguments
                 )
+            if nudged:
+                report = {**report, "nudged": True}
             if self._driver.held_pointer(tab_id) is not None:
                 report = {**report, "holding": True}
             if measuring is not None and not {"navigated", "dialog"} & report.keys():

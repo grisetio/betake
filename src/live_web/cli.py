@@ -1019,6 +1019,11 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             if redrawn is True
             else "let go; the page's pixels did not change\n"
         )
+    if result.get("nudged") is True:
+        out.write(
+            "part of the offset was under one page pixel, the smallest step the "
+            "pointer makes, so that part moved one page pixel\n"
+        )
     if result.get("holding") is True:
         out.write(
             "the button is still down; look, then drag --to X,Y or --by DX,DY "

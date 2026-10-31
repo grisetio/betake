@@ -56,3 +56,42 @@ with its license, source repository, pinned version, and local changes.
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
+
+## mozilla-firefox/firefox headless patches and build configuration
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, copied at `licenses/firefox-MPL-2.0.txt`, byte-identical
+  to https://www.mozilla.org/media/MPL/2.0/index.txt. It is not included in
+  the wheel, because no Firefox code ships in it.
+- Pinned version: the tag and commit in `engine/firefox/REVISION`, at first
+  `FIREFOX_159_0_RELEASE` (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`).
+  Mozilla's add-on-devel build of 159.0 used for comparison came from
+  `2ddd48ebdb95d109fdc666d23a0c5d2330225b39`, four `DONTBUILD` l10n,
+  Android and remote-settings commits later.
+- Adapted, not copied: `engine/firefox/patches/*.patch` modify
+  `widget/headless/HeadlessWidget.{h,cpp}`,
+  `widget/headless/HeadlessScreenHelper.{h,cpp}`,
+  `widget/cocoa/nsDragService.mm` and `gfx/thebes/gfxPlatformMac.cpp`. They
+  derive from research patches 0001–0003 (#267) and 0004 (#275):
+  - 0001 tracks pressed buttons in file-static state instead of a class
+    member, maps buttons to flags without `nsContentUtils`, and takes effect
+    only when `MOZ_HEADLESS_MOUSE_BUTTONS` is 1;
+  - 0003 no longer builds on 0001, moves its drag routing into
+    `HeadlessWidget::SynthesizeDragFromMouse`, and takes effect only when
+    `MOZ_HEADLESS_DRAG` is 1. It ports the event sequence of
+    `-[ChildView doDragAction:sender:]` and
+    `-draggingSession:endedAtPoint:operation:` in
+    `widget/cocoa/nsCocoaWindow.mm` to the headless widget;
+  - 0002 and 0004 are unchanged apart from their commit messages.
+  Each patch file keeps the upstream MPL-2.0 headers of the files it touches.
+- `engine/firefox/mozconfig` follows the macOS aarch64 `add-on-devel`
+  mozconfig of the pinned release, which Mozilla builds without PGO or LTO.
+  It omits Mozilla's API keys, the JS shell and `--enable-rust-simd`.
+- `engine/firefox/mozconfig.shippable` adds the optimization of Mozilla's
+  `build-macosx64-aarch64-shippable/opt` task for 159.0: cross-language
+  ThinLTO, `--enable-profile-use=cross` and `--enable-rust-simd`. It links
+  with lld instead of ld64, because configure does not recognize Apple's
+  current linker. `build.sh profile` fetches that task's PGO profile from task
+  `fQtI09gRSESya9FVjkfH-A` (`generate-profile-macosx64-aarch64-shippable/opt`)
+  and checks the hash recorded in `engine/firefox/PGO_PROFILE`. The profile is
+  not stored in the repository.

@@ -1,0 +1,4 @@
+0001-Report-held-buttons-on-synthesized-headless-mouse-ev.patch
+0002-Take-headless-screen-colour-depth-and-HDR-from-the-e.patch
+0003-Drive-in-process-drag-sessions-from-synthesized-head.patch
+0004-Drive-headless-vsync-from-a-strict-timer-at-MOZ_HEAD.patch

@@ -1,0 +1,96 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Build probe</title>
+<style>
+body { margin: 0; font: 14px sans-serif; }
+div { position: absolute; box-sizing: border-box; }
+#source { left: 40px; top: 40px; width: 120px; height: 60px; background: #9cf; }
+#accept { left: 320px; top: 40px; width: 160px; height: 120px; background: #9f9; }
+#refuse { left: 320px; top: 240px; width: 160px; height: 120px; background: #f99; }
+#pad { left: 40px; top: 400px; width: 640px; height: 200px; background: #eee; }
+</style>
+</head>
+<body>
+<div id="source" draggable="true">Drag source</div>
+<div id="accept">Drop target</div>
+<div id="refuse">No drop</div>
+<div id="pad">Pad</div>
+<script>
+const log = [];
+const types = [
+  "pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mouseup", "click",
+  "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend",
+];
+for (const type of types) {
+  document.addEventListener(type, event => {
+    const entry = {
+      type: event.type,
+      target: event.target.id || event.target.localName || "document",
+      time: event.timeStamp,
+      buttons: event.buttons,
+      trusted: event.isTrusted,
+    };
+    if ("pressure" in event) {
+      entry.pressure = event.pressure;
+    }
+    if (event.dataTransfer) {
+      entry.dropEffect = event.dataTransfer.dropEffect;
+      if (event.type === "drop") {
+        entry.data = event.dataTransfer.getData("text/plain");
+      }
+    }
+    log.push(entry);
+  }, true);
+}
+source.addEventListener("dragstart", event => {
+  event.dataTransfer.setData("text/plain", "payload");
+  event.dataTransfer.effectAllowed = "move";
+});
+for (const type of ["dragenter", "dragover"]) {
+  accept.addEventListener(type, event => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  });
+}
+accept.addEventListener("drop", event => event.preventDefault());
+
+function frames(count, limitMs) {
+  return new Promise(resolve => {
+    const times = [];
+    const start = performance.now();
+    const tick = time => {
+      times.push(time);
+      if (times.length < count && performance.now() - start < limitMs) {
+        requestAnimationFrame(tick);
+      } else {
+        resolve(times.slice(1).map((value, index) => value - times[index]));
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+(async () => {
+  await frames(4, 2000);
+  await sleep(150);
+  const idleFrames = await frames(121, 2000);
+  const display = {
+    colorDepth: screen.colorDepth,
+    pixelDepth: screen.pixelDepth,
+    dynamicRangeHigh: matchMedia("(dynamic-range: high)").matches,
+    color10: matchMedia("(color: 10)").matches,
+  };
+  await fetch("/report/ready", { method: "POST", body: "{}" });
+  while ((await fetch("/await/driver", { cache: "no-store" })).status !== 200) {
+    await sleep(100);
+  }
+  await sleep(600);
+  await fetch("/report/page", { method: "POST", body: JSON.stringify({ log, idleFrames, display }) });
+})();
+</script>
+</body>
+</html>

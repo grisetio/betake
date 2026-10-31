@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from tests.firefox_build_support import (
+    BEHAVIOURS,
+    MOZILLA_APP_ENV,
+    PATCHED_APP_ENV,
+    app_from_environment,
+    detection_report,
+    environment_differences,
+    load_patchset,
+    run_browser,
+)
+
+patchset = load_patchset()
+PATCHED_APP = app_from_environment(PATCHED_APP_ENV)
+MOZILLA_APP = app_from_environment(MOZILLA_APP_ENV)
+
+
+def manifest_patch(app: Path, number: str) -> dict[str, object]:
+    manifest = patchset.read_manifest(app)
+    for patch in manifest["patches"]:
+        if patch["name"].startswith(f"{number}-"):
+            return patch
+    raise AssertionError(f"the build's manifest carries no patch {number}")
+
+
+@unittest.skipUnless(PATCHED_APP, f"set {PATCHED_APP_ENV} to a patched Nightly.app")
+class PatchedBuildTests(unittest.TestCase):
+    app: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        assert PATCHED_APP is not None
+        cls.app = PATCHED_APP
+
+    def test_manifest_lists_exactly_the_applied_series(self) -> None:
+        patch_set = patchset.PatchSet.load()
+        manifest = patchset.read_manifest(self.app)
+        tag, revision = patch_set.pinned()
+
+        self.assertEqual((manifest["tag"], manifest["revision"]), (tag, revision))
+        self.assertEqual(
+            [(p["name"], p["sha256"], p["gates"]) for p in manifest["patches"]],
+            [(p.name, p.sha256, list(p.gates)) for p in patch_set.patches],
+        )
+
+    def test_the_experiment_reads_the_same_manifest(self) -> None:
+        result = run_browser(
+            self.app, variables={}, page="input.html", wait_for="page", steps=[]
+        )
+
+        self.assertEqual(
+            json.loads(result.reports["manifest"]["text"]),
+            patchset.read_manifest(self.app),
+        )
+
+    def test_each_behaviour_holds_with_its_variable(self) -> None:
+        for behaviour in BEHAVIOURS:
+            with self.subTest(patch=behaviour.patch_number):
+                manifest_patch(self.app, behaviour.patch_number)
+
+                self.assertEqual(behaviour.run(self.app, enabled=True), [])
+
+    def test_each_patch_is_inert_without_its_variable(self) -> None:
+        for behaviour in BEHAVIOURS:
+            with self.subTest(patch=behaviour.patch_number):
+                manifest_patch(self.app, behaviour.patch_number)
+
+                self.assertNotEqual(behaviour.run(self.app, enabled=False), [])
+
+
+@unittest.skipUnless(
+    PATCHED_APP and MOZILLA_APP,
+    f"set {PATCHED_APP_ENV} and {MOZILLA_APP_ENV} to compare with Mozilla's build",
+)
+class MozillaBuildComparisonTests(unittest.TestCase):
+    patched: Path
+    mozilla: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        assert PATCHED_APP is not None and MOZILLA_APP is not None
+        cls.patched = PATCHED_APP
+        cls.mozilla = MOZILLA_APP
+
+    def test_detection_page_matches_without_variables(self) -> None:
+        self.assertEqual(
+            environment_differences(
+                detection_report(self.patched), detection_report(self.mozilla)
+            ),
+            [],
+        )
+
+    def test_each_behaviour_fails_on_mozillas_build(self) -> None:
+        for behaviour in BEHAVIOURS:
+            with self.subTest(patch=behaviour.patch_number):
+                self.assertNotEqual(behaviour.run(self.mozilla, enabled=True), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

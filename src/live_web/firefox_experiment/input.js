@@ -10,6 +10,7 @@ var liveWebInput = (() => {
   const DISPATCH_WAIT_MS = 1000;
   const ABSORBING_GAP_MS = 30;
   const ABSORBED_SHARE = 1 / 3;
+  const DISPATCH_SHARE = 0.1;
   const RELEASES = new Set(["up", "keyup"]);
   const ACTIVATION_CHECKS = 200;
   const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
@@ -108,6 +109,14 @@ var liveWebInput = (() => {
       previous = step.at;
     }
     return true;
+  }
+
+  function anchor(step, previous, gap) {
+    if (RELEASES.has(step.kind)) {
+      return previous.done;
+    }
+    const dispatch = previous.done - previous.sent;
+    return previous.done - Math.min(dispatch, gap * DISPATCH_SHARE);
   }
 
   function kept(step, gap) {
@@ -239,14 +248,16 @@ var liveWebInput = (() => {
       const begun = ChromeUtils.now();
       let previous = null;
       for (const step of steps) {
+        const gap = previous ? step.at - previous.at : 0;
         const due = previous
           ? Math.max(
               begun + step.at,
-              previous.done + kept(step, step.at - previous.at)
+              anchor(step, previous, gap) + kept(step, gap)
             )
           : begun + step.at;
         await untilDue(due);
-        late.push(ChromeUtils.now() - due);
+        const started = ChromeUtils.now();
+        late.push(started - due);
         let sent;
         if (step.kind in NATIVE_MOUSE) {
           const [x, y] = devicePoint(scale, step.x, step.y);
@@ -287,7 +298,7 @@ var liveWebInput = (() => {
         }
         const done = ChromeUtils.now();
         dispatched.push(done - due);
-        previous = { at: step.at, done };
+        previous = { at: step.at, sent: started, done };
       }
       return {
         late,

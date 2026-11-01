@@ -28,7 +28,7 @@ from live_web.registry import (
     SearchEngine,
 )
 from tests.broker_test_support import RunningBroker, run_cli
-from tests.live_engines import BrowsingSettings, LiveEngineCase
+from tests.live_engines import BrowsingSettings, LiveEngineCase, release_tree_acls
 
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
@@ -979,6 +979,7 @@ class CamoufoxLiveHarness(LiveEngineCase):
 
     def tearDown(self) -> None:
         self.pages.close()
+        release_tree_acls(self.root)
         self._temporary.cleanup()
 
     def cli(

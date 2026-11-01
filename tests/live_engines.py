@@ -3,6 +3,8 @@ from __future__ import annotations
 import fnmatch
 import importlib
 import os
+import subprocess
+import sys
 import unittest
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -235,6 +237,13 @@ LIVE_DECLARATIONS: dict[type, LiveDeclaration] = {}
 
 class CaseDecorator(Protocol):
     def __call__[Case: type](self, case: Case, /) -> Case: ...
+
+
+def release_tree_acls(root: Path) -> None:
+    if sys.platform == "darwin":
+        subprocess.run(
+            ["/bin/chmod", "-RN", str(root)], check=False, capture_output=True
+        )
 
 
 def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:

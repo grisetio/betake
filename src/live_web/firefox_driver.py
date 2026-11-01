@@ -42,6 +42,7 @@ from .firefox_channel import (
     ChannelListener,
     FirefoxChannel,
 )
+from .firefox_input import FirefoxInputOperations, InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
     PAGE_LOAD_EVENT,
@@ -69,6 +70,8 @@ EXPERIMENT_FILES: Final = (
     "background.js",
     *PAGE_EXPERIMENT_FILES,
     *SIGNAL_EXPERIMENT_FILES,
+    "input.js",
+    "input_content.js",
 )
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
 APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
@@ -400,7 +403,9 @@ class _Running:
     patches: Mapping[str, object] | None
 
 
-class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
+class FirefoxDriver(
+    FirefoxInputOperations, FirefoxPageSignals, UnsupportedPageOperations
+):
     def __init__(
         self,
         config: FirefoxDriverConfig,
@@ -428,6 +433,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
+        self._input = InputState()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -606,6 +612,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self._tabs.clear()
         self._handles.clear()
         self._page_loads.reset()
+        self._input.pointers.clear()
         if (
             running is None
             and self._profile_lock is None
@@ -722,6 +729,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
     def _forget(self, tab_id: str) -> None:
         handle = self._tabs.pop(tab_id, None)
         self._page_loads.forget(tab_id)
+        self._input.pointers.pop(tab_id, None)
         if handle is not None:
             self._handles.pop(handle, None)
 

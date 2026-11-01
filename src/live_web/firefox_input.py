@@ -1,0 +1,1289 @@
+from __future__ import annotations
+
+import asyncio
+import functools
+import math
+import random
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final, NamedTuple
+
+from .challenge_input import (
+    APPROACH_DISTANCE,
+    PRESS_DELAY_SECONDS,
+    SETTLE_DELAY_SECONDS,
+    TARGET_MARGIN,
+    WIDGET_FRAME_URL,
+    WIDGET_READY_DELAY_SECONDS,
+    Point,
+    widget_checkbox_box,
+)
+from .deadlines import DeadlineExpired, engine_timeout_ms
+from .driver import (
+    DriverPoint,
+    DriverScroll,
+    ScrollDirection,
+    ScrollStop,
+    VisibleInputMarker,
+    invalid_target,
+)
+from .protocol import ProtocolError
+from .protocol.errors import STALE_REF
+
+POINTER_SPACING_MS: Final = 8.0
+GLIDE_BASE_SECONDS: Final = 0.1
+GLIDE_SECONDS_PER_BIT: Final = 0.1
+GLIDE_LIMITS_SECONDS: Final = (0.12, 1.2)
+GLIDE_TEMPO: Final = (0.85, 1.15)
+GLIDE_BEND: Final = 0.2
+GLIDE_BEND_LIMIT_PX: Final = 80.0
+GLIDE_AIM_WIDTH_PX: Final = 20.0
+DRAG_HOLD_SECONDS: Final = (0.55, 0.75)
+DRAG_DROP_PAUSE_SECONDS: Final = (0.2, 0.35)
+TYPE_AHEAD_RESET_SECONDS: Final = 1.2
+KEY_STEPS: Final = frozenset({"keydown", "keyup", "compose"})
+WAIT_POLL_SECONDS: Final = 0.05
+REVEAL_ROUNDS: Final = 8
+TAB_REACH: Final = 40
+TAB_ROUNDS: Final = 4
+SCROLL_BUDGET_SECONDS: Final = 4.0
+SCROLL_EVENTS_PER_BURST: Final = 24
+SCROLL_STEP_PX: Final = 100.0
+SCROLL_STEP_VIEW_SHARE: Final = 0.8
+SCROLL_STEP_JITTER: Final = (0.75, 1.25)
+SCROLL_EVENT_GAP_SECONDS: Final = (0.016, 0.045)
+SCROLL_FLICK_EVENTS: Final = (5, 9)
+SCROLL_FLICK_PAUSE_SECONDS: Final = (0.12, 0.26)
+SCROLL_POLL_SECONDS: Final = 0.025
+SCROLL_QUIET_SECONDS: Final = 0.12
+SCROLL_PATIENCE_SECONDS: Final = 1.0
+SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
+SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
+SCROLL_TOLERANCE_PX: Final = 1.0
+POINTER_STATES: Final = ("visible", "enabled", "stable")
+HOVER_STATES: Final = ("visible", "stable")
+ENABLED_STATES: Final = ("visible", "enabled")
+EDITABLE_STATES: Final = ("visible", "enabled", "editable", "stable")
+INVALID_CHECK_DETAIL: Final = "check and uncheck require a checkbox or radio button"
+INVALID_SELECT_DETAIL: Final = "select requires a native <select> element"
+UNCHANGED_CHOICE_DETAIL: Final = "the choice did not change"
+MISSING_OPTION_DETAIL: Final = (
+    "the select has no enabled option with this value or label"
+)
+UNTYPABLE_OPTION_DETAIL: Final = (
+    "the option's label cannot be typed to choose it from the closed select"
+)
+UNREACHABLE_DETAIL: Final = "the element cannot be reached by keyboard; click it first"
+POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
+OUTSIDE_VIEW_DETAIL: Final = (
+    "the click point is outside the viewport even with the ref scrolled into view; "
+    "choose a point in the part of the ref that fits on screen"
+)
+DROP_OUTSIDE_DETAIL: Final = (
+    "the drop point is outside the viewport; scroll so both ends are visible"
+)
+SCROLLED_SINCE_LOOK_DETAIL: Final = "the page scrolled since look; run look again"
+OUTSIDE_LOOK_DETAIL: Final = "the point is outside the look image"
+PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
+
+
+@dataclass(frozen=True, slots=True)
+class Pace:
+    median: float
+    spread: float
+    low: float
+    high: float
+
+    def sample(self, rng: random.Random) -> float:
+        drawn = rng.lognormvariate(math.log(self.median), self.spread)
+        return min(self.high, max(self.low, drawn))
+
+
+KEY_HOLD: Final = Pace(median=0.085, spread=0.25, low=0.045, high=0.16)
+KEY_GAP: Final = Pace(median=0.07, spread=0.5, low=0.02, high=0.4)
+CHORD_STAGGER: Final = Pace(median=0.05, spread=0.3, low=0.025, high=0.1)
+PAUSE_BEFORE_KEYS: Final = Pace(median=0.25, spread=0.3, low=0.12, high=0.5)
+COMMAND_KEY: Final = "Meta"
+SELECT_ALL: Final = (COMMAND_KEY, "a")
+TO_END: Final = (COMMAND_KEY, "ArrowDown")
+CLEAR_KEY: Final = "Backspace"
+
+
+class Key(NamedTuple):
+    key: str
+    code: str
+    key_code: int
+    location: int = 0
+    shift: bool = False
+
+
+NAMED_KEYS: Final[Mapping[str, Key]] = {
+    "Enter": Key("Enter", "Enter", 13),
+    "Tab": Key("Tab", "Tab", 9),
+    "Escape": Key("Escape", "Escape", 27),
+    "Backspace": Key("Backspace", "Backspace", 8),
+    "Delete": Key("Delete", "Delete", 46),
+    "Insert": Key("Insert", "Insert", 45),
+    "Home": Key("Home", "Home", 36),
+    "End": Key("End", "End", 35),
+    "PageUp": Key("PageUp", "PageUp", 33),
+    "PageDown": Key("PageDown", "PageDown", 34),
+    "ArrowLeft": Key("ArrowLeft", "ArrowLeft", 37),
+    "ArrowUp": Key("ArrowUp", "ArrowUp", 38),
+    "ArrowRight": Key("ArrowRight", "ArrowRight", 39),
+    "ArrowDown": Key("ArrowDown", "ArrowDown", 40),
+    "Space": Key(" ", "Space", 32),
+    "Shift": Key("Shift", "ShiftLeft", 16, 1),
+    "Control": Key("Control", "ControlLeft", 17, 1),
+    "Alt": Key("Alt", "AltLeft", 18, 1),
+    "Meta": Key("Meta", "MetaLeft", 224, 1),
+    **{
+        f"F{number}": Key(f"F{number}", f"F{number}", 111 + number)
+        for number in range(1, 13)
+    },
+}
+KEY_ALIASES: Final[Mapping[str, str]] = {
+    "Esc": "Escape",
+    "Return": "Enter",
+    "Up": "ArrowUp",
+    "Down": "ArrowDown",
+    "Left": "ArrowLeft",
+    "Right": "ArrowRight",
+    "Cmd": "Meta",
+    "Command": "Meta",
+    "ControlOrMeta": "Meta",
+    "Ctrl": "Control",
+    "Option": "Alt",
+}
+PUNCTUATION: Final[Mapping[str, tuple[str, str, int]]] = {
+    "-": ("_", "Minus", 173),
+    "=": ("+", "Equal", 61),
+    "[": ("{", "BracketLeft", 219),
+    "]": ("}", "BracketRight", 221),
+    "\\": ("|", "Backslash", 220),
+    ";": (":", "Semicolon", 59),
+    "'": ('"', "Quote", 222),
+    ",": ("<", "Comma", 188),
+    ".": (">", "Period", 190),
+    "/": ("?", "Slash", 191),
+    "`": ("~", "Backquote", 192),
+}
+SHIFTED_DIGITS: Final = ")!@#$%^&*("
+
+
+def _printable_keys() -> dict[str, Key]:
+    keys: dict[str, Key] = {" ": NAMED_KEYS["Space"]}
+    for letter in "abcdefghijklmnopqrstuvwxyz":
+        upper = letter.upper()
+        keys[letter] = Key(letter, f"Key{upper}", ord(upper))
+        keys[upper] = Key(upper, f"Key{upper}", ord(upper), shift=True)
+    for digit in range(10):
+        keys[str(digit)] = Key(str(digit), f"Digit{digit}", 48 + digit)
+        keys[SHIFTED_DIGITS[digit]] = Key(
+            SHIFTED_DIGITS[digit], f"Digit{digit}", 48 + digit, shift=True
+        )
+    for plain, (shifted, code, key_code) in PUNCTUATION.items():
+        keys[plain] = Key(plain, code, key_code)
+        keys[shifted] = Key(shifted, code, key_code, shift=True)
+    keys["\n"] = NAMED_KEYS["Enter"]
+    keys["\r"] = NAMED_KEYS["Enter"]
+    keys["\t"] = NAMED_KEYS["Tab"]
+    return keys
+
+
+PRINTABLE_KEYS: Final[Mapping[str, Key]] = _printable_keys()
+
+
+def key_named(name: str) -> Key:
+    named = KEY_ALIASES.get(name, name)
+    if named in NAMED_KEYS:
+        return NAMED_KEYS[named]
+    if named in PRINTABLE_KEYS:
+        return PRINTABLE_KEYS[named]
+    if len(named) == 1 and named.lower() in PRINTABLE_KEYS:
+        return PRINTABLE_KEYS[named.lower()]
+    raise invalid_target(f"unknown key: {name}")
+
+
+def chord_named(combination: str) -> tuple[Key, ...]:
+    if not combination:
+        raise invalid_target("the key is empty")
+    parts = combination.split("+")
+    if combination.endswith("+"):
+        parts = [*combination[:-1].split("+")[:-1], "+"]
+    if any(not part for part in parts):
+        raise invalid_target(f"unknown key: {combination}")
+    return tuple(key_named(part) for part in parts)
+
+
+@dataclass(frozen=True)
+class FirefoxTarget:
+    frame: int
+    locator: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class Box:
+    x: float
+    y: float
+    width: float
+    height: float
+
+    @classmethod
+    def of(cls, value: object) -> Box:
+        if (
+            not isinstance(value, list)
+            or len(value) != 4
+            or not all(isinstance(item, (int, float)) for item in value)
+        ):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return cls(*(float(item) for item in value))
+
+    @property
+    def center(self) -> Point:
+        return Point(self.x + self.width / 2, self.y + self.height / 2)
+
+    def contains(self, point: Point) -> bool:
+        return (
+            self.x <= point.x <= self.x + self.width - 1
+            and self.y <= point.y <= self.y + self.height - 1
+        )
+
+
+@dataclass(frozen=True)
+class View:
+    width: float
+    height: float
+    scroll: DriverPoint
+    screen: Point
+
+    @classmethod
+    def of(cls, value: object) -> View:
+        if not isinstance(value, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return cls(
+            float(value["clientWidth"]),
+            float(value["clientHeight"]),
+            DriverPoint(float(value["scrollX"]), float(value["scrollY"])),
+            Point(float(value["screenX"]), float(value["screenY"])),
+        )
+
+    @property
+    def box(self) -> Box:
+        return Box(self.screen.x, self.screen.y, self.width, self.height)
+
+    def on_screen(self, point: DriverPoint) -> Point:
+        return Point(self.screen.x + point.x, self.screen.y + point.y)
+
+
+def minimum_jerk(fraction: float) -> float:
+    return fraction**3 * (10 - 15 * fraction + 6 * fraction * fraction)
+
+
+def glide_seconds(distance: float, aim_width: float, rng: random.Random) -> float:
+    bits = math.log2(1 + distance / max(1.0, aim_width))
+    nominal = GLIDE_BASE_SECONDS + GLIDE_SECONDS_PER_BIT * bits
+    low, high = GLIDE_LIMITS_SECONDS
+    return min(high, max(low, nominal * rng.uniform(*GLIDE_TEMPO)))
+
+
+def glide_path(
+    start: Point, end: Point, rng: random.Random, aim_width: float = GLIDE_AIM_WIDTH_PX
+) -> list[Point]:
+    dx, dy = end.x - start.x, end.y - start.y
+    distance = math.hypot(dx, dy)
+    if distance < 0.5:
+        return [end]
+    seconds = glide_seconds(distance, aim_width, rng)
+    count = max(2, round(seconds * 1000 / POINTER_SPACING_MS))
+    bend = max(
+        -GLIDE_BEND_LIMIT_PX,
+        min(GLIDE_BEND_LIMIT_PX, distance * rng.uniform(-GLIDE_BEND, GLIDE_BEND)),
+    )
+    control = Point(
+        (start.x + end.x) / 2 - dy / distance * bend,
+        (start.y + end.y) / 2 + dx / distance * bend,
+    )
+    path: list[Point] = []
+    for index in range(1, count):
+        fraction = minimum_jerk(index / count)
+        rest = 1 - fraction
+        path.append(
+            Point(
+                rest * rest * start.x
+                + 2 * rest * fraction * control.x
+                + fraction * fraction * end.x,
+                rest * rest * start.y
+                + 2 * rest * fraction * control.y
+                + fraction * fraction * end.y,
+            )
+        )
+    return [*path, end]
+
+
+def aim_inside(box: Box, rng: random.Random) -> Point:
+    return Point(
+        box.x + box.width * rng.uniform(TARGET_MARGIN, 1 - TARGET_MARGIN),
+        box.y + box.height * rng.uniform(TARGET_MARGIN, 1 - TARGET_MARGIN),
+    )
+
+
+def approach_from(target: Point, view: Box, rng: random.Random) -> Point:
+    angle = rng.uniform(0, math.tau)
+    distance = rng.uniform(*APPROACH_DISTANCE)
+    return Point(
+        min(
+            view.x + view.width - 2,
+            max(view.x + 1, target.x + distance * math.cos(angle)),
+        ),
+        min(
+            view.y + view.height - 2,
+            max(view.y + 1, target.y + distance * math.sin(angle)),
+        ),
+    )
+
+
+class Plan:
+    def __init__(self, rng: random.Random) -> None:
+        self.rng = rng
+        self.steps: list[dict[str, object]] = []
+        self.elapsed_ms = 0.0
+
+    def wait(self, seconds: float) -> None:
+        self.elapsed_ms += seconds * 1000
+
+    def add(self, kind: str, **fields: object) -> None:
+        self.steps.append({"kind": kind, "at": round(self.elapsed_ms, 3), **fields})
+
+    def move(self, point: Point) -> None:
+        self.add("move", x=point.x, y=point.y)
+
+    def glide(
+        self, start: Point, end: Point, aim_width: float = GLIDE_AIM_WIDTH_PX
+    ) -> None:
+        for point in glide_path(start, end, self.rng, aim_width):
+            self.wait(POINTER_SPACING_MS / 1000)
+            self.move(point)
+
+    def press(
+        self, point: Point, hold: tuple[float, float] = PRESS_DELAY_SECONDS
+    ) -> None:
+        self.add("down", x=point.x, y=point.y)
+        self.wait(self.rng.uniform(*hold))
+        self.add("up", x=point.x, y=point.y)
+
+    def key(self, kind: str, key: Key) -> None:
+        self.add(
+            kind,
+            key=key.key,
+            code=key.code,
+            keyCode=key.key_code,
+            location=key.location,
+        )
+
+    def chord(self, keys: Sequence[Key]) -> None:
+        for index, key in enumerate(keys):
+            if index:
+                self.wait(CHORD_STAGGER.sample(self.rng))
+            self.key("keydown", key)
+        self.wait(KEY_HOLD.sample(self.rng))
+        for index, key in enumerate(reversed(keys)):
+            if index:
+                self.wait(CHORD_STAGGER.sample(self.rng))
+            self.key("keyup", key)
+
+    def character(self, character: str) -> None:
+        key = PRINTABLE_KEYS.get(character)
+        if key is None:
+            self.add("compose", text=character)
+        elif key.shift:
+            self.chord((NAMED_KEYS["Shift"], key))
+        else:
+            self.chord((key,))
+
+    def type(self, text: str) -> None:
+        for index, character in enumerate(text):
+            if index:
+                self.wait(KEY_GAP.sample(self.rng))
+            self.character(character)
+
+    def paste(self, text: str) -> None:
+        command = NAMED_KEYS[COMMAND_KEY]
+        self.key("keydown", command)
+        self.wait(CHORD_STAGGER.sample(self.rng))
+        self.add("paste", text=text)
+        self.wait(KEY_HOLD.sample(self.rng))
+        self.key("keyup", command)
+
+
+@dataclass
+class InputState:
+    rng: random.Random = field(default_factory=random.Random)
+    pointers: dict[str, Point] = field(default_factory=dict)
+    keyed: dict[str, float] = field(default_factory=dict)
+
+
+class FirefoxInputOperations:
+    if TYPE_CHECKING:
+        _input: InputState
+
+        async def _call(
+            self, method: str, params: Mapping[str, object] | None = None
+        ) -> object: ...
+
+        def _handle(self, tab_id: str) -> str: ...
+
+    @staticmethod
+    def _target(target: object) -> FirefoxTarget:
+        if not isinstance(target, FirefoxTarget):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return target
+
+    async def _read(
+        self,
+        tab_id: str,
+        frame: int,
+        name: str,
+        args: Mapping[str, object] | None = None,
+    ) -> object:
+        reply = await self._call(
+            "input_read",
+            {
+                "tab": self._handle(tab_id),
+                "frame": frame,
+                "name": name,
+                "args": dict(args or {}),
+            },
+        )
+        if not isinstance(reply, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        if reply.get("stale"):
+            raise ProtocolError(STALE_REF, "element is detached")
+        if "value" not in reply:
+            raise invalid_target(f"the page refused the input: {reply.get('thrown')}")
+        return reply["value"]
+
+    async def _read_frames(
+        self, tab_id: str, name: str, args: Mapping[str, object] | None = None
+    ) -> list[tuple[int, object]]:
+        replies = await self._call(
+            "input_frames",
+            {"tab": self._handle(tab_id), "name": name, "args": dict(args or {})},
+        )
+        found: list[tuple[int, object]] = []
+        for reply in replies if isinstance(replies, list) else ():
+            if not isinstance(reply, Mapping):
+                continue
+            result = reply.get("result")
+            frame = reply.get("frameId")
+            if (
+                isinstance(frame, int)
+                and isinstance(result, Mapping)
+                and "value" in result
+            ):
+                found.append((frame, result["value"]))
+        return found
+
+    async def _view(self, tab_id: str, frame: int = 0) -> View:
+        return View.of(await self._read(tab_id, frame, "viewport"))
+
+    async def _send(
+        self, tab_id: str, plan: Plan, frames: Sequence[int] = ()
+    ) -> object:
+        if not plan.steps:
+            return None
+        try:
+            return await self._call(
+                "input_run",
+                {
+                    "tab": self._handle(tab_id),
+                    "frames": sorted(set(frames)),
+                    "steps": plan.steps,
+                },
+            )
+        finally:
+            if any(step["kind"] in KEY_STEPS for step in plan.steps):
+                self._input.keyed[tab_id] = asyncio.get_running_loop().time()
+
+    async def _ready(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        states: Sequence[str],
+        aim: Callable[[Box], Point] | None = None,
+    ) -> tuple[Box, View, Point | None]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + engine_timeout_ms() / 1000
+        while True:
+            state = await self._read(
+                tab_id,
+                target.frame,
+                "actionable",
+                {"target": target.locator, "states": list(states)},
+            )
+            if isinstance(state, Mapping) and state.get("ready"):
+                box, view = Box.of(state["box"]), View.of(state["view"])
+                if aim is None:
+                    return box, view, None
+                point = aim(box)
+                covered = await self._read(
+                    tab_id,
+                    target.frame,
+                    "actionable",
+                    {
+                        "target": target.locator,
+                        "states": [],
+                        "point": [point.x, point.y],
+                    },
+                )
+                if isinstance(covered, Mapping) and covered.get("covered") is None:
+                    return box, view, point
+            if loop.time() >= deadline:
+                raise DeadlineExpired
+            await asyncio.sleep(WAIT_POLL_SECONDS)
+
+    async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
+        for _ in range(REVEAL_ROUNDS):
+            route = await self._read(
+                tab_id, target.frame, "revealRoute", {"target": target.locator}
+            )
+            if route is None:
+                return
+            if not isinstance(route, Mapping) or route.get("point") is None:
+                raise invalid_target("the element cannot be scrolled into view")
+            horizontal = bool(route["horizontal"])
+            sign = int(route["sign"])
+            token = route["token"]
+            point = Point(*route["point"])
+            try:
+                await self._glide_pointer(
+                    tab_id, point, settle=False, frames=(target.frame,)
+                )
+                await self._wheel_scroll(
+                    tab_id,
+                    target.frame,
+                    functools.partial(
+                        self._read,
+                        tab_id,
+                        target.frame,
+                        "scrollerState",
+                        {"token": token, "horizontal": horizontal},
+                    ),
+                    point,
+                    horizontal,
+                    sign,
+                    max(1, math.ceil(float(route["distance"]))),
+                )
+            finally:
+                await self._read(
+                    tab_id, target.frame, "forgetScroller", {"token": token}
+                )
+        raise invalid_target("the element cannot be scrolled into view")
+
+    async def _glide_pointer(
+        self,
+        tab_id: str,
+        end: Point,
+        *,
+        settle: bool = True,
+        frames: Sequence[int] = (),
+        aim_width: float = GLIDE_AIM_WIDTH_PX,
+    ) -> None:
+        plan = Plan(self._input.rng)
+        self._plan_glide(tab_id, plan, end, await self._view(tab_id), aim_width)
+        if settle:
+            plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+            plan.move(end)
+        await self._send(tab_id, plan, frames)
+
+    def _plan_glide(
+        self,
+        tab_id: str,
+        plan: Plan,
+        end: Point,
+        view: View,
+        aim_width: float = GLIDE_AIM_WIDTH_PX,
+    ) -> None:
+        start = self._input.pointers.get(tab_id)
+        if start is None:
+            start = approach_from(end, view.box, plan.rng)
+            plan.move(start)
+        plan.glide(start, end, aim_width)
+        self._input.pointers[tab_id] = end
+
+    def _plan_click(
+        self, tab_id: str, plan: Plan, point: Point, view: View, aim_width: float
+    ) -> None:
+        self._plan_glide(tab_id, plan, point, view, aim_width)
+        plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+        plan.press(point)
+
+    async def _pointer_target(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        states: Sequence[str],
+        point: DriverPoint | None = None,
+    ) -> tuple[Box, View, Point]:
+        rng = self._input.rng
+        if point is not None:
+            box, _, _ = await self._ready(tab_id, target, ("visible",))
+            if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
+                raise invalid_target(POINT_OUTSIDE_DETAIL)
+        await self._ready(tab_id, target, states)
+        await self._reveal(tab_id, target)
+
+        def aim(box: Box) -> Point:
+            if point is None:
+                return aim_inside(box, rng)
+            return Point(box.x + point.x, box.y + point.y)
+
+        box, view, spot = await self._ready(tab_id, target, states, aim)
+        assert spot is not None
+        top = await self._view(tab_id)
+        if not top.box.contains(spot) or not view.box.contains(spot):
+            raise invalid_target(OUTSIDE_VIEW_DETAIL)
+        return box, view, spot
+
+    async def _press_target(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        mark_visible_input: VisibleInputMarker,
+        states: Sequence[str] = POINTER_STATES,
+        point: DriverPoint | None = None,
+        then: Callable[[Plan], None] | None = None,
+    ) -> None:
+        box, _, spot = await self._pointer_target(tab_id, target, states, point)
+        plan = Plan(self._input.rng)
+        self._plan_click(
+            tab_id, plan, spot, await self._view(tab_id), min(box.width, box.height)
+        )
+        if then is not None:
+            then(plan)
+        mark_visible_input()
+        await self._send(tab_id, plan, (target.frame,))
+
+    async def click(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        point: DriverPoint | None = None,
+    ) -> None:
+        await self._press_target(
+            tab_id, self._target(target), mark_visible_input, point=point
+        )
+
+    async def _require_look_view(
+        self, tab_id: str, scroll: DriverPoint, points: Sequence[DriverPoint]
+    ) -> View:
+        view = await self._view(tab_id)
+        if (
+            abs(view.scroll.x - scroll.x) > SCROLL_TOLERANCE_PX
+            or abs(view.scroll.y - scroll.y) > SCROLL_TOLERANCE_PX
+        ):
+            raise invalid_target(SCROLLED_SINCE_LOOK_DETAIL)
+        if not all(
+            0 <= point.x <= view.width - 1 and 0 <= point.y <= view.height - 1
+            for point in points
+        ):
+            raise invalid_target(OUTSIDE_LOOK_DETAIL)
+        return view
+
+    async def click_at(
+        self,
+        tab_id: str,
+        point: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        view = await self._require_look_view(tab_id, scroll, (point,))
+        plan = Plan(self._input.rng)
+        self._plan_click(tab_id, plan, view.on_screen(point), view, GLIDE_AIM_WIDTH_PX)
+        mark_visible_input()
+        await self._send(tab_id, plan)
+
+    def _plan_drag(
+        self, tab_id: str, plan: Plan, start: Point, end: Point, view: View
+    ) -> None:
+        self._plan_glide(tab_id, plan, start, view)
+        plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+        plan.add("down", x=start.x, y=start.y)
+        plan.wait(plan.rng.uniform(*DRAG_HOLD_SECONDS))
+        plan.glide(start, end)
+        plan.wait(POINTER_SPACING_MS / 1000)
+        plan.move(Point(end.x + 1, end.y))
+        plan.wait(POINTER_SPACING_MS / 1000)
+        plan.move(end)
+        self._input.pointers[tab_id] = end
+        plan.wait(plan.rng.uniform(*DRAG_DROP_PAUSE_SECONDS))
+        plan.add("up", x=end.x, y=end.y)
+
+    async def drag_at(
+        self,
+        tab_id: str,
+        start: DriverPoint,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        view = await self._require_look_view(tab_id, scroll, (start, end))
+        plan = Plan(self._input.rng)
+        self._plan_drag(tab_id, plan, view.on_screen(start), view.on_screen(end), view)
+        mark_visible_input()
+        await self._send(tab_id, plan)
+
+    async def drag(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+        source_point: DriverPoint | None = None,
+        destination: object | None = None,
+        destination_point: DriverPoint | None = None,
+        offset: DriverPoint | None = None,
+    ) -> None:
+        source = self._target(target)
+        drop = None if destination is None else self._target(destination)
+        if (drop is None) == (offset is None):
+            raise invalid_target("a drag needs a destination ref or an offset")
+        _, _, start = await self._pointer_target(
+            tab_id, source, ENABLED_STATES, source_point
+        )
+        top = await self._view(tab_id)
+        if drop is None:
+            assert offset is not None
+            end = Point(start.x + offset.x, start.y + offset.y)
+        else:
+            rng = self._input.rng
+            drop_box, _, _ = await self._ready(tab_id, drop, ("visible",))
+            if destination_point is not None and not (
+                0 <= destination_point.x <= drop_box.width
+                and 0 <= destination_point.y <= drop_box.height
+            ):
+                raise invalid_target(POINT_OUTSIDE_DETAIL)
+            end = (
+                aim_inside(drop_box, rng)
+                if destination_point is None
+                else Point(
+                    drop_box.x + destination_point.x, drop_box.y + destination_point.y
+                )
+            )
+        if not top.box.contains(end):
+            raise invalid_target(DROP_OUTSIDE_DETAIL)
+        plan = Plan(self._input.rng)
+        self._plan_drag(tab_id, plan, start, end, top)
+        mark_visible_input()
+        frames = (source.frame,) if drop is None else (source.frame, drop.frame)
+        await self._send(tab_id, plan, frames)
+
+    async def hover(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        scoped = self._target(target)
+        box, _, spot = await self._pointer_target(tab_id, scoped, HOVER_STATES)
+        plan = Plan(self._input.rng)
+        self._plan_glide(
+            tab_id, plan, spot, await self._view(tab_id), min(box.width, box.height)
+        )
+        plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+        mark_visible_input()
+        await self._send(tab_id, plan, (scoped.frame,))
+
+    async def check(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        await self._choose(tab_id, self._target(target), mark_visible_input, True)
+
+    async def uncheck(
+        self,
+        tab_id: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        await self._choose(tab_id, self._target(target), mark_visible_input, False)
+
+    async def _choice(self, tab_id: str, target: FirefoxTarget) -> Mapping[str, object]:
+        choice = await self._read(
+            tab_id, target.frame, "choice", {"target": target.locator}
+        )
+        if not isinstance(choice, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return choice
+
+    async def _choose(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        mark_visible_input: VisibleInputMarker,
+        checked: bool,
+    ) -> None:
+        choice = await self._choice(tab_id, target)
+        if not choice.get("checkable"):
+            raise invalid_target(INVALID_CHECK_DETAIL)
+        if choice.get("checked") is checked:
+            return
+        hidden = choice.get("hidden")
+        if hidden == "radio" and not checked:
+            raise invalid_target(INVALID_CHECK_DETAIL)
+        if hidden is None:
+            await self._press_target(tab_id, target, mark_visible_input)
+        else:
+            await self._ready(tab_id, target, ("enabled",))
+            await self._focus_by_keyboard(tab_id, target, mark_visible_input)
+            plan = Plan(self._input.rng)
+            plan.wait(KEY_GAP.sample(plan.rng))
+            plan.chord((NAMED_KEYS["Space"],))
+            await self._send(tab_id, plan, (target.frame,))
+        if (await self._choice(tab_id, target)).get("checked") is not checked:
+            raise invalid_target(UNCHANGED_CHOICE_DETAIL)
+
+    async def _control(
+        self, tab_id: str, target: FirefoxTarget
+    ) -> Mapping[str, object]:
+        control = await self._read(
+            tab_id, target.frame, "control", {"target": target.locator}
+        )
+        if not isinstance(control, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return control
+
+    async def _focus_by_keyboard(
+        self, tab_id: str, target: FirefoxTarget, mark_visible_input: VisibleInputMarker
+    ) -> None:
+        marked = False
+        for _ in range(TAB_ROUNDS):
+            distance = await self._read(
+                tab_id, target.frame, "tabDistance", {"target": target.locator}
+            )
+            if distance == 0:
+                return
+            if not isinstance(distance, int) or abs(distance) > TAB_REACH:
+                raise invalid_target(UNREACHABLE_DETAIL)
+            plan = Plan(self._input.rng)
+            keys = (
+                (NAMED_KEYS["Tab"],)
+                if distance > 0
+                else (NAMED_KEYS["Shift"], NAMED_KEYS["Tab"])
+            )
+            for index in range(abs(distance)):
+                if index:
+                    plan.wait(KEY_GAP.sample(plan.rng))
+                plan.chord(keys)
+            if not marked:
+                mark_visible_input()
+                marked = True
+            await self._send(tab_id, plan, (target.frame,))
+        raise invalid_target(UNREACHABLE_DETAIL)
+
+    async def _focus_editable(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        mark_visible_input: VisibleInputMarker,
+        then: Callable[[Plan], None],
+    ) -> None:
+        def keys_after_press(plan: Plan) -> None:
+            plan.wait(PAUSE_BEFORE_KEYS.sample(plan.rng))
+            then(plan)
+
+        await self._press_target(
+            tab_id, target, mark_visible_input, EDITABLE_STATES, then=keys_after_press
+        )
+
+    async def fill(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        def replace(plan: Plan) -> None:
+            plan.chord(tuple(key_named(name) for name in SELECT_ALL))
+            plan.wait(KEY_GAP.sample(plan.rng))
+            if text:
+                plan.paste(text)
+            else:
+                plan.chord((key_named(CLEAR_KEY),))
+
+        await self._focus_editable(
+            tab_id, self._target(target), mark_visible_input, replace
+        )
+
+    async def type_text(
+        self,
+        tab_id: str,
+        text: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        def append(plan: Plan) -> None:
+            plan.chord(tuple(key_named(name) for name in TO_END))
+            plan.wait(KEY_GAP.sample(plan.rng))
+            plan.type(text)
+
+        await self._focus_editable(
+            tab_id, self._target(target), mark_visible_input, append
+        )
+
+    async def press(
+        self,
+        tab_id: str,
+        key: str,
+        *,
+        target: object | None,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        keys = chord_named(key)
+        if target is None:
+            plan = Plan(self._input.rng)
+            plan.chord(keys)
+            mark_visible_input()
+            await self._send(tab_id, plan)
+            return
+        scoped = self._target(target)
+        await self._ready(tab_id, scoped, ENABLED_STATES)
+        control = await self._control(tab_id, scoped)
+        if control.get("focused"):
+            plan = Plan(self._input.rng)
+            plan.chord(keys)
+            mark_visible_input()
+            await self._send(tab_id, plan, (scoped.frame,))
+            return
+        editable = await self._read(
+            tab_id,
+            scoped.frame,
+            "actionable",
+            {"target": scoped.locator, "states": ["editable"]},
+        )
+        if isinstance(editable, Mapping) and editable.get("ready"):
+            await self._focus_editable(
+                tab_id, scoped, mark_visible_input, lambda plan: plan.chord(keys)
+            )
+            return
+        await self._focus_by_keyboard(tab_id, scoped, mark_visible_input)
+        plan = Plan(self._input.rng)
+        plan.wait(KEY_GAP.sample(plan.rng))
+        plan.chord(keys)
+        mark_visible_input()
+        await self._send(tab_id, plan, (scoped.frame,))
+
+    async def select(
+        self,
+        tab_id: str,
+        value: str,
+        *,
+        target: object,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        scoped = self._target(target)
+        option = await self._read(
+            tab_id, scoped.frame, "option", {"target": scoped.locator, "value": value}
+        )
+        if not isinstance(option, Mapping) or not option.get("select"):
+            raise invalid_target(INVALID_SELECT_DETAIL)
+        index = option.get("index")
+        if not isinstance(index, int) or index < 0:
+            raise invalid_target(MISSING_OPTION_DETAIL)
+        await self._ready(tab_id, scoped, ENABLED_STATES)
+        if option.get("listbox"):
+            await self._reveal(tab_id, scoped)
+            refreshed = await self._read(
+                tab_id,
+                scoped.frame,
+                "option",
+                {"target": scoped.locator, "value": value},
+            )
+            if not isinstance(refreshed, Mapping) or refreshed.get("box") is None:
+                raise invalid_target(MISSING_OPTION_DETAIL)
+            box = Box.of(refreshed["box"])
+            plan = Plan(self._input.rng)
+            self._plan_click(
+                tab_id,
+                plan,
+                aim_inside(box, plan.rng),
+                await self._view(tab_id),
+                box.height,
+            )
+            mark_visible_input()
+            await self._send(tab_id, plan, (scoped.frame,))
+            return
+        if option.get("selectedIndex") == index:
+            return
+        label = option.get("label")
+        if (
+            not isinstance(label, str)
+            or not label
+            or any(
+                character not in PRINTABLE_KEYS or character in "\t\n\r"
+                for character in label
+            )
+        ):
+            raise invalid_target(UNTYPABLE_OPTION_DETAIL)
+        loop = asyncio.get_running_loop()
+        typed_at = self._input.keyed.get(tab_id, -math.inf)
+        await self._focus_by_keyboard(tab_id, scoped, mark_visible_input)
+        plan = Plan(self._input.rng)
+        since = loop.time() - typed_at
+        plan.wait(
+            max(PAUSE_BEFORE_KEYS.sample(plan.rng), TYPE_AHEAD_RESET_SECONDS - since)
+        )
+        plan.type(label)
+        mark_visible_input()
+        await self._send(tab_id, plan, (scoped.frame,))
+        final = await self._read(
+            tab_id, scoped.frame, "option", {"target": scoped.locator, "value": value}
+        )
+        if not isinstance(final, Mapping) or final.get("selectedIndex") != index:
+            raise invalid_target(UNCHANGED_CHOICE_DETAIL)
+
+    async def scroll(
+        self,
+        tab_id: str,
+        direction: ScrollDirection,
+        pixels: int,
+        *,
+        target: object | None = None,
+        mark_visible_input: VisibleInputMarker,
+    ) -> DriverScroll | None:
+        horizontal = direction in (ScrollDirection.LEFT, ScrollDirection.RIGHT)
+        sign = 1 if direction in (ScrollDirection.DOWN, ScrollDirection.RIGHT) else -1
+        if target is None:
+            spot = await self._read(
+                tab_id, 0, "pageScrollPoint", {"horizontal": horizontal}
+            )
+            if not isinstance(spot, list):
+                raise invalid_target("page has no usable scroll viewport")
+            point = Point(*spot)
+            mark_visible_input()
+            await self._glide_pointer(tab_id, point, settle=False)
+            return await self._wheel_scroll(
+                tab_id,
+                0,
+                lambda: self._read(
+                    tab_id, 0, "pageScrollState", {"horizontal": horizontal}
+                ),
+                point,
+                horizontal,
+                sign,
+                pixels,
+                misrouted=PAGE_WHEEL_MISROUTED,
+            )
+        scoped = self._target(target)
+        await self._ready(tab_id, scoped, HOVER_STATES)
+        await self._reveal(tab_id, scoped)
+        route = await self._read(
+            tab_id,
+            scoped.frame,
+            "scrollRoute",
+            {"target": scoped.locator, "horizontal": horizontal, "sign": sign},
+        )
+        if route is None:
+            return DriverScroll(0, ScrollStop.UNSCROLLABLE)
+        assert isinstance(route, Mapping)
+        token = route["token"]
+        try:
+            if route.get("point") is None:
+                return DriverScroll(0, ScrollStop.UNSCROLLABLE)
+            point = Point(*route["point"])
+            mark_visible_input()
+            await self._glide_pointer(
+                tab_id, point, settle=False, frames=(scoped.frame,)
+            )
+            return await self._wheel_scroll(
+                tab_id,
+                scoped.frame,
+                lambda: self._read(
+                    tab_id,
+                    scoped.frame,
+                    "scrollerState",
+                    {"token": token, "horizontal": horizontal},
+                ),
+                point,
+                horizontal,
+                sign,
+                pixels,
+            )
+        finally:
+            await self._read(tab_id, scoped.frame, "forgetScroller", {"token": token})
+
+    async def _settled_scroll(
+        self, read: Callable[[], Awaitable[object]], origin: float, *, patient: bool
+    ) -> tuple[float, float, float]:
+        loop = asyncio.get_running_loop()
+        begun = loop.time()
+        changed = begun
+        state = _scroll_state(await read())
+        while True:
+            now = loop.time()
+            moved = abs(state[0] - origin) >= SCROLL_ROOM_TOLERANCE_PX
+            quiet = now - changed >= SCROLL_QUIET_SECONDS
+            if now - begun >= SCROLL_SETTLE_MAX_SECONDS or (
+                quiet
+                and (moved or not patient or now - begun >= SCROLL_PATIENCE_SECONDS)
+            ):
+                return state
+            await asyncio.sleep(SCROLL_POLL_SECONDS)
+            current = _scroll_state(await read())
+            if current != state:
+                changed = loop.time()
+            state = current
+
+    async def _wheel_scroll(
+        self,
+        tab_id: str,
+        frame: int,
+        read: Callable[[], Awaitable[object]],
+        point: Point,
+        horizontal: bool,
+        sign: int,
+        pixels: int,
+        *,
+        misrouted: str | None = None,
+    ) -> DriverScroll:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + min(SCROLL_BUDGET_SECONDS, engine_timeout_ms() / 2000)
+        position, limit, size = _scroll_state(await read())
+        start = position
+        sent = 0
+        rechecked = False
+        while loop.time() < deadline:
+            remaining = pixels - sign * (position - start)
+            if remaining < SCROLL_ROOM_TOLERANCE_PX:
+                break
+            room = limit - position if sign > 0 else position
+            distance = math.floor(min(pixels - sent, room))
+            if distance < 1:
+                if sent >= pixels and not rechecked:
+                    rechecked = True
+                    position, limit, size = await self._settled_scroll(
+                        read, position, patient=True
+                    )
+                    continue
+                if sent or misrouted is None:
+                    break
+                distance = min(math.floor(remaining), round(SCROLL_STEP_PX))
+            await self._send(
+                tab_id,
+                self._wheel_burst(point, horizontal, sign, distance, size),
+                (frame,),
+            )
+            first = sent == 0
+            sent += distance
+            before = position
+            position, limit, size = await self._settled_scroll(
+                read, before, patient=room >= 1
+            )
+            if abs(position - before) < SCROLL_ROOM_TOLERANCE_PX:
+                if first and room >= 1 and misrouted is not None:
+                    raise invalid_target(misrouted)
+                break
+        moved = max(0, round(sign * (position - start)))
+        if moved >= pixels - SCROLL_ROOM_TOLERANCE_PX:
+            return DriverScroll(moved)
+        at_edge = (
+            limit - position < SCROLL_ROOM_TOLERANCE_PX
+            if sign > 0
+            else position < SCROLL_ROOM_TOLERANCE_PX
+        )
+        return DriverScroll(moved, ScrollStop.EDGE if at_edge else ScrollStop.STALLED)
+
+    def _wheel_burst(
+        self, point: Point, horizontal: bool, sign: int, distance: int, view_size: float
+    ) -> Plan:
+        plan = Plan(self._input.rng)
+        rng = plan.rng
+        cap = max(1.0, view_size * SCROLL_STEP_VIEW_SHARE)
+        mean = min(cap, max(SCROLL_STEP_PX, distance / SCROLL_EVENTS_PER_BURST))
+        flick = rng.randint(*SCROLL_FLICK_EVENTS)
+        sent = 0
+        while sent < distance:
+            step = max(
+                1,
+                round(
+                    min(cap, distance - sent, mean * rng.uniform(*SCROLL_STEP_JITTER))
+                ),
+            )
+            delta = sign * step
+            plan.add(
+                "wheel",
+                x=point.x,
+                y=point.y,
+                dx=delta if horizontal else 0,
+                dy=0 if horizontal else delta,
+            )
+            sent += step
+            if sent >= distance:
+                break
+            flick -= 1
+            if flick == 0:
+                flick = rng.randint(*SCROLL_FLICK_EVENTS)
+                plan.wait(rng.uniform(*SCROLL_FLICK_PAUSE_SECONDS))
+            else:
+                plan.wait(rng.uniform(*SCROLL_EVENT_GAP_SECONDS))
+        return plan
+
+    async def click_challenge_checkbox(self, tab_id: str) -> bool:
+        rng = self._input.rng
+        found = await self._read_frames(tab_id, "checkbox")
+        ordered = [item for item in found if item[0] != 0] + [
+            item for item in found if item[0] == 0
+        ]
+        box: Box | None = None
+        frame = 0
+        for frame, value in ordered:
+            if isinstance(value, Mapping):
+                box = Box.of(value["box"])
+                break
+        if box is None:
+            widgets = await self._read(
+                tab_id, 0, "widgets", {"pattern": WIDGET_FRAME_URL.pattern}
+            )
+            for widget in widgets if isinstance(widgets, list) else ():
+                frame_box = Box.of(widget["box"])
+                inner = widget_checkbox_box(
+                    {
+                        "x": frame_box.x,
+                        "y": frame_box.y,
+                        "width": frame_box.width,
+                        "height": frame_box.height,
+                    }
+                )
+                if inner is not None:
+                    await asyncio.sleep(rng.uniform(*WIDGET_READY_DELAY_SECONDS))
+                    box = Box(inner["x"], inner["y"], inner["width"], inner["height"])
+                    frame = 0
+                    break
+        if box is None:
+            return False
+        view = await self._view(tab_id)
+        spot = aim_inside(box, rng)
+        if not view.box.contains(spot):
+            return False
+        plan = Plan(rng)
+        self._plan_click(tab_id, plan, spot, view, min(box.width, box.height))
+        await self._send(tab_id, plan, (frame,))
+        return True
+
+
+def _scroll_state(value: object) -> tuple[float, float, float]:
+    if not isinstance(value, list) or len(value) != 3:
+        raise ProtocolError(STALE_REF, "element is detached")
+    position, limit, size = (float(item) for item in value)
+    return position, limit, size

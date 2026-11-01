@@ -18,6 +18,7 @@ from .journal import (
     PageLoadEvent,
 )
 from .page_classifier import (
+    ABCK_COOKIE,
     BODY_PREFIX_LIMIT,
     CLASSIFICATION_BUDGET_SECONDS,
     CLEARED_OUTCOMES,
@@ -102,7 +103,7 @@ async def read_current_signals(
     frames: Sequence[Any] = page.frames
     names = tuple(str(cookie["name"]) for cookie in cookies)
     abck = next(
-        (str(cookie["value"]) for cookie in cookies if cookie["name"] == "_abck"),
+        (str(cookie["value"]) for cookie in cookies if cookie["name"] == ABCK_COOKIE),
         None,
     )
     return PageSignals(

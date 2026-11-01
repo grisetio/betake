@@ -89,6 +89,13 @@ class AbckState(StrEnum):
     UNKNOWN = "unknown"
 
 
+ABCK_COOKIE: Final[str] = "_abck"
+ABCK_MARKERS: Final[tuple[tuple[str, AbckState], ...]] = (
+    ("~-1~", AbckState.INVALID),
+    ("~0~", AbckState.VALID),
+)
+
+
 CLASS_PRECEDENCE: Final[tuple[PageClass, ...]] = (
     PageClass.BLOCKED,
     PageClass.CHALLENGE,
@@ -724,7 +731,7 @@ PROTECTION_COOKIE_PATTERNS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(
         pattern
         for rule in STATUS_RULES
-        for pattern in (*rule.cookies, *(("_abck",) if rule.abck else ()))
+        for pattern in (*rule.cookies, *((ABCK_COOKIE,) if rule.abck else ()))
     )
 )
 
@@ -732,11 +739,10 @@ PROTECTION_COOKIE_PATTERNS: Final[tuple[str, ...]] = tuple(
 def abck_state(value: str | None) -> AbckState:
     if value is None:
         return AbckState.ABSENT
-    if "~-1~" in value:
-        return AbckState.INVALID
-    if "~0~" in value:
-        return AbckState.VALID
-    return AbckState.UNKNOWN
+    return next(
+        (state for marker, state in ABCK_MARKERS if marker in value),
+        AbckState.UNKNOWN,
+    )
 
 
 def protection_cookie_names(names: tuple[str, ...]) -> tuple[str, ...]:

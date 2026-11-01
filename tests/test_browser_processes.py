@@ -16,6 +16,7 @@ from live_web.browser_processes import (
     ProcessRecord,
     PsProcessTable,
     ShutdownPolicy,
+    parse_process_table,
 )
 from tests.browser_process_fakes import (
     BROWSER_TREE,
@@ -471,6 +472,45 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertNotIn((401, signal.SIGTERM), table.sent)
         self.assertIn(401, table.records)
+
+
+class ProcessTableParsingTests(unittest.TestCase):
+    LISTING = (
+        "  501     1 Sun Nov  1 09:00:00 2026     /Applications/Example.app/browser"
+        " -headless -profile /tmp/profile\n"
+        "  502   501 Sun Nov  1 09:00:01 2026     /Applications/Example.app/content"
+        " -isForBrowser\n"
+        "  503   501 Sun Nov  1 09:00:02 2026     (content)\n"
+    )
+
+    def test_records_keep_their_command_when_ps_cannot_read_a_state(self) -> None:
+        records = parse_process_table(self.LISTING, "  501     \n  502     \n  503 Z\n")
+
+        self.assertEqual(
+            [
+                ProcessRecord(
+                    501,
+                    1,
+                    "Sun Nov 1 09:00:00 2026",
+                    "/Applications/Example.app/browser -headless -profile /tmp/profile",
+                ),
+                ProcessRecord(
+                    502,
+                    501,
+                    "Sun Nov 1 09:00:01 2026",
+                    "/Applications/Example.app/content -isForBrowser",
+                ),
+                ProcessRecord(
+                    503, 501, "Sun Nov 1 09:00:02 2026", "(content)", defunct=True
+                ),
+            ],
+            records,
+        )
+
+    def test_a_process_missing_from_the_state_listing_counts_as_live(self) -> None:
+        records = parse_process_table(self.LISTING, "")
+
+        self.assertEqual([False, False, False], [record.defunct for record in records])
 
 
 class RealProcessTests(unittest.IsolatedAsyncioTestCase):

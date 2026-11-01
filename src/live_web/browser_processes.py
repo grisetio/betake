@@ -34,11 +34,58 @@ class ProcessTable(Protocol):
     def send(self, pid: int, signal_number: int) -> None: ...
 
 
+PROCESS_COLUMNS = "pid=,ppid=,lstart=,command="
+STATE_COLUMNS = "pid=,stat="
+_START_FIELDS = 5
+
+
+def parse_process_states(listing: str) -> dict[int, str]:
+    states: dict[int, str] = {}
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) != 2:
+            continue
+        try:
+            states[int(fields[0])] = fields[1]
+        except ValueError:
+            continue
+    return states
+
+
+def parse_process_table(listing: str, states: str) -> list[ProcessRecord]:
+    state_by_pid = parse_process_states(states)
+    records: list[ProcessRecord] = []
+    for line in listing.splitlines():
+        fields = line.split(None, 2 + _START_FIELDS)
+        if len(fields) < 3 + _START_FIELDS:
+            continue
+        try:
+            pid = int(fields[0])
+            parent_pid = int(fields[1])
+        except ValueError:
+            continue
+        records.append(
+            ProcessRecord(
+                pid=pid,
+                parent_pid=parent_pid,
+                started=" ".join(fields[2 : 2 + _START_FIELDS]),
+                command=fields[2 + _START_FIELDS],
+                defunct=state_by_pid.get(pid, "").startswith("Z"),
+            )
+        )
+    return records
+
+
 class PsProcessTable:
     def snapshot(self) -> Sequence[ProcessRecord]:
+        listing = self._run(PROCESS_COLUMNS)
+        return parse_process_table(listing, self._run(STATE_COLUMNS))
+
+    @staticmethod
+    def _run(columns: str) -> str:
         try:
             completed = subprocess.run(
-                ["ps", "-axwwo", "pid=,ppid=,stat=,lstart=,command="],
+                ["ps", "-axwwo", columns],
                 check=True,
                 capture_output=True,
                 text=True,
@@ -46,26 +93,7 @@ class PsProcessTable:
             )
         except (OSError, subprocess.SubprocessError, UnicodeError) as error:
             raise ProcessTableError("the process table is unavailable") from error
-        records: list[ProcessRecord] = []
-        for line in completed.stdout.splitlines():
-            fields = line.split(None, 8)
-            if len(fields) < 9:
-                continue
-            try:
-                pid = int(fields[0])
-                parent_pid = int(fields[1])
-            except ValueError:
-                continue
-            records.append(
-                ProcessRecord(
-                    pid=pid,
-                    parent_pid=parent_pid,
-                    started=" ".join(fields[3:8]),
-                    command=fields[8],
-                    defunct=fields[2].startswith("Z"),
-                )
-            )
-        return records
+        return completed.stdout
 
     def send(self, pid: int, signal_number: int) -> None:
         try:

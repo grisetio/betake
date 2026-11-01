@@ -112,8 +112,7 @@ const livewebPageModule = (() => {
     const bitmap = await global.drawSnapshot(
       rect ? new win.DOMRect(rect.x, rect.y, rect.width, rect.height) : null,
       scale,
-      BACKGROUND,
-      false
+      BACKGROUND
     );
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     canvas.getContext("bitmaprenderer", { alpha: false }).transferFromImageBitmap(bitmap);

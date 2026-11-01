@@ -18,6 +18,7 @@ from tests.live_engines import (
     Engine,
     LiveEngineCase,
     firefox_config,
+    release_tree_acls,
 )
 
 FIREFOX_ENGINES = (Engine.FIREFOX_PATCHED, Engine.FIREFOX_SIGNED)
@@ -89,6 +90,7 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.addCleanup(release_tree_acls, self.root)
         self.runs = 0
 
     def config(self, **changes: object) -> FirefoxDriverConfig:

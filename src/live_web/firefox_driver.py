@@ -113,6 +113,8 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "datareporting.healthreport.uploadEnabled": False,
     "app.shield.optoutstudies.enabled": False,
     "app.normandy.enabled": False,
+    "nimbus.rollouts.enabled": False,
+    "messaging-system.rsexperimentloader.enabled": False,
     "signon.rememberSignons": False,
     "signon.autofillForms": False,
     "browser.formfill.enable": False,

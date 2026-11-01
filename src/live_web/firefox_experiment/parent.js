@@ -659,14 +659,17 @@ function describeError(error) {
   return { class: "internal" };
 }
 
-function connect() {
+function connect(extension) {
   const path = Services.env.get(CHANNEL_ENV);
   if (!path) {
     return null;
   }
   Services.env.set(CHANNEL_ENV, "");
   const tabs = new Tabs();
-  const commands = commandsFor(tabs);
+  const commands = {
+    ...commandsFor(tabs),
+    ...liveWebInput.commands(tabs, extension),
+  };
   let channel = null;
   const emit = event => channel.send({ type: "event", ...event });
   const onRequest = async ({ id, method, params }) => {
@@ -703,7 +706,11 @@ function connect() {
 
 this.liveweb = class extends ExtensionAPI {
   onStartup() {
-    this.channel = connect();
+    Services.scriptloader.loadSubScriptWithOptions(
+      this.extension.rootURI.resolve("input.js"),
+      { target: globalThis, allowUnsafeURL: true }
+    );
+    this.channel = connect(this.extension);
   }
 
   onShutdown(isAppShutdown) {

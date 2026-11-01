@@ -1,0 +1,729 @@
+"use strict";
+
+if (typeof liveWebInputContent === "undefined") {
+  var liveWebInputContent = (() => {
+    const GUARD_TICKS = 3;
+    const GUARD_MS = 100;
+    const GUARD_MARGIN_MS = 20;
+    const SCROLLER_SCAN_LIMIT = 5000;
+    const CHECKBOX_SELECTORS = ['input[type="checkbox"]', '[role="checkbox"]'];
+    const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
+    const LOCKED = new Set(["hidden", "clip"]);
+    const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
+    const TEXT_TYPES = new Set([
+      "text",
+      "search",
+      "url",
+      "tel",
+      "email",
+      "password",
+      "number",
+    ]);
+    const scrollers = new Map();
+    let nextScroller = 1;
+    let allowedDocument = null;
+
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) {
+        allowedDocument = null;
+      }
+    });
+
+    const frame = () =>
+      new Promise(resolve => window.requestAnimationFrame(() => resolve()));
+
+    function screenOrigin() {
+      return [window.mozInnerScreenX, window.mozInnerScreenY];
+    }
+
+    function viewport() {
+      const [screenX, screenY] = screenOrigin();
+      return {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        clientWidth: document.documentElement.clientWidth,
+        clientHeight: document.documentElement.clientHeight,
+        scrollX: window.scrollX,
+        scrollY: window.scrollY,
+        screenX,
+        screenY,
+      };
+    }
+
+    function resolve(target) {
+      if (target && typeof target.selector === "string") {
+        return document.querySelector(target.selector);
+      }
+      return null;
+    }
+
+    class Detached extends Error {}
+
+    function element(target) {
+      const found = resolve(target);
+      if (!found || !found.isConnected) {
+        throw new Detached();
+      }
+      return found;
+    }
+
+    function parentOf(node) {
+      if (node.assignedSlot) {
+        return node.assignedSlot;
+      }
+      if (node.parentElement) {
+        return node.parentElement;
+      }
+      const parent = node.parentNode;
+      return parent && parent.host ? parent.host : null;
+    }
+
+    function deepestAt(x, y) {
+      let found = document.elementFromPoint(x, y);
+      while (found && found.shadowRoot) {
+        const inner = found.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === found) {
+          break;
+        }
+        found = inner;
+      }
+      return found;
+    }
+
+    function holds(outer, inner) {
+      for (let node = inner; node; node = parentOf(node)) {
+        if (node === outer) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function box(found) {
+      const rect = found.getBoundingClientRect();
+      const [screenX, screenY] = screenOrigin();
+      return [screenX + rect.left, screenY + rect.top, rect.width, rect.height];
+    }
+
+    function visible(found) {
+      if (found.getClientRects().length === 0) {
+        return false;
+      }
+      const rect = found.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        getComputedStyle(found).visibility === "visible"
+      );
+    }
+
+    function enabled(found) {
+      for (let node = found; node; node = parentOf(node)) {
+        if (node.getAttribute && node.getAttribute("aria-disabled") === "true") {
+          return false;
+        }
+      }
+      return !found.matches(":disabled");
+    }
+
+    function editable(found) {
+      if (found.isContentEditable) {
+        return true;
+      }
+      const name = found.localName;
+      if (name === "textarea") {
+        return !found.readOnly;
+      }
+      if (name === "input") {
+        return !found.readOnly && TEXT_TYPES.has(found.type);
+      }
+      return false;
+    }
+
+    function covering(found, x, y) {
+      const [screenX, screenY] = screenOrigin();
+      const hit = deepestAt(x - screenX, y - screenY);
+      if (hit === null) {
+        return "nothing";
+      }
+      if (holds(found, hit)) {
+        return null;
+      }
+      const control = found.localName === "label" ? found.control : null;
+      if (control && holds(control, hit)) {
+        return null;
+      }
+      return hit.localName;
+    }
+
+    async function actionable({ target, states, point }) {
+      const found = element(target);
+      const wanted = new Set(states || []);
+      if ((wanted.has("visible") || wanted.has("stable")) && !visible(found)) {
+        return { ready: false, state: "visible" };
+      }
+      if (wanted.has("enabled") && !enabled(found)) {
+        return { ready: false, state: "enabled" };
+      }
+      if (wanted.has("editable") && !editable(found)) {
+        return { ready: false, state: "editable" };
+      }
+      let measured = box(found);
+      if (wanted.has("stable")) {
+        await frame();
+        await frame();
+        const again = box(found);
+        if (again.some((value, index) => Math.abs(value - measured[index]) > 0.5)) {
+          return { ready: false, state: "stable" };
+        }
+        measured = again;
+      }
+      const result = { ready: true, box: measured, view: viewport() };
+      if (point) {
+        result.covered = covering(found, point[0], point[1]);
+      }
+      return result;
+    }
+
+    function focused() {
+      return document.hasFocus();
+    }
+
+    async function inputAllowed() {
+      if (allowedDocument === document) {
+        return true;
+      }
+      const timing = performance.timing;
+      const loading = Math.max(0, timing.domLoading - timing.navigationStart);
+      for (let tick = 0; tick < GUARD_TICKS; tick++) {
+        await frame();
+      }
+      const remaining = loading + GUARD_MS + GUARD_MARGIN_MS - performance.now();
+      if (remaining > 0) {
+        await new Promise(done => setTimeout(done, remaining));
+      }
+      allowedDocument = document;
+      return true;
+    }
+
+    function overflowOf(node, horizontal) {
+      const style = getComputedStyle(node);
+      return horizontal ? style.overflowX : style.overflowY;
+    }
+
+    function scrolling(horizontal) {
+      const root = document.scrollingElement || document.documentElement;
+      const room = node =>
+        horizontal
+          ? node.scrollWidth - node.clientWidth
+          : node.scrollHeight - node.clientHeight;
+      const position = node => (horizontal ? node.scrollLeft : node.scrollTop);
+      const htmlOverflow = overflowOf(document.documentElement, horizontal);
+      const bodyPropagates = htmlOverflow === "visible";
+      const viewportOverflow =
+        bodyPropagates && document.body
+          ? overflowOf(document.body, horizontal)
+          : htmlOverflow;
+      const rootScrolls = room(root) >= 1 && !LOCKED.has(viewportOverflow);
+      const scrolls = node => {
+        if (node === root) {
+          return rootScrolls;
+        }
+        if (node === document.documentElement) {
+          return false;
+        }
+        if (node === document.body && bodyPropagates) {
+          return false;
+        }
+        return SCROLLABLE.has(overflowOf(node, horizontal)) && room(node) >= 1;
+      };
+      return { root, room, position, rootScrolls, scrolls };
+    }
+
+    function scrollState(scroller, horizontal) {
+      if (!scroller || !scroller.isConnected) {
+        throw new Error("the scroller is gone");
+      }
+      return horizontal
+        ? [
+            scroller.scrollLeft,
+            scroller.scrollWidth - scroller.clientWidth,
+            scroller.clientWidth,
+          ]
+        : [
+            scroller.scrollTop,
+            scroller.scrollHeight - scroller.clientHeight,
+            scroller.clientHeight,
+          ];
+    }
+
+    function pageScrollState({ horizontal }) {
+      return scrollState(document.scrollingElement, horizontal);
+    }
+
+    function scrollerState({ token, horizontal }) {
+      return scrollState(scrollers.get(token), horizontal);
+    }
+
+    function forgetScroller({ token }) {
+      scrollers.delete(token);
+      return true;
+    }
+
+    function pageScrollPoint({ horizontal }) {
+      const documentScroller = document.scrollingElement;
+      const width = Math.floor(document.documentElement.clientWidth);
+      const height = Math.floor(document.documentElement.clientHeight);
+      const inset = 2;
+      if (!documentScroller || width <= inset * 2 || height <= inset * 2) {
+        throw new Error("page has no usable scroll viewport");
+      }
+      const toInner = found => {
+        for (let node = found; node; node = parentOf(node)) {
+          if (node === documentScroller) {
+            return false;
+          }
+          if (FRAME_NAMES.includes(node.localName)) {
+            return true;
+          }
+          const style = getComputedStyle(node);
+          if (
+            horizontal &&
+            SCROLLABLE.has(style.overflowX) &&
+            node.scrollWidth > node.clientWidth
+          ) {
+            return true;
+          }
+          if (
+            !horizontal &&
+            SCROLLABLE.has(style.overflowY) &&
+            node.scrollHeight > node.clientHeight
+          ) {
+            return true;
+          }
+        }
+        return true;
+      };
+      const maxX = width - inset - 1;
+      const maxY = height - inset - 1;
+      const candidates = [];
+      const seen = new Set();
+      const add = (x, y) => {
+        const point = [
+          Math.max(inset, Math.min(maxX, Math.floor(x))),
+          Math.max(inset, Math.min(maxY, Math.floor(y))),
+        ];
+        const key = point.join(",");
+        if (!seen.has(key)) {
+          seen.add(key);
+          candidates.push(point);
+        }
+      };
+      add(width / 2, height / 2);
+      add(inset, inset);
+      add(maxX, inset);
+      add(inset, maxY);
+      add(maxX, maxY);
+      for (let y = inset; y <= maxY; y += 24) {
+        for (let x = inset; x <= maxX; x += 24) {
+          add(x, y);
+        }
+      }
+      const [screenX, screenY] = screenOrigin();
+      for (const [x, y] of candidates) {
+        const found = deepestAt(x, y);
+        if (found && !toInner(found)) {
+          return [screenX + x, screenY + y];
+        }
+      }
+      throw new Error("page has no visible point routed to the document scroller");
+    }
+
+    function scrollerOf(found, horizontal, area) {
+      const { root, rootScrolls, scrolls } = scrolling(horizontal);
+      if (
+        found === root ||
+        found === document.documentElement ||
+        found === document.body
+      ) {
+        return rootScrolls ? root : null;
+      }
+      for (let node = found; node; node = parentOf(node)) {
+        if (node === root || node === document.documentElement) {
+          break;
+        }
+        if (scrolls(node)) {
+          return node;
+        }
+      }
+      const half = area(found) / 2;
+      let best = null;
+      let bestArea = 0;
+      const walker = document.createTreeWalker(found, NodeFilter.SHOW_ELEMENT);
+      for (
+        let node = walker.nextNode(), seen = 0;
+        node && seen < SCROLLER_SCAN_LIMIT;
+        node = walker.nextNode(), seen += 1
+      ) {
+        if (!scrolls(node)) {
+          continue;
+        }
+        const shown = area(node);
+        if (shown > bestArea && shown >= half) {
+          best = node;
+          bestArea = shown;
+        }
+      }
+      if (best) {
+        return best;
+      }
+      return rootScrolls ? root : null;
+    }
+
+    function visibleArea(node) {
+      const rect = node.getBoundingClientRect();
+      const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
+      const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+      return width > 0 && height > 0 ? width * height : 0;
+    }
+
+    function clip(area, rect) {
+      return {
+        left: Math.max(area.left, rect.left),
+        top: Math.max(area.top, rect.top),
+        right: Math.min(area.right, rect.right),
+        bottom: Math.min(area.bottom, rect.bottom),
+      };
+    }
+
+    function viewArea() {
+      const inset = 2;
+      return {
+        left: inset,
+        top: inset,
+        right: document.documentElement.clientWidth - inset - 1,
+        bottom: document.documentElement.clientHeight - inset - 1,
+      };
+    }
+
+    function scrollerArea(scroller, root) {
+      const area = viewArea();
+      return scroller === root ? area : clip(area, scroller.getBoundingClientRect());
+    }
+
+    function routedPoint(scroller, area, horizontal, sign) {
+      const { root, room, position, scrolls } = scrolling(horizontal);
+      const canMove = node =>
+        sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
+      const routes = hit => {
+        for (let node = hit; node; node = parentOf(node)) {
+          if (node === scroller) {
+            return true;
+          }
+          if (node === root || node === document.documentElement) {
+            return false;
+          }
+          if (FRAME_NAMES.includes(node.localName)) {
+            return false;
+          }
+          if (scrolls(node) && canMove(node)) {
+            return false;
+          }
+        }
+        return scroller === root;
+      };
+      if (area.right < area.left || area.bottom < area.top) {
+        return null;
+      }
+      const candidates = [
+        [(area.left + area.right) / 2, (area.top + area.bottom) / 2],
+      ];
+      for (let y = area.top; y <= area.bottom; y += 24) {
+        for (let x = area.left; x <= area.right; x += 24) {
+          candidates.push([x, y]);
+        }
+      }
+      const [screenX, screenY] = screenOrigin();
+      for (const [x, y] of candidates) {
+        const hit = deepestAt(Math.floor(x), Math.floor(y));
+        if (hit && routes(hit)) {
+          return [screenX + Math.floor(x), screenY + Math.floor(y)];
+        }
+      }
+      return null;
+    }
+
+    function keep(scroller) {
+      const token = nextScroller++;
+      scrollers.set(token, scroller);
+      return token;
+    }
+
+    function scrollRoute({ target, horizontal, sign }) {
+      const found = element(target);
+      const scroller = scrollerOf(found, horizontal, visibleArea);
+      if (!scroller) {
+        return null;
+      }
+      const { root } = scrolling(horizontal);
+      let area = scrollerArea(scroller, root);
+      if (holds(scroller, found)) {
+        area = clip(area, found.getBoundingClientRect());
+      }
+      return {
+        token: keep(scroller),
+        point: routedPoint(scroller, area, horizontal, sign),
+      };
+    }
+
+    function ancestorScroller(node, horizontal) {
+      const { root, scrolls } = scrolling(horizontal);
+      for (let up = parentOf(node); up; up = parentOf(up)) {
+        if (up === root || up === document.documentElement) {
+          break;
+        }
+        if (scrolls(up)) {
+          return up;
+        }
+      }
+      return root;
+    }
+
+    function revealAxis(found, horizontal) {
+      const { root } = scrolling(horizontal);
+      let current = found;
+      let scroller = ancestorScroller(current, horizontal);
+      let area = scrollerArea(scroller, root);
+      while (
+        scroller !== root &&
+        (area.right <= area.left || area.bottom <= area.top)
+      ) {
+        current = scroller;
+        scroller = ancestorScroller(current, horizontal);
+        area = scrollerArea(scroller, root);
+      }
+      const rect = current.getBoundingClientRect();
+      const [low, high] = horizontal
+        ? [rect.left, rect.right]
+        : [rect.top, rect.bottom];
+      const [floor, ceiling] = horizontal
+        ? [area.left, area.right]
+        : [area.top, area.bottom];
+      if (low >= floor && high <= ceiling) {
+        return null;
+      }
+      const delta =
+        high - low > ceiling - floor
+          ? low - floor
+          : (low + high) / 2 - (floor + ceiling) / 2;
+      const sign = delta > 0 ? 1 : -1;
+      return {
+        horizontal,
+        sign,
+        distance: Math.abs(delta),
+        token: keep(scroller),
+        point: routedPoint(scroller, area, horizontal, sign),
+      };
+    }
+
+    function revealRoute({ target }) {
+      const found = element(target);
+      return revealAxis(found, false) || revealAxis(found, true);
+    }
+
+    function choice({ target }) {
+      const found = element(target);
+      const control =
+        found.localName === "label" && found.control ? found.control : found;
+      const native =
+        control.localName === "input" &&
+        (control.type === "checkbox" || control.type === "radio");
+      const role = found.getAttribute("role");
+      let hidden = null;
+      if (native) {
+        const style = getComputedStyle(control);
+        const rect = control.getBoundingClientRect();
+        if (
+          style.opacity === "0" ||
+          style.pointerEvents === "none" ||
+          rect.width < 2 ||
+          rect.height < 2
+        ) {
+          hidden = control.type;
+        }
+      }
+      let checked = null;
+      if (native) {
+        checked = control.checked;
+      } else if (role === "checkbox" || role === "radio" || role === "switch") {
+        checked = found.getAttribute("aria-checked") === "true";
+      }
+      return {
+        checkable: native || ["checkbox", "radio", "switch"].includes(role),
+        type: native ? control.type : role,
+        hidden,
+        checked,
+        focused: document.activeElement === control,
+      };
+    }
+
+    function control({ target }) {
+      const found = element(target);
+      const name = found.localName;
+      const html = found.namespaceURI === "http://www.w3.org/1999/xhtml";
+      const result = {
+        tag: name,
+        type: name === "input" ? found.type : null,
+        select: html && name === "select",
+        multiple: Boolean(found.multiple),
+        focused: holds(found, document.activeElement),
+        value: "value" in found ? String(found.value) : null,
+        text: found.isContentEditable ? found.textContent : null,
+      };
+      if (result.select) {
+        result.options = Array.from(found.options, option => ({
+          value: option.value,
+          label: option.label,
+          text: option.text,
+          selected: option.selected,
+          disabled: option.disabled,
+        }));
+        result.selectedIndex = found.selectedIndex;
+        result.size = found.size;
+      }
+      return result;
+    }
+
+    function matchesOption(option, value) {
+      return option.value === value || option.label === value || option.text === value;
+    }
+
+    function option({ target, value }) {
+      const found = element(target);
+      if (found.localName !== "select" || found.namespaceURI !== "http://www.w3.org/1999/xhtml") {
+        return { select: false };
+      }
+      const options = Array.from(found.options);
+      const index = options.findIndex(
+        candidate => matchesOption(candidate, value) && !candidate.disabled
+      );
+      const listbox = found.multiple || found.size > 1;
+      const result = {
+        select: true,
+        listbox,
+        index,
+        selectedIndex: found.selectedIndex,
+        label: index >= 0 ? options[index].label : null,
+        value: found.value,
+      };
+      if (listbox && index >= 0) {
+        result.box = box(options[index]);
+      }
+      return result;
+    }
+
+    function tabbable(found) {
+      if (found.tabIndex < 0 || found.matches(":disabled") || found.inert) {
+        return false;
+      }
+      if (!visible(found)) {
+        return false;
+      }
+      if (found.localName === "input" && found.type === "hidden") {
+        return false;
+      }
+      if (found.localName === "input" && found.type === "radio" && found.name) {
+        const group = Array.from(
+          (found.form || document).querySelectorAll(
+            `input[type="radio"][name="${CSS.escape(found.name)}"]`
+          )
+        );
+        const checked = group.find(radio => radio.checked);
+        return checked ? checked === found : group[0] === found;
+      }
+      return true;
+    }
+
+    function tabOrder() {
+      const all = Array.from(document.querySelectorAll("*")).filter(tabbable);
+      const positive = all
+        .filter(found => found.tabIndex > 0)
+        .sort((left, right) => left.tabIndex - right.tabIndex);
+      return [...positive, ...all.filter(found => found.tabIndex === 0)];
+    }
+
+    function tabDistance({ target }) {
+      const found = element(target);
+      const control =
+        found.localName === "label" && found.control ? found.control : found;
+      if (document.activeElement === control) {
+        return 0;
+      }
+      const order = tabOrder();
+      const goal = order.indexOf(control);
+      if (goal < 0) {
+        return null;
+      }
+      const current = order.indexOf(document.activeElement);
+      return current < 0 ? goal + 1 : goal - current;
+    }
+
+    function usable(found) {
+      const rect = found.getBoundingClientRect();
+      return rect.width >= 4 && rect.height >= 4;
+    }
+
+    function checkbox() {
+      for (const selector of CHECKBOX_SELECTORS) {
+        for (const found of document.querySelectorAll(selector)) {
+          if (usable(found) && visible(found)) {
+            return { box: box(found), view: viewport() };
+          }
+        }
+      }
+      return null;
+    }
+
+    function widgets({ pattern }) {
+      const matcher = new RegExp(pattern);
+      return Array.from(document.querySelectorAll("iframe"))
+        .filter(found => matcher.test(found.src) && usable(found))
+        .map(found => ({ box: box(found), view: viewport() }));
+    }
+
+    const api = {
+      viewport,
+      actionable,
+      focused,
+      inputAllowed,
+      pageScrollState,
+      pageScrollPoint,
+      scrollRoute,
+      revealRoute,
+      scrollerState,
+      forgetScroller,
+      choice,
+      control,
+      checkbox,
+      widgets,
+      option,
+      tabDistance,
+    };
+
+    async function run(name, args) {
+      if (!Object.hasOwn(api, name)) {
+        return { thrown: "unknown" };
+      }
+      try {
+        return { value: await api[name](args) };
+      } catch (error) {
+        if (error instanceof Detached) {
+          return { stale: true };
+        }
+        return { thrown: String((error && error.message) || error) };
+      }
+    }
+
+    return { run };
+  })();
+}

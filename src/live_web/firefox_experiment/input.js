@@ -1,0 +1,294 @@
+"use strict";
+
+var liveWebInput = (() => {
+  const { setTimeout: inputSetTimeout } = ChromeUtils.importESModule(
+    "resource://gre/modules/Timer.sys.mjs"
+  );
+  const CONTENT_FILE = "input_content.js";
+  const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
+  const SPIN_LEAD_MS = 3;
+  const DISPATCH_CHECKS = 100;
+  const ACTIVATION_CHECKS = 200;
+  const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
+  const ACTIVATION_CHECK_MS = 10;
+  const PLAN_STEP_KINDS = new Set([
+    "move",
+    "down",
+    "up",
+    "wheel",
+    "keydown",
+    "keyup",
+    "compose",
+    "paste",
+  ]);
+
+  const sleep = ms => new Promise(resolve => inputSetTimeout(resolve, ms));
+  const yieldToEvents = () =>
+    new Promise(resolve => Services.tm.dispatchToMainThread(resolve));
+
+  function requireHeadless() {
+    const graphics = Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo);
+    if (!graphics.isHeadless) {
+      throw new DriverError("not_headless");
+    }
+  }
+
+  function devicePoint(scale, x, y) {
+    return [Math.round(x * scale), Math.round(y * scale)];
+  }
+
+  class Keys {
+    constructor() {
+      this.processors = new WeakMap();
+    }
+
+    processor(win) {
+      let tip = this.processors.get(win);
+      if (!tip) {
+        tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(
+          Ci.nsITextInputProcessor
+        );
+        if (!tip.beginInputTransaction(win, { onNotify: () => true })) {
+          throw new DriverError("input_refused");
+        }
+        this.processors.set(win, tip);
+      }
+      return tip;
+    }
+
+    event(win, step) {
+      return new win.KeyboardEvent("", {
+        key: step.key,
+        code: step.code,
+        keyCode: step.keyCode || 0,
+        location: step.location || 0,
+      });
+    }
+
+    send(win, step) {
+      const tip = this.processor(win);
+      if (step.kind === "keydown") {
+        tip.keydown(this.event(win, step));
+      } else if (step.kind === "keyup") {
+        tip.keyup(this.event(win, step));
+      } else {
+        tip.commitCompositionWith(step.text);
+      }
+    }
+  }
+
+  function paste(win, text) {
+    const data = Cc["@mozilla.org/supports-string;1"].createInstance(
+      Ci.nsISupportsString
+    );
+    data.data = text;
+    const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
+      Ci.nsITransferable
+    );
+    transferable.init(null);
+    transferable.addDataFlavor("text/plain");
+    transferable.setTransferData("text/plain", data);
+    win.windowUtils.sendContentCommandEvent("pasteTransferable", transferable);
+  }
+
+  function validPlan(steps) {
+    let previous = 0;
+    for (const step of steps) {
+      if (
+        !step ||
+        !PLAN_STEP_KINDS.has(step.kind) ||
+        !Number.isFinite(step.at) ||
+        step.at < previous
+      ) {
+        return false;
+      }
+      previous = step.at;
+    }
+    return true;
+  }
+
+  async function untilDue(due) {
+    const wait = due - ChromeUtils.now();
+    await (wait > SPIN_LEAD_MS ? sleep(wait - SPIN_LEAD_MS) : yieldToEvents());
+    while (ChromeUtils.now() < due) {}
+  }
+
+  function commands(tabs, extension) {
+    const keys = new Keys();
+    const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
+    let busy = Promise.resolve();
+
+    const exclusive = run => {
+      const next = busy.then(run, run);
+      busy = next.catch(() => {});
+      return next;
+    };
+
+    async function inContent(entry, frameId, code, allFrames = false) {
+      const wrapper = extension.tabManager.getWrapper(entry.tab);
+      const options = {
+        jsExecuteScriptSources: [{ file: contentUrl }, { code }],
+        cssPaths: [],
+        removeCSS: false,
+        extensionId: extension.id,
+        hasActiveTabPermission: false,
+        matches: extension.allowedOrigins.patterns.map(host => host.pattern),
+        runAt: "document_start",
+        cssOrigin: "author",
+        wantReturnValue: true,
+      };
+      if (allFrames) {
+        options.allFrames = true;
+        options.returnResultsWithFrameIds = true;
+      } else {
+        options.frameIds = [frameId || 0];
+      }
+      let results;
+      try {
+        results = await wrapper.queryContent("Execute", options);
+      } catch (error) {
+        throw new DriverError("content_unavailable", {
+          detail: String((error && error.message) || error),
+        });
+      }
+      return allFrames ? results : results[0];
+    }
+
+    function call(name, args) {
+      return `liveWebInputContent.run(${JSON.stringify(name)}, ${JSON.stringify(args || {})})`;
+    }
+
+    async function contentValue(entry, frameId, name, args) {
+      const reply = await inContent(entry, frameId, call(name, args));
+      if (!reply || !("value" in reply)) {
+        throw new DriverError("content_unavailable", {
+          detail: reply && reply.stale ? "stale" : String(reply && reply.thrown),
+        });
+      }
+      return reply.value;
+    }
+
+    function dismissDropdowns(win) {
+      for (const id of DROPDOWN_IDS) {
+        const popup = win.document.getElementById(id);
+        if (popup && popup.state !== "closed") {
+          popup.hidePopup();
+        }
+      }
+    }
+
+    async function activate(entry) {
+      const { win, tab } = entry;
+      dismissDropdowns(win);
+      if (win.gBrowser.selectedTab !== tab) {
+        win.gBrowser.selectedTab = tab;
+      }
+      if (Services.focus.activeWindow !== win) {
+        win.focus();
+      }
+      const browser = tab.linkedBrowser;
+      if (Services.focus.focusedElement !== browser) {
+        Services.focus.setFocus(browser, Services.focus.FLAG_NOSCROLL);
+      }
+      for (let check = 0; check < ACTIVATION_CHECKS; check++) {
+        if (
+          Services.focus.activeWindow === win &&
+          (await contentValue(entry, 0, "focused"))
+        ) {
+          return;
+        }
+        await sleep(ACTIVATION_CHECK_MS);
+      }
+      throw new DriverError("not_focused");
+    }
+
+    async function run(entry, steps) {
+      const { win } = entry;
+      const utils = win.windowUtils;
+      const scale = win.devicePixelRatio;
+      const late = [];
+      const dispatched = [];
+      const start = ChromeUtils.now();
+      const settled = (index, due) => ({
+        onCompleteDispatch() {
+          dispatched[index] = ChromeUtils.now() - due;
+        },
+      });
+      for (const [index, step] of steps.entries()) {
+        const due = start + step.at;
+        await untilDue(due);
+        late.push(ChromeUtils.now() - due);
+        if (step.kind in NATIVE_MOUSE) {
+          const [x, y] = devicePoint(scale, step.x, step.y);
+          utils.sendNativeMouseEvent(
+            x,
+            y,
+            NATIVE_MOUSE[step.kind],
+            step.button || 0,
+            0,
+            null,
+            settled(index, due)
+          );
+        } else if (step.kind === "wheel") {
+          const [x, y] = devicePoint(scale, step.x, step.y);
+          utils.sendNativeMouseScrollEvent(
+            x,
+            y,
+            0,
+            -(step.dx || 0),
+            -(step.dy || 0),
+            0,
+            0,
+            0,
+            null,
+            settled(index, due)
+          );
+        } else if (step.kind === "paste") {
+          paste(win, step.text);
+          dispatched[index] = ChromeUtils.now() - due;
+        } else {
+          keys.send(win, step);
+          dispatched[index] = ChromeUtils.now() - due;
+        }
+      }
+      for (
+        let check = 0;
+        check < DISPATCH_CHECKS && dispatched.filter(Number.isFinite).length < steps.length;
+        check++
+      ) {
+        await yieldToEvents();
+      }
+      return {
+        late,
+        dispatched: Array.from(dispatched, value => (Number.isFinite(value) ? value : null)),
+        scale,
+        durationMs: ChromeUtils.now() - start,
+      };
+    }
+
+    return {
+      async input_read({ tab, frame, name, args }) {
+        return inContent(tabs.get(tab), frame, call(name, args));
+      },
+      async input_frames({ tab, name, args }) {
+        return inContent(tabs.get(tab), 0, call(name, args), true);
+      },
+      async input_run({ tab, frames, steps, timeoutMs }) {
+        requireHeadless();
+        if (!Array.isArray(steps) || !validPlan(steps)) {
+          throw new DriverError("invalid_plan");
+        }
+        const entry = tabs.get(tab);
+        return exclusive(async () => {
+          await activate(entry);
+          for (const frame of new Set([0, ...(frames || [])])) {
+            await contentValue(entry, frame, "inputAllowed", { timeoutMs });
+          }
+          return run(entry, steps);
+        });
+      },
+    };
+  }
+
+  return { commands };
+})();

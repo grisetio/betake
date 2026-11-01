@@ -8,7 +8,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
-from typing import Final, NoReturn, cast
+from typing import TYPE_CHECKING, Final, NoReturn, cast
 
 from .camoufox_driver import (
     _ARIA_ROLES,
@@ -471,6 +471,10 @@ def _shift(box: DriverBox, offset: DriverPoint) -> DriverBox:
 
 
 class FirefoxPageReads:
+    if TYPE_CHECKING:
+
+        async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None: ...
+
     async def _call(
         self, method: str, params: Mapping[str, object] | None = None
     ) -> object:
@@ -1692,6 +1696,7 @@ class FirefoxPageReads:
                     await self._run(tab_id, TOP_FRAME, _SCROLL_SCRIPT)
                 )
             else:
+                await self._reveal(tab_id, scoped_target)
                 measured = await self._bounding_box(tab_id, scoped_target)
                 visible = _intersect(measured, viewport)
                 if visible is None or measured is None:

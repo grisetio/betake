@@ -8,7 +8,12 @@ from enum import StrEnum
 from typing import Final
 
 from .deadlines import DeadlineExpired
-from .protocol.errors import IDENTITY_INCOMPATIBLE, PROFILE_IN_USE, ProtocolError
+from .protocol.errors import (
+    BROWSER_CRASHED,
+    IDENTITY_INCOMPATIBLE,
+    PROFILE_IN_USE,
+    ProtocolError,
+)
 
 
 class LaunchFailureCause(StrEnum):
@@ -21,6 +26,16 @@ class LaunchFailureCause(StrEnum):
     PROFILE_IN_USE = "profile_in_use"
     IDENTITY_INCOMPATIBLE = "identity_incompatible"
     TIMEOUT = "timeout"
+    EXPERIMENT_UNAVAILABLE = "experiment_unavailable"
+    EXPERIMENTS_DISABLED = "experiments_disabled"
+    UPDATER_ENABLED = "updater_enabled"
+    REMOTE_PROTOCOL_ACTIVE = "remote_protocol_active"
+    AUTOMATION_FLAGGED = "automation_flagged"
+    NOT_HEADLESS = "not_headless"
+    PATCH_MANIFEST_MISMATCH = "patch_manifest_mismatch"
+    BROWSER_VERSION_MISMATCH = "browser_version_mismatch"
+    CHANNEL_REFUSED = "channel_refused"
+    DRIVER_PROTOCOL_INCOMPATIBLE = "driver_protocol_incompatible"
     OS_ERROR = "os_error"
     UNCLASSIFIED = "unclassified"
 
@@ -53,6 +68,14 @@ _PROTOCOL_CAUSES: Final[dict[str, LaunchFailureCause]] = {
 }
 
 _CHAIN_LIMIT: Final = 16
+
+
+class LaunchCheckError(ProtocolError):
+    cause: LaunchFailureCause
+
+    def __init__(self, cause: LaunchFailureCause, detail: str) -> None:
+        super().__init__(BROWSER_CRASHED, detail)
+        self.cause = cause
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +113,8 @@ def _exception_chain(error: BaseException) -> Iterator[BaseException]:
 
 
 def _specific_cause(error: BaseException) -> LaunchFailureCause | None:
+    if isinstance(error, LaunchCheckError):
+        return error.cause
     if isinstance(error, ProtocolError):
         return _PROTOCOL_CAUSES.get(error.code)
     if isinstance(error, DeadlineExpired) or any(

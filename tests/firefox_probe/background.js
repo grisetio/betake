@@ -21,8 +21,7 @@ async function run() {
   }
   try {
     await post(config.server, "manifest", { text: await browser.probe.manifest() });
-    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    await browser.tabs.update(tab.id, { url: config.url });
+    const tab = await browser.tabs.create({ url: config.url, active: true });
     await waitFor(`${config.server}/await/ready`);
     const sent = await browser.probe.mouse(tab.id, config.steps || []);
     await post(config.server, "driver", { sent });

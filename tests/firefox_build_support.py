@@ -29,6 +29,7 @@ PROBE_ID = "firefox-probe@live-web.invalid"
 PATCHED_APP_ENV = "LIVE_WEB_FIREFOX_PATCHED_APP"
 MOZILLA_APP_ENV = "LIVE_WEB_FIREFOX_MOZILLA_APP"
 LAUNCH_TIMEOUT_SECONDS = 90.0
+LOG_TAIL_CHARS = 4000
 STOP_TIMEOUT_SECONDS = 15.0
 TIMING_KEYS = frozenset({"rafMedianMs"})
 
@@ -326,6 +327,14 @@ def _run_browser(
             )
             try:
                 server.wait_for(wait_for, LAUNCH_TIMEOUT_SECONDS)
+            except TimeoutError as timeout:
+                with server.condition:
+                    received = sorted(n for n, v in server.reports.items() if v)
+                log_tail = log_path.read_text(errors="replace")[-LOG_TAIL_CHARS:]
+                raise TimeoutError(
+                    f"{timeout}; received {received}; exit {process.poll()};"
+                    f" log tail:\n{log_tail}"
+                ) from timeout
             finally:
                 stop_process_group(process)
         with server.condition:

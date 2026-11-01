@@ -18,6 +18,7 @@ from live_web.firefox_driver import (
     EXPERIMENT_FILES,
     EXTENSION_ID,
     PATCH_GATES,
+    TERMS_OF_USE_VERSION,
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
@@ -205,6 +206,19 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("marionette", user_js)
         self.assertNotIn("remote.", user_js)
         self.assertEqual(0o700, config.profile_dir.stat().st_mode & 0o777)
+
+
+class TermsOfUseTests(unittest.TestCase):
+    def test_nimbus_cannot_raise_the_minimum_terms_version(self) -> None:
+        self.assertEqual(
+            TERMS_OF_USE_VERSION, DRIVER_PREFS["termsofuse.acceptedVersion"]
+        )
+        for name in (
+            "nimbus.rollouts.enabled",
+            "app.shield.optoutstudies.enabled",
+            "messaging-system.rsexperimentloader.enabled",
+        ):
+            self.assertIs(False, DRIVER_PREFS[name], name)
 
 
 class StartupReportTests(unittest.TestCase):

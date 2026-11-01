@@ -210,8 +210,10 @@ def chord_named(combination: str) -> tuple[Key, ...]:
     if not combination:
         raise invalid_target("the key is empty")
     parts = combination.split("+")
-    if combination.endswith("+"):
-        parts = [*combination[:-1].split("+")[:-1], "+"]
+    if combination == "+":
+        parts = ["+"]
+    elif combination.endswith("++"):
+        parts = [*combination[:-2].split("+"), "+"]
     if any(not part for part in parts):
         raise invalid_target(f"unknown key: {combination}")
     return tuple(key_named(part) for part in parts)

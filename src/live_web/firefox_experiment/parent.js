@@ -524,7 +524,13 @@ function connect() {
   const onRequest = async ({ id, method, params }) => {
     let reply;
     try {
-      const command = Object.hasOwn(commands, method) ? commands[method] : null;
+      const page =
+        typeof livewebPageCommands === "function" ? livewebPageCommands(tabs, DriverError) : {};
+      const command = Object.hasOwn(commands, method)
+        ? commands[method]
+        : Object.hasOwn(page, method)
+          ? page[method]
+          : null;
       if (!command) {
         throw new DriverError("unsupported");
       }

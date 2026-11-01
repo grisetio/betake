@@ -42,6 +42,7 @@ from .firefox_channel import (
     ChannelListener,
     FirefoxChannel,
 )
+from .firefox_page import PAGE_EXPERIMENT_FILES, FirefoxPageReads
 from .firefox_unsupported import UnsupportedPageOperations
 from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .profile_lock import ProfileLock
@@ -55,7 +56,13 @@ from .protocol.errors import (
 
 EXTENSION_ID: Final = "driver@live-web.invalid"
 EXPERIMENT_PACKAGE: Final = "live_web.firefox_experiment"
-EXPERIMENT_FILES: Final = ("manifest.json", "schema.json", "parent.js", "background.js")
+EXPERIMENT_FILES: Final = (
+    "manifest.json",
+    "schema.json",
+    "parent.js",
+    "background.js",
+    *PAGE_EXPERIMENT_FILES,
+)
 EXPERIMENTS_REFUSED_LINE: Final = b"live-web-driver: experiments refused\n"
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
 APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
@@ -365,7 +372,7 @@ class _Running:
     patches: Mapping[str, object] | None
 
 
-class FirefoxDriver(UnsupportedPageOperations):
+class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
     def __init__(
         self,
         config: FirefoxDriverConfig,
@@ -773,6 +780,3 @@ class FirefoxDriver(UnsupportedPageOperations):
         self, tab_id: str, *, timeout_ms: int
     ) -> tuple[DownloadedFile, ...]:
         return ()
-
-    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
-        self._handle(tab_id)

@@ -82,6 +82,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     colorDepth: screen.colorDepth,
     pixelDepth: screen.pixelDepth,
     dynamicRangeHigh: matchMedia("(dynamic-range: high)").matches,
+    videoDynamicRangeHigh: matchMedia("(video-dynamic-range: high)").matches,
     color10: matchMedia("(color: 10)").matches,
   };
   await fetch("/report/ready", { method: "POST", body: "{}" });

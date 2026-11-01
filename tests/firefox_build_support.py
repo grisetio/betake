@@ -386,8 +386,10 @@ def colour_problems(report: Mapping[str, Any]) -> list[str]:
     problems: list[str] = []
     if display["colorDepth"] != 30:
         problems.append(f"screen.colorDepth is {display['colorDepth']}")
-    if display["dynamicRangeHigh"] is not True:
-        problems.append("(dynamic-range: high) does not match")
+    if display["videoDynamicRangeHigh"] is not True:
+        problems.append("(video-dynamic-range: high) does not match")
+    if display["dynamicRangeHigh"] is not False:
+        problems.append("(dynamic-range: high) matches, which no Firefox build reports")
     return problems
 
 

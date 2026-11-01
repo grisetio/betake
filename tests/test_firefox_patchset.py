@@ -289,10 +289,10 @@ class RepositorySeriesTests(unittest.TestCase):
 
 
 class BuildScriptTests(unittest.TestCase):
-    def run_build(self, work: Path) -> subprocess.CompletedProcess[str]:
+    def run_build(self, work: Path, *steps: str) -> subprocess.CompletedProcess[str]:
         environment = {**os.environ, "FIREFOX_WORK": str(work)}
         return subprocess.run(
-            ["sh", str(ENGINE_DIR / "build.sh")],
+            ["sh", str(ENGINE_DIR / "build.sh"), *steps],
             env=environment,
             capture_output=True,
             text=True,
@@ -308,6 +308,30 @@ class BuildScriptTests(unittest.TestCase):
     def test_a_work_directory_outside_the_tree_is_accepted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(self.run_build(Path(directory)).returncode, 0)
+
+    def test_every_mach_step_after_configure_shares_one_build_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            seen = work / "seen"
+            mach = work / "src" / "mach"
+            mach.parent.mkdir()
+            _ = mach.write_text(f'#!/bin/sh\necho "$2 $MOZ_BUILD_DATE" >> {seen}\n')
+            mach.chmod(0o755)
+            _ = (work / "build-date").write_text("20000101000000\n")
+
+            first = self.run_build(work, "configure", "build", "package")
+            later = self.run_build(work, "package")
+
+            self.assertEqual((first.returncode, later.returncode), (0, 0))
+            steps = [line.split() for line in seen.read_text().splitlines()]
+            self.assertEqual(
+                [step for step, _ in steps],
+                ["configure", "build", "package", "package"],
+            )
+            build_ids = {build_id for _, build_id in steps}
+            self.assertEqual(len(build_ids), 1, steps)
+            self.assertRegex(build_ids.pop(), r"^\d{14}$")
+            self.assertNotIn("20000101000000", seen.read_text())
 
     def test_the_build_writes_the_manifest_after_packaging(self) -> None:
         script = (ENGINE_DIR / "build.sh").read_text()

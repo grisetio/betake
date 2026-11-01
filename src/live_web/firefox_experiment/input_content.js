@@ -51,10 +51,18 @@ if (typeof liveWebInputContent === "undefined") {
     }
 
     function resolve(target) {
-      if (target && typeof target.selector === "string") {
-        return document.querySelector(target.selector);
+      if (typeof liveWebPage !== "object" || !target) {
+        return null;
       }
-      return null;
+      let found = null;
+      const reply = liveWebPage.run(
+        element => {
+          found = element;
+        },
+        target,
+        null
+      );
+      return reply.stale ? null : found;
     }
 
     class Detached extends Error {}

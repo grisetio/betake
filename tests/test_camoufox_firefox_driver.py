@@ -15,12 +15,14 @@ from live_web import firefox_driver
 from live_web.browser_processes import ProcessRecord, PsProcessTable
 from live_web.firefox_channel import ChannelListener, FirefoxChannel
 from live_web.firefox_driver import (
+    HANDSHAKE_TIMEOUT_SECONDS,
     POLICY_ARGUMENTS,
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxLaunch,
     FirefoxRelease,
+    experiment_path,
 )
 from live_web.launch_failures import LaunchFailureCause
 from live_web.supervision import SupervisionPolicy
@@ -31,7 +33,7 @@ from tests.live_engines import engine_specific
 
 CAMOUFOX_LAUNCH_TESTS = "tests.test_camoufox_driver.CamoufoxLifecycleTests"
 CAMOUFOX_RECOVERY_TESTS = "tests.test_camoufox_recovery.CamoufoxRecoveryTests"
-REFUSED_LAUNCH_TIMEOUT_SECONDS = 60.0
+ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
 WATCHDOG_SECONDS = 1.0
 CONTENT_CRASH_WATCH_SECONDS = 5.0
 RESTART_TIMEOUT_SECONDS = 90.0
@@ -254,6 +256,30 @@ class FirefoxChannelLiveTests(FirefoxCase):
         self.assertIs(LaunchFailureCause.CHANNEL_REFUSED, cause)
         await self.started(driver)
 
+    async def test_refused_experiments_fail_within_the_deadline_without_dump(
+        self,
+    ) -> None:
+        config = self.config()
+        refused = dataclasses.replace(
+            config,
+            extra_prefs={**config.extra_prefs, "extensions.experiments.enabled": False},
+        )
+
+        began = time.monotonic()
+        cause = await self.refused_cause(FirefoxDriver(refused))
+        elapsed = time.monotonic() - began
+
+        self.assertIs(LaunchFailureCause.EXPERIMENTS_DISABLED, cause)
+        self.assertLess(elapsed, HANDSHAKE_TIMEOUT_SECONDS)
+        self.assertNotIn(
+            "browser.dom.window.dump.enabled",
+            (config.profile_dir / "user.js").read_text(),
+        )
+        driver = await self.started(FirefoxDriver(config))
+        await asyncio.sleep(ACCEPTED_EXPERIMENT_WATCH_SECONDS)
+        self.assertTrue(experiment_path(config.profile_dir).exists())
+        await driver.check_health()
+
     def failed_checks(self, config: FirefoxDriverConfig) -> dict[str, FailedCheck]:
         wrong = FirefoxRelease(config.release.version, "19990101000000")
         other_build = (
@@ -280,8 +306,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
                     "extra_prefs": {
                         **config.extra_prefs,
                         "extensions.experiments.enabled": False,
-                    },
-                    "launch_timeout": REFUSED_LAUNCH_TIMEOUT_SECONDS,
+                    }
                 },
             ),
             "headless": FailedCheck(

@@ -1,6 +1,13 @@
 [
   {
     "namespace": "liveweb",
-    "functions": []
+    "functions": [
+      {
+        "name": "loaded",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      }
+    ]
   }
 ]

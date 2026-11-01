@@ -563,6 +563,6 @@ this.liveweb = class extends ExtensionAPI {
   }
 
   getAPI() {
-    return { liveweb: {} };
+    return { liveweb: { async loaded() {} } };
   }
 };

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import stat
 import tempfile
+import tomllib
 import unittest
 from collections.abc import Iterable
 from io import BytesIO
@@ -23,7 +23,7 @@ from live_web.driver import (
     DriverTextChunk,
     DriverView,
 )
-from live_web.look_image import scale_view
+from live_web.look_image import PINNED_PILLOW_VERSION, scale_view
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
 URL = "https://example.test/"
-HAS_PILLOW = importlib.util.find_spec("PIL") is not None
 
 
 def blank_png(width: int, height: int) -> bytes:
@@ -68,7 +67,16 @@ def cli_json(root: Path, *arguments: str) -> dict[str, object]:
     return json.loads(completed.stdout)
 
 
-@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
+class LookDependencyTests(unittest.TestCase):
+    def test_every_install_carries_the_pinned_pillow_look_needs(self) -> None:
+        project = tomllib.loads(
+            (Path(__file__).parents[1] / "pyproject.toml").read_text()
+        )
+        self.assertIn(
+            f"pillow=={PINNED_PILLOW_VERSION}", project["project"]["dependencies"]
+        )
+
+
 class ScaleViewTests(unittest.TestCase):
     def test_images_are_left_clean_and_boxes_keep_their_slots(self) -> None:
         view = DriverView(
@@ -127,7 +135,6 @@ class ScaleViewTests(unittest.TestCase):
         self.assertEqual((800, 300), (kept.width, kept.height))
 
 
-@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
 class LookContractTests(unittest.TestCase):
     def scripted_driver(self) -> tuple[FakeDriver, object, object]:
         link, hidden = object(), object()

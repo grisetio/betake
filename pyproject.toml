@@ -10,14 +10,13 @@ license-files = [
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "pillow==13.0.0",
     "publicsuffixlist==1.1.2.20261023",
 ]
 
 [project.optional-dependencies]
-# Pinned tested set for the Camoufox driver core (issue #35).
 camoufox = [
     "camoufox==0.5.8",
-    "pillow==13.0.0",
     "playwright==1.62.0",
 ]
 

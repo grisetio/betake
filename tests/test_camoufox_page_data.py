@@ -11,7 +11,13 @@ from typing import Self, cast
 from benchmark.checks import Evidence, judge_all
 from benchmark.server import FixtureServer
 from benchmark.tasks import KNOWN_TASKS
-from benchmark.visual_fixtures import CONFIGURATOR_DATA_PATH, CONFIGURATOR_PATH
+from benchmark.visual_fixtures import (
+    CONFIGURATOR_DATA_PATH,
+    CONFIGURATOR_PATH,
+    DEFAULT_PAINT,
+    DEFAULT_TRIM,
+    configuration_total,
+)
 from live_web.page_data import REDACTED
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
@@ -131,7 +137,8 @@ class CamoufoxPageDataTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(
                 session, "tab", "new", server.base_url + CONFIGURATOR_PATH
             )
-            self.session_result(session, "wait", "--text", "Total")
+            total = configuration_total(DEFAULT_TRIM, DEFAULT_PAINT)
+            self.session_result(session, "wait", "--text", f"Total ${total:,}")
 
             listing = self.data(session)
             answer = self.data(session, "--find", "^price$")

@@ -60,6 +60,7 @@ SCROLL_PATIENCE_SECONDS: Final = 1.0
 SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
 SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
 SCROLL_TOLERANCE_PX: Final = 1.0
+WHEEL_LEAD_SECONDS: Final = (0.12, 0.25)
 POINTER_STATES: Final = ("visible", "enabled", "stable")
 HOVER_STATES: Final = ("visible", "stable")
 ENABLED_STATES: Final = ("visible", "enabled")
@@ -556,9 +557,7 @@ class FirefoxInputOperations:
             token = route["token"]
             point = Point(*route["point"])
             try:
-                await self._glide_pointer(
-                    tab_id, point, settle=False, frames=(target.frame,)
-                )
+                await self._glide_pointer(tab_id, point, frames=(target.frame,))
                 await self._wheel_scroll(
                     tab_id,
                     target.frame,
@@ -585,15 +584,13 @@ class FirefoxInputOperations:
         tab_id: str,
         end: Point,
         *,
-        settle: bool = True,
         frames: Sequence[int] = (),
         aim_width: float = GLIDE_AIM_WIDTH_PX,
     ) -> None:
         plan = Plan(self._input.rng)
         self._plan_glide(tab_id, plan, end, await self._view(tab_id), aim_width)
-        if settle:
-            plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
-            plan.move(end)
+        plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
+        plan.move(end)
         await self._send(tab_id, plan, frames)
 
     def _plan_glide(
@@ -1072,7 +1069,7 @@ class FirefoxInputOperations:
                 raise invalid_target("page has no usable scroll viewport")
             point = Point(*spot)
             mark_visible_input()
-            await self._glide_pointer(tab_id, point, settle=False)
+            await self._glide_pointer(tab_id, point)
             return await self._wheel_scroll(
                 tab_id,
                 0,
@@ -1103,9 +1100,7 @@ class FirefoxInputOperations:
                 return DriverScroll(0, ScrollStop.UNSCROLLABLE)
             point = Point(*route["point"])
             mark_visible_input()
-            await self._glide_pointer(
-                tab_id, point, settle=False, frames=(scoped.frame,)
-            )
+            await self._glide_pointer(tab_id, point, frames=(scoped.frame,))
             return await self._wheel_scroll(
                 tab_id,
                 scoped.frame,
@@ -1181,7 +1176,9 @@ class FirefoxInputOperations:
                 distance = min(math.floor(remaining), round(SCROLL_STEP_PX))
             await self._send(
                 tab_id,
-                self._wheel_burst(point, horizontal, sign, distance, size),
+                self._wheel_burst(
+                    point, horizontal, sign, distance, size, lead=sent == 0
+                ),
                 (frame,),
             )
             first = sent == 0
@@ -1205,10 +1202,19 @@ class FirefoxInputOperations:
         return DriverScroll(moved, ScrollStop.EDGE if at_edge else ScrollStop.STALLED)
 
     def _wheel_burst(
-        self, point: Point, horizontal: bool, sign: int, distance: int, view_size: float
+        self,
+        point: Point,
+        horizontal: bool,
+        sign: int,
+        distance: int,
+        view_size: float,
+        *,
+        lead: bool = False,
     ) -> Plan:
         plan = Plan(self._input.rng)
         rng = plan.rng
+        if lead:
+            plan.wait(rng.uniform(*WHEEL_LEAD_SECONDS))
         cap = max(1.0, view_size * SCROLL_STEP_VIEW_SHARE)
         mean = min(cap, max(SCROLL_STEP_PX, distance / SCROLL_EVENTS_PER_BURST))
         flick = rng.randint(*SCROLL_FLICK_EVENTS)

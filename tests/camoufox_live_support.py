@@ -979,6 +979,7 @@ class CamoufoxLiveHarness(LiveEngineCase):
 
     def tearDown(self) -> None:
         self.pages.close()
+        self.assert_no_browser_left(self.root)
         release_tree_acls(self.root)
         self._temporary.cleanup()
 

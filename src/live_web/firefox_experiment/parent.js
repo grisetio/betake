@@ -521,11 +521,16 @@ function connect() {
   const tabs = new Tabs();
   const commands = commandsFor(tabs);
   let channel = null;
+  const emit = event => channel.send({ type: "event", ...event });
   const onRequest = async ({ id, method, params }) => {
     let reply;
     try {
-      const page =
-        typeof livewebPageCommands === "function" ? livewebPageCommands(tabs, DriverError) : {};
+      const page = {
+        ...(typeof livewebPageCommands === "function" ? livewebPageCommands(tabs, DriverError) : {}),
+        ...(typeof livewebSignalsCommands === "function"
+          ? livewebSignalsCommands(tabs, DriverError, emit)
+          : {}),
+      };
       const command = Object.hasOwn(commands, method)
         ? commands[method]
         : Object.hasOwn(page, method)

@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from .driver import (
     DriverMedia,
     DriverMediaBody,
     DriverPageData,
-    DriverPageLoad,
     DriverPoint,
     DriverScroll,
     ForwardedInput,
@@ -19,9 +18,6 @@ from .protocol import ProtocolError
 from .protocol.errors import UNSUPPORTED_OPERATION
 from .uploads import UploadFile
 
-if TYPE_CHECKING:
-    from .page_classifier import PageSignals
-
 UNSUPPORTED_DETAIL: Final = "the Firefox driver does not support this yet"
 
 
@@ -30,12 +26,6 @@ def unsupported_operation() -> ProtocolError:
 
 
 class UnsupportedPageOperations:
-    async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
-        raise unsupported_operation()
-
-    async def read_current_page_signals(self, tab_id: str) -> PageSignals:
-        raise unsupported_operation()
-
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
         raise unsupported_operation()
 

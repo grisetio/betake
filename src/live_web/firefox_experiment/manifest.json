@@ -52,6 +52,23 @@
           ]
         ]
       }
+    },
+    "livewebSignals": {
+      "schema": "signals_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "signals_parent.js",
+        "paths": [
+          [
+            "livewebSignals"
+          ]
+        ]
+      }
     }
   }
 }

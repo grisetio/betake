@@ -67,6 +67,23 @@ with its license, source repository, pinned version, and local changes.
   - Comments and bundler annotations are stripped from the output, which
     carries a provenance header instead.
 
+## microsoft/playwright cookie URL filter
+
+- Source repository: https://github.com/microsoft/playwright
+- License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
+  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+- Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`
+- Adapted: `filterCookies` and `isLocalHostname` from
+  `packages/playwright-core/src/server/network.ts` as `sentTo` in
+  `src/live_web/firefox_experiment/signals_parent.js`, so the Firefox driver
+  selects the cookies for a page the way the Camoufox driver's
+  `context.cookies(url)` does.
+- Local changes:
+  - Reads Firefox's `nsICookie` fields (`host`, `path`, `isSecure`) and the
+    tab's `nsIURI` (`asciiHost`, `pathQueryRef`, `schemeIs`) instead of
+    Playwright's cookie records and WHATWG `URL`.
+  - Filters for one URL rather than a list.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability

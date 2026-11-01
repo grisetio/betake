@@ -27,7 +27,6 @@ from .driver import (
     BrowserMode,
     DocumentChangedHandler,
     DriverDialog,
-    DriverPageLoad,
     DriverTab,
     HistoryDirection,
     LaunchConfiguration,
@@ -42,7 +41,13 @@ from .firefox_channel import (
     ChannelListener,
     FirefoxChannel,
 )
-from .firefox_page import PAGE_EXPERIMENT_FILES, FirefoxPageReads
+from .firefox_page import PAGE_EXPERIMENT_FILES
+from .firefox_signals import (
+    PAGE_LOAD_EVENT,
+    SIGNAL_EXPERIMENT_FILES,
+    FirefoxPageLoads,
+    FirefoxPageSignals,
+)
 from .firefox_unsupported import UnsupportedPageOperations
 from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .profile_lock import ProfileLock
@@ -62,6 +67,7 @@ EXPERIMENT_FILES: Final = (
     "parent.js",
     "background.js",
     *PAGE_EXPERIMENT_FILES,
+    *SIGNAL_EXPERIMENT_FILES,
 )
 EXPERIMENTS_REFUSED_LINE: Final = b"live-web-driver: experiments refused\n"
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
@@ -372,7 +378,7 @@ class _Running:
     patches: Mapping[str, object] | None
 
 
-class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
+class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
     def __init__(
         self,
         config: FirefoxDriverConfig,
@@ -393,6 +399,7 @@ class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
         self._output_task: asyncio.Task[None] | None = None
         self._tabs: dict[str, str] = {}
         self._handles: dict[str, str] = {}
+        self._page_loads = FirefoxPageLoads()
         self._page_opened_handler: PageOpenedHandler | None = None
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._navigation_handler: NavigationHandler | None = None
@@ -581,6 +588,7 @@ class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
         process, self._process = self._process, None
         self._tabs.clear()
         self._handles.clear()
+        self._page_loads.reset()
         if (
             running is None
             and self._profile_lock is None
@@ -688,15 +696,19 @@ class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
 
     def _forget(self, tab_id: str) -> None:
         handle = self._tabs.pop(tab_id, None)
+        self._page_loads.forget(tab_id)
         if handle is not None:
             self._handles.pop(handle, None)
 
     def _on_event(self, message: Mapping[str, object]) -> None:
-        if message.get("name") != "tab_closed":
-            return
         handle = message.get("tab")
         tab_id = self._handles.get(handle) if isinstance(handle, str) else None
         if tab_id is None:
+            return
+        if message.get("name") == PAGE_LOAD_EVENT:
+            self._page_loads.loaded(tab_id, message)
+            return
+        if message.get("name") != "tab_closed":
             return
         self._forget(tab_id)
         if self._page_closed_handler is not None:
@@ -757,12 +769,6 @@ class FirefoxDriver(FirefoxPageReads, UnsupportedPageOperations):
             await self._call("close_tab", {"tab": handle})
         finally:
             self._forget(tab_id)
-
-    def page_load_tab_ids(self) -> tuple[str, ...]:
-        return ()
-
-    def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
-        return ()
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
         return ()

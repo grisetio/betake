@@ -1,0 +1,557 @@
+"use strict";
+
+const PROTOCOL = "live-web-firefox";
+const VERSIONS = [1];
+const CHANNEL_ENV = "LIVE_WEB_FIREFOX_CHANNEL";
+const PATCH_MANIFEST = "live-web-patches.json";
+const MESSAGE_FRAME = 1;
+const BINARY_FRAME = 2;
+const HEADER_BYTES = 5;
+const MAX_FRAME_BYTES = 64 * 1024 * 1024;
+const ERROR_PAGE_GRACE_MS = 2000;
+const IGNORED_STATUSES = ["NS_BINDING_ABORTED", "NS_BINDING_RETARGETED"];
+const ERROR_PAGES = ["about:neterror", "about:certerror", "about:blocked"];
+const ERROR_PAGE_STATUSES = {
+  dnsNotFound: "NS_ERROR_UNKNOWN_HOST",
+  connectionFailure: "NS_ERROR_CONNECTION_REFUSED",
+  netTimeout: "NS_ERROR_NET_TIMEOUT",
+  netReset: "NS_ERROR_NET_RESET",
+  netInterrupt: "NS_ERROR_NET_INTERRUPT",
+  redirectLoop: "NS_ERROR_REDIRECT_LOOP",
+  nssFailure2: "NS_ERROR_SSL",
+  nssBadCert: "SEC_ERROR_UNKNOWN_ISSUER",
+  proxyResolveFailure: "NS_ERROR_UNKNOWN_PROXY_HOST",
+  proxyConnectFailure: "NS_ERROR_PROXY_CONNECTION_REFUSED",
+  netOffline: "NS_ERROR_OFFLINE",
+  blockedByPolicy: "NS_ERROR_BLOCKED_BY_POLICY",
+};
+
+Cu.importGlobalProperties(["TextDecoder", "TextEncoder", "URLSearchParams"]);
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  AddonSettings: "resource://gre/modules/addons/AddonSettings.sys.mjs",
+  BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
+  WebNavigation: "resource://gre/modules/WebNavigation.sys.mjs",
+  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
+});
+
+class DriverError extends Error {
+  constructor(errorClass, extra = {}) {
+    super(errorClass);
+    this.errorClass = errorClass;
+    this.extra = extra;
+  }
+}
+
+function statusName(status) {
+  const name = new Components.Exception("", status).name;
+  if (/^(NS_|SSL_|SEC_|MOZILLA_PKIX_)/.test(name)) {
+    return name;
+  }
+  return `0x${(status >>> 0).toString(16)}`;
+}
+
+function errorPageStatus(url) {
+  const query = url.split("?", 2)[1] || "";
+  const code = new URLSearchParams(query).get("e");
+  return ERROR_PAGE_STATUSES[code] || "NS_ERROR_FAILURE";
+}
+
+function isErrorPage(url) {
+  return ERROR_PAGES.some(prefix => url.startsWith(prefix));
+}
+
+function service(contract, iface) {
+  const factory = Cc[contract];
+  return factory ? factory.getService(iface) : null;
+}
+
+function concatBytes(left, right) {
+  const joined = new Uint8Array(left.byteLength + right.byteLength);
+  joined.set(left, 0);
+  joined.set(right, left.byteLength);
+  return joined;
+}
+
+class Channel {
+  constructor(path, onRequest, onClosed) {
+    this.onRequest = onRequest;
+    this.onClosed = onClosed;
+    this.version = null;
+    this.closed = false;
+    this.pending = new Uint8Array(0);
+    this.queue = [];
+    this.writing = false;
+    this.encoder = new TextEncoder();
+    this.decoder = new TextDecoder("utf-8", { fatal: true });
+    const file = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
+    file.initWithPath(path);
+    const transports = Cc[
+      "@mozilla.org/network/socket-transport-service;1"
+    ].getService(Ci.nsISocketTransportService);
+    this.transport = transports.createUnixDomainTransport(file);
+    this.input = this.transport
+      .openInputStream(0, 0, 0)
+      .QueryInterface(Ci.nsIAsyncInputStream);
+    this.output = this.transport
+      .openOutputStream(0, 0, 0)
+      .QueryInterface(Ci.nsIAsyncOutputStream);
+    this.reader = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
+      Ci.nsIBinaryInputStream
+    );
+    this.reader.setInputStream(this.input);
+    this.send({ type: "hello", protocol: PROTOCOL, versions: VERSIONS });
+    this.awaitInput();
+  }
+
+  awaitInput() {
+    if (this.closed) {
+      return;
+    }
+    this.input.asyncWait(
+      { onInputStreamReady: () => this.readAvailable() },
+      0,
+      0,
+      Services.tm.mainThread
+    );
+  }
+
+  readAvailable() {
+    let available;
+    try {
+      available = this.input.available();
+    } catch (error) {
+      this.close();
+      return;
+    }
+    if (available > 0) {
+      const chunk = new ArrayBuffer(available);
+      const read = this.reader.readArrayBuffer(available, chunk);
+      this.pending = concatBytes(this.pending, new Uint8Array(chunk, 0, read));
+      try {
+        this.takeFrames();
+      } catch (error) {
+        this.close();
+        return;
+      }
+    }
+    this.awaitInput();
+  }
+
+  takeFrames() {
+    while (this.pending.byteLength >= HEADER_BYTES) {
+      const view = new DataView(
+        this.pending.buffer,
+        this.pending.byteOffset,
+        this.pending.byteLength
+      );
+      const length = view.getUint32(0);
+      const kind = view.getUint8(4);
+      if (length > MAX_FRAME_BYTES) {
+        throw new Error("frame too large");
+      }
+      if (this.pending.byteLength < HEADER_BYTES + length) {
+        return;
+      }
+      const body = this.pending.slice(HEADER_BYTES, HEADER_BYTES + length);
+      this.pending = this.pending.slice(HEADER_BYTES + length);
+      if (kind !== MESSAGE_FRAME) {
+        throw new Error("unexpected frame kind");
+      }
+      this.receive(JSON.parse(this.decoder.decode(body)));
+    }
+  }
+
+  receive(message) {
+    if (this.version === null) {
+      if (message.type !== "welcome" || !VERSIONS.includes(message.version)) {
+        this.close();
+        return;
+      }
+      this.version = message.version;
+      return;
+    }
+    if (message.type === "request") {
+      this.onRequest(message);
+    }
+  }
+
+  send(message) {
+    const body = this.encoder.encode(JSON.stringify(message));
+    this.enqueue(MESSAGE_FRAME, body);
+  }
+
+  sendBinary(header, payload) {
+    const head = this.encoder.encode(JSON.stringify(header));
+    const body = new Uint8Array(4 + head.byteLength + payload.byteLength);
+    new DataView(body.buffer).setUint32(0, head.byteLength);
+    body.set(head, 4);
+    body.set(payload, 4 + head.byteLength);
+    this.enqueue(BINARY_FRAME, body);
+  }
+
+  enqueue(kind, body) {
+    if (this.closed) {
+      return;
+    }
+    const frame = new Uint8Array(HEADER_BYTES + body.byteLength);
+    const view = new DataView(frame.buffer);
+    view.setUint32(0, body.byteLength);
+    view.setUint8(4, kind);
+    frame.set(body, HEADER_BYTES);
+    this.queue.push(frame);
+    if (!this.writing) {
+      this.flush();
+    }
+  }
+
+  flush() {
+    const frame = this.queue.shift();
+    if (!frame || this.closed) {
+      this.writing = false;
+      return;
+    }
+    this.writing = true;
+    const source = Cc[
+      "@mozilla.org/io/arraybuffer-input-stream;1"
+    ].createInstance(Ci.nsIArrayBufferInputStream);
+    source.setData(frame.buffer, 0, frame.byteLength);
+    const copier = Cc[
+      "@mozilla.org/network/async-stream-copier;1"
+    ].createInstance(Ci.nsIAsyncStreamCopier2);
+    copier.init(source, this.output, null, 0, true, false);
+    copier.asyncCopy(
+      {
+        onStartRequest() {},
+        onStopRequest: (request, status) => {
+          if (Components.isSuccessCode(status)) {
+            this.flush();
+          } else {
+            this.close();
+          }
+        },
+      },
+      null
+    );
+  }
+
+  close() {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    this.queue = [];
+    try {
+      this.input.close();
+      this.output.close();
+      this.transport.close(Cr.NS_OK);
+    } catch (error) {}
+    this.onClosed();
+  }
+}
+
+class Tabs {
+  constructor() {
+    this.next = 1;
+    this.entries = new Map();
+    this.closing = new Set();
+    this.onClosed = null;
+  }
+
+  add(win) {
+    const id = String(this.next++);
+    const tab = win.gBrowser.selectedTab;
+    this.entries.set(id, { win, tab });
+    const gone = () => {
+      if (!this.entries.delete(id)) {
+        return;
+      }
+      if (!this.closing.delete(id) && this.onClosed) {
+        this.onClosed(id);
+      }
+    };
+    tab.addEventListener("TabClose", gone, { once: true });
+    win.addEventListener("unload", gone, { once: true });
+    return id;
+  }
+
+  get(id) {
+    const entry = this.entries.get(String(id));
+    if (!entry || entry.win.closed || entry.tab.closing) {
+      throw new DriverError("no_tab");
+    }
+    return entry;
+  }
+
+  describe(id) {
+    const { tab } = this.get(id);
+    const browser = tab.linkedBrowser;
+    return {
+      tab: id,
+      url: browser.currentURI.spec,
+      title: browser.contentTitle,
+    };
+  }
+
+  async close(id) {
+    const { win, tab } = this.get(id);
+    this.closing.add(id);
+    const closed = new Promise(resolve => {
+      tab.addEventListener("TabClose", resolve, { once: true });
+      win.addEventListener("unload", resolve, { once: true });
+    });
+    win.gBrowser.removeTab(tab, { skipPermitUnload: true, animate: false });
+    await closed;
+  }
+}
+
+const LOCATION_CHECKS = 100;
+const LOCATION_CHECK_MS = 10;
+const DOCUMENT_EVENTS = ["onDOMContentLoaded", "onCompleted"];
+const SAME_DOCUMENT_EVENTS = ["onReferenceFragmentUpdated", "onHistoryStateUpdated"];
+
+function awaitLocation(browser, url) {
+  return new Promise(resolve => {
+    let checks = 0;
+    const check = () => {
+      checks += 1;
+      if (browser.currentURI.spec === url || checks > LOCATION_CHECKS) {
+        resolve();
+      } else {
+        lazy.setTimeout(check, LOCATION_CHECK_MS);
+      }
+    };
+    check();
+  });
+}
+
+function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
+  return new Promise((resolve, reject) => {
+    let started = false;
+    let timer = null;
+    let errorPageTimer = null;
+    const navigation = lazy.WebNavigation;
+    const listeners = [];
+    const listen = (name, listener) => {
+      navigation[name].addListener(listener);
+      listeners.push([name, listener]);
+    };
+    const finish = (settle, value) => {
+      lazy.clearTimeout(timer);
+      lazy.clearTimeout(errorPageTimer);
+      for (const [name, listener] of listeners) {
+        navigation[name].removeListener(listener);
+      }
+      settle(value);
+    };
+    const ours = details => details.browser === browser && details.frameId === 0;
+    const expected = details => expectedUrl === null || details.url === expectedUrl;
+    const onStart = details => {
+      if (ours(details) && (started || expected(details))) {
+        started = true;
+      }
+    };
+    const onDocument = details => {
+      if (!ours(details) || !started) {
+        return;
+      }
+      if (isErrorPage(details.url)) {
+        const status = errorPageStatus(details.url);
+        lazy.clearTimeout(errorPageTimer);
+        errorPageTimer = lazy.setTimeout(
+          () => finish(reject, new DriverError("navigation_failed", { status })),
+          ERROR_PAGE_GRACE_MS
+        );
+        return;
+      }
+      finish(resolve);
+    };
+    const onSameDocument = details => {
+      if (ours(details) && !started && expected(details)) {
+        started = true;
+        awaitLocation(browser, details.url).then(() => finish(resolve));
+      }
+    };
+    const onError = details => {
+      if (!ours(details) || !started) {
+        return;
+      }
+      const status = statusName(Number(String(details.error).replace(/^\D+/, "")));
+      if (IGNORED_STATUSES.includes(status)) {
+        return;
+      }
+      finish(reject, new DriverError("navigation_failed", { status }));
+    };
+    listen("onBeforeNavigate", onStart);
+    for (const name of DOCUMENT_EVENTS) {
+      listen(name, onDocument);
+    }
+    for (const name of SAME_DOCUMENT_EVENTS) {
+      listen(name, onSameDocument);
+    }
+    listen("onErrorOccurred", onError);
+    timer = lazy.setTimeout(
+      () => finish(reject, new DriverError("timeout")),
+      timeoutMs
+    );
+    try {
+      start();
+    } catch (error) {
+      finish(reject, new DriverError("invalid_url"));
+    }
+  });
+}
+
+async function readPatchManifest() {
+  const file = Services.dirsvc.get("GreD", Ci.nsIFile);
+  file.append(PATCH_MANIFEST);
+  if (!file.exists()) {
+    return null;
+  }
+  try {
+    return await IOUtils.readJSON(file.path);
+  } catch (error) {
+    return { unreadable: true };
+  }
+}
+
+async function startupReport() {
+  const updates = service(
+    "@mozilla.org/updates/update-service;1",
+    Ci.nsIApplicationUpdateService
+  );
+  const marionette = service("@mozilla.org/remote/marionette;1", Ci.nsIMarionette);
+  const remoteAgent = service("@mozilla.org/remote/agent;1", Ci.nsIRemoteAgent);
+  const graphics = Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo);
+  return {
+    pid: Services.appinfo.processID,
+    version: Services.appinfo.version,
+    buildId: Services.appinfo.appBuildID,
+    experimentsEnabled: Boolean(lazy.AddonSettings.EXPERIMENTS_ENABLED),
+    updaterDisabled: updates === null || Boolean(updates.disabled),
+    updatesCheckable: updates !== null && Boolean(updates.canCheckForUpdates),
+    marionetteRunning: marionette !== null && Boolean(marionette.running),
+    remoteAgentRunning: remoteAgent !== null && Boolean(remoteAgent.running),
+    inAutomation: Boolean(Cu.isInAutomation),
+    headless: Boolean(graphics.isHeadless),
+    patches: await readPatchManifest(),
+  };
+}
+
+function quit() {
+  Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
+}
+
+function commandsFor(tabs) {
+  const browserOf = id => tabs.get(id).tab.linkedBrowser;
+  return {
+    startup_report: startupReport,
+    async ping() {
+      return { tabs: tabs.entries.size };
+    },
+    async open_tab() {
+      const win = await lazy.BrowserWindowTracker.promiseOpenWindow();
+      return tabs.describe(tabs.add(win));
+    },
+    async navigate({ tab, url, timeoutMs }) {
+      const browser = browserOf(tab);
+      let uri;
+      try {
+        uri = Services.io.newURI(url);
+      } catch (error) {
+        throw new DriverError("invalid_url");
+      }
+      await awaitDocument(
+        browser,
+        timeoutMs,
+        () =>
+          browser.loadURI(uri, {
+            triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          }),
+        uri.spec
+      );
+      return tabs.describe(tab);
+    },
+    async traverse({ tab, direction, timeoutMs }) {
+      const browser = browserOf(tab);
+      const back = direction === "back";
+      if (back ? browser.canGoBack : browser.canGoForward) {
+        await awaitDocument(browser, timeoutMs, () =>
+          back ? browser.goBack() : browser.goForward()
+        );
+      }
+      return tabs.describe(tab);
+    },
+    async reload({ tab, timeoutMs }) {
+      const browser = browserOf(tab);
+      await awaitDocument(browser, timeoutMs, () =>
+        browser.reloadWithFlags(Ci.nsIWebNavigation.LOAD_FLAGS_NONE)
+      );
+      return tabs.describe(tab);
+    },
+    async describe_tab({ tab }) {
+      return tabs.describe(tab);
+    },
+    async close_tab({ tab }) {
+      await tabs.close(tab);
+      return {};
+    },
+    async quit() {
+      lazy.setTimeout(quit, 0);
+      return {};
+    },
+  };
+}
+
+function describeError(error) {
+  if (error instanceof DriverError) {
+    return { class: error.errorClass, ...error.extra };
+  }
+  return { class: "internal" };
+}
+
+function connect() {
+  const path = Services.env.get(CHANNEL_ENV);
+  if (!path) {
+    return null;
+  }
+  Services.env.set(CHANNEL_ENV, "");
+  const tabs = new Tabs();
+  const commands = commandsFor(tabs);
+  let channel = null;
+  const onRequest = async ({ id, method, params }) => {
+    let reply;
+    try {
+      const command = Object.hasOwn(commands, method) ? commands[method] : null;
+      if (!command) {
+        throw new DriverError("unsupported");
+      }
+      const result = await command(params || {});
+      reply = { type: "response", id, result: result === undefined ? null : result };
+    } catch (error) {
+      reply = { type: "response", id, error: describeError(error) };
+    }
+    channel.send(reply);
+  };
+  channel = new Channel(path, onRequest, quit);
+  tabs.onClosed = id => channel.send({ type: "event", name: "tab_closed", tab: id });
+  return channel;
+}
+
+this.liveweb = class extends ExtensionAPI {
+  onStartup() {
+    this.channel = connect();
+  }
+
+  onShutdown(isAppShutdown) {
+    if (this.channel && !isAppShutdown) {
+      this.channel.close();
+    }
+  }
+
+  getAPI() {
+    return { liveweb: {} };
+  }
+};

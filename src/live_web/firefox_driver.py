@@ -1,0 +1,778 @@
+from __future__ import annotations
+
+import asyncio
+import configparser
+import contextlib
+import hashlib
+import importlib.resources
+import io
+import itertools
+import json
+import os
+import socket
+import sys
+import time
+import zipfile
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Final, cast
+
+from .browser_processes import BrowserProcesses, ShutdownPolicy
+from .deadlines import engine_timeout_ms
+from .downloads import DownloadedFile
+from .driver import (
+    BrowserMode,
+    DocumentChangedHandler,
+    DriverDialog,
+    DriverPageLoad,
+    DriverTab,
+    HistoryDirection,
+    LaunchConfiguration,
+    LoadState,
+    NavigationHandler,
+    PageClosedHandler,
+    PageOpenedHandler,
+    invalid_target,
+)
+from .firefox_channel import (
+    CHANNEL_ENV,
+    ChannelListener,
+    FirefoxChannel,
+)
+from .firefox_unsupported import UnsupportedPageOperations
+from .launch_failures import LaunchCheckError, LaunchFailureCause
+from .profile_lock import ProfileLock
+from .protected_fs import ensure_private_directory
+from .protocol import ProtocolError
+from .protocol.errors import (
+    BROWSER_CRASHED,
+    BROWSER_STATE_CHANGED,
+    PROFILE_IN_USE,
+)
+
+EXTENSION_ID: Final = "driver@live-web.invalid"
+EXPERIMENT_PACKAGE: Final = "live_web.firefox_experiment"
+EXPERIMENT_FILES: Final = ("manifest.json", "schema.json", "parent.js", "background.js")
+EXPERIMENTS_REFUSED_LINE: Final = b"live-web-driver: experiments refused\n"
+EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
+APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
+PATCH_MANIFEST_FORMAT: Final = 1
+TERMS_OF_USE_VERSION: Final = 4
+BROWSER_MODE: Final = BrowserMode.HEADLESS
+LAUNCH_TIMEOUT_SECONDS: Final = 90.0
+HANDSHAKE_TIMEOUT_SECONDS: Final = 10.0
+REQUEST_TIMEOUT_SECONDS: Final = 30.0
+STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
+HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
+PATCH_GATE_PREFIX: Final = "MOZ_HEADLESS_"
+PATCH_GATES: Final[Mapping[str, str]] = {
+    "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+    "MOZ_HEADLESS_DRAG": "1",
+    "MOZ_HEADLESS_REFRESH_RATE": "60",
+}
+
+DRIVER_PREFS: Final[Mapping[str, object]] = {
+    "xpinstall.signatures.required": False,
+    "extensions.experiments.enabled": True,
+    "extensions.autoDisableScopes": 0,
+    "termsofuse.acceptedVersion": TERMS_OF_USE_VERSION,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "startup.homepage_welcome_url": "",
+    "startup.homepage_welcome_url.additional": "",
+    "browser.aboutwelcome.enabled": False,
+    "browser.startup.page": 0,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.tabs.warnOnClose": False,
+    "browser.warnOnQuit": False,
+    "toolkit.startup.max_resumed_crashes": -1,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "datareporting.healthreport.uploadEnabled": False,
+    "app.shield.optoutstudies.enabled": False,
+    "app.normandy.enabled": False,
+    "signon.rememberSignons": False,
+    "signon.autofillForms": False,
+    "browser.formfill.enable": False,
+    "extensions.formautofill.addresses.enabled": False,
+    "extensions.formautofill.creditCards.enabled": False,
+    "widget.macos.native-context-menus": False,
+    "browser.dom.window.dump.enabled": True,
+}
+POLICY_ARGUMENTS: Final = (
+    "-EnterprisePoliciesEnabled",
+    "true",
+    "-DisableAppUpdate",
+    "true",
+)
+
+
+class FirefoxBuild(StrEnum):
+    PATCHED = "patched"
+    SIGNED = "signed"
+
+
+@dataclass(frozen=True)
+class FirefoxRelease:
+    version: str
+    build_id: str
+
+
+def find_app(browser_dir: Path) -> Path:
+    if (browser_dir / EXECUTABLE_IN_APP).is_file():
+        return browser_dir
+    apps = sorted(
+        candidate
+        for candidate in browser_dir.glob("*.app")
+        if (candidate / EXECUTABLE_IN_APP).is_file()
+    )
+    if len(apps) != 1:
+        raise ProtocolError(
+            BROWSER_CRASHED, f"expected one Firefox app in {browser_dir}"
+        )
+    return apps[0]
+
+
+def executable_path(browser_dir: Path) -> str:
+    return str(find_app(browser_dir) / EXECUTABLE_IN_APP)
+
+
+def read_release(app: Path) -> FirefoxRelease:
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string((app / APPLICATION_INI_IN_APP).read_text(encoding="utf-8"))
+        return FirefoxRelease(parser["App"]["Version"], parser["App"]["BuildID"])
+    except (OSError, UnicodeError, KeyError, configparser.Error) as error:
+        raise ProtocolError(
+            BROWSER_CRASHED, f"the Firefox release at {app} cannot be read"
+        ) from error
+
+
+@dataclass(frozen=True)
+class FirefoxDriverConfig:
+    profile_dir: Path
+    browser_dir: Path
+    build: FirefoxBuild
+    release: FirefoxRelease
+    profile_authority_path: Path
+    home_dir: Path | None = None
+    extra_prefs: Mapping[str, object] = field(default_factory=dict)
+    launch_timeout: float = LAUNCH_TIMEOUT_SECONDS
+    shutdown_policy: ShutdownPolicy = field(default_factory=ShutdownPolicy)
+    channel_parent: Path | None = None
+    patch_gates: Mapping[str, str] = field(default_factory=lambda: dict(PATCH_GATES))
+
+    def __post_init__(self) -> None:
+        for name in self.patch_gates:
+            if not name.startswith(PATCH_GATE_PREFIX):
+                raise ValueError(f"{name} is not a {PATCH_GATE_PREFIX}* patch gate")
+
+    @property
+    def app(self) -> Path:
+        return find_app(self.browser_dir)
+
+    @property
+    def browser_home(self) -> Path:
+        if self.home_dir is not None:
+            return self.home_dir
+        return self.profile_dir.with_name(f"{self.profile_dir.name}-home")
+
+
+@dataclass(frozen=True)
+class FirefoxLaunch:
+    arguments: tuple[str, ...]
+    environment: Mapping[str, str] = field(repr=False)
+    prefs: Mapping[str, object]
+
+
+def pref_line(name: str, value: object) -> str:
+    return f"user_pref({json.dumps(name)}, {json.dumps(value)});"
+
+
+def launch_prefs(config: FirefoxDriverConfig) -> dict[str, object]:
+    return {
+        **DRIVER_PREFS,
+        "termsofuse.acceptedDate": str(int(time.time() * 1000)),
+        **config.extra_prefs,
+    }
+
+
+def launch_environment(
+    config: FirefoxDriverConfig,
+    channel: Path,
+    environ: Mapping[str, str] = os.environ,
+) -> dict[str, str]:
+    home = config.browser_home
+    environment = {
+        name: value
+        for name, value in environ.items()
+        if not name.startswith(STRIPPED_ENVIRONMENT_PREFIXES) and name != CHANNEL_ENV
+    }
+    environment.update(
+        {
+            "HOME": str(home),
+            "CFFIXED_USER_HOME": str(home),
+            "TMPDIR": str(home / "tmp"),
+            "MOZ_CRASHREPORTER_DISABLE": "1",
+            CHANNEL_ENV: str(channel),
+        }
+    )
+    if config.build is FirefoxBuild.PATCHED:
+        environment.update(config.patch_gates)
+    return environment
+
+
+def plan_launch(
+    config: FirefoxDriverConfig,
+    channel: Path,
+    environ: Mapping[str, str] = os.environ,
+) -> FirefoxLaunch:
+    policies = POLICY_ARGUMENTS if sys.platform == "darwin" else ()
+    return FirefoxLaunch(
+        arguments=(
+            str(config.app / EXECUTABLE_IN_APP),
+            "-headless",
+            "-no-remote",
+            "-profile",
+            str(config.profile_dir),
+            *policies,
+        ),
+        environment=launch_environment(config, channel, environ),
+        prefs=launch_prefs(config),
+    )
+
+
+def experiment_archive() -> bytes:
+    package = importlib.resources.files(EXPERIMENT_PACKAGE)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in EXPERIMENT_FILES:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, package.joinpath(name).read_bytes())
+    return buffer.getvalue()
+
+
+def _write_if_changed(path: Path, payload: bytes) -> None:
+    try:
+        if path.read_bytes() == payload:
+            return
+    except FileNotFoundError:
+        pass
+    staged = path.with_name(f".{path.name}.staged")
+    staged.write_bytes(payload)
+    staged.chmod(0o600)
+    staged.replace(path)
+
+
+def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
+    ensure_private_directory(config.profile_dir)
+    ensure_private_directory(config.browser_home)
+    for name in HOME_DIRECTORIES:
+        ensure_private_directory(config.browser_home / name)
+    extensions = config.profile_dir / "extensions"
+    ensure_private_directory(extensions)
+    _write_if_changed(extensions / f"{EXTENSION_ID}.xpi", experiment_archive())
+    prefs = "".join(
+        f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
+    )
+    _write_if_changed(config.profile_dir / "user.js", prefs.encode("utf-8"))
+
+
+def _check(condition: bool, cause: LaunchFailureCause, detail: str) -> None:
+    if not condition:
+        raise LaunchCheckError(cause, detail)
+
+
+def check_startup_report(
+    report: object, config: FirefoxDriverConfig, expected_pid: int
+) -> Mapping[str, object] | None:
+    _check(
+        isinstance(report, dict),
+        LaunchFailureCause.CHANNEL_REFUSED,
+        "the browser sent no startup report",
+    )
+    report = cast("dict[str, object]", report)
+    _check(
+        report.get("pid") == expected_pid,
+        LaunchFailureCause.CHANNEL_REFUSED,
+        "the startup report came from another process",
+    )
+    _check(
+        report.get("experimentsEnabled") is True,
+        LaunchFailureCause.EXPERIMENTS_DISABLED,
+        "the browser has experiments disabled",
+    )
+    _check(
+        report.get("updaterDisabled") is True
+        and report.get("updatesCheckable") is False,
+        LaunchFailureCause.UPDATER_ENABLED,
+        "the browser's updater is enabled",
+    )
+    _check(
+        report.get("marionetteRunning") is False
+        and report.get("remoteAgentRunning") is False,
+        LaunchFailureCause.REMOTE_PROTOCOL_ACTIVE,
+        "the browser runs a remote protocol",
+    )
+    _check(
+        report.get("inAutomation") is False,
+        LaunchFailureCause.AUTOMATION_FLAGGED,
+        "the browser reports that it is under automation",
+    )
+    _check(
+        report.get("headless") is True,
+        LaunchFailureCause.NOT_HEADLESS,
+        "the browser is not headless",
+    )
+    _check(
+        report.get("version") == config.release.version
+        and report.get("buildId") == config.release.build_id,
+        LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+        "the browser is not the expected release",
+    )
+    patches = report.get("patches")
+    if config.build is FirefoxBuild.SIGNED:
+        _check(
+            patches is None,
+            LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+            "a signed build carries a patch manifest",
+        )
+        return None
+    _check(
+        isinstance(patches, dict)
+        and patches.get("format") == PATCH_MANIFEST_FORMAT
+        and isinstance(patches.get("patches"), list),
+        LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+        "the patched build has no readable patch manifest",
+    )
+    return cast("dict[str, object]", patches)
+
+
+async def _drain_output(output: asyncio.StreamReader, refused: asyncio.Event) -> None:
+    with contextlib.suppress(Exception):
+        while line := await output.readline():
+            if not refused.is_set() and line == EXPERIMENTS_REFUSED_LINE:
+                refused.set()
+
+
+@dataclass
+class _Running:
+    process: asyncio.subprocess.Process
+    channel: FirefoxChannel
+    patches: Mapping[str, object] | None
+
+
+class FirefoxDriver(UnsupportedPageOperations):
+    def __init__(
+        self,
+        config: FirefoxDriverConfig,
+        *,
+        processes: BrowserProcesses | None = None,
+        tab_numbers: Iterator[int] | None = None,
+    ) -> None:
+        self._config = config
+        self._processes = (
+            processes
+            if processes is not None
+            else BrowserProcesses(config.profile_dir, policy=config.shutdown_policy)
+        )
+        self._tab_numbers = itertools.count(1) if tab_numbers is None else tab_numbers
+        self._profile_lock: ProfileLock | None = None
+        self._running: _Running | None = None
+        self._process: asyncio.subprocess.Process | None = None
+        self._output_task: asyncio.Task[None] | None = None
+        self._tabs: dict[str, str] = {}
+        self._handles: dict[str, str] = {}
+        self._page_opened_handler: PageOpenedHandler | None = None
+        self._document_changed_handler: DocumentChangedHandler | None = None
+        self._navigation_handler: NavigationHandler | None = None
+        self._page_closed_handler: PageClosedHandler | None = None
+
+    def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
+        self._page_opened_handler = handler
+
+    def set_document_changed_handler(self, handler: DocumentChangedHandler) -> None:
+        self._document_changed_handler = handler
+
+    def set_navigation_handler(self, handler: NavigationHandler) -> None:
+        self._navigation_handler = handler
+
+    def set_page_closed_handler(self, handler: PageClosedHandler) -> None:
+        self._page_closed_handler = handler
+
+    def plan_launch(self, channel: Path) -> FirefoxLaunch:
+        return plan_launch(self._config, channel)
+
+    @property
+    def browser_pid(self) -> int | None:
+        return None if self._process is None else self._process.pid
+
+    async def start(self) -> None:
+        if self._running is not None:
+            raise RuntimeError("firefox driver is already started")
+        if self._profile_lock is not None or self._processes.tracking:
+            await self._teardown(shutdown_failure_detail=None, require_exit=True)
+        executable = executable_path(self._config.browser_dir)
+        found = read_release(self._config.app)
+        if found != self._config.release:
+            raise LaunchCheckError(
+                LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+                "the browser on disk is not the expected release",
+            )
+        profile_lock = ProfileLock(
+            self._config.profile_dir, self._config.profile_authority_path
+        )
+        profile_lock.claim()
+        try:
+            cleared = await self._processes.reap_leftovers(
+                executable, profile_lock_held=profile_lock.held
+            )
+            if not cleared:
+                raise ProtocolError(
+                    PROFILE_IN_USE,
+                    "a browser outside this broker's control is using the profile",
+                )
+            profile_lock.assert_native_lock_safe()
+        except BaseException:
+            profile_lock.release()
+            raise
+        self._profile_lock = profile_lock
+        try:
+            self._running = await self._launch()
+        except BaseException as error:
+            exited = await self._release_after_failed_launch()
+            if not exited:
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "the browser failed to start and its process did not exit",
+                ) from error
+            raise
+        await self._processes.adopt()
+        self._running.channel.set_event_handler(self._on_event)
+
+    async def _launch(self) -> _Running:
+        listener = ChannelListener.open(self._config.channel_parent)
+        try:
+            launch = self.plan_launch(listener.path)
+            prepare_profile(self._config, launch)
+            process = await asyncio.create_subprocess_exec(
+                *launch.arguments,
+                env=dict(launch.environment),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self._process = process
+            refused = asyncio.Event()
+            assert process.stdout is not None
+            self._output_task = asyncio.create_task(
+                _drain_output(process.stdout, refused)
+            )
+            connection = await self._await_connection(listener, process, refused)
+            channel = await asyncio.wait_for(
+                FirefoxChannel.handshake(connection), HANDSHAKE_TIMEOUT_SECONDS
+            )
+        finally:
+            listener.close()
+        try:
+            report = await channel.call(
+                "startup_report", timeout=REQUEST_TIMEOUT_SECONDS
+            )
+            patches = check_startup_report(report, self._config, process.pid)
+        except BaseException:
+            await channel.close()
+            raise
+        return _Running(process, channel, patches)
+
+    async def _await_connection(
+        self,
+        listener: ChannelListener,
+        process: asyncio.subprocess.Process,
+        refused: asyncio.Event,
+    ) -> socket.socket:
+        accepting = asyncio.ensure_future(listener.accept(process.pid))
+        exiting = asyncio.ensure_future(process.wait())
+        refusing = asyncio.ensure_future(refused.wait())
+        try:
+            done, _pending = await asyncio.wait(
+                {accepting, exiting, refusing},
+                timeout=self._config.launch_timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            exiting.cancel()
+            refusing.cancel()
+            if not accepting.done():
+                accepting.cancel()
+                with contextlib.suppress(BaseException):
+                    await accepting
+        if accepting in done:
+            return accepting.result()
+        if refusing in done:
+            raise LaunchCheckError(
+                LaunchFailureCause.EXPERIMENTS_DISABLED,
+                "the browser loaded the driver without its experiment",
+            )
+        if exiting in done:
+            raise ProtocolError(BROWSER_CRASHED, "the browser exited while starting")
+        raise LaunchCheckError(
+            LaunchFailureCause.EXPERIMENT_UNAVAILABLE,
+            "the browser never connected its driver",
+        )
+
+    async def _stop_draining(self) -> None:
+        task, self._output_task = self._output_task, None
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _release_after_failed_launch(self) -> bool:
+        process, self._process = self._process, None
+        self._running = None
+        outcome = await self._processes.close(None)
+        if process is not None and outcome.exited:
+            with contextlib.suppress(ProcessLookupError):
+                await asyncio.wait_for(process.wait(), 1)
+        if outcome.exited:
+            await self._stop_draining()
+            self._release_profile_lock()
+        return outcome.exited
+
+    def _release_profile_lock(self) -> None:
+        profile_lock, self._profile_lock = self._profile_lock, None
+        if profile_lock is not None:
+            profile_lock.release()
+
+    async def stop(self) -> None:
+        await self._teardown(
+            shutdown_failure_detail="the browser failed to close", require_exit=True
+        )
+
+    async def recover(self) -> None:
+        await self._teardown(shutdown_failure_detail=None, require_exit=True)
+        await self.start()
+
+    async def check_health(self) -> None:
+        running = self._running
+        if running is None or not running.channel.is_open:
+            raise ProtocolError(BROWSER_CRASHED, "the browser is not running")
+        try:
+            await running.channel.call("ping", timeout=engine_timeout_ms() / 1000)
+        except Exception as error:
+            raise ProtocolError(
+                BROWSER_CRASHED, "the browser failed its liveness probe"
+            ) from error
+
+    async def _teardown(
+        self, *, shutdown_failure_detail: str | None, require_exit: bool
+    ) -> None:
+        running, self._running = self._running, None
+        process, self._process = self._process, None
+        self._tabs.clear()
+        self._handles.clear()
+        if (
+            running is None
+            and self._profile_lock is None
+            and not self._processes.tracking
+        ):
+            return
+        shutdown = None if running is None else self._shutdown_callable(running)
+        outcome = await self._processes.close(shutdown)
+        if running is not None:
+            await running.channel.close()
+        if process is not None and outcome.exited:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(process.wait(), 1)
+        if outcome.exited:
+            await self._stop_draining()
+            self._release_profile_lock()
+        elif require_exit:
+            raise ProtocolError(
+                BROWSER_CRASHED,
+                "the browser process did not exit; its profile is still in use",
+            )
+        if shutdown_failure_detail is not None and outcome.shutdown_error is not None:
+            raise ProtocolError(
+                BROWSER_CRASHED, shutdown_failure_detail
+            ) from outcome.shutdown_error
+
+    @staticmethod
+    def _shutdown_callable(running: _Running) -> Callable[[], Awaitable[None]]:
+        async def shutdown() -> None:
+            if running.channel.is_open:
+                with contextlib.suppress(Exception):
+                    await running.channel.call("quit", timeout=REQUEST_TIMEOUT_SECONDS)
+            await running.process.wait()
+
+        return shutdown
+
+    async def startup_report(self) -> Mapping[str, object]:
+        report = await self._call("startup_report")
+        if not isinstance(report, dict):
+            raise ProtocolError(BROWSER_CRASHED, "the browser sent no startup report")
+        return cast("dict[str, object]", report)
+
+    def launch_configuration(self) -> LaunchConfiguration | None:
+        release = self._config.release
+        patches = (
+            ""
+            if self._running is None
+            else json.dumps(self._running.patches, sort_keys=True)
+        )
+        build = (
+            f"firefox-{self._config.build.value}-{release.version}-{release.build_id}"
+        )
+        return LaunchConfiguration(
+            browser_mode=BROWSER_MODE,
+            browser_build=build,
+            addons=(),
+            identity_digest=hashlib.sha256(patches.encode("utf-8")).hexdigest()[:16],
+        )
+
+    def _channel(self) -> FirefoxChannel:
+        running = self._running
+        if running is None or not running.channel.is_open:
+            raise ProtocolError(BROWSER_CRASHED, "the browser is not running")
+        return running.channel
+
+    def _handle(self, tab_id: str) -> str:
+        handle = self._tabs.get(tab_id)
+        if handle is None:
+            raise ProtocolError("not_found", "tab was not found")
+        return handle
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        timeout_ms = engine_timeout_ms()
+        return await self._channel().call(
+            method,
+            {**(params or {}), "timeoutMs": timeout_ms},
+            timeout=timeout_ms / 1000 + 1,
+        )
+
+    async def _tab_call(
+        self, tab_id: str, method: str, params: Mapping[str, object] | None = None
+    ) -> DriverTab:
+        handle = self._handle(tab_id)
+        try:
+            described = await self._call(method, {"tab": handle, **(params or {})})
+        except ProtocolError as error:
+            if error.code == "not_found":
+                self._forget(tab_id)
+            raise
+        return self._driver_tab(tab_id, described)
+
+    @staticmethod
+    def _driver_tab(tab_id: str, described: object) -> DriverTab:
+        if not isinstance(described, dict):
+            raise ProtocolError(BROWSER_CRASHED, "the browser described no tab")
+        url = described.get("url")
+        title = described.get("title")
+        return DriverTab(
+            tab_id,
+            url if isinstance(url, str) else "",
+            title if isinstance(title, str) else "",
+        )
+
+    def _forget(self, tab_id: str) -> None:
+        handle = self._tabs.pop(tab_id, None)
+        if handle is not None:
+            self._handles.pop(handle, None)
+
+    def _on_event(self, message: Mapping[str, object]) -> None:
+        if message.get("name") != "tab_closed":
+            return
+        handle = message.get("tab")
+        tab_id = self._handles.get(handle) if isinstance(handle, str) else None
+        if tab_id is None:
+            return
+        self._forget(tab_id)
+        if self._page_closed_handler is not None:
+            self._page_closed_handler(tab_id)
+
+    async def create_tab(
+        self,
+        url: str | None = None,
+        *,
+        tab_id: str | None = None,
+        jar: str | None = None,
+    ) -> DriverTab:
+        if jar is not None:
+            raise invalid_target("this browser keeps no private jars")
+        if tab_id is not None and tab_id in self._tabs:
+            raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
+        opened = await self._call("open_tab")
+        if not isinstance(opened, dict) or not isinstance(opened.get("tab"), str):
+            raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
+        handle = cast("str", opened["tab"])
+        created_id = f"tab-{next(self._tab_numbers)}" if tab_id is None else tab_id
+        self._tabs[created_id] = handle
+        self._handles[handle] = created_id
+        if url is None:
+            return self._driver_tab(created_id, opened)
+        try:
+            return await self.navigate(
+                created_id, url, wait_until=LoadState.DOM_CONTENT_LOADED
+            )
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await self.close_tab(created_id)
+            self._forget(created_id)
+            raise
+
+    async def navigate(
+        self, tab_id: str, url: str, *, wait_until: LoadState
+    ) -> DriverTab:
+        return await self._tab_call(tab_id, "navigate", {"url": url})
+
+    async def traverse_history(
+        self, tab_id: str, direction: HistoryDirection, *, wait_until: LoadState
+    ) -> DriverTab:
+        return await self._tab_call(tab_id, "traverse", {"direction": direction.value})
+
+    async def reload(self, tab_id: str, *, wait_until: LoadState) -> DriverTab:
+        return await self._tab_call(tab_id, "reload")
+
+    async def get_url(self, tab_id: str) -> str:
+        return (await self._tab_call(tab_id, "describe_tab")).url
+
+    async def get_title(self, tab_id: str) -> str:
+        return (await self._tab_call(tab_id, "describe_tab")).title
+
+    async def close_tab(self, tab_id: str) -> None:
+        handle = self._handle(tab_id)
+        try:
+            await self._call("close_tab", {"tab": handle})
+        finally:
+            self._forget(tab_id)
+
+    def page_load_tab_ids(self) -> tuple[str, ...]:
+        return ()
+
+    def take_page_loads(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
+        return ()
+
+    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
+        return ()
+
+    def take_unanswered_file_chooser(self, tab_id: str) -> bool:
+        return False
+
+    def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
+        return contextlib.nullcontext()
+
+    def open_dialog(self, tab_id: str) -> DriverDialog | None:
+        return None
+
+    async def take_downloads(
+        self, tab_id: str, *, timeout_ms: int
+    ) -> tuple[DownloadedFile, ...]:
+        return ()
+
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
+        self._handle(tab_id)

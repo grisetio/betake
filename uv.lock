@@ -291,20 +291,20 @@ name = "live-web"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "pillow" },
     { name = "publicsuffixlist" },
 ]
 
 [package.optional-dependencies]
 camoufox = [
     { name = "camoufox" },
-    { name = "pillow" },
     { name = "playwright" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "camoufox", marker = "extra == 'camoufox'", specifier = "==0.5.8" },
-    { name = "pillow", marker = "extra == 'camoufox'", specifier = "==13.0.0" },
+    { name = "pillow", specifier = "==13.0.0" },
     { name = "playwright", marker = "extra == 'camoufox'", specifier = "==1.62.0" },
     { name = "publicsuffixlist", specifier = "==1.1.2.20261023" },
 ]

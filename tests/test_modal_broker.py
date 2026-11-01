@@ -23,7 +23,7 @@ from tests.broker_test_support import (
     RunningBroker,
     run_cli,
 )
-from tests.test_look import HAS_PILLOW, blank_png
+from tests.test_look import blank_png
 
 URL = "https://example.test/editor"
 
@@ -353,7 +353,6 @@ class ModalBrokerTests(unittest.TestCase):
         self.open()
         return driver
 
-    @unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
     def test_a_promotion_that_opens_while_the_look_settles_is_dismissed(
         self,
     ) -> None:
@@ -379,7 +378,6 @@ class ModalBrokerTests(unittest.TestCase):
         self.assertEqual(2, len(driver.view_calls))
         self.assertIsNone(driver.modal)
 
-    @unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
     def test_a_form_modal_that_opens_while_the_look_settles_is_reported(
         self,
     ) -> None:

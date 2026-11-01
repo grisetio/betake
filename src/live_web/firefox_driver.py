@@ -371,6 +371,15 @@ async def _drain_output(output: asyncio.StreamReader, refused: asyncio.Event) ->
                 refused.set()
 
 
+async def _finish_despite_cancellation[T](work: Awaitable[T]) -> T:
+    task = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.wait({task})
+        raise
+
+
 @dataclass
 class _Running:
     process: asyncio.subprocess.Process
@@ -396,6 +405,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self._profile_lock: ProfileLock | None = None
         self._running: _Running | None = None
         self._process: asyncio.subprocess.Process | None = None
+        self._launch_channel: FirefoxChannel | None = None
         self._output_task: asyncio.Task[None] | None = None
         self._tabs: dict[str, str] = {}
         self._handles: dict[str, str] = {}
@@ -457,7 +467,9 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         try:
             self._running = await self._launch()
         except BaseException as error:
-            exited = await self._release_after_failed_launch()
+            exited = await _finish_despite_cancellation(
+                self._release_after_failed_launch()
+            )
             if not exited:
                 raise ProtocolError(
                     BROWSER_CRASHED,
@@ -489,16 +501,12 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             channel = await asyncio.wait_for(
                 FirefoxChannel.handshake(connection), HANDSHAKE_TIMEOUT_SECONDS
             )
+            self._launch_channel = channel
         finally:
             listener.close()
-        try:
-            report = await channel.call(
-                "startup_report", timeout=REQUEST_TIMEOUT_SECONDS
-            )
-            patches = check_startup_report(report, self._config, process.pid)
-        except BaseException:
-            await channel.close()
-            raise
+        report = await channel.call("startup_report", timeout=REQUEST_TIMEOUT_SECONDS)
+        patches = check_startup_report(report, self._config, process.pid)
+        self._launch_channel = None
         return _Running(process, channel, patches)
 
     async def _await_connection(
@@ -546,8 +554,14 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
 
     async def _release_after_failed_launch(self) -> bool:
         process, self._process = self._process, None
+        channel, self._launch_channel = self._launch_channel, None
         self._running = None
-        outcome = await self._processes.close(None)
+        shutdown = (
+            None if process is None else self._shutdown_callable(process, channel)
+        )
+        outcome = await self._processes.close(shutdown)
+        if channel is not None:
+            await channel.close()
         if process is not None and outcome.exited:
             with contextlib.suppress(ProcessLookupError):
                 await asyncio.wait_for(process.wait(), 1)
@@ -595,7 +609,11 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             and not self._processes.tracking
         ):
             return
-        shutdown = None if running is None else self._shutdown_callable(running)
+        shutdown = (
+            None
+            if running is None
+            else self._shutdown_callable(running.process, running.channel)
+        )
         outcome = await self._processes.close(shutdown)
         if running is not None:
             await running.channel.close()
@@ -616,12 +634,17 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             ) from outcome.shutdown_error
 
     @staticmethod
-    def _shutdown_callable(running: _Running) -> Callable[[], Awaitable[None]]:
+    def _shutdown_callable(
+        process: asyncio.subprocess.Process, channel: FirefoxChannel | None
+    ) -> Callable[[], Awaitable[None]]:
         async def shutdown() -> None:
-            if running.channel.is_open:
+            if channel is None:
+                with contextlib.suppress(ProcessLookupError):
+                    process.terminate()
+            elif channel.is_open:
                 with contextlib.suppress(Exception):
-                    await running.channel.call("quit", timeout=REQUEST_TIMEOUT_SECONDS)
-            await running.process.wait()
+                    await channel.call("quit", timeout=REQUEST_TIMEOUT_SECONDS)
+            await process.wait()
 
         return shutdown
 

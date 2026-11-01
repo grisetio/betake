@@ -5,6 +5,7 @@ description = "Local browser broker and command-line client"
 readme = "README.md"
 license-files = [
     "licenses/camoufox-cli-MIT.txt",
+    "licenses/playwright-Apache-2.0.txt",
     "licenses/readability-Apache-2.0.txt",
 ]
 requires-python = ">=3.12,<3.13"

@@ -47,6 +47,26 @@ with its license, source repository, pinned version, and local changes.
   - A probe script is prepended to `service.js` to report background starts,
     the rejected onboarding tab, and tab and window counts.
 
+## microsoft/playwright injected accessibility snapshot
+
+- Source repository: https://github.com/microsoft/playwright
+- License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
+  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+- Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`,
+  the release the Camoufox driver pins
+- Adapted: `src/live_web/firefox_experiment/aria.js` bundles
+  `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils,yaml}.ts`
+  and `packages/isomorphic/{ariaSnapshot,stringUtils,yaml,cssTokenizer}.ts`.
+  The Firefox driver runs it in the extension's isolated content-script world.
+- Local changes:
+  - `ariaNodeElement` in `injected/ariaSnapshot.ts` is exported; every other
+    source file is unchanged.
+  - esbuild 0.27.2 bundles an entry that re-exports the snapshot, role, name,
+    visibility and text-matching functions as the IIFE global `liveWebAria`
+    (`--format=iife --target=firefox128 --legal-comments=none`).
+  - Comments and bundler annotations are stripped from the output, which
+    carries a provenance header instead.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability

@@ -87,11 +87,22 @@ REPORT = re.compile(r"report (\{.*?\})(?:\n|$)")
 
 @engine_neutral
 class CamoufoxQuietReadTests(CamoufoxLiveHarness, unittest.TestCase):
+    journaled = True
+
     def report(self, session: str) -> dict[str, object]:
         content = str(self.session_result(session, "read")["content"])
         found = REPORT.search(content)
         assert found is not None, content
         return json.loads(found.group(1))
+
+    def page_loads(self, session: str) -> list[tuple[object, object]]:
+        completed = self.cli(session, "logs", "--full", "--json")
+        self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+        return [
+            (record["page_class"], record["http_status"])
+            for record in json.loads(completed.stdout)["result"]["records"]
+            if record["event_type"] == "page.load"
+        ]
 
     def test_observing_finding_and_looking_leave_no_trace_in_the_page(self) -> None:
         (self.root / "fixture-pages" / "tells.html").write_text(TELLS, encoding="utf-8")
@@ -99,7 +110,8 @@ class CamoufoxQuietReadTests(CamoufoxLiveHarness, unittest.TestCase):
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
-            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "tab", "new")
+            self.session_result(session, "open", url)
             self.session_result(session, "wait", "--text", "report {")
             snapshot = str(self.session_result(session, "snapshot")["content"])
             target = snapshot_ref(snapshot, 'button "Target"')
@@ -124,6 +136,7 @@ class CamoufoxQuietReadTests(CamoufoxLiveHarness, unittest.TestCase):
                 },
                 self.report(session),
             )
+            self.assertEqual([("ok", 200)], self.page_loads(session))
 
 
 if __name__ == "__main__":

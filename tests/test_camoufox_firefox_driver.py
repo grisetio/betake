@@ -33,7 +33,9 @@ from tests.live_engines import engine_specific
 
 CAMOUFOX_LAUNCH_TESTS = "tests.test_camoufox_driver.CamoufoxLifecycleTests"
 CAMOUFOX_RECOVERY_TESTS = "tests.test_camoufox_recovery.CamoufoxRecoveryTests"
+SOCKET_SAMPLES = 3
 ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
+SOCKET_SAMPLE_SECONDS = 2.5
 WATCHDOG_SECONDS = 1.0
 CONTENT_CRASH_WATCH_SECONDS = 5.0
 RESTART_TIMEOUT_SECONDS = 90.0
@@ -111,6 +113,33 @@ def open_files(pids: list[int], selector: str) -> list[OpenFile]:
     return files
 
 
+def ephemeral_ports() -> range:
+    completed = subprocess.run(
+        ["sysctl", "-n", "net.inet.ip.portrange.first", "net.inet.ip.portrange.last"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    first, last = map(int, completed.stdout.split())
+    return range(first, last + 1)
+
+
+def listener_kind(file: OpenFile, ephemeral: range) -> str | None:
+    if file.kind == "unix":
+        return None if file.name.startswith("->") else "named Unix socket"
+    if "(LISTEN)" in file.name:
+        return "listening TCP socket"
+    if "->" in file.name:
+        return None
+    if file.protocol == "UDP":
+        address, _, port = file.name.rpartition(":")
+        if address == "*" and int(port) in ephemeral:
+            return None
+        return "UDP socket bound to a chosen address or port"
+    return "bound TCP socket without a peer"
+
+
 def intrude(path: Path) -> str:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as intruder:
         try:
@@ -154,15 +183,28 @@ class FirefoxChannelLiveTests(FirefoxCase):
     async def test_nothing_listens_and_the_only_outside_socket_is_the_channel(
         self,
     ) -> None:
+        ephemeral = ephemeral_ports()
+        listeners: dict[str, str] = {}
+        tree: list[int] = []
+        unix: list[OpenFile] = []
         with FixtureServer() as server:
-            driver = await self.started()
+            driver = await self.started(FirefoxDriver(self.config(extra_prefs={})))
             tab = await driver.create_tab(server.url)
             self.assertEqual(server.url, tab.url)
             pid = driver.browser_pid
             assert pid is not None
-            tree = await asyncio.to_thread(descendants, pid)
-            network = await asyncio.to_thread(open_files, tree, "-i")
-            unix = await asyncio.to_thread(open_files, tree, "-U")
+            for _sample in range(SOCKET_SAMPLES):
+                await asyncio.sleep(SOCKET_SAMPLE_SECONDS)
+                tree = await asyncio.to_thread(descendants, pid)
+                network = await asyncio.to_thread(open_files, tree, "-i")
+                unix = await asyncio.to_thread(open_files, tree, "-U")
+                listeners.update(
+                    {
+                        f"{file.pid} {file.kind} {file.protocol} {file.name}": kind
+                        for file in (*network, *unix)
+                        if (kind := listener_kind(file, ephemeral)) is not None
+                    }
+                )
             broker = {
                 file.device
                 for file in await asyncio.to_thread(open_files, [os.getpid()], "-U")
@@ -170,16 +212,16 @@ class FirefoxChannelLiveTests(FirefoxCase):
             report = await driver.startup_report()
 
         self.assertGreater(len(tree), 1)
-        self.assertEqual([], [file for file in network if "(LISTEN)" in file.name])
         self.assertEqual(
-            [],
-            [
-                file
-                for file in network
-                if file.protocol == "UDP" and "->" not in file.name
-            ],
+            {},
+            listeners,
+            "with Firefox's default network prefs the browser may hold connected "
+            "sockets and unconnected UDP sockets on a wildcard port the kernel "
+            f"assigned from {ephemeral.start}-{ephemeral.stop - 1}, as HTTP/3 opens; "
+            "no local process can reach those by a known address, so they are not "
+            "listeners. A listening TCP socket, a UDP socket on a chosen address "
+            "or port, or a named Unix socket would be one.",
         )
-        self.assertEqual([], [file for file in unix if not file.name.startswith("->")])
         self.assertEqual(
             1, len([file for file in unix if file.name.removeprefix("->") in broker])
         )

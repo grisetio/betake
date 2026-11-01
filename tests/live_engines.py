@@ -107,7 +107,6 @@ QUIET_SERVICE_PREFS: Mapping[str, object] = {
         for name, value in LOOPBACK_ONLY_PREFS.items()
         if not name.startswith("network.proxy.")
     },
-    "network.http.http3.enable": False,
     "network.http.speculative-parallel-limit": 0,
     "browser.urlbar.speculativeConnect.enabled": False,
     "browser.newtabpage.activity-stream.feeds.section.topstories": False,

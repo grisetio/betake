@@ -147,6 +147,17 @@ class LaunchPlanTests(unittest.TestCase):
                 patch_gates={"MOZ_MARIONETTE": "1"},
             )
 
+    def test_the_driver_keeps_firefoxs_network_stack_and_lets_no_page_dump(
+        self,
+    ) -> None:
+        launched = plan_launch(self.config(), self.root / "channel", {}).prefs
+
+        for prefs in (DRIVER_PREFS, launched):
+            self.assertEqual(
+                [], [name for name in prefs if name.startswith("network.http.http3.")]
+            )
+            self.assertNotIn("browser.dom.window.dump.enabled", prefs)
+
     def test_the_profile_sideloads_the_experiment_and_writes_its_prefs(self) -> None:
         config = self.config()
         launch = plan_launch(config, self.root / "channel", {})

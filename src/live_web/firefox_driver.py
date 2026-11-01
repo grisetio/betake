@@ -69,7 +69,6 @@ EXPERIMENT_FILES: Final = (
     *PAGE_EXPERIMENT_FILES,
     *SIGNAL_EXPERIMENT_FILES,
 )
-EXPERIMENTS_REFUSED_LINE: Final = b"live-web-driver: experiments refused\n"
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
 APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
 PATCH_MANIFEST_FORMAT: Final = 1
@@ -77,6 +76,7 @@ TERMS_OF_USE_VERSION: Final = 4
 BROWSER_MODE: Final = BrowserMode.HEADLESS
 LAUNCH_TIMEOUT_SECONDS: Final = 90.0
 HANDSHAKE_TIMEOUT_SECONDS: Final = 10.0
+REFUSAL_POLL_SECONDS: Final = 0.1
 REQUEST_TIMEOUT_SECONDS: Final = 30.0
 STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
@@ -112,7 +112,6 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "extensions.formautofill.addresses.enabled": False,
     "extensions.formautofill.creditCards.enabled": False,
     "widget.macos.native-context-menus": False,
-    "browser.dom.window.dump.enabled": True,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",
@@ -280,14 +279,18 @@ def _write_if_changed(path: Path, payload: bytes) -> None:
     staged.replace(path)
 
 
+def experiment_path(profile_dir: Path) -> Path:
+    return profile_dir / "extensions" / f"{EXTENSION_ID}.xpi"
+
+
 def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
     ensure_private_directory(config.profile_dir)
     ensure_private_directory(config.browser_home)
     for name in HOME_DIRECTORIES:
         ensure_private_directory(config.browser_home / name)
-    extensions = config.profile_dir / "extensions"
-    ensure_private_directory(extensions)
-    _write_if_changed(extensions / f"{EXTENSION_ID}.xpi", experiment_archive())
+    experiment = experiment_path(config.profile_dir)
+    ensure_private_directory(experiment.parent)
+    _write_if_changed(experiment, experiment_archive())
     prefs = "".join(
         f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
     )
@@ -364,11 +367,9 @@ def check_startup_report(
     return cast("dict[str, object]", patches)
 
 
-async def _drain_output(output: asyncio.StreamReader, refused: asyncio.Event) -> None:
-    with contextlib.suppress(Exception):
-        while line := await output.readline():
-            if not refused.is_set() and line == EXPERIMENTS_REFUSED_LINE:
-                refused.set()
+async def _await_removal(path: Path) -> None:
+    while path.exists():
+        await asyncio.sleep(REFUSAL_POLL_SECONDS)
 
 
 async def _finish_despite_cancellation[T](work: Awaitable[T]) -> T:
@@ -406,7 +407,6 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self._running: _Running | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._launch_channel: FirefoxChannel | None = None
-        self._output_task: asyncio.Task[None] | None = None
         self._tabs: dict[str, str] = {}
         self._handles: dict[str, str] = {}
         self._page_loads = FirefoxPageLoads()
@@ -488,16 +488,11 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
                 *launch.arguments,
                 env=dict(launch.environment),
                 stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
             self._process = process
-            refused = asyncio.Event()
-            assert process.stdout is not None
-            self._output_task = asyncio.create_task(
-                _drain_output(process.stdout, refused)
-            )
-            connection = await self._await_connection(listener, process, refused)
+            connection = await self._await_connection(listener, process)
             channel = await asyncio.wait_for(
                 FirefoxChannel.handshake(connection), HANDSHAKE_TIMEOUT_SECONDS
             )
@@ -513,11 +508,12 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self,
         listener: ChannelListener,
         process: asyncio.subprocess.Process,
-        refused: asyncio.Event,
     ) -> socket.socket:
         accepting = asyncio.ensure_future(listener.accept(process.pid))
         exiting = asyncio.ensure_future(process.wait())
-        refusing = asyncio.ensure_future(refused.wait())
+        refusing = asyncio.ensure_future(
+            _await_removal(experiment_path(self._config.profile_dir))
+        )
         try:
             done, _pending = await asyncio.wait(
                 {accepting, exiting, refusing},
@@ -536,7 +532,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         if refusing in done:
             raise LaunchCheckError(
                 LaunchFailureCause.EXPERIMENTS_DISABLED,
-                "the browser loaded the driver without its experiment",
+                "the browser refused the driver's experiment",
             )
         if exiting in done:
             raise ProtocolError(BROWSER_CRASHED, "the browser exited while starting")
@@ -544,13 +540,6 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             LaunchFailureCause.EXPERIMENT_UNAVAILABLE,
             "the browser never connected its driver",
         )
-
-    async def _stop_draining(self) -> None:
-        task, self._output_task = self._output_task, None
-        if task is not None:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
 
     async def _release_after_failed_launch(self) -> bool:
         process, self._process = self._process, None
@@ -566,7 +555,6 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             with contextlib.suppress(ProcessLookupError):
                 await asyncio.wait_for(process.wait(), 1)
         if outcome.exited:
-            await self._stop_draining()
             self._release_profile_lock()
         return outcome.exited
 
@@ -621,7 +609,6 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(process.wait(), 1)
         if outcome.exited:
-            await self._stop_draining()
             self._release_profile_lock()
         elif require_exit:
             raise ProtocolError(

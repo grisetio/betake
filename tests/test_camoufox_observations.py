@@ -36,6 +36,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 str(detach_snapshot["content"]), 'button "Remove me"'
             )
             hide_ref = snapshot_ref(str(detach_snapshot["content"]), 'button "Hide me"')
+            self.pages.release("detach")
             self.session_result(session, "wait", "--text", "changed")
             self.assertEqual(
                 {},
@@ -175,6 +176,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             before_match = cast("list[dict[str, object]]", before["matches"])[0]
             self.assertEqual(self.pages.before_target_url, before_match["url"])
             before_ref = str(before_match["ref"])
+            self.pages.release("replacement")
             self.session_result(
                 session,
                 "wait",

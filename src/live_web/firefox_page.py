@@ -127,9 +127,8 @@ RENDERED_ELEMENT_SOURCE: Final = (
     + ")(root, { ...arg, frames }) }; }"
 )
 RENDERED_BODY_SOURCE: Final = (
-    "(arg) => document.body === null ? null : ("
-    + RENDERED_ELEMENT_SOURCE
-    + ")(document.body, arg)"
+    '(arg) => { const body = document.querySelector("body"); '
+    "return body === null ? null : (" + RENDERED_ELEMENT_SOURCE + ")(body, arg); }"
 )
 CLICKABLES_SOURCE: Final = (
     "(arg) => { const found = ("

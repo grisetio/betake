@@ -91,6 +91,7 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.addCleanup(release_tree_acls, self.root)
+        self.addCleanup(self.assert_no_browser_left, self.root)
         self.runs = 0
 
     def config(self, **changes: object) -> FirefoxDriverConfig:

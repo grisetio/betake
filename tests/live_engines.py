@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import importlib
+import itertools
 import os
+import signal
 import subprocess
 import sys
 import unittest
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -13,6 +17,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
+from live_web.browser_processes import ProcessRecord, PsProcessTable
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
@@ -246,6 +251,32 @@ def release_tree_acls(root: Path) -> None:
         )
 
 
+def kill_browsers_launched_under(root: Path) -> tuple[ProcessRecord, ...]:
+    prefixes = tuple({f"{root}/", f"{os.path.realpath(root)}/"})
+    records = [record for record in PsProcessTable().snapshot() if not record.defunct]
+    children: dict[int, list[ProcessRecord]] = defaultdict(list)
+    for record in records:
+        children[record.parent_pid].append(record)
+    pending = [
+        record
+        for record in records
+        if any(
+            token == "-profile" and following.startswith(prefixes)
+            for token, following in itertools.pairwise(record.command.split())
+        )
+    ]
+    found: dict[int, ProcessRecord] = {}
+    while pending:
+        record = pending.pop()
+        if record.pid not in found:
+            found[record.pid] = record
+            pending.extend(children[record.pid])
+    for record in found.values():
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(record.pid, signal.SIGKILL)
+    return tuple(found.values())
+
+
 def live_modules(pattern: str = LIVE_PATTERN) -> Iterator[ModuleType]:
     for path in sorted(TESTS_DIR.glob(LIVE_PATTERN)):
         if fnmatch.fnmatch(path.name, pattern):
@@ -307,6 +338,10 @@ else:
 
 class LiveEngineCase(_CaseBase):
     engine: ClassVar[LiveEngine]
+
+    def assert_no_browser_left(self, root: Path) -> None:
+        left = [record.command for record in kill_browsers_launched_under(root)]
+        self.assertEqual([], left, "the test left browsers from its own launch running")
 
     @classmethod
     def setUpClass(cls) -> None:

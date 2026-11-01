@@ -11,12 +11,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from live_web.browser_processes import PsProcessTable
+from live_web import firefox_driver
+from live_web.browser_processes import ProcessRecord, PsProcessTable
 from live_web.firefox_channel import ChannelListener, FirefoxChannel
 from live_web.firefox_driver import (
     POLICY_ARGUMENTS,
+    FirefoxBuild,
     FirefoxDriver,
+    FirefoxDriverConfig,
     FirefoxLaunch,
+    FirefoxRelease,
 )
 from live_web.launch_failures import LaunchFailureCause
 from live_web.supervision import SupervisionPolicy
@@ -31,6 +35,34 @@ REFUSED_LAUNCH_TIMEOUT_SECONDS = 60.0
 WATCHDOG_SECONDS = 1.0
 CONTENT_CRASH_WATCH_SECONDS = 5.0
 RESTART_TIMEOUT_SECONDS = 90.0
+
+
+def process_tree(root: int) -> tuple[ProcessRecord, ...]:
+    records = {
+        record.pid: record
+        for record in PsProcessTable().snapshot()
+        if not record.defunct
+    }
+    children: dict[int, list[int]] = {}
+    for record in records.values():
+        children.setdefault(record.parent_pid, []).append(record.pid)
+    found: list[ProcessRecord] = []
+    pending = [root]
+    while pending:
+        pid = pending.pop()
+        if pid in records:
+            found.append(records[pid])
+            pending.extend(children.get(pid, ()))
+    return tuple(found)
+
+
+def surviving(tree: tuple[ProcessRecord, ...]) -> list[ProcessRecord]:
+    alive = {
+        (record.pid, record.started)
+        for record in PsProcessTable().snapshot()
+        if not record.defunct
+    }
+    return [record for record in tree if (record.pid, record.started) in alive]
 
 
 def descendants(root: int) -> list[int]:
@@ -86,7 +118,16 @@ def intrude(path: Path) -> str:
         return "connected"
 
 
-class WithoutUpdatePolicy(FirefoxDriver):
+class TreeRecordingDriver(FirefoxDriver):
+    tree: tuple[ProcessRecord, ...] = ()
+
+    async def _release_after_failed_launch(self) -> bool:
+        if self._process is not None:
+            self.tree = await asyncio.to_thread(process_tree, self._process.pid)
+        return await super()._release_after_failed_launch()
+
+
+class WithoutUpdatePolicy(TreeRecordingDriver):
     def plan_launch(self, channel: Path) -> FirefoxLaunch:
         launch = super().plan_launch(channel)
         arguments = tuple(
@@ -95,6 +136,15 @@ class WithoutUpdatePolicy(FirefoxDriver):
             if argument not in POLICY_ARGUMENTS
         )
         return dataclasses.replace(launch, arguments=arguments)
+
+
+@dataclasses.dataclass(frozen=True)
+class FailedCheck:
+    cause: LaunchFailureCause
+    config: dict[str, object] = dataclasses.field(default_factory=dict)
+    driver: type[TreeRecordingDriver] = TreeRecordingDriver
+    report: dict[str, object] = dataclasses.field(default_factory=dict)
+    release_on_disk: FirefoxRelease | None = None
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_LAUNCH_TESTS)
@@ -204,26 +254,88 @@ class FirefoxChannelLiveTests(FirefoxCase):
         self.assertIs(LaunchFailureCause.CHANNEL_REFUSED, cause)
         await self.started(driver)
 
-    async def test_disabled_experiments_and_an_enabled_updater_have_own_causes(
+    def failed_checks(self, config: FirefoxDriverConfig) -> dict[str, FailedCheck]:
+        wrong = FirefoxRelease(config.release.version, "19990101000000")
+        other_build = (
+            FirefoxBuild.SIGNED
+            if config.build is FirefoxBuild.PATCHED
+            else FirefoxBuild.PATCHED
+        )
+        return {
+            "release": FailedCheck(
+                LaunchFailureCause.BROWSER_VERSION_MISMATCH,
+                config={"release": wrong},
+                release_on_disk=wrong,
+            ),
+            "patch manifest": FailedCheck(
+                LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+                config={"build": other_build},
+            ),
+            "updater": FailedCheck(
+                LaunchFailureCause.UPDATER_ENABLED, driver=WithoutUpdatePolicy
+            ),
+            "experiments": FailedCheck(
+                LaunchFailureCause.EXPERIMENTS_DISABLED,
+                config={
+                    "extra_prefs": {
+                        **config.extra_prefs,
+                        "extensions.experiments.enabled": False,
+                    },
+                    "launch_timeout": REFUSED_LAUNCH_TIMEOUT_SECONDS,
+                },
+            ),
+            "headless": FailedCheck(
+                LaunchFailureCause.NOT_HEADLESS, report={"headless": False}
+            ),
+            "automation flag": FailedCheck(
+                LaunchFailureCause.AUTOMATION_FLAGGED, report={"inAutomation": True}
+            ),
+            "remote protocol": FailedCheck(
+                LaunchFailureCause.REMOTE_PROTOCOL_ACTIVE,
+                report={"marionetteRunning": True},
+            ),
+            "report origin": FailedCheck(
+                LaunchFailureCause.CHANNEL_REFUSED, report={"pid": 0}
+            ),
+        }
+
+    async def test_every_failed_launch_check_stops_the_browser_and_its_scratch(
         self,
     ) -> None:
-        disabled = FirefoxDriver(
-            self.config(
-                extra_prefs={
-                    **self.config().extra_prefs,
-                    "extensions.experiments.enabled": False,
-                },
-                launch_timeout=REFUSED_LAUNCH_TIMEOUT_SECONDS,
-            )
-        )
-        updating = WithoutUpdatePolicy(self.config())
+        check_report = firefox_driver.check_startup_report
+        for name, check in self.failed_checks(self.config()).items():
+            with self.subTest(check=name):
+                channels = self.root / f"channels-{self.runs}"
+                channels.mkdir(mode=0o700)
+                config = self.config(channel_parent=channels, **check.config)
+                driver = check.driver(config)
 
-        self.assertIs(
-            LaunchFailureCause.EXPERIMENTS_DISABLED, await self.refused_cause(disabled)
-        )
-        self.assertIs(
-            LaunchFailureCause.UPDATER_ENABLED, await self.refused_cause(updating)
-        )
+                def altered_report(
+                    report: object,
+                    checked: FirefoxDriverConfig,
+                    pid: int,
+                    change: dict[str, object] = check.report,
+                ) -> object:
+                    assert isinstance(report, dict)
+                    return check_report({**report, **change}, checked, pid)
+
+                with (
+                    mock.patch.object(
+                        firefox_driver, "check_startup_report", altered_report
+                    ),
+                    mock.patch.object(
+                        firefox_driver,
+                        "read_release",
+                        return_value=check.release_on_disk or config.release,
+                    ),
+                ):
+                    cause = await self.refused_cause(driver)
+
+                self.assertIs(check.cause, cause)
+                self.assertTrue(driver.tree, "the browser started a process tree")
+                self.assertEqual([], surviving(driver.tree))
+                self.assertEqual([], list(channels.iterdir()))
+                self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_RECOVERY_TESTS)

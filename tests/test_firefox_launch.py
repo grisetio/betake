@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import NoReturn
 
+from live_web.browser_processes import CloseOutcome
 from live_web.firefox_channel import CHANNEL_ENV
 from live_web.firefox_driver import (
     DRIVER_PREFS,
@@ -15,6 +19,7 @@ from live_web.firefox_driver import (
     EXTENSION_ID,
     PATCH_GATES,
     FirefoxBuild,
+    FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
     check_startup_report,
@@ -240,6 +245,132 @@ class StartupReportTests(unittest.TestCase):
             LaunchFailureCause.CHANNEL_REFUSED,
             self.cause(["not", "a", "report"], FirefoxBuild.SIGNED),
         )
+
+
+class LaunchedProcess:
+    def __init__(self) -> None:
+        self.signals: list[str] = []
+        self.exited = asyncio.Event()
+
+    def terminate(self) -> None:
+        self.signals.append("SIGTERM")
+        self.exited.set()
+
+    async def wait(self) -> int:
+        await self.exited.wait()
+        return 0
+
+
+class LaunchChannel:
+    def __init__(self, process: LaunchedProcess) -> None:
+        self.process = process
+        self.calls: list[str] = []
+        self.closed = False
+
+    @property
+    def is_open(self) -> bool:
+        return not self.closed
+
+    async def call(self, method: str, *, timeout: float) -> object:
+        self.calls.append(method)
+        self.process.exited.set()
+        return None
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class LaunchProcesses:
+    tracking = False
+
+    def __init__(self) -> None:
+        self.closing = asyncio.Event()
+        self.may_finish = asyncio.Event()
+        self.may_finish.set()
+        self.closed: list[CloseOutcome] = []
+
+    async def reap_leftovers(self, executable: str, *, profile_lock_held: bool) -> bool:
+        return True
+
+    async def adopt(self) -> None:
+        pass
+
+    async def close(
+        self, shutdown: Callable[[], Awaitable[None]] | None
+    ) -> CloseOutcome:
+        self.closing.set()
+        assert shutdown is not None
+        await shutdown()
+        await self.may_finish.wait()
+        self.closed.append(CloseOutcome(exited=True))
+        return self.closed[-1]
+
+
+class FailingLaunchDriver(FirefoxDriver):
+    def __init__(
+        self, config: FirefoxDriverConfig, processes: LaunchProcesses, connect: bool
+    ) -> None:
+        super().__init__(config, processes=processes)  # pyright: ignore[reportArgumentType]
+        self.launched = LaunchedProcess()
+        self.channel = LaunchChannel(self.launched) if connect else None
+
+    async def _launch(self) -> NoReturn:
+        self._process = self.launched  # pyright: ignore[reportAttributeAccessIssue]
+        self._launch_channel = self.channel  # pyright: ignore[reportAttributeAccessIssue]
+        raise LaunchCheckError(
+            LaunchFailureCause.NOT_HEADLESS, "the browser is not headless"
+        )
+
+
+class FailedLaunchTests(LaunchPlanTests, unittest.IsolatedAsyncioTestCase):
+    def failing(self, *, connect: bool) -> tuple[FailingLaunchDriver, LaunchProcesses]:
+        processes = LaunchProcesses()
+        return FailingLaunchDriver(self.config(), processes, connect), processes
+
+    async def test_a_connected_launch_that_fails_a_check_is_quit_before_raising(
+        self,
+    ) -> None:
+        driver, processes = self.failing(connect=True)
+
+        with self.assertRaises(LaunchCheckError):
+            await driver.start()
+
+        assert driver.channel is not None
+        self.assertEqual(["quit"], driver.channel.calls)
+        self.assertEqual([], driver.launched.signals)
+        self.assertTrue(driver.channel.closed)
+        self.assertEqual(1, len(processes.closed))
+        self.assertFalse((self.root / "authority.json").exists())
+
+    async def test_a_launch_without_a_channel_is_terminated_before_raising(
+        self,
+    ) -> None:
+        driver, processes = self.failing(connect=False)
+
+        with self.assertRaises(LaunchCheckError):
+            await driver.start()
+
+        self.assertEqual(["SIGTERM"], driver.launched.signals)
+        self.assertEqual(1, len(processes.closed))
+        self.assertFalse((self.root / "authority.json").exists())
+
+    async def test_cancelling_a_failed_launch_waits_for_the_browser_to_stop(
+        self,
+    ) -> None:
+        driver, processes = self.failing(connect=True)
+        processes.may_finish.clear()
+        starting = asyncio.ensure_future(driver.start())
+        await processes.closing.wait()
+
+        starting.cancel()
+        await asyncio.sleep(0)
+        self.assertFalse(starting.done())
+        processes.may_finish.set()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await starting
+        self.assertEqual(1, len(processes.closed))
+        self.assertFalse((self.root / "authority.json").exists())
 
 
 if __name__ == "__main__":

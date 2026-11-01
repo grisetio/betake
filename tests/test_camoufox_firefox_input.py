@@ -67,7 +67,7 @@ PAGE = (
     "<script>(()=>{"
     "const name=node=>node&&node.id?node.id:node&&node.nodeName?"
     "node.nodeName.toLowerCase():'window';"
-    "let pending=[];"
+    "let pending=[];let dispatched=0;"
     "const flush=()=>{const batch=pending;pending=[];"
     "fetch('/events',{method:'POST',body:JSON.stringify(batch)});};"
     "setInterval(()=>{if(pending.length)flush();},50);"
@@ -80,7 +80,7 @@ PAGE = (
     "Math.abs(event.screenY-event.clientY-window.mozInnerScreenY)<=1;"
     "const record=event=>{const box=event.target.getBoundingClientRect?"
     "event.target.getBoundingClientRect():null;pending.push({"
-    "type:event.type,target:name(event.target),trusted:event.isTrusted,"
+    "seq:dispatched++,type:event.type,target:name(event.target),trusted:event.isTrusted,"
     "activated:navigator.userActivation.isActive,placed:placed(event),"
     "pointer:event.pointerType??null,buttons:event.buttons??null,"
     "pressure:event.pressure??null,key:event.key??null,code:event.code??null,"
@@ -88,6 +88,10 @@ PAGE = (
     "x:event.clientX??null,y:event.clientY??null,detail:event.detail??null,"
     "value:'value' in event.target?String(event.target.value):null,"
     "box:box&&[box.left,box.top,box.width,box.height],"
+    "scroller:event.type==='wheel'?(event.target.closest('#pane')?'pane':'document'):"
+    "event.type==='scroll'?(event.target===document?'document':name(event.target)):null,"
+    "offset:event.type!=='scroll'?null:event.target===document?window.scrollY:"
+    "event.target.scrollTop,delta:event.deltaY??null,"
     "stack:event.type==='pointerdown'||event.type==='keydown'?"
     "String(new Error().stack):null});};"
     f"for(const type of {json.dumps(RECORDED_EVENTS)})"
@@ -98,6 +102,7 @@ APPROACH_WINDOW_MS = 1000
 APPROACH_MOVES = 5
 MIN_HOLD_MS = 40
 CENTRE_TOLERANCE_PX = 1.0
+SCROLL_ROUNDING_PX = 1.0
 FOCUS_TO_TEXT_MS = 50
 QUIET_SECONDS = 0.5
 RECORD_TIMEOUT_SECONDS = 20.0
@@ -147,7 +152,7 @@ class RecordingServer:
                 seen = len(self.events)
                 self._arrived.wait(QUIET_SECONDS)
             taken, self.events = self.events, []
-            return taken
+            return sorted(taken, key=lambda event: cast("int", event["seq"]))
 
     async def take(self) -> list[Event]:
         return await asyncio.wait_for(
@@ -173,6 +178,34 @@ def unmarked() -> None:
 
 def of(events: Sequence[Event], kind: str) -> list[Event]:
     return [event for event in events if event["type"] == kind]
+
+
+def wheel_travel(events: Sequence[Event], scroller: object) -> float:
+    return sum(
+        abs(cast("float", event["delta"]))
+        for event in of(events, "wheel")
+        if event["scroller"] == scroller
+    )
+
+
+def scrolls_ahead_of_their_wheels(events: Sequence[Event]) -> list[Event]:
+    ahead = []
+    for index, event in enumerate(events):
+        if event["type"] != "scroll":
+            continue
+        scroller = event["scroller"]
+        in_flight = next(
+            (
+                [later]
+                for later in of(events[index + 1 :], "wheel")
+                if later["scroller"] == scroller
+            ),
+            [],
+        )
+        reach = wheel_travel([*events[:index], *in_flight], scroller)
+        if cast("float", event["offset"]) > reach + SCROLL_ROUNDING_PX:
+            ahead.append(event)
+    return ahead
 
 
 def missing_marks(event: Event, page: str) -> list[str]:
@@ -399,9 +432,10 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(
             1, len([e for e in of(events, "click") if e["target"] == "far"])
         )
-        first_scroll = next(i for i, e in enumerate(events) if e["type"] == "scroll")
-        first_wheel = next(i for i, e in enumerate(events) if e["type"] == "wheel")
-        self.assertLess(first_wheel, first_scroll)
+        self.assertEqual(
+            {"document", "pane"}, {e["scroller"] for e in of(events, "scroll")}
+        )
+        self.assertEqual([], scrolls_ahead_of_their_wheels(events))
 
     async def test_pointer_positions_keep_half_pixels_at_two_device_pixels(
         self,

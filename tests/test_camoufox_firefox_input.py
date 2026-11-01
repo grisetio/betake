@@ -10,7 +10,7 @@ import threading
 import unittest
 from collections.abc import Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Self, cast
+from typing import TYPE_CHECKING, Self, cast
 
 from live_web.driver import ScrollDirection
 from live_web.firefox_driver import FirefoxDriver
@@ -19,6 +19,7 @@ from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import Engine, engine_specific
 
 REAL_INPUT_TESTS = "tests.test_camoufox_real_input.CamoufoxRealInputTests"
+POINTER_TESTS = "tests.test_camoufox_pointer.CamoufoxPointerTests"
 RECORDED_EVENTS = (
     "pointerrawupdate",
     "pointermove",
@@ -219,8 +220,13 @@ def pasteboard_change_count() -> int:
     return int(probe.stdout)
 
 
-@engine_specific(*FIREFOX_ENGINES, covered_by=REAL_INPUT_TESTS)
-class FirefoxInputLiveTests(FirefoxCase):
+if TYPE_CHECKING:
+    _FixtureBase = FirefoxCase
+else:
+    _FixtureBase = object
+
+
+class FirefoxInputFixture(_FixtureBase):
     async def asyncSetUp(self) -> None:
         self.server = RecordingServer()
         self.addCleanup(self.server.__exit__)
@@ -249,6 +255,9 @@ class FirefoxInputLiveTests(FirefoxCase):
         for event in events:
             self.assertEqual([], missing_marks(event, self.server.url), event)
 
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=REAL_INPUT_TESTS)
+class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
     async def test_presses_approach_aim_off_centre_hold_and_carry_buttons(
         self,
     ) -> None:
@@ -394,9 +403,20 @@ class FirefoxInputLiveTests(FirefoxCase):
         first_wheel = next(i for i, e in enumerate(events) if e["type"] == "wheel")
         self.assertLess(first_wheel, first_scroll)
 
+    async def test_pointer_positions_keep_half_pixels_at_two_device_pixels(
+        self,
+    ) -> None:
+        driver, tab = await self.opened({"layout.css.devPixelsPerPx": "2"})
+        await driver.click(tab, target=at("#click"), mark_visible_input=unmarked)
+        events = await self.server.take()
+        self.assert_real(events)
+        positions = [cast("float", e["x"]) for e in of(events, "pointerrawupdate")]
+        self.assertTrue(any(position % 1 == 0.5 for position in positions), positions)
+
+
+@engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)
+class FirefoxDragLiveTests(FirefoxInputFixture, FirefoxCase):
     async def test_drag_carries_a_drag_session_to_the_drop_target(self) -> None:
-        if not self.patched:
-            self.skipTest("drag sessions need the patched build's MOZ_HEADLESS_DRAG")
         driver, tab = await self.opened()
         await driver.drag(
             tab,
@@ -415,13 +435,3 @@ class FirefoxInputLiveTests(FirefoxCase):
             ],
         )
         self.assertEqual("drop", of(events, "drop")[0]["target"])
-
-    async def test_pointer_positions_keep_half_pixels_at_two_device_pixels(
-        self,
-    ) -> None:
-        driver, tab = await self.opened({"layout.css.devPixelsPerPx": "2"})
-        await driver.click(tab, target=at("#click"), mark_visible_input=unmarked)
-        events = await self.server.take()
-        self.assert_real(events)
-        positions = [cast("float", e["x"]) for e in of(events, "pointerrawupdate")]
-        self.assertTrue(any(position % 1 == 0.5 for position in positions), positions)

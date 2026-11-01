@@ -17,7 +17,16 @@ from live_web.camoufox_driver import (
     executable_path,
     read_browser_build,
 )
+from live_web.firefox_driver import (
+    FirefoxBuild,
+    FirefoxDriver,
+    FirefoxDriverConfig,
+    find_app,
+    read_release,
+)
+from live_web.firefox_driver import executable_path as firefox_executable_path
 from live_web.private_browsing import camoufox_browsing
+from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 
 if TYPE_CHECKING:
     from live_web.driver import SemanticDriver
@@ -81,12 +90,70 @@ def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> Semanti
     )
 
 
+def _prepare_firefox_profile(profile_dir: Path) -> None:
+    pass
+
+
+QUIET_SERVICE_PREFS: Mapping[str, object] = {
+    **{
+        name: value
+        for name, value in LOOPBACK_ONLY_PREFS.items()
+        if not name.startswith("network.proxy.")
+    },
+    "network.http.http3.enable": False,
+    "network.http.speculative-parallel-limit": 0,
+    "browser.urlbar.speculativeConnect.enabled": False,
+    "browser.newtabpage.activity-stream.feeds.section.topstories": False,
+    "browser.newtabpage.activity-stream.feeds.topsites": False,
+    "browser.newtabpage.activity-stream.feeds.weatherfeed": False,
+    "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
+    "browser.topsites.contile.enabled": False,
+    "browser.safebrowsing.provider.mozilla.updateURL": "",
+    "browser.safebrowsing.provider.google4.updateURL": "",
+    "browser.safebrowsing.provider.google5.updateURL": "",
+    "browser.search.update": False,
+    "security.OCSP.enabled": 0,
+    "security.remote_settings.crlite_filters.enabled": False,
+    "security.remote_settings.intermediates.enabled": False,
+    "privacy.trackingprotection.enabled": False,
+}
+
+
+def firefox_config(
+    build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
+) -> FirefoxDriverConfig:
+    return FirefoxDriverConfig(
+        profile_dir=settings.profile_dir,
+        browser_dir=browser_dir,
+        build=build,
+        release=read_release(find_app(browser_dir)),
+        profile_authority_path=settings.profile_authority_path,
+        extra_prefs=QUIET_SERVICE_PREFS,
+    )
+
+
+FIREFOX_BUILDS: Mapping[Engine, FirefoxBuild] = {
+    Engine.FIREFOX_PATCHED: FirefoxBuild.PATCHED,
+    Engine.FIREFOX_SIGNED: FirefoxBuild.SIGNED,
+}
+
+
+def _firefox_driver(engine: Engine) -> EngineDriver:
+    def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+        return FirefoxDriver(
+            firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
+        )
+
+    return EngineDriver(firefox_executable_path, _prepare_firefox_profile, browsing)
+
+
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
     Engine.CAMOUFOX: EngineDriver(
         executable_path, _prepare_camoufox_profile, _camoufox_browsing
     ),
+    Engine.FIREFOX_PATCHED: _firefox_driver(Engine.FIREFOX_PATCHED),
+    Engine.FIREFOX_SIGNED: _firefox_driver(Engine.FIREFOX_SIGNED),
 }
-DRIVER_ISSUE = "#292"
 
 
 @dataclass(frozen=True)
@@ -142,9 +209,7 @@ def live_engine(
         raise LiveEngineSetupError(f"{variable}={value} is not a directory")
     driver = drivers.get(engine)
     if driver is None:
-        raise LiveEngineSetupError(
-            f"the live suite has no {engine} driver; {DRIVER_ISSUE} adds it"
-        )
+        raise LiveEngineSetupError(f"the live suite has no {engine} driver")
     return LiveEngine(engine, browser_dir, driver)
 
 

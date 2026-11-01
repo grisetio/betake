@@ -7,19 +7,16 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from tests.live_engines import (
     BROWSER_DIR_ENVS,
     DEFAULT_ENGINE,
-    DRIVER_ISSUE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
     LIVE_PATTERN,
     SMOKE_ENV,
     TESTS_DIR,
     Engine,
-    EngineDriver,
     EngineNeutral,
     EngineSpecific,
     LiveEngineCase,
@@ -134,19 +131,27 @@ class EngineSelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(LiveEngineSetupError, "names no engine"):
             live_engine({ENGINE_ENV: "chromium"})
 
-    def test_firefox_engines_are_refused_until_a_driver_is_registered(self) -> None:
-        for engine in (Engine.FIREFOX_PATCHED, Engine.FIREFOX_SIGNED):
+    def test_every_engine_selects_its_registered_driver(self) -> None:
+        for engine in Engine:
             environ = {
                 ENGINE_ENV: engine.value,
                 BROWSER_DIR_ENVS[engine]: str(self.browser_dir),
             }
             with self.subTest(engine=engine):
-                self.assertNotIn(engine, ENGINE_DRIVERS)
-                with self.assertRaisesRegex(LiveEngineSetupError, DRIVER_ISSUE):
-                    live_engine(environ)
-                driver = EngineDriver(mock.Mock(), mock.Mock(), mock.Mock())
-                selected = live_engine(environ, {**ENGINE_DRIVERS, engine: driver})
-                self.assertIs(driver, selected.driver)
+                self.assertIs(ENGINE_DRIVERS[engine], live_engine(environ).driver)
+
+    def test_an_engine_without_a_driver_is_a_setup_error(self) -> None:
+        environ = {
+            ENGINE_ENV: Engine.FIREFOX_SIGNED.value,
+            BROWSER_DIR_ENVS[Engine.FIREFOX_SIGNED]: str(self.browser_dir),
+        }
+        drivers = {
+            engine: driver
+            for engine, driver in ENGINE_DRIVERS.items()
+            if engine is not Engine.FIREFOX_SIGNED
+        }
+        with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
+            live_engine(environ, drivers)
 
 
 class LiveSkipTests(unittest.TestCase):

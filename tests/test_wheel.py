@@ -145,7 +145,7 @@ class WheelContractTests(unittest.TestCase):
         package_files = {
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
             for source in (PROJECT_ROOT / "src/live_web").rglob("*")
-            if source.suffix in {".py", ".js"}
+            if source.suffix in {".py", ".js", ".json"}
         }
         expected_files = set(package_files)
         expected_files.update(

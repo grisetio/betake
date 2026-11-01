@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Self, cast
 
 from live_web.driver import ScrollDirection
 from live_web.firefox_driver import FirefoxDriver
-from live_web.firefox_input import FirefoxTarget
+from live_web.firefox_page import FirefoxTarget
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import Engine, engine_specific
 
@@ -168,8 +168,12 @@ class RecordingServer:
         self._thread.join(5)
 
 
-def at(selector: str) -> FirefoxTarget:
-    return FirefoxTarget(0, {"selector": selector})
+async def at(driver: FirefoxDriver, tab: str, selector: str) -> FirefoxTarget:
+    target = await driver.run_page_script(
+        tab, f"() => document.querySelector({json.dumps(selector)})"
+    )
+    assert isinstance(target, FirefoxTarget)
+    return target
 
 
 def unmarked() -> None:
@@ -297,7 +301,9 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         driver, tab = await self.opened()
         offsets: list[float] = []
         for _ in range(3):
-            await driver.click(tab, target=at("#click"), mark_visible_input=unmarked)
+            await driver.click(
+                tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+            )
             events = await self.server.take()
             self.assert_real(events)
             (down,) = of(events, "pointerdown")
@@ -328,9 +334,15 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
 
     async def test_check_and_uncheck_press_the_box(self) -> None:
         driver, tab = await self.opened()
-        await driver.check(tab, target=at("#check"), mark_visible_input=unmarked)
-        await driver.check(tab, target=at("#check"), mark_visible_input=unmarked)
-        await driver.uncheck(tab, target=at("#check"), mark_visible_input=unmarked)
+        await driver.check(
+            tab, target=await at(driver, tab, "#check"), mark_visible_input=unmarked
+        )
+        await driver.check(
+            tab, target=await at(driver, tab, "#check"), mark_visible_input=unmarked
+        )
+        await driver.uncheck(
+            tab, target=await at(driver, tab, "#check"), mark_visible_input=unmarked
+        )
         events = await self.server.take()
         self.assert_real(events)
         self.assertEqual(2, len(of(events, "pointerdown")))
@@ -342,7 +354,10 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         driver, tab = await self.opened()
         clipboard = pasteboard_change_count()
         await driver.fill(
-            tab, "pasted value", target=at("#fill"), mark_visible_input=unmarked
+            tab,
+            "pasted value",
+            target=await at(driver, tab, "#fill"),
+            mark_visible_input=unmarked,
         )
         events = await self.server.take()
         self.assertEqual(clipboard, pasteboard_change_count())
@@ -363,7 +378,10 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         driver, tab = await self.opened()
         text = "Hi there!"
         await driver.type_text(
-            tab, text, target=at("#type"), mark_visible_input=unmarked
+            tab,
+            text,
+            target=await at(driver, tab, "#type"),
+            mark_visible_input=unmarked,
         )
         events = await self.server.take()
         self.assert_real(events)
@@ -401,9 +419,14 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
     async def test_select_types_the_option_label_into_the_closed_select(self) -> None:
         driver, tab = await self.opened()
         await driver.select(
-            tab, "Big Apple", target=at("#choose"), mark_visible_input=unmarked
+            tab,
+            "Big Apple",
+            target=await at(driver, tab, "#choose"),
+            mark_visible_input=unmarked,
         )
-        await driver.click(tab, target=at("#click"), mark_visible_input=unmarked)
+        await driver.click(
+            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+        )
         events = await self.server.take()
         self.assert_real(events)
         self.assertEqual("Big Apple", of(events, "change")[-1]["value"])
@@ -420,10 +443,12 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             tab,
             ScrollDirection.DOWN,
             300,
-            target=at("#pane"),
+            target=await at(driver, tab, "#pane"),
             mark_visible_input=unmarked,
         )
-        await driver.click(tab, target=at("#far"), mark_visible_input=unmarked)
+        await driver.click(
+            tab, target=await at(driver, tab, "#far"), mark_visible_input=unmarked
+        )
         events = await self.server.take()
         self.assert_real(events)
         self.assertEqual(400, page.moved if page else None)
@@ -441,7 +466,9 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self,
     ) -> None:
         driver, tab = await self.opened({"layout.css.devPixelsPerPx": "2"})
-        await driver.click(tab, target=at("#click"), mark_visible_input=unmarked)
+        await driver.click(
+            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+        )
         events = await self.server.take()
         self.assert_real(events)
         positions = [cast("float", e["x"]) for e in of(events, "pointerrawupdate")]
@@ -454,8 +481,8 @@ class FirefoxDragLiveTests(FirefoxInputFixture, FirefoxCase):
         driver, tab = await self.opened()
         await driver.drag(
             tab,
-            target=at("#handle"),
-            destination=at("#drop"),
+            target=await at(driver, tab, "#handle"),
+            destination=await at(driver, tab, "#drop"),
             mark_visible_input=unmarked,
         )
         events = await self.server.take()

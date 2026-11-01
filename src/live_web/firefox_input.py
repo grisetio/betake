@@ -27,6 +27,7 @@ from .driver import (
     VisibleInputMarker,
     invalid_target,
 )
+from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import STALE_REF
 
@@ -217,12 +218,6 @@ def chord_named(combination: str) -> tuple[Key, ...]:
     if any(not part for part in parts):
         raise invalid_target(f"unknown key: {combination}")
     return tuple(key_named(part) for part in parts)
-
-
-@dataclass(frozen=True)
-class FirefoxTarget:
-    frame: int
-    locator: Mapping[str, object]
 
 
 @dataclass(frozen=True)
@@ -522,7 +517,7 @@ class FirefoxInputOperations:
                 tab_id,
                 target.frame,
                 "actionable",
-                {"target": target.locator, "states": list(states)},
+                {"target": target.marker(), "states": list(states)},
             )
             if isinstance(state, Mapping) and state.get("ready"):
                 box, view = Box.of(state["box"]), View.of(state["view"])
@@ -534,7 +529,7 @@ class FirefoxInputOperations:
                     target.frame,
                     "actionable",
                     {
-                        "target": target.locator,
+                        "target": target.marker(),
                         "states": [],
                         "point": [point.x, point.y],
                     },
@@ -548,7 +543,7 @@ class FirefoxInputOperations:
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):
             route = await self._read(
-                tab_id, target.frame, "revealRoute", {"target": target.locator}
+                tab_id, target.frame, "revealRoute", {"target": target.marker()}
             )
             if route is None:
                 return
@@ -818,7 +813,7 @@ class FirefoxInputOperations:
 
     async def _choice(self, tab_id: str, target: FirefoxTarget) -> Mapping[str, object]:
         choice = await self._read(
-            tab_id, target.frame, "choice", {"target": target.locator}
+            tab_id, target.frame, "choice", {"target": target.marker()}
         )
         if not isinstance(choice, Mapping):
             raise ProtocolError(STALE_REF, "element is detached")
@@ -855,7 +850,7 @@ class FirefoxInputOperations:
         self, tab_id: str, target: FirefoxTarget
     ) -> Mapping[str, object]:
         control = await self._read(
-            tab_id, target.frame, "control", {"target": target.locator}
+            tab_id, target.frame, "control", {"target": target.marker()}
         )
         if not isinstance(control, Mapping):
             raise ProtocolError(STALE_REF, "element is detached")
@@ -867,7 +862,7 @@ class FirefoxInputOperations:
         marked = False
         for _ in range(TAB_ROUNDS):
             distance = await self._read(
-                tab_id, target.frame, "tabDistance", {"target": target.locator}
+                tab_id, target.frame, "tabDistance", {"target": target.marker()}
             )
             if distance == 0:
                 return
@@ -969,7 +964,7 @@ class FirefoxInputOperations:
             tab_id,
             scoped.frame,
             "actionable",
-            {"target": scoped.locator, "states": ["editable"]},
+            {"target": scoped.marker(), "states": ["editable"]},
         )
         if isinstance(editable, Mapping) and editable.get("ready"):
             await self._focus_editable(
@@ -993,7 +988,7 @@ class FirefoxInputOperations:
     ) -> None:
         scoped = self._target(target)
         option = await self._read(
-            tab_id, scoped.frame, "option", {"target": scoped.locator, "value": value}
+            tab_id, scoped.frame, "option", {"target": scoped.marker(), "value": value}
         )
         if not isinstance(option, Mapping) or not option.get("select"):
             raise invalid_target(INVALID_SELECT_DETAIL)
@@ -1007,7 +1002,7 @@ class FirefoxInputOperations:
                 tab_id,
                 scoped.frame,
                 "option",
-                {"target": scoped.locator, "value": value},
+                {"target": scoped.marker(), "value": value},
             )
             if not isinstance(refreshed, Mapping) or refreshed.get("box") is None:
                 raise invalid_target(MISSING_OPTION_DETAIL)
@@ -1047,7 +1042,7 @@ class FirefoxInputOperations:
         mark_visible_input()
         await self._send(tab_id, plan, (scoped.frame,))
         final = await self._read(
-            tab_id, scoped.frame, "option", {"target": scoped.locator, "value": value}
+            tab_id, scoped.frame, "option", {"target": scoped.marker(), "value": value}
         )
         if not isinstance(final, Mapping) or final.get("selectedIndex") != index:
             raise invalid_target(UNCHANGED_CHOICE_DETAIL)
@@ -1091,7 +1086,7 @@ class FirefoxInputOperations:
             tab_id,
             scoped.frame,
             "scrollRoute",
-            {"target": scoped.locator, "horizontal": horizontal, "sign": sign},
+            {"target": scoped.marker(), "horizontal": horizontal, "sign": sign},
         )
         if route is None:
             return DriverScroll(0, ScrollStop.UNSCROLLABLE)

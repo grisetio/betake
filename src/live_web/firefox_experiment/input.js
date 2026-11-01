@@ -208,7 +208,26 @@ var liveWebInput = (() => {
         }
         await sleep(ACTIVATION_CHECK_MS);
       }
-      throw new DriverError("not_focused");
+      throw new DriverError("not_focused", { holder: focusHolder(win) });
+    }
+
+    function focusHolder(win) {
+      const active = Services.focus.activeWindow;
+      const element = Services.focus.focusedElement;
+      return {
+        driverWindowActive: active === win,
+        activeWindowType:
+          active?.document.documentElement.getAttribute("windowtype") ?? null,
+        focusedChrome:
+          element && element.ownerGlobal === active
+            ? `${element.localName}#${element.id}`
+            : null,
+        windows: [...Services.wm.getEnumerator(null)].map(
+          other =>
+            other.document.documentElement.getAttribute("windowtype") ||
+            other.document.documentURI.split("?")[0]
+        ),
+      };
     }
 
     async function run(entry, steps) {

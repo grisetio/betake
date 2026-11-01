@@ -54,6 +54,17 @@ TURNSTILE_FRAME_DOCUMENT = (
     "if(next){window.top.location.href=next;}});});},400);"
     "</script></body></html>"
 )
+RELEASED_SCRIPT = (
+    "function released(name,then){const start=()=>{const signal=new Image();"
+    "signal.onload=then;signal.src='/release?name='+encodeURIComponent(name);};"
+    "if(document.readyState==='complete'){start();}"
+    "else{addEventListener('load',start,{once:true});}}"
+)
+RELEASE_IMAGE = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff"
+    b"!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00"
+    b"\x00\x02\x02D\x01\x00;"
+)
 
 
 def snapshot_ref(snapshot_content: str, needle: str) -> str:
@@ -77,6 +88,9 @@ class FixturePages:
         self._input_event_log: list[str] = []
         self._mutation_event_condition = threading.Condition()
         self._mutation_event_log: list[str] = []
+        self._release_condition = threading.Condition()
+        self._released: set[str] = set()
+        self._closed = False
         self._challenge_lock = threading.Lock()
         self._challenge_requests: list[str] = []
         pages = root / "fixture-pages"
@@ -349,11 +363,11 @@ class FixturePages:
             '<html><body><p id="status">waiting</p>'
             '<button id="remove">Remove me</button>'
             '<button id="hide">Hide me</button>'
-            "<script>setTimeout(function () {"
+            f"<script>{RELEASED_SCRIPT}released('detach', function () {{"
             "  document.getElementById('remove').remove();"
             "  document.getElementById('hide').style.display = 'none';"
             "  document.getElementById('status').textContent = 'changed';"
-            "}, 3000);</script></body></html>",
+            "});</script></body></html>",
             encoding="utf-8",
         )
         (pages / "action-changes.html").write_text(
@@ -418,7 +432,7 @@ class FixturePages:
         (pages / "replacement.html").write_text(
             '<html><body><a id="replaceable" href="before-target.html">'
             'Replaceable</a><p id="status">before replacement</p><script>'
-            "setTimeout(function () {"
+            f"{RELEASED_SCRIPT}released('replacement', function () {{"
             "  const old = document.getElementById('replaceable');"
             "  const replacement = document.createElement('a');"
             "  replacement.id = 'replaceable';"
@@ -426,7 +440,7 @@ class FixturePages:
             "  replacement.textContent = 'Replaceable';"
             "  old.replaceWith(replacement);"
             "  document.getElementById('status').textContent = 'after replacement';"
-            "}, 300);</script></body></html>",
+            "});</script></body></html>",
             encoding="utf-8",
         )
         (pages / "before-target.html").write_text(
@@ -480,6 +494,21 @@ class FixturePages:
                         self.send_error(400)
                         return
                     fixture._record_mutation_event(events[0])
+                elif parsed.path == "/release":
+                    names = parse_qs(parsed.query).get("name", [])
+                    if len(names) != 1:
+                        self.send_error(400)
+                        return
+                    if not fixture._until_released(names[0]):
+                        self.send_error(503)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/gif")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(RELEASE_IMAGE)))
+                    self.end_headers()
+                    _ = self.wfile.write(RELEASE_IMAGE)
+                    return
                 elif parsed.path == "/challenge":
                     response = (
                         b"<html><head><title>Just a moment...</title></head>"
@@ -865,6 +894,18 @@ class FixturePages:
         with self._mutation_event_condition:
             return list(self._mutation_event_log)
 
+    def release(self, name: str) -> None:
+        with self._release_condition:
+            self._released.add(name)
+            self._release_condition.notify_all()
+
+    def _until_released(self, name: str) -> bool:
+        with self._release_condition:
+            _ = self._release_condition.wait_for(
+                lambda: name in self._released or self._closed
+            )
+            return name in self._released
+
     @property
     def markers_url(self) -> str:
         host, port = self._server.server_address[:2]
@@ -911,6 +952,9 @@ class FixturePages:
         return f"http://{host}:{port}/frame-order.html"
 
     def close(self) -> None:
+        with self._release_condition:
+            self._closed = True
+            self._release_condition.notify_all()
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(5)

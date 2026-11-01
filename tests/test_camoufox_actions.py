@@ -235,6 +235,7 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
             remove_ref = snapshot_ref(
                 str(detached_snapshot["content"]), 'button "Remove me"'
             )
+            self.pages.release("detach")
             self.session_result(session, "wait", "--text", "changed")
             stale = self.session_error(session, "click", f"@{remove_ref}", "--json")
             self.assertEqual("stale_ref", stale["code"])

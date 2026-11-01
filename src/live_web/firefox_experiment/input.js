@@ -7,7 +7,10 @@ var liveWebInput = (() => {
   const CONTENT_FILE = "input_content.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
-  const DISPATCH_CHECKS = 100;
+  const DISPATCH_WAIT_MS = 1000;
+  const ABSORBING_GAP_MS = 30;
+  const ABSORBED_SHARE = 1 / 3;
+  const RELEASES = new Set(["up", "keyup"]);
   const ACTIVATION_CHECKS = 200;
   const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
   const ACTIVATION_CHECK_MS = 10;
@@ -105,6 +108,12 @@ var liveWebInput = (() => {
       previous = step.at;
     }
     return true;
+  }
+
+  function kept(step, gap) {
+    return gap > ABSORBING_GAP_MS && !RELEASES.has(step.kind)
+      ? gap * (1 - ABSORBED_SHARE)
+      : gap;
   }
 
   async function untilDue(due) {
@@ -208,61 +217,64 @@ var liveWebInput = (() => {
       const scale = win.devicePixelRatio;
       const late = [];
       const dispatched = [];
-      const start = ChromeUtils.now();
-      const settled = (index, due) => ({
-        onCompleteDispatch() {
-          dispatched[index] = ChromeUtils.now() - due;
-        },
-      });
-      for (const [index, step] of steps.entries()) {
-        const due = start + step.at;
+      const begun = ChromeUtils.now();
+      let previous = null;
+      for (const step of steps) {
+        const due = previous
+          ? Math.max(
+              begun + step.at,
+              previous.done + kept(step, step.at - previous.at)
+            )
+          : begun + step.at;
         await untilDue(due);
         late.push(ChromeUtils.now() - due);
+        let sent;
         if (step.kind in NATIVE_MOUSE) {
           const [x, y] = devicePoint(scale, step.x, step.y);
-          utils.sendNativeMouseEvent(
-            x,
-            y,
-            NATIVE_MOUSE[step.kind],
-            step.button || 0,
-            0,
-            null,
-            settled(index, due)
+          sent = new Promise(resolve =>
+            utils.sendNativeMouseEvent(
+              x,
+              y,
+              NATIVE_MOUSE[step.kind],
+              step.button || 0,
+              0,
+              null,
+              { onCompleteDispatch: resolve }
+            )
           );
         } else if (step.kind === "wheel") {
           const [x, y] = devicePoint(scale, step.x, step.y);
-          utils.sendNativeMouseScrollEvent(
-            x,
-            y,
-            0,
-            -(step.dx || 0),
-            -(step.dy || 0),
-            0,
-            0,
-            0,
-            null,
-            settled(index, due)
+          sent = new Promise(resolve =>
+            utils.sendNativeMouseScrollEvent(
+              x,
+              y,
+              0,
+              -(step.dx || 0),
+              -(step.dy || 0),
+              0,
+              0,
+              0,
+              null,
+              { onCompleteDispatch: resolve }
+            )
           );
         } else if (step.kind === "paste") {
           paste(win, step.text);
-          dispatched[index] = ChromeUtils.now() - due;
         } else {
           keys.send(win, step);
-          dispatched[index] = ChromeUtils.now() - due;
         }
-      }
-      for (
-        let check = 0;
-        check < DISPATCH_CHECKS && dispatched.filter(Number.isFinite).length < steps.length;
-        check++
-      ) {
-        await yieldToEvents();
+        if (sent) {
+          await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
+        }
+        const done = ChromeUtils.now();
+        dispatched.push(done - due);
+        previous = { at: step.at, done };
       }
       return {
         late,
-        dispatched: Array.from(dispatched, value => (Number.isFinite(value) ? value : null)),
+        dispatched,
         scale,
-        durationMs: ChromeUtils.now() - start,
+        durationMs: ChromeUtils.now() - begun,
       };
     }
 
@@ -284,7 +296,11 @@ var liveWebInput = (() => {
           for (const frame of new Set([0, ...(frames || [])])) {
             await contentValue(entry, frame, "inputAllowed", { timeoutMs });
           }
-          return run(entry, steps);
+          const ran = await run(entry, steps);
+          for (const frame of new Set([0, ...(frames || [])])) {
+            await contentValue(entry, frame, "focused");
+          }
+          return ran;
         });
       },
     };

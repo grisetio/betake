@@ -35,6 +35,23 @@
           ]
         ]
       }
+    },
+    "livewebPage": {
+      "schema": "page_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "page_parent.js",
+        "paths": [
+          [
+            "livewebPage"
+          ]
+        ]
+      }
     }
   }
 }

@@ -1,28 +1,17 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Final
 
 from .driver import (
-    DriverElementInspection,
-    DriverElementMatch,
-    DriverGeometry,
-    DriverInertness,
     DriverMedia,
     DriverMediaBody,
     DriverPageData,
     DriverPageLoad,
-    DriverPageSnapshot,
     DriverPoint,
-    DriverRenderedText,
     DriverScroll,
-    DriverView,
-    ElementInspectionKind,
-    ElementWaitState,
     ForwardedInput,
     FrameHandler,
-    ObservationLookupKind,
     ScrollDirection,
     VisibleInputMarker,
 )
@@ -41,25 +30,6 @@ def unsupported_operation() -> ProtocolError:
 
 
 class UnsupportedPageOperations:
-    async def capture(
-        self, tab_id: str, *, target: object | None = None
-    ) -> DriverPageSnapshot:
-        raise unsupported_operation()
-
-    async def find(
-        self,
-        tab_id: str,
-        kind: ObservationLookupKind,
-        query: str,
-        *,
-        name: str | None = None,
-        limit: int | None = None,
-    ) -> tuple[DriverElementMatch, ...]:
-        raise unsupported_operation()
-
-    async def resolve_url(self, tab_id: str, *, target: object) -> str | None:
-        raise unsupported_operation()
-
     async def read_page_signals(self, tab_id: str, load: DriverPageLoad) -> PageSignals:
         raise unsupported_operation()
 
@@ -74,39 +44,6 @@ class UnsupportedPageOperations:
     ) -> None:
         raise unsupported_operation()
 
-    async def wait_for_element(
-        self,
-        tab_id: str,
-        *,
-        target: object,
-        state: ElementWaitState,
-        timeout_ms: int,
-    ) -> None:
-        raise unsupported_operation()
-
-    async def wait_for_url(
-        self, tab_id: str, url_glob: str, *, timeout_ms: int
-    ) -> None:
-        raise unsupported_operation()
-
-    async def wait_for_text(self, tab_id: str, text: str, *, timeout_ms: int) -> None:
-        raise unsupported_operation()
-
-    async def read_rendered_text(
-        self,
-        tab_id: str,
-        *,
-        target: object | None = None,
-        controls: Sequence[object] = (),
-        media: Sequence[object] = (),
-    ) -> DriverRenderedText:
-        raise unsupported_operation()
-
-    async def run_page_script(
-        self, tab_id: str, script: str, argument: object | None = None
-    ) -> object:
-        raise unsupported_operation()
-
     async def page_data(self, tab_id: str) -> DriverPageData:
         raise unsupported_operation()
 
@@ -117,56 +54,6 @@ class UnsupportedPageOperations:
         raise unsupported_operation()
 
     async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
-        raise unsupported_operation()
-
-    async def capture_view(
-        self,
-        tab_id: str,
-        *,
-        target: object | None = None,
-        marks: Sequence[object] = (),
-        media: Sequence[object] = (),
-    ) -> DriverView:
-        raise unsupported_operation()
-
-    async def inspect_element(
-        self,
-        tab_id: str,
-        *,
-        target: object,
-        kind: ElementInspectionKind,
-        attribute_name: str | None = None,
-    ) -> DriverElementInspection:
-        raise unsupported_operation()
-
-    async def inertness(
-        self, tab_id: str, *, dialogs: Sequence[object] = ()
-    ) -> DriverInertness:
-        raise unsupported_operation()
-
-    async def behind_dialog(
-        self, tab_id: str, dialog: object, targets: Sequence[object]
-    ) -> tuple[bool, ...]:
-        raise unsupported_operation()
-
-    async def same_elements(
-        self, tab_id: str, known: Sequence[object], found: Sequence[object]
-    ) -> tuple[int | None, ...]:
-        raise unsupported_operation()
-
-    async def row_texts(
-        self, tab_id: str, targets: Sequence[object]
-    ) -> tuple[str | None, ...]:
-        raise unsupported_operation()
-
-    async def geometry(
-        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
-    ) -> DriverGeometry:
-        raise unsupported_operation()
-
-    async def finish_animations(
-        self, tab_id: str, around: object, *, margin_px: int, timeout_ms: int
-    ) -> bool:
         raise unsupported_operation()
 
     async def click(

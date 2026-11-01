@@ -37,6 +37,7 @@ export MOZ_NOSPAM=1
 export MOZ_SOURCE_REPO=https://github.com/mozilla-firefox/firefox
 export MOZ_SOURCE_CHANGESET="$revision"
 export PATH="$CARGO_HOME/bin:$PATH"
+build_date="$work/build-date"
 
 fetch() {
   if [ ! -d "$work/src/.git" ]; then
@@ -81,15 +82,27 @@ unpatch() {
   git -C "$work/src" checkout -q --detach "$revision"
 }
 
+pin_build_date() {
+  if [ ! -s "$build_date" ]; then
+    date -u +%Y%m%d%H%M%S > "$build_date"
+  fi
+  MOZ_BUILD_DATE=$(cat "$build_date")
+  export MOZ_BUILD_DATE
+}
+
 configure() {
+  rm -f "$build_date"
+  pin_build_date
   cd "$work/src" && ./mach --no-interactive configure
 }
 
 build() {
+  pin_build_date
   cd "$work/src" && ./mach --no-interactive build -j"$jobs"
 }
 
 package() {
+  pin_build_date
   cd "$work/src" && ./mach --no-interactive package
 }
 

@@ -143,6 +143,19 @@ FADING = (
 )
 
 
+EDGES = (
+    "<html><head><title>Edges</title><style>"
+    "body{margin:0;height:4000px;font-family:sans-serif}"
+    ".tile{position:absolute;left:300px;width:160px;height:90px;background:#9ad;"
+    "cursor:grab}#upper{top:960px}#lower{top:calc(1000px + 100vh - 40px)}"
+    "#beyond{top:calc(1000px + 100vh + 100px)}"
+    '</style></head><body><div class="tile" id="upper">Upper</div>'
+    '<div class="tile" id="lower">Lower</div>'
+    '<div class="tile" id="beyond">Beyond</div>'
+    "<script>scrollTo(0,1000);</script></body></html>"
+)
+
+
 @engine_neutral
 class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
@@ -302,6 +315,30 @@ class CamoufoxLookTests(CamoufoxLiveHarness, unittest.TestCase):
             [(entry["ref"], entry["name"]) for entry in looked_refs(scoped)],
             [(entry["ref"], entry["name"]) for entry in looked_refs(again)],
         )
+
+    def test_look_lists_clickables_cut_by_the_viewport_edges_and_not_those_beyond(
+        self,
+    ) -> None:
+        url = self.fixture_url("edges.html", EDGES)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+
+        zoom = float(str(looked["zoom"]))
+        listed = {str(entry["name"]): entry for entry in looked_refs(looked)}
+        self.assertEqual({"Upper", "Lower"}, set(listed))
+        self.assertEqual({"clickable"}, {entry["role"] for entry in listed.values()})
+        _x, upper_y, _width, upper_height = listed["Upper"]["box"]
+        _x, lower_y, _width, lower_height = listed["Lower"]["box"]
+        self.assertEqual(0, upper_y)
+        self.assertAlmostEqual(50 * zoom, upper_height, delta=2)
+        self.assertAlmostEqual(
+            cast("int", looked["height"]), lower_y + lower_height, delta=1
+        )
+        self.assertAlmostEqual(40 * zoom, lower_height, delta=2)
 
     def test_look_waits_for_a_closing_panel_to_finish(self) -> None:
         from PIL import Image

@@ -64,11 +64,13 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("Maintenance", skill)
         self.assertNotIn("live-web diagnostics", skill)
         self.assertNotIn("live-web detection", skill)
+        self.assertNotIn("live-web security", skill)
 
     def test_maintenance_commands_are_not_model_commands(self) -> None:
         self.assertEqual(
             {
                 ("detection", "report"),
+                ("security", "status"),
                 ("diagnostics", "capture", "start"),
                 ("diagnostics", "capture", "status"),
                 ("diagnostics", "capture", "stop"),

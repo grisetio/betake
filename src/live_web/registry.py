@@ -70,6 +70,7 @@ class PlainResult(Enum):
     LOG_LIST = "log_list"
     LOG_EXPORT = "log_export"
     CAPTURE_STATUS = "capture_status"
+    SECURITY_STATUS = "security_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
     SEARCH_RESULTS = "search_results"
@@ -1261,6 +1262,15 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.DETECTION_REPORT,
     ),
     _maintenance(
+        ("security", "status"),
+        "security.status",
+        "Show the patched Firefox version, the newest Firefox release on its "
+        "line, how long it has been behind, and whether browsing is paused "
+        "for a security update.",
+        OBS,
+        plain_result=PlainResult.SECURITY_STATUS,
+    ),
+    _maintenance(
         ("diagnostics", "capture", "start"),
         "diagnostics.capture.start",
         "Start a one-failure capture for at most one hour. Artifacts may contain authenticated page data.",
@@ -1342,6 +1352,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_cannot_start", None): (),
+    ("security_update_pending", None): (),
     ("site_blocked", None): (),
     ("challenge_needs_human", None): ("hand_off",),
 }

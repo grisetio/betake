@@ -14,7 +14,6 @@ import sys
 import time
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -26,7 +25,6 @@ from .downloads import DownloadedFile
 from .driver import (
     BrowserMode,
     DocumentChangedHandler,
-    DriverDialog,
     DriverPageOpened,
     DriverTab,
     HistoryDirection,
@@ -48,6 +46,12 @@ from .firefox_channel import (
     ChannelListener,
     FirefoxChannel,
 )
+from .firefox_dialogs import (
+    DIALOG_CLOSED_EVENT,
+    DIALOG_EXPERIMENT_FILES,
+    DIALOG_OPENED_EVENT,
+    FirefoxDialogs,
+)
 from .firefox_input import FirefoxInputOperations, InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
@@ -57,6 +61,7 @@ from .firefox_signals import (
     FirefoxPageSignals,
 )
 from .firefox_unsupported import UnsupportedPageOperations
+from .held_dialogs import HeldDialogs
 from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .page_activity import PageActivityTracker
 from .profile_lock import ProfileLock
@@ -80,6 +85,7 @@ EXPERIMENT_FILES: Final = (
     *ADDONS_EXPERIMENT_FILES,
     "jars_schema.json",
     "jars_parent.js",
+    *DIALOG_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -446,7 +452,10 @@ class _Running:
 
 
 class FirefoxDriver(
-    FirefoxInputOperations, FirefoxPageSignals, UnsupportedPageOperations
+    FirefoxDialogs,
+    FirefoxInputOperations,
+    FirefoxPageSignals,
+    UnsupportedPageOperations,
 ):
     def __init__(
         self,
@@ -477,6 +486,8 @@ class FirefoxDriver(
         self._page_closed_handler: PageClosedHandler | None = None
         self._input = InputState()
         self._activity = PageActivityTracker()
+        self._dialogs = HeldDialogs()
+        self._dismissals: set[asyncio.Task[None]] = set()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -656,6 +667,8 @@ class FirefoxDriver(
         running, self._running = self._running, None
         process, self._process = self._process, None
         await self._cancel_opened_reports()
+        await self._cancel_dismissals()
+        self._dialogs.reset()
         self._tabs.clear()
         self._handles.clear()
         self._page_loads.reset()
@@ -779,6 +792,7 @@ class FirefoxDriver(
         self._page_loads.forget(tab_id)
         self._input.pointers.pop(tab_id, None)
         self._activity.forget(handle, tab_id)
+        self._dialogs.forget(tab_id)
         if handle is not None:
             self._handles.pop(handle, None)
 
@@ -797,6 +811,10 @@ class FirefoxDriver(
             self._page_loads.loaded(tab_id, message)
         elif name == TAB_NAVIGATED_EVENT:
             self._on_tab_navigated(tab_id, message)
+        elif name == DIALOG_OPENED_EVENT:
+            self._on_dialog_opened(tab_id, message)
+        elif name == DIALOG_CLOSED_EVENT:
+            self._on_dialog_closed(tab_id, message)
         elif name == FILE_CHOOSER_OPENED_EVENT:
             self._activity.file_chooser_opened(tab_id)
         elif name == TAB_CLOSED_EVENT:
@@ -930,17 +948,15 @@ class FirefoxDriver(
         finally:
             self._forget(tab_id)
 
-    def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
-        return ()
+    async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
+        if self._dialogs.open(tab_id) is not None:
+            return
+        await self._dialogs.until_dialog(
+            tab_id, super().settle(tab_id, quiet_ms=quiet_ms, timeout_ms=timeout_ms)
+        )
 
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
         return self._activity.take_unanswered_file_chooser(tab_id)
-
-    def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
-        return contextlib.nullcontext()
-
-    def open_dialog(self, tab_id: str) -> DriverDialog | None:
-        return None
 
     async def take_downloads(
         self, tab_id: str, *, timeout_ms: int

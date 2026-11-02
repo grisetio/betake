@@ -29,11 +29,6 @@ class UnsupportedPageOperations:
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
         raise unsupported_operation()
 
-    async def answer_dialog(
-        self, tab_id: str, *, accept: bool, text: str | None = None
-    ) -> None:
-        raise unsupported_operation()
-
     async def page_data(self, tab_id: str) -> DriverPageData:
         raise unsupported_operation()
 

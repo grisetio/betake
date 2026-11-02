@@ -103,6 +103,23 @@
           ]
         ]
       }
+    },
+    "livewebDialogs": {
+      "schema": "dialogs_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "dialogs_parent.js",
+        "paths": [
+          [
+            "livewebDialogs"
+          ]
+        ]
+      }
     }
   }
 }

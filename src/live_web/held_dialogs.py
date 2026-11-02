@@ -57,6 +57,11 @@ class HeldDialogs:
     def release(self, tab_id: str) -> HeldDialog | None:
         return self._open.pop(tab_id, None)
 
+    def closed(self, tab_id: str, handle: object) -> None:
+        held = self._open.get(tab_id)
+        if held is not None and held.handle == handle:
+            del self._open[tab_id]
+
     async def until_dialog(
         self, tab_id: str, work: Awaitable[_Result]
     ) -> _Result | None:

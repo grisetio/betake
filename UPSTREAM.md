@@ -52,20 +52,24 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/microsoft/playwright
 - License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
   `licenses/playwright-Apache-2.0.txt` and included in the wheel
-- Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`,
-  the release the Camoufox driver pins
+- Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
+  1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
+  Camoufox driver pins
 - Adapted: `src/live_web/firefox_experiment/aria.js` bundles
-  `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils,yaml}.ts`
-  and `packages/isomorphic/{ariaSnapshot,stringUtils,yaml,cssTokenizer}.ts`.
+  `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils}.ts`
+  and `packages/isomorphic/{stringUtils,cssTokenizer}.ts`.
   The Firefox driver runs it in the extension's isolated content-script world.
 - Local changes:
-  - `ariaNodeElement` in `injected/ariaSnapshot.ts` is exported; every other
-    source file is unchanged.
-  - esbuild 0.27.2 bundles an entry that re-exports the snapshot, role, name,
-    visibility and text-matching functions as the IIFE global `liveWebAria`
-    (`--format=iife --target=firefox128 --legal-comments=none`).
-  - Comments and bundler annotations are stripped from the output, which
-    carries a provenance header instead.
+  - `engine/playwright/patches` exports `ariaNodeElement` from
+    `injected/ariaSnapshot.ts`; every other source file is unchanged.
+  - `engine/playwright/rebuild.py` regenerates the file byte for byte from the
+    pinned commit, `engine/playwright/entry.ts` and the esbuild release pinned
+    by hash in `engine/playwright/ESBUILD`, then strips comments and bundler
+    annotations and writes a provenance header. It resolves `@isomorphic/*`
+    through a paths-only tsconfig, because Playwright's own `strict` and
+    `useDefineForClassFields` options change the output.
+    `tests/test_playwright_bundle.py` holds the opt-in check that rebuilds and
+    compares.
 
 ## microsoft/playwright cookie URL filter
 

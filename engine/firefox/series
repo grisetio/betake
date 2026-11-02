@@ -3,3 +3,4 @@
 0003-Drive-in-process-drag-sessions-from-synthesized-head.patch
 0004-Drive-headless-vsync-from-a-strict-timer-at-MOZ_HEAD.patch
 0005-Count-repeated-presses-on-synthesized-headless-mouse.patch
+0006-Capture-composited-headless-frames-for-a-chrome-list.patch

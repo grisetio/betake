@@ -431,7 +431,23 @@ var liveWebInput = (() => {
     }
 
     async function pressable(entry, check, point, deadline) {
-      const { state, by } = await covered(entry, check, point, deadline);
+      let state;
+      let by;
+      try {
+        ({ state, by } = await covered(entry, check, point, deadline));
+      } catch (error) {
+        if (!(error instanceof DriverError && error.errorClass === "stale")) {
+          throw error;
+        }
+        const args = { target: check.target, point, box: check.box };
+        if (
+          !(await contentValue(entry, check.frame, "replaced", args, deadline)) ||
+          (await framesCovering(entry, check.frame, point, deadline)) !== null
+        ) {
+          throw error;
+        }
+        return;
+      }
       if (check.uncovered ? by !== null : !inside(state.box, point)) {
         throw new DriverError("target_moved");
       }

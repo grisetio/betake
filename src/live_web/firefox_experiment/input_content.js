@@ -3,6 +3,8 @@
 if (typeof liveWebInputContent === "undefined") {
   var liveWebInputContent = (() => {
     const GUARD_TICKS = 3;
+    const REPLACED_TOLERANCE_PX = 1;
+    const IDENTITY_ATTRIBUTES = ["role", "aria-label", "type", "name", "href"];
     const GUARD_MS = 100;
     const GUARD_MARGIN_MS = 20;
     const SCROLLER_SCAN_LIMIT = 5000;
@@ -186,6 +188,36 @@ if (typeof liveWebInputContent === "undefined") {
         }
       }
       return hit.localName;
+    }
+
+    function sameControl(found, other) {
+      return (
+        other.localName === found.localName &&
+        other.textContent.trim() === found.textContent.trim() &&
+        IDENTITY_ATTRIBUTES.every(
+          name => other.getAttribute(name) === found.getAttribute(name)
+        )
+      );
+    }
+
+    function replaced({ target, point, box: expected }) {
+      const found = resolve(target);
+      if (!found || found.isConnected || !expected) {
+        return false;
+      }
+      const [screenX, screenY] = screenOrigin();
+      for (
+        let hit = deepestAt(point[0] - screenX, point[1] - screenY);
+        hit;
+        hit = parentOf(hit)
+      ) {
+        if (sameControl(found, hit)) {
+          return box(hit).every(
+            (value, index) => Math.abs(value - expected[index]) <= REPLACED_TOLERANCE_PX
+          );
+        }
+      }
+      return false;
     }
 
     function frameCovering({ point, frame }) {
@@ -865,6 +897,7 @@ if (typeof liveWebInputContent === "undefined") {
       watchPaste,
       pasteSettled,
       frameCovering,
+      replaced,
       choiceTargets,
       inputAllowed,
       pageScrollState,

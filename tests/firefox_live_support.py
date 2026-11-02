@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -13,6 +14,13 @@ from typing import Self
 
 from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
+from tests.addon_support import (
+    CONSENT_O_MATIC_PATH_ENV,
+    UBLOCK_PATH_ENV,
+    RecordingServer,
+    instrumented_consent_addon,
+    instrumented_ublock,
+)
 from tests.live_engines import (
     FIREFOX_BUILDS,
     BrowsingSettings,
@@ -130,3 +138,74 @@ class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
             await driver.start()
         self.assertIsNone(driver.browser_pid)
         return caught.exception.cause
+
+
+ADDON_STARTUP_TIMEOUT_SECONDS = 120.0
+
+
+def addon_source(name: str) -> Path:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"set {name}")
+    return Path(value)
+
+
+class FirefoxAddonCase(FirefoxCase):
+    def setUp(self) -> None:
+        super().setUp()
+        ublock = addon_source(UBLOCK_PATH_ENV)
+        consent = addon_source(CONSENT_O_MATIC_PATH_ENV)
+        self.server = RecordingServer()
+        self.addCleanup(self.server.close)
+        self.addon_paths = (
+            instrumented_ublock(ublock, self.root / "ublock", self.server.origin),
+            instrumented_consent_addon(
+                consent, self.root / "consent", self.server.origin
+            ),
+        )
+
+    def addon_config(self, *, disable_addons: bool = False) -> FirefoxDriverConfig:
+        return self.config(addon_paths=self.addon_paths, disable_addons=disable_addons)
+
+    async def wait_for(self, prefix: str, count: int, timeout: float) -> bool:
+        return await asyncio.to_thread(
+            self.server.wait_for_count, prefix, count, timeout
+        )
+
+    async def assert_addons_started(self, before: Mapping[str, int]) -> None:
+        self.assertTrue(
+            await self.wait_for(
+                "/addon/ready",
+                before["/addon/ready"] + 1,
+                ADDON_STARTUP_TIMEOUT_SECONDS,
+            ),
+            "uBlock Origin did not finish starting",
+        )
+        self.assertTrue(
+            await self.wait_for(
+                "/addon/consent-start",
+                before["/addon/consent-start"] + 1,
+                ADDON_STARTUP_TIMEOUT_SECONDS,
+            ),
+            "Consent-O-Matic did not start",
+        )
+        self.assertEqual(before["/addon/start"] + 1, self.server.count("/addon/start"))
+        self.assertEqual(
+            before["/addon/ready"] + 1,
+            self.server.count("/addon/ready?filtering=true"),
+            "inactive",
+        )
+
+    def addon_starts(self) -> dict[str, int]:
+        return {
+            prefix: self.server.count(prefix)
+            for prefix in ("/addon/start", "/addon/ready", "/addon/consent-start")
+        }
+
+    async def launched(self, config: FirefoxDriverConfig) -> FirefoxDriver:
+        before = self.addon_starts()
+        driver = FirefoxDriver(config)
+        await driver.start()
+        self.addAsyncCleanup(driver.stop)
+        await self.assert_addons_started(before)
+        return driver

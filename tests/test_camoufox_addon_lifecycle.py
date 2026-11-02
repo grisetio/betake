@@ -30,10 +30,13 @@ if TYPE_CHECKING:
 
 PAGES_PER_PROCESS = 16
 NAVIGATION_TIMEOUT_MS = 20_000
+FIREFOX_LIFECYCLE_TESTS = (
+    "tests.test_camoufox_firefox_addons.FirefoxAddonLifecycleTests"
+)
 STARTUP_TIMEOUT = 240.0
 
 
-@engine_specific(Engine.CAMOUFOX, covered_by="#301")
+@engine_specific(Engine.CAMOUFOX, covered_by=FIREFOX_LIFECYCLE_TESTS)
 class CamoufoxAddonLifecycleTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         ublock_value = os.environ.get(UBLOCK_PATH_ENV)

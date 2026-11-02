@@ -43,6 +43,12 @@ MAX_FRAME_BYTES: Final = 64 * 1024 * 1024
 STALE_DETAIL: Final = "element is detached"
 MOVED_DETAIL: Final = "the element moved before the input started; run look again"
 COVERED_DETAIL: Final = "the input point is covered by another element: {by}"
+PAGE_CHANGED_DETAIL: Final = (
+    "the page changed during the keys, so the rest were not sent; run look again"
+)
+FOCUS_CHANGED_DETAIL: Final = (
+    "focus left the page or frame during the keys, so the rest were not sent"
+)
 SOL_LOCAL: Final = 0
 LOCAL_PEERPID: Final = 0x002
 UNIX_PATH_LIMIT: Final = 104
@@ -462,6 +468,11 @@ def driver_error(payload: object) -> Exception:
         return ProtocolError(STALE_REF, STALE_DETAIL)
     if error_class == "target_moved":
         return ProtocolError(STALE_REF, MOVED_DETAIL)
+    if error_class == "focus_changed":
+        assert isinstance(payload, dict)
+        if payload.get("document"):
+            return ProtocolError(STALE_REF, PAGE_CHANGED_DETAIL)
+        return invalid_target(FOCUS_CHANGED_DETAIL)
     if error_class == "target_covered":
         assert isinstance(payload, dict)
         return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))

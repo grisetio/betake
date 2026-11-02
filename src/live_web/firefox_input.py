@@ -108,6 +108,7 @@ CHORD_STAGGER: Final = Pace(median=0.05, spread=0.3, low=0.025, high=0.1)
 PAUSE_BEFORE_KEYS: Final = Pace(median=0.25, spread=0.3, low=0.12, high=0.5)
 COMMAND_KEY: Final = "Meta"
 SELECT_ALL: Final = (COMMAND_KEY, "a")
+PASTE: Final = (COMMAND_KEY, "v")
 TO_END: Final = (COMMAND_KEY, "ArrowDown")
 CLEAR_KEY: Final = "Backspace"
 
@@ -415,12 +416,8 @@ class Plan:
             self.character(character)
 
     def paste(self, text: str) -> None:
-        command = NAMED_KEYS[COMMAND_KEY]
-        self.key("keydown", command)
-        self.wait(CHORD_STAGGER.sample(self.rng))
-        self.add("paste", text=text)
-        self.wait(KEY_HOLD.sample(self.rng))
-        self.key("keyup", command)
+        self.add("copy", text=text)
+        self.chord(tuple(key_named(name) for name in PASTE))
 
 
 @dataclass

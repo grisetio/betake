@@ -44,10 +44,6 @@ def number(step: dict[str, object], key: str) -> float:
     return float(value)
 
 
-def kinds(plan: Plan) -> list[object]:
-    return [step["kind"] for step in plan.steps]
-
-
 class KeyTableTests(unittest.TestCase):
     def test_keys_carry_firefox_key_codes(self) -> None:
         self.assertEqual(NAMED_KEYS["Meta"].key_code, 224)
@@ -199,13 +195,22 @@ class PlanTests(unittest.TestCase):
         times = [number(step, "at") for step in plan.steps]
         self.assertTrue(all(a < b for a, b in itertools.pairwise(times)))
 
-    def test_paste_wraps_the_transfer_in_the_command_key_without_a_v(self) -> None:
+    def test_paste_copies_to_the_browser_clipboard_then_presses_command_v(
+        self,
+    ) -> None:
         plan = Plan(random.Random(2))
         plan.paste("secret")
-        self.assertEqual(kinds(plan), ["keydown", "paste", "keyup"])
-        self.assertEqual(plan.steps[0]["key"], "Meta")
-        self.assertEqual(plan.steps[2]["key"], "Meta")
-        self.assertEqual(plan.steps[1]["text"], "secret")
+        self.assertEqual(
+            [(step["kind"], step.get("key", step.get("text"))) for step in plan.steps],
+            [
+                ("copy", "secret"),
+                ("keydown", "Meta"),
+                ("keydown", "v"),
+                ("keyup", "v"),
+                ("keyup", "Meta"),
+            ],
+        )
+        self.assertEqual(plan.steps[0]["at"], plan.steps[1]["at"])
 
 
 class WheelBurstTests(unittest.TestCase):

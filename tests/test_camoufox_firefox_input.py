@@ -72,6 +72,10 @@ PAGE = (
     "const name=node=>node&&node.id?node.id:node&&node.nodeName?"
     "node.nodeName.toLowerCase():'window';"
     "let pending=[];let dispatched=0;"
+    "const [cancel,cancelKey]=(new URLSearchParams(location.search).get('cancel')"
+    "||'').split(':');"
+    "if(cancel)window.addEventListener(cancel,event=>{"
+    "if(!cancelKey||event.key===cancelKey)event.preventDefault();},true);"
     "const flush=()=>{const batch=pending;pending=[];"
     "fetch('/events',{method:'POST',body:JSON.stringify(batch)});};"
     "setInterval(()=>{if(pending.length)flush();},50);"
@@ -89,6 +93,9 @@ PAGE = (
     "pointer:event.pointerType??null,buttons:event.buttons??null,"
     "pressure:event.pressure??null,key:event.key??null,code:event.code??null,"
     "inputType:event.inputType??null,data:event.data??null,time:event.timeStamp,"
+    "clip:event.clipboardData?event.clipboardData.getData('text/plain'):null,"
+    "clipTypes:event.clipboardData?[...event.clipboardData.types]:null,"
+    "meta:event.metaKey??null,"
     "x:event.clientX??null,y:event.clientY??null,detail:event.detail??null,"
     "value:'value' in event.target?String(event.target.value):null,"
     "box:box&&[box.left,box.top,box.width,box.height],"
@@ -187,6 +194,53 @@ def unmarked() -> None:
 
 def of(events: Sequence[Event], kind: str) -> list[Event]:
     return [event for event in events if event["type"] == kind]
+
+
+def seq(event: Event) -> int:
+    return cast("int", event["seq"])
+
+
+SEQUENCE_EVENTS = ("keydown", "keypress", "keyup", "paste", "beforeinput", "input")
+
+
+def sequence(events: Sequence[Event]) -> list[tuple[object, ...]]:
+    return [
+        (
+            e["type"],
+            e["key"],
+            e["meta"],
+            e["inputType"],
+            e["data"],
+            e["clip"],
+            e["clipTypes"],
+        )
+        for e in events
+        if e["type"] in SEQUENCE_EVENTS
+    ]
+
+
+def command(key: str) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:
+    return (
+        [
+            ("keydown", "Meta", True, None, None, None, None),
+            ("keydown", key, True, None, None, None, None),
+        ],
+        [
+            ("keyup", key, True, None, None, None, None),
+            ("keyup", "Meta", False, None, None, None, None),
+        ],
+    )
+
+
+def command_v(text: str) -> list[tuple[object, ...]]:
+    press, release = command("v")
+    return [
+        *press,
+        ("paste", None, None, None, None, text, ["text/plain"]),
+        ("beforeinput", None, None, "insertFromPaste", text, None, None),
+        ("input", None, None, "insertFromPaste", text, None, None),
+        *release,
+    ]
 
 
 def wheel_travel(events: Sequence[Event], scroller: object) -> float:
@@ -353,29 +407,77 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(2, len(of(events, "pointerdown")))
         self.assertEqual(2, len(of(events, "change")))
 
-    async def test_fill_presses_the_field_then_pastes_without_the_clipboard(
+    async def stock_paste(
+        self, driver: FirefoxDriver, tab: str
+    ) -> tuple[list[Event], FirefoxTarget]:
+        source = await at(driver, tab, "#fill")
+        for chord in ("Meta+a", "Meta+c"):
+            await driver.press(tab, chord, target=source, mark_visible_input=unmarked)
+        await self.server.take()
+        field = await at(driver, tab, "#type")
+        await driver.press(tab, "Meta+v", target=field, mark_visible_input=unmarked)
+        return await self.server.take(), field
+
+    async def test_fill_presses_command_v_on_the_browser_clipboard_as_stock_does(
         self,
     ) -> None:
         driver, tab = await self.opened()
-        clipboard = pasteboard_change_count()
+        pasteboard = pasteboard_change_count()
+        stock, field = await self.stock_paste(driver, tab)
+        self.assertEqual(pasteboard, pasteboard_change_count())
         await driver.fill(
+            tab, "pasted value", target=field, mark_visible_input=unmarked
+        )
+        events = await self.server.take()
+        self.assertEqual(pasteboard, pasteboard_change_count())
+        self.assert_real(stock)
+        self.assert_real(events)
+
+        self.assertEqual(command_v("seed"), sequence(stock))
+        select_all = [*command("a")[0], *command("a")[1]]
+        self.assertEqual([*select_all, *command_v("pasted value")], sequence(events))
+        self.assertEqual("pasted value", of(events, "input")[-1]["value"])
+        self.assertEqual([], of(events, "copy") + of(events, "cut"))
+
+        await driver.press(
             tab,
-            "pasted value",
+            "Meta+v",
             target=await at(driver, tab, "#fill"),
             mark_visible_input=unmarked,
         )
-        events = await self.server.take()
-        self.assertEqual(clipboard, pasteboard_change_count())
-        self.assert_real(events)
-        kinds = [event["type"] for event in events]
-        self.assertLess(kinds.index("pointerdown"), kinds.index("paste"))
-        command = [e for e in of(events, "keydown") if e["key"] == "Meta"]
-        self.assertTrue(command)
-        self.assertLess(events.index(command[-1]), kinds.index("paste"))
-        inputs = of(events, "input")
-        self.assertEqual(["insertFromPaste"], [e["inputType"] for e in inputs])
-        self.assertEqual("pasted value", inputs[-1]["value"])
-        self.assertEqual([], of(events, "copy") + of(events, "cut"))
+        later = await self.server.take()
+        self.assertEqual(pasteboard, pasteboard_change_count())
+        self.assertEqual(
+            "pasted value",
+            of(later, "paste")[0]["clip"],
+            "a person's clipboard keeps it",
+        )
+
+    async def test_fill_inserts_nothing_when_the_page_cancels_the_paste(
+        self,
+    ) -> None:
+        for cancelled in ("keydown:v", "paste", "beforeinput"):
+            with self.subTest(cancelled=cancelled):
+                driver, tab = await self.opened(path=f"/?cancel={cancelled}")
+                stock, field = await self.stock_paste(driver, tab)
+                await driver.fill(
+                    tab, "pasted value", target=field, mark_visible_input=unmarked
+                )
+                events = await self.server.take()
+                kind, _, key = cancelled.partition(":")
+                for seen in (stock, events):
+                    (event,) = [e for e in of(seen, kind) if not key or e["key"] == key]
+                    self.assertTrue(event["trusted"])
+                    self.assertEqual([], of(seen, "input"))
+                    if kind == "keydown":
+                        self.assertEqual([], of(seen, "paste"))
+                self.assertEqual(
+                    "ab",
+                    await driver.run_page_script(
+                        tab, "() => document.querySelector('#type').value"
+                    ),
+                )
+                await driver.stop()
 
     async def test_type_presses_the_field_then_keys_each_character_at_a_human_pace(
         self,

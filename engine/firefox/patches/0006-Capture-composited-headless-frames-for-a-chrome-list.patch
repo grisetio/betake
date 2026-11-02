@@ -1,0 +1,646 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Mon, 2 Nov 2026 12:58:00 +0100
+Subject: [PATCH] Capture composited headless frames for a chrome listener.
+
+A headless widget discards what software WebRender composites, so the
+only way to see a headless page is drawSnapshot, which paints the page
+again on the content main thread. When MOZ_HEADLESS_FRAME_CAPTURE is 1
+in the parent process, nsIHeadlessFrameCapture lets parent-process
+chrome start a session on a window: while a session is active the widget
+lends the compositor a draw target, and after a composite that leaves a
+requested region painted a background task copies, scales and encodes
+it as JPEG and hands it to the listener on the main thread. Without a
+session the widget keeps no draw target and composites as before.
+
+Live-Web-Gate: MOZ_HEADLESS_FRAME_CAPTURE
+---
+ widget/headless/HeadlessFrameCapture.cpp    | 345 ++++++++++++++++++++
+ widget/headless/HeadlessFrameCapture.h      |  81 +++++
+ widget/headless/HeadlessWidget.cpp          |  23 ++
+ widget/headless/HeadlessWidget.h            |   9 +
+ widget/headless/components.conf             |  15 +
+ widget/headless/moz.build                   |  11 +
+ widget/headless/nsIHeadlessFrameCapture.idl |  33 ++
+ 7 files changed, 517 insertions(+)
+ create mode 100644 widget/headless/HeadlessFrameCapture.cpp
+ create mode 100644 widget/headless/HeadlessFrameCapture.h
+ create mode 100644 widget/headless/components.conf
+ create mode 100644 widget/headless/nsIHeadlessFrameCapture.idl
+
+diff --git a/widget/headless/HeadlessFrameCapture.cpp b/widget/headless/HeadlessFrameCapture.cpp
+new file mode 100644
+index 0000000..af068ab
+--- /dev/null
++++ b/widget/headless/HeadlessFrameCapture.cpp
+@@ -0,0 +1,345 @@
++/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "HeadlessFrameCapture.h"
++
++#include "HeadlessWidget.h"
++#include "WidgetUtils.h"
++#include "WindowRenderer.h"
++#include "gfxPlatform.h"
++#include "gfxUtils.h"
++#include "mozIDOMWindow.h"
++#include "mozilla/layers/WebRenderLayerManager.h"
++#include "nsIInputStream.h"
++#include "nsPIDOMWindow.h"
++#include "nsStringStream.h"
++#include "nsThreadUtils.h"
++#include "nsXULAppAPI.h"
++
++namespace mozilla {
++namespace widget {
++
++using namespace mozilla::gfx;
++
++static constexpr uint32_t kMaxFrameSide = 8192;
++static constexpr uint32_t kDrawingWaitMs = 100;
++
++static bool HeadlessFrameCaptureEnabled() {
++  static const bool sEnabled = [] {
++    const char* value = getenv("MOZ_HEADLESS_FRAME_CAPTURE");
++    return value && atoi(value) != 0;
++  }();
++  return sEnabled;
++}
++
++NS_IMPL_ISUPPORTS(HeadlessFrameCapture, nsIHeadlessFrameCaptureSession)
++
++already_AddRefed<HeadlessFrameCapture> HeadlessFrameCapture::CreateIfEnabled(
++    nsIWidget* aWidget) {
++  if (!HeadlessFrameCaptureEnabled() || !XRE_IsParentProcess()) {
++    return nullptr;
++  }
++  nsCOMPtr<nsISerialEventTarget> queue;
++  if (NS_FAILED(NS_CreateBackgroundTaskQueue("HeadlessFrameCapture",
++                                             getter_AddRefs(queue)))) {
++    return nullptr;
++  }
++  RefPtr<HeadlessFrameCapture> capture =
++      new HeadlessFrameCapture(aWidget, queue);
++  return capture.forget();
++}
++
++HeadlessFrameCapture::HeadlessFrameCapture(nsIWidget* aWidget,
++                                           nsISerialEventTarget* aQueue)
++    : mWidget(aWidget),
++      mQueue(aQueue),
++      mMutex("HeadlessFrameCapture"),
++      mDrawingDone(mMutex, "HeadlessFrameCapture::mDrawingDone") {}
++
++nsresult HeadlessFrameCapture::Start(nsIHeadlessFrameListener* aListener,
++                                     uint32_t aQuality) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mWidget) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  if (aQuality < 1 || aQuality > 100) {
++    return NS_ERROR_INVALID_ARG;
++  }
++  {
++    MutexAutoLock lock(mMutex);
++    if (mActive) {
++      return NS_ERROR_ALREADY_INITIALIZED;
++    }
++    mActive = true;
++    mFrameWanted = true;
++    mGeneration++;
++    mQuality = aQuality;
++    mRegion = LayoutDeviceIntRect();
++    mFrameSize = IntSize();
++    mDirty.SetEmpty();
++  }
++  mListener = aListener;
++  ScheduleFullComposite();
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::SetRegion(int32_t aX, int32_t aY, int32_t aWidth,
++                                int32_t aHeight, uint32_t aFrameWidth,
++                                uint32_t aFrameHeight) {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (aX < 0 || aY < 0 || aWidth < 1 || aHeight < 1 || aFrameWidth < 1 ||
++      aFrameHeight < 1 || aFrameWidth > kMaxFrameSide ||
++      aFrameHeight > kMaxFrameSide) {
++    return NS_ERROR_INVALID_ARG;
++  }
++  MutexAutoLock lock(mMutex);
++  if (!mActive) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  mRegion = LayoutDeviceIntRect(aX, aY, aWidth, aHeight);
++  mFrameSize = IntSize(aFrameWidth, aFrameHeight);
++  mDirty = mRegion;
++  MaybeCapture();
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::RequestFrame() {
++  MOZ_ASSERT(NS_IsMainThread());
++  MutexAutoLock lock(mMutex);
++  if (!mActive) {
++    return NS_ERROR_NOT_INITIALIZED;
++  }
++  mFrameWanted = true;
++  MaybeCapture();
++  return NS_OK;
++}
++
++NS_IMETHODIMP
++HeadlessFrameCapture::Stop() {
++  MOZ_ASSERT(NS_IsMainThread());
++  {
++    MutexAutoLock lock(mMutex);
++    mActive = false;
++    mFrameWanted = false;
++    mGeneration++;
++    mDrawTarget = nullptr;
++    mUnpainted.SetEmpty();
++    mDirty.SetEmpty();
++  }
++  mListener = nullptr;
++  return NS_OK;
++}
++
++void HeadlessFrameCapture::Detach() {
++  MOZ_ASSERT(NS_IsMainThread());
++  Stop();
++  mWidget = nullptr;
++}
++
++already_AddRefed<DrawTarget> HeadlessFrameCapture::StartDrawing(
++    const LayoutDeviceIntSize& aSize, const LayoutDeviceIntRegion& aRegion) {
++  MutexAutoLock lock(mMutex);
++  if (!mActive || aSize.IsEmpty()) {
++    return nullptr;
++  }
++  const LayoutDeviceIntRect bounds(LayoutDeviceIntPoint(), aSize);
++  if (!mDrawTarget || mDrawTarget->GetSize() != aSize.ToUnknownSize()) {
++    mDrawTarget = Factory::CreateDrawTarget(
++        BackendType::SKIA, aSize.ToUnknownSize(), SurfaceFormat::B8G8R8A8);
++    if (!mDrawTarget) {
++      return nullptr;
++    }
++    mUnpainted = bounds;
++    if (!aRegion.Contains(bounds)) {
++      NS_DispatchToMainThread(
++          NewRunnableMethod("HeadlessFrameCapture::ScheduleFullComposite", this,
++                            &HeadlessFrameCapture::ScheduleFullComposite));
++    }
++  }
++  mDrawing = true;
++  return do_AddRef(mDrawTarget);
++}
++
++void HeadlessFrameCapture::EndDrawing(const LayoutDeviceIntRegion& aRegion) {
++  MutexAutoLock lock(mMutex);
++  mDrawing = false;
++  mDrawingDone.NotifyAll();
++  if (!mActive) {
++    return;
++  }
++  mUnpainted.SubOut(aRegion);
++  LayoutDeviceIntRegion dirty;
++  dirty.And(aRegion, mRegion);
++  mDirty.OrWith(dirty);
++  MaybeCapture();
++}
++
++void HeadlessFrameCapture::MaybeCapture() {
++  if (!mActive || !mFrameWanted || !mDrawTarget || mDirty.IsEmpty() ||
++      mFrameSize.IsEmpty()) {
++    return;
++  }
++  LayoutDeviceIntRegion unpainted;
++  unpainted.And(mUnpainted, mRegion);
++  if (!unpainted.IsEmpty()) {
++    return;
++  }
++  mFrameWanted = false;
++  mQueue->Dispatch(NewRunnableMethod("HeadlessFrameCapture::Capture", this,
++                                     &HeadlessFrameCapture::Capture));
++}
++
++already_AddRefed<DataSourceSurface> HeadlessFrameCapture::CopyRegion(
++    const LayoutDeviceIntRect& aRegion) {
++  uint8_t* data = nullptr;
++  IntSize size;
++  int32_t stride = 0;
++  SurfaceFormat format = SurfaceFormat::UNKNOWN;
++  if (!mDrawTarget->LockBits(&data, &size, &stride, &format)) {
++    return nullptr;
++  }
++  RefPtr<DataSourceSurface> copy = Factory::CreateDataSourceSurface(
++      aRegion.Size().ToUnknownSize(), SurfaceFormat::B8G8R8A8);
++  if (copy) {
++    DataSourceSurface::ScopedMap map(copy, DataSourceSurface::WRITE);
++    if (map.IsMapped()) {
++      const size_t rowBytes = size_t(aRegion.width) * BytesPerPixel(format);
++      for (int32_t row = 0; row < aRegion.height; row++) {
++        memcpy(map.GetData() + size_t(row) * map.GetStride(),
++               data + size_t(aRegion.y + row) * stride +
++                   size_t(aRegion.x) * BytesPerPixel(format),
++               rowBytes);
++      }
++    } else {
++      copy = nullptr;
++    }
++  }
++  mDrawTarget->ReleaseBits(data);
++  return copy.forget();
++}
++
++void HeadlessFrameCapture::Capture() {
++  RefPtr<DataSourceSurface> region;
++  IntSize frameSize;
++  uint32_t generation;
++  uint32_t quality;
++  {
++    MutexAutoLock lock(mMutex);
++    if (mDrawing) {
++      mDrawingDone.Wait(TimeDuration::FromMilliseconds(kDrawingWaitMs));
++    }
++    if (!mActive || !mDrawTarget) {
++      return;
++    }
++    const LayoutDeviceIntRect bounds = mRegion.Intersect(LayoutDeviceIntRect(
++        LayoutDeviceIntPoint(),
++        LayoutDeviceIntSize::FromUnknownSize(mDrawTarget->GetSize())));
++    if (mDrawing || bounds.IsEmpty()) {
++      mFrameWanted = true;
++      return;
++    }
++    region = CopyRegion(bounds);
++    if (!region) {
++      mFrameWanted = true;
++      return;
++    }
++    mDirty.SetEmpty();
++    frameSize = mFrameSize;
++    generation = mGeneration;
++    quality = mQuality;
++  }
++
++  RefPtr<SourceSurface> frame = region;
++  if (frameSize != region->GetSize()) {
++    RefPtr<DrawTarget> scaled = Factory::CreateDrawTarget(
++        BackendType::SKIA, frameSize, SurfaceFormat::B8G8R8A8);
++    if (scaled) {
++      scaled->DrawSurface(region, Rect(Point(), Size(frameSize)),
++                          Rect(Point(), Size(region->GetSize())),
++                          DrawSurfaceOptions(SamplingFilter::GOOD),
++                          DrawOptions(1.0f, CompositionOp::OP_SOURCE));
++      frame = scaled->Snapshot();
++    }
++  }
++  nsAutoString options;
++  options.AppendLiteral("quality=");
++  options.AppendInt(quality);
++  Maybe<nsTArray<uint8_t>> jpeg = frame ? gfxUtils::EncodeSourceSurfaceAsBytes(
++                                              frame, ImageType::JPEG, options)
++                                        : Nothing();
++  if (!jpeg) {
++    MutexAutoLock lock(mMutex);
++    mFrameWanted = true;
++    return;
++  }
++  NS_DispatchToMainThread(NS_NewRunnableFunction(
++      "HeadlessFrameCapture::Deliver",
++      [self = RefPtr{this}, generation, bytes = std::move(*jpeg),
++       size = frame->GetSize()]() mutable {
++        self->Deliver(generation, std::move(bytes), size);
++      }));
++}
++
++void HeadlessFrameCapture::Deliver(uint32_t aGeneration,
++                                   nsTArray<uint8_t>&& aJpeg,
++                                   const IntSize& aSize) {
++  MOZ_ASSERT(NS_IsMainThread());
++  {
++    MutexAutoLock lock(mMutex);
++    if (!mActive || aGeneration != mGeneration) {
++      return;
++    }
++  }
++  nsCOMPtr<nsIHeadlessFrameListener> listener = mListener;
++  nsCOMPtr<nsIInputStream> stream;
++  if (!listener || NS_FAILED(NS_NewByteInputStream(getter_AddRefs(stream),
++                                                   std::move(aJpeg)))) {
++    return;
++  }
++  listener->OnFrame(stream, aSize.width, aSize.height);
++}
++
++void HeadlessFrameCapture::ScheduleFullComposite() {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!mWidget) {
++    return;
++  }
++  WindowRenderer* renderer = mWidget->GetWindowRenderer();
++  if (layers::WebRenderLayerManager* layerManager =
++          renderer ? renderer->AsWebRender() : nullptr) {
++    layerManager->ScheduleComposite(wr::RenderReasons::WIDGET);
++  }
++}
++
++NS_IMPL_ISUPPORTS(HeadlessFrameCaptureService, nsIHeadlessFrameCapture)
++
++NS_IMETHODIMP
++HeadlessFrameCaptureService::Start(mozIDOMWindowProxy* aWindow,
++                                   nsIHeadlessFrameListener* aListener,
++                                   uint32_t aQuality,
++                                   nsIHeadlessFrameCaptureSession** aSession) {
++  NS_ENSURE_ARG(aWindow);
++  NS_ENSURE_ARG(aListener);
++  if (!gfxPlatform::IsHeadless()) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  nsCOMPtr<nsIWidget> widget =
++      WidgetUtils::DOMWindowToWidget(nsPIDOMWindowOuter::From(aWindow));
++  RefPtr<HeadlessFrameCapture> capture =
++      widget ? static_cast<HeadlessWidget*>(widget.get())->GetFrameCapture()
++             : nullptr;
++  if (!capture) {
++    return NS_ERROR_NOT_AVAILABLE;
++  }
++  nsresult rv = capture->Start(aListener, aQuality);
++  NS_ENSURE_SUCCESS(rv, rv);
++  capture.forget(aSession);
++  return NS_OK;
++}
++
++}  // namespace widget
++}  // namespace mozilla
+diff --git a/widget/headless/HeadlessFrameCapture.h b/widget/headless/HeadlessFrameCapture.h
+new file mode 100644
+index 0000000..8cb0440
+--- /dev/null
++++ b/widget/headless/HeadlessFrameCapture.h
+@@ -0,0 +1,81 @@
++/* -*- Mode: C++; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef HEADLESSFRAMECAPTURE_H
++#define HEADLESSFRAMECAPTURE_H
++
++#include "Units.h"
++#include "mozilla/CondVar.h"
++#include "mozilla/Mutex.h"
++#include "mozilla/RefPtr.h"
++#include "mozilla/gfx/2D.h"
++#include "nsCOMPtr.h"
++#include "nsIHeadlessFrameCapture.h"
++#include "nsTArray.h"
++
++class nsISerialEventTarget;
++class nsIWidget;
++
++namespace mozilla {
++namespace widget {
++
++class HeadlessFrameCapture final : public nsIHeadlessFrameCaptureSession {
++ public:
++  NS_DECL_THREADSAFE_ISUPPORTS
++  NS_DECL_NSIHEADLESSFRAMECAPTURESESSION
++
++  static already_AddRefed<HeadlessFrameCapture> CreateIfEnabled(
++      nsIWidget* aWidget);
++
++  nsresult Start(nsIHeadlessFrameListener* aListener, uint32_t aQuality);
++  void Detach();
++
++  already_AddRefed<gfx::DrawTarget> StartDrawing(
++      const LayoutDeviceIntSize& aSize, const LayoutDeviceIntRegion& aRegion);
++  void EndDrawing(const LayoutDeviceIntRegion& aRegion);
++
++ private:
++  HeadlessFrameCapture(nsIWidget* aWidget, nsISerialEventTarget* aQueue);
++  ~HeadlessFrameCapture() = default;
++
++  void MaybeCapture() MOZ_REQUIRES(mMutex);
++  void Capture();
++  already_AddRefed<gfx::DataSourceSurface> CopyRegion(
++      const LayoutDeviceIntRect& aRegion) MOZ_REQUIRES(mMutex);
++  void Deliver(uint32_t aGeneration, nsTArray<uint8_t>&& aJpeg,
++               const gfx::IntSize& aSize);
++  void ScheduleFullComposite();
++
++  nsIWidget* mWidget;
++  nsCOMPtr<nsIHeadlessFrameListener> mListener;
++  const nsCOMPtr<nsISerialEventTarget> mQueue;
++
++  Mutex mMutex;
++  CondVar mDrawingDone;
++  bool mActive MOZ_GUARDED_BY(mMutex) = false;
++  bool mDrawing MOZ_GUARDED_BY(mMutex) = false;
++  bool mFrameWanted MOZ_GUARDED_BY(mMutex) = false;
++  uint32_t mGeneration MOZ_GUARDED_BY(mMutex) = 0;
++  uint32_t mQuality MOZ_GUARDED_BY(mMutex) = 0;
++  RefPtr<gfx::DrawTarget> mDrawTarget MOZ_GUARDED_BY(mMutex);
++  LayoutDeviceIntRegion mUnpainted MOZ_GUARDED_BY(mMutex);
++  LayoutDeviceIntRegion mDirty MOZ_GUARDED_BY(mMutex);
++  LayoutDeviceIntRect mRegion MOZ_GUARDED_BY(mMutex);
++  gfx::IntSize mFrameSize MOZ_GUARDED_BY(mMutex);
++};
++
++class HeadlessFrameCaptureService final : public nsIHeadlessFrameCapture {
++ public:
++  NS_DECL_ISUPPORTS
++  NS_DECL_NSIHEADLESSFRAMECAPTURE
++
++ private:
++  ~HeadlessFrameCaptureService() = default;
++};
++
++}  // namespace widget
++}  // namespace mozilla
++
++#endif
+diff --git a/widget/headless/HeadlessWidget.cpp b/widget/headless/HeadlessWidget.cpp
+index e6c4d1e..ba7167b 100644
+--- a/widget/headless/HeadlessWidget.cpp
++++ b/widget/headless/HeadlessWidget.cpp
+@@ -6,6 +6,7 @@
+ #include "BasicEvents.h"
+ #include "ErrorList.h"
+ #include "HeadlessCompositorWidget.h"
++#include "HeadlessFrameCapture.h"
+ #include "HeadlessKeyBindings.h"
+ #include "InputData.h"
+ #include "MouseEvents.h"
+@@ -98,6 +99,10 @@ void HeadlessWidget::Destroy() {
+   LOG(("HeadlessWidget::Destroy [%p]\n", (void*)this));
+   mDestroyed = true;
+ 
++  if (mFrameCapture) {
++    mFrameCapture->Detach();
++  }
++
+   if (sActiveWindows) {
+     int32_t index = sActiveWindows->IndexOf(this);
+     if (index != -1) {
+@@ -125,6 +130,7 @@ nsresult HeadlessWidget::Create(nsIWidget* aParent,
+   mBounds = aRect;
+   mRestoreBounds = aRect;
+   mAlwaysOnTop = aInitData.mAlwaysOnTop;
++  mFrameCapture = HeadlessFrameCapture::CreateIfEnabled(this);
+   return NS_OK;
+ }
+ 
+@@ -237,6 +243,23 @@ WindowRenderer* HeadlessWidget::GetWindowRenderer() {
+   return nsIWidget::GetWindowRenderer();
+ }
+ 
++already_AddRefed<DrawTarget> HeadlessWidget::StartRemoteDrawingInRegion(
++    const LayoutDeviceIntRegion& aInvalidRegion) {
++  if (mFrameCapture) {
++    return mFrameCapture->StartDrawing(GetClientSize(), aInvalidRegion);
++  }
++  return nsIWidget::StartRemoteDrawingInRegion(aInvalidRegion);
++}
++
++void HeadlessWidget::EndRemoteDrawingInRegion(
++    DrawTarget* aDrawTarget, const LayoutDeviceIntRegion& aInvalidRegion) {
++  if (mFrameCapture && aDrawTarget) {
++    mFrameCapture->EndDrawing(aInvalidRegion);
++    return;
++  }
++  nsIWidget::EndRemoteDrawingInRegion(aDrawTarget, aInvalidRegion);
++}
++
+ void HeadlessWidget::SetCompositorWidgetDelegate(
+     CompositorWidgetDelegate* aDelegate) {
+   mCompositorWidgetDelegate = aDelegate;
+diff --git a/widget/headless/HeadlessWidget.h b/widget/headless/HeadlessWidget.h
+index 1031bf3..5881d03 100644
+--- a/widget/headless/HeadlessWidget.h
++++ b/widget/headless/HeadlessWidget.h
+@@ -38,6 +38,8 @@ namespace mozilla {
+ enum class NativeKeyBindingsType : uint8_t;
+ namespace widget {
+ 
++class HeadlessFrameCapture;
++
+ class HeadlessWidget final : public nsIWidget {
+  public:
+   HeadlessWidget();
+@@ -84,6 +86,12 @@ class HeadlessWidget final : public nsIWidget {
+   InputContext GetInputContext() override { return mInputContext; }
+ 
+   WindowRenderer* GetWindowRenderer() override;
++  already_AddRefed<DrawTarget> StartRemoteDrawingInRegion(
++      const LayoutDeviceIntRegion& aInvalidRegion) override;
++  void EndRemoteDrawingInRegion(
++      DrawTarget* aDrawTarget,
++      const LayoutDeviceIntRegion& aInvalidRegion) override;
++  HeadlessFrameCapture* GetFrameCapture() const { return mFrameCapture; }
+ 
+   void SetCompositorWidgetDelegate(CompositorWidgetDelegate* delegate) override;
+ 
+@@ -134,6 +142,7 @@ class HeadlessWidget final : public nsIWidget {
+   bool mDestroyed;
+   bool mAlwaysOnTop;
+   CompositorWidgetDelegate* mCompositorWidgetDelegate;
++  RefPtr<HeadlessFrameCapture> mFrameCapture;
+   nsSizeMode mSizeMode;
+   // The size mode before entering fullscreen mode.
+   nsSizeMode mLastSizeMode;
+diff --git a/widget/headless/components.conf b/widget/headless/components.conf
+new file mode 100644
+index 0000000..6300f2d
+--- /dev/null
++++ b/widget/headless/components.conf
+@@ -0,0 +1,15 @@
++# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
++# vim: set filetype=python:
++# This Source Code Form is subject to the terms of the Mozilla Public
++# License, v. 2.0. If a copy of the MPL was not distributed with this
++# file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++Classes = [
++    {
++        'cid': '{25263197-5bfa-406f-865e-30bb07fc8296}',
++        'contract_ids': ['@mozilla.org/widget/headless-frame-capture;1'],
++        'type': 'mozilla::widget::HeadlessFrameCaptureService',
++        'headers': ['/widget/headless/HeadlessFrameCapture.h'],
++        'processes': ProcessSelector.MAIN_PROCESS_ONLY,
++    },
++]
+diff --git a/widget/headless/moz.build b/widget/headless/moz.build
+index 7af6ff9..f38a93a 100644
+--- a/widget/headless/moz.build
++++ b/widget/headless/moz.build
+@@ -7,6 +7,16 @@ with Files("**"):
+ 
+ DIRS += ["tests"]
+ 
++XPIDL_SOURCES += [
++    "nsIHeadlessFrameCapture.idl",
++]
++
++XPIDL_MODULE = "widget_headless"
++
++XPCOM_MANIFESTS += [
++    "components.conf",
++]
++
+ LOCAL_INCLUDES += [
+     "/widget",
+     "/widget/headless",
+@@ -27,6 +37,7 @@ UNIFIED_SOURCES += [
+     "HeadlessClipboard.cpp",
+     "HeadlessClipboardData.cpp",
+     "HeadlessCompositorWidget.cpp",
++    "HeadlessFrameCapture.cpp",
+     "HeadlessScreenHelper.cpp",
+     "HeadlessSound.cpp",
+     "HeadlessWidget.cpp",
+diff --git a/widget/headless/nsIHeadlessFrameCapture.idl b/widget/headless/nsIHeadlessFrameCapture.idl
+new file mode 100644
+index 0000000..41eb26a
+--- /dev/null
++++ b/widget/headless/nsIHeadlessFrameCapture.idl
+@@ -0,0 +1,33 @@
++/* -*- Mode: IDL; tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "nsISupports.idl"
++
++interface mozIDOMWindowProxy;
++interface nsIInputStream;
++
++[scriptable, function, uuid(dfc82b6b-4b2f-4e54-b676-d921dc21f5d6)]
++interface nsIHeadlessFrameListener : nsISupports
++{
++  void onFrame(in nsIInputStream aJpeg, in unsigned long aWidth,
++               in unsigned long aHeight);
++};
++
++[scriptable, builtinclass, uuid(8b50d72e-b036-497b-a6a8-c526c0ef63b8)]
++interface nsIHeadlessFrameCaptureSession : nsISupports
++{
++  void setRegion(in long aX, in long aY, in long aWidth, in long aHeight,
++                 in unsigned long aFrameWidth, in unsigned long aFrameHeight);
++  void requestFrame();
++  void stop();
++};
++
++[scriptable, builtinclass, uuid(6a9d33ae-6b8a-454c-be0b-ca18b02a68d0)]
++interface nsIHeadlessFrameCapture : nsISupports
++{
++  nsIHeadlessFrameCaptureSession start(in mozIDOMWindowProxy aWindow,
++                                       in nsIHeadlessFrameListener aListener,
++                                       in unsigned long aQuality);
++};

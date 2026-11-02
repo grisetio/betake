@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Mon, 2 Nov 2026 01:47:59 +0100
+Subject: [PATCH] Export ariaNodeElement
+
+The Firefox driver maps snapshot nodes back to their elements.
+---
+ packages/injected/src/ariaSnapshot.ts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/packages/injected/src/ariaSnapshot.ts b/packages/injected/src/ariaSnapshot.ts
+index 35384ad..74fca75 100644
+--- a/packages/injected/src/ariaSnapshot.ts
++++ b/packages/injected/src/ariaSnapshot.ts
+@@ -642,7 +642,7 @@ function textContributesInfo(node: aria.AriaNode, text: string): boolean {
+ 
+ const elementSymbol = Symbol('element');
+ 
+-function ariaNodeElement(ariaNode: aria.AriaNode): Element {
++export function ariaNodeElement(ariaNode: aria.AriaNode): Element {
+   return (ariaNode as any)[elementSymbol];
+ }
+ 

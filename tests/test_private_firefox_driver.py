@@ -114,6 +114,28 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(scratch.exists())
         self.assertEqual([], list((self.root / "data").glob("*")))
 
+    async def test_an_exited_browser_moves_its_profile_aside_until_removal(
+        self,
+    ) -> None:
+        await self.driver._claim_profile()
+        scratch = self.driver.scratch
+        assert scratch is not None
+        (scratch / "profile").mkdir()
+
+        self.driver._retire_scratch()
+        self.driver._retire_scratch()
+
+        retired = self.driver.scratch
+        assert retired is not None
+        self.assertFalse(scratch.exists())
+        self.assertEqual(scratch.parent, retired.parent)
+        self.assertTrue((retired / "profile").is_dir())
+
+        self.driver._release_profile_lock()
+
+        self.assertFalse(retired.exists())
+        self.assertEqual([], list(self.root.glob("scratch*")))
+
     async def test_a_scratch_inside_the_persistent_profile_is_refused(self) -> None:
         inside = self.root / "data" / "profile" / "scratch"
         driver = PrivateFirefoxDriver(

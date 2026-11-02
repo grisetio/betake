@@ -18,6 +18,7 @@ from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED
 
 PROFILE_NAME: Final = "profile"
+STOPPED_SUFFIX: Final = ".stopped"
 
 
 def scratch_directory() -> Path:
@@ -94,6 +95,18 @@ class PrivateFirefoxDriver(FirefoxDriver):
         if scratch is not None:
             remove_scratch(scratch)
 
+    def _retire_scratch(self) -> None:
+        scratch = self._scratch
+        if scratch is None or scratch.name.endswith(STOPPED_SUFFIX):
+            return
+        retired = scratch.with_name(scratch.name + STOPPED_SUFFIX)
+        with contextlib.suppress(OSError):
+            self._scratch = scratch.rename(retired)
+
+    async def _retire_after_exit(self, process: asyncio.subprocess.Process) -> None:
+        await process.wait()
+        self._retire_scratch()
+
     async def _teardown(
         self, *, shutdown_failure_detail: str | None, require_exit: bool
     ) -> None:
@@ -104,10 +117,21 @@ class PrivateFirefoxDriver(FirefoxDriver):
         for task in closing:
             task.cancel()
         await asyncio.gather(*closing, return_exceptions=True)
-        await super()._teardown(
-            shutdown_failure_detail=shutdown_failure_detail,
-            require_exit=require_exit,
+        running = self._running
+        retiring = (
+            None
+            if running is None
+            else asyncio.ensure_future(self._retire_after_exit(running.process))
         )
+        try:
+            await super()._teardown(
+                shutdown_failure_detail=shutdown_failure_detail,
+                require_exit=require_exit,
+            )
+        finally:
+            if retiring is not None:
+                retiring.cancel()
+                await asyncio.gather(retiring, return_exceptions=True)
 
     async def create_tab(
         self,

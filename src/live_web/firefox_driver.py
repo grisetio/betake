@@ -21,7 +21,7 @@ from typing import Final, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import engine_timeout_ms
-from .downloads import DownloadedFile
+from .downloads import DOWNLOAD_MAX_BYTES
 from .driver import (
     BrowserMode,
     DocumentChangedHandler,
@@ -51,6 +51,14 @@ from .firefox_dialogs import (
     DIALOG_EXPERIMENT_FILES,
     DIALOG_OPENED_EVENT,
     FirefoxDialogs,
+)
+from .firefox_downloads import (
+    DOWNLOAD_EXPERIMENT_FILES,
+    DOWNLOAD_FINISHED_EVENT,
+    DOWNLOAD_FOLDER,
+    DOWNLOAD_MAX_BYTES_PREF,
+    DOWNLOAD_STARTED_EVENT,
+    FirefoxDownloads,
 )
 from .firefox_input import FirefoxInputOperations, InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
@@ -88,6 +96,7 @@ EXPERIMENT_FILES: Final = (
     "jars_parent.js",
     *DIALOG_EXPERIMENT_FILES,
     *UPLOAD_EXPERIMENT_FILES,
+    *DOWNLOAD_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -140,6 +149,9 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "extensions.formautofill.addresses.enabled": False,
     "extensions.formautofill.creditCards.enabled": False,
     "widget.macos.native-context-menus": False,
+    "browser.download.alwaysOpenPanel": False,
+    "browser.download.enable_spam_prevention": False,
+    DOWNLOAD_MAX_BYTES_PREF: DOWNLOAD_MAX_BYTES,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",
@@ -455,6 +467,7 @@ class _Running:
 
 class FirefoxDriver(
     FirefoxDialogs,
+    FirefoxDownloads,
     FirefoxUploads,
     FirefoxInputOperations,
     FirefoxPageSignals,
@@ -491,6 +504,10 @@ class FirefoxDriver(
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
         self._dismissals: set[asyncio.Task[None]] = set()
+        self._download_folder = config.profile_dir / DOWNLOAD_FOLDER
+        self._downloads = {}
+        self._awaited = {}
+        self._discards = set()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -671,6 +688,7 @@ class FirefoxDriver(
         process, self._process = self._process, None
         await self._cancel_opened_reports()
         await self._cancel_dismissals()
+        await self._reset_downloads()
         self._dialogs.reset()
         self._tabs.clear()
         self._handles.clear()
@@ -796,6 +814,7 @@ class FirefoxDriver(
         self._input.pointers.pop(tab_id, None)
         self._activity.forget(handle, tab_id)
         self._dialogs.forget(tab_id)
+        self._forget_downloads(tab_id)
         if handle is not None:
             self._handles.pop(handle, None)
 
@@ -818,6 +837,10 @@ class FirefoxDriver(
             self._on_dialog_opened(tab_id, message)
         elif name == DIALOG_CLOSED_EVENT:
             self._on_dialog_closed(tab_id, message)
+        elif name == DOWNLOAD_STARTED_EVENT:
+            self._on_download_started(tab_id, message)
+        elif name == DOWNLOAD_FINISHED_EVENT:
+            self._on_download_finished(message)
         elif name == FILE_CHOOSER_OPENED_EVENT:
             self._activity.file_chooser_opened(tab_id)
         elif name == TAB_CLOSED_EVENT:
@@ -960,8 +983,3 @@ class FirefoxDriver(
 
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
         return self._activity.take_unanswered_file_chooser(tab_id)
-
-    async def take_downloads(
-        self, tab_id: str, *, timeout_ms: int
-    ) -> tuple[DownloadedFile, ...]:
-        return ()

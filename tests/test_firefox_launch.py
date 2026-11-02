@@ -209,16 +209,19 @@ class LaunchPlanTests(unittest.TestCase):
 
 
 class TermsOfUseTests(unittest.TestCase):
-    def test_nimbus_cannot_raise_the_minimum_terms_version(self) -> None:
+    def test_the_terms_modal_is_bypassed_whatever_minimum_nimbus_sets(self) -> None:
         self.assertEqual(
             TERMS_OF_USE_VERSION, DRIVER_PREFS["termsofuse.acceptedVersion"]
         )
+        self.assertIs(True, DRIVER_PREFS["termsofuse.bypassNotification"])
+
+    def test_nimbus_rollouts_follow_firefox_own_studies_setting(self) -> None:
+        self.assertIs(False, DRIVER_PREFS["app.shield.optoutstudies.enabled"])
         for name in (
             "nimbus.rollouts.enabled",
-            "app.shield.optoutstudies.enabled",
             "messaging-system.rsexperimentloader.enabled",
         ):
-            self.assertIs(False, DRIVER_PREFS[name], name)
+            self.assertNotIn(name, DRIVER_PREFS)
 
 
 class StartupReportTests(unittest.TestCase):

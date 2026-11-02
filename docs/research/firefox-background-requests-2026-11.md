@@ -28,6 +28,13 @@ Issue: [#340](https://github.com/grisetio/live-web/issues/340). Found while meas
 
 PR #319 later added `termsofuse.bypassNotification` to the production prefs, after these runs. In Firefox 159 that pref only decides whether the terms-of-use and data-reporting notices appear, and the accepted terms version already suppresses both. So it does not change these results.
 
+PR #348 later added three more:
+
+- `browser.download.alwaysOpenPanel` off. Stock sets it on in `firefox.js`. Only `DownloadsCommon` and the toolbar context menu read it, to decide whether the downloads panel opens when a download starts.
+- `print.always_print_silent` off and `print.prefer_system_dialog` off. Both are stock's defaults in `StaticPrefList.yaml`. Only print code reads them: `nsGlobalWindowOuter`, `nsPrintJob`, `printUtils.js` and content analysis. They choose between the tab-modal preview, the system dialog and silent printing.
+
+None of the three is read by any code that makes a request, so they do not change these results either.
+
 Both signed builds were downloaded into a scratch directory. Each `SHA256SUMS` file was verified with GPG against Mozilla's release key, each dmg was checked against its `SHA256SUMS` entry, and each app passed `codesign --verify --deep --strict`. They were deleted afterwards.
 
 ## Method

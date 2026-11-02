@@ -86,6 +86,7 @@ REQUEST_TIMEOUT_SECONDS: Final = 30.0
 STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
 PATCH_GATE_PREFIX: Final = "MOZ_HEADLESS_"
+NONLOCAL_CONNECTIONS_ENV: Final = "MOZ_DISABLE_NONLOCAL_CONNECTIONS"
 PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
     "MOZ_HEADLESS_DRAG": "1",
@@ -189,6 +190,7 @@ class FirefoxDriverConfig:
     shutdown_policy: ShutdownPolicy = field(default_factory=ShutdownPolicy)
     channel_parent: Path | None = None
     patch_gates: Mapping[str, str] = field(default_factory=lambda: dict(PATCH_GATES))
+    refuse_nonlocal_connections: bool = False
 
     def __post_init__(self) -> None:
         for name in self.patch_gates:
@@ -247,6 +249,8 @@ def launch_environment(
     )
     if config.build is FirefoxBuild.PATCHED:
         environment.update(config.patch_gates)
+    if config.refuse_nonlocal_connections:
+        environment[NONLOCAL_CONNECTIONS_ENV] = "1"
     return environment
 
 

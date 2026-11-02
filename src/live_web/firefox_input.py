@@ -20,6 +20,7 @@ from .challenge_input import (
     Point,
     widget_checkbox_box,
 )
+from .date_keys import SegmentFacts, segment_keys
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
     DriverPoint,
@@ -90,6 +91,10 @@ NO_PAGE_SCROLL_POINT: Final = (
     "page has no visible point routed to the document scroller"
 )
 UNREACHABLE_DETAIL: Final = "the element cannot be reached by keyboard; click it first"
+UNTYPABLE_TARGET_DETAIL: Final = (
+    "type and fill need a text field, text area, editable element, "
+    "or date or time input"
+)
 FOCUS_LEFT_PAGE_DETAIL: Final = (
     "Tab moved focus out of the page before reaching the element"
 )
@@ -134,6 +139,7 @@ SELECT_ALL: Final = (COMMAND_KEY, "a")
 PASTE: Final = (COMMAND_KEY, "v")
 TO_END: Final = (COMMAND_KEY, "ArrowDown")
 CLEAR_KEY: Final = "Backspace"
+CLEAR_SEGMENTS: Final = (COMMAND_KEY, "Backspace")
 MODIFIER_KEYS: Final = frozenset({"Shift", "Control", "Alt", "Meta"})
 ARROW_KEYS: Final = frozenset({"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"})
 PAGE_KEYS: Final = frozenset({"Home", "End", "PageUp", "PageDown"})
@@ -567,13 +573,7 @@ class FirefoxInputOperations:
                 "args": dict(args or {}),
             },
         )
-        if not isinstance(reply, Mapping):
-            raise ProtocolError(STALE_REF, "element is detached")
-        if reply.get("stale"):
-            raise ProtocolError(STALE_REF, "element is detached")
-        if "value" not in reply:
-            raise invalid_target(f"the page refused the input: {reply.get('thrown')}")
-        return reply["value"]
+        return content_value(reply)
 
     async def _read_frames(
         self, tab_id: str, name: str, args: Mapping[str, object] | None = None
@@ -812,6 +812,7 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         states: Sequence[str],
         point: DriverPoint | None = None,
+        aim: Callable[[Box], Point] | None = None,
     ) -> tuple[Box, View, Point, dict[str, object]]:
         rng = self._input.rng
         if point is not None:
@@ -825,7 +826,7 @@ class FirefoxInputOperations:
             await self._ready(tab_id, target, states)
             await self._reveal(tab_id, target)
             box, view, aimed = await self._ready(
-                tab_id, target, states, lambda box: aim_inside(box, rng)
+                tab_id, target, states, aim or (lambda box: aim_inside(box, rng))
             )
             assert aimed is not None
             spot = aimed
@@ -1167,10 +1168,11 @@ class FirefoxInputOperations:
         target: FirefoxTarget,
         mark_visible_input: VisibleInputMarker,
         then: Callable[[Plan, float], None],
+        aim: Callable[[Box], Point] | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         box, _, spot, check = await self._pointer_target(
-            tab_id, target, EDITABLE_STATES
+            tab_id, target, EDITABLE_STATES, aim=aim
         )
         async with self._exclusive():
             press = Plan(self._input.rng)
@@ -1203,6 +1205,9 @@ class FirefoxInputOperations:
         mark_visible_input: VisibleInputMarker,
     ) -> None:
         scoped = self._target(target)
+        if await self._typable(tab_id, scoped) == "segments":
+            await self._key_segments(tab_id, scoped, text, mark_visible_input)
+            return
 
         def replace(plan: Plan, pause: float) -> None:
             if text:
@@ -1225,14 +1230,63 @@ class FirefoxInputOperations:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
+        scoped = self._target(target)
+        if await self._typable(tab_id, scoped) == "segments":
+            await self._key_segments(tab_id, scoped, text, mark_visible_input)
+            return
+
         def append(plan: Plan, pause: float) -> None:
             plan.wait(pause)
             plan.chord(tuple(key_named(name) for name in TO_END))
             plan.wait(KEY_GAP.sample(plan.rng))
             plan.type(text)
 
+        await self._focus_editable(tab_id, scoped, mark_visible_input, append)
+
+    async def _typable(self, tab_id: str, target: FirefoxTarget) -> str:
+        kind = await self._read(
+            tab_id, target.frame, "typable", {"target": target.marker()}
+        )
+        if not isinstance(kind, str):
+            raise invalid_target(UNTYPABLE_TARGET_DETAIL)
+        return kind
+
+    async def _key_segments(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        text: str,
+        mark_visible_input: VisibleInputMarker,
+    ) -> None:
+        reply = content_value(
+            await self._call(
+                "input_segments",
+                {
+                    "tab": self._handle(tab_id),
+                    "frame": target.frame,
+                    "target": target.marker(),
+                },
+            )
+        )
+        facts = SegmentFacts.of(reply)
+        if facts is None:
+            raise invalid_target(UNTYPABLE_TARGET_DETAIL)
+        keys = segment_keys(facts.kind, text, facts.segments()) if text else None
+        lead = LeadingSegment.of(reply)
+
+        def segments(plan: Plan, pause: float) -> None:
+            plan.wait(pause)
+            if keys is None:
+                plan.chord(tuple(key_named(name) for name in CLEAR_SEGMENTS))
+            else:
+                plan.type(keys)
+
         await self._focus_editable(
-            tab_id, self._target(target), mark_visible_input, append
+            tab_id,
+            target,
+            mark_visible_input,
+            segments,
+            lambda box: aim_inside(lead.within(box), self._input.rng),
         )
 
     async def press(
@@ -1594,6 +1648,45 @@ class FirefoxInputOperations:
         self._plan_click(tab_id, plan, spot, view, min(box.width, box.height))
         await self._send(tab_id, plan, (frame,))
         return True
+
+
+@dataclass(frozen=True)
+class LeadingSegment:
+    insets: tuple[float, float, float, float]
+    width: float
+    rtl: bool
+
+    @classmethod
+    def of(cls, value: object) -> LeadingSegment:
+        if not isinstance(value, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        insets, width = value.get("insets"), value.get("lead")
+        if (
+            not isinstance(insets, list)
+            or len(insets) != 4
+            or not all(isinstance(inset, (int, float)) for inset in insets)
+            or not isinstance(width, (int, float))
+        ):
+            raise ProtocolError(STALE_REF, "element is detached")
+        left, top, right, bottom = (float(inset) for inset in insets)
+        return cls((left, top, right, bottom), float(width), value.get("rtl") is True)
+
+    def within(self, box: Box) -> Box:
+        left, top, right, bottom = self.insets
+        room = max(1.0, box.width - left - right)
+        width = min(room, max(1.0, self.width))
+        x = box.x + box.width - right - width if self.rtl else box.x + left
+        return Box(x, box.y + top, width, max(1.0, box.height - top - bottom))
+
+
+def content_value(reply: object) -> object:
+    if not isinstance(reply, Mapping):
+        raise ProtocolError(STALE_REF, "element is detached")
+    if reply.get("stale"):
+        raise ProtocolError(STALE_REF, "element is detached")
+    if "value" not in reply:
+        raise invalid_target(f"the page refused the input: {reply.get('thrown')}")
+    return reply["value"]
 
 
 def admitted_ms(plan: Plan) -> float:

@@ -21,6 +21,8 @@ if (typeof liveWebInputContent === "undefined") {
       "password",
       "number",
     ]);
+    const SEGMENTED_TYPES = new Set(["date", "time", "datetime-local"]);
+    const LEAD_EM = 0.9;
     const scrollers = new Map();
     let nextScroller = 1;
     let allowedDocument = null;
@@ -164,9 +166,68 @@ if (typeof liveWebInputContent === "undefined") {
         return !found.readOnly;
       }
       if (name === "input") {
-        return !found.readOnly && TEXT_TYPES.has(found.type);
+        return !found.readOnly && typableInput(found);
       }
       return false;
+    }
+
+    function typableInput(found) {
+      return TEXT_TYPES.has(found.type) || SEGMENTED_TYPES.has(found.type);
+    }
+
+    function typable({ target }) {
+      const found = element(target);
+      if (found.isContentEditable || found.localName === "textarea") {
+        return "text";
+      }
+      if (found.localName !== "input" || !typableInput(found)) {
+        return null;
+      }
+      return SEGMENTED_TYPES.has(found.type) ? "segments" : "text";
+    }
+
+    function partOrder(locales, options) {
+      return new Intl.DateTimeFormat(locales, options)
+        .formatToParts(Date.now())
+        .map(part => part.type);
+    }
+
+    function segments({ target, locales }) {
+      const found = element(target);
+      if (found.localName !== "input" || !SEGMENTED_TYPES.has(found.type)) {
+        return null;
+      }
+      const options = {};
+      if (found.type !== "date") {
+        options.hour = options.minute = "numeric";
+        options.hour12 = new Intl.DateTimeFormat(locales, {
+          hour: "numeric",
+        }).resolvedOptions().hour12;
+      }
+      if (found.type !== "time") {
+        options.year = options.month = options.day = "numeric";
+      }
+      const withSeconds =
+        found.type === "date" ? options : { ...options, second: "numeric" };
+      const style = getComputedStyle(found);
+      const px = name => parseFloat(style[name]) || 0;
+      return {
+        type: found.type,
+        value: found.value,
+        min: found.getAttribute("min"),
+        defaultValue: found.getAttribute("value"),
+        step: found.getAttribute("step"),
+        minutes: partOrder(locales, options),
+        seconds: partOrder(locales, withSeconds),
+        insets: [
+          px("borderLeftWidth") + px("paddingLeft"),
+          px("borderTopWidth") + px("paddingTop"),
+          px("borderRightWidth") + px("paddingRight"),
+          px("borderBottomWidth") + px("paddingBottom"),
+        ],
+        lead: px("fontSize") * LEAD_EM,
+        rtl: style.direction === "rtl",
+      };
     }
 
     function covering(found, x, y) {
@@ -913,6 +974,8 @@ if (typeof liveWebInputContent === "undefined") {
       option,
       tabDistance,
       radioSteps,
+      typable,
+      segments,
     };
 
     async function run(name, args) {

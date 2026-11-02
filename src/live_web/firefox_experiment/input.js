@@ -216,9 +216,9 @@ var liveWebInput = (() => {
     return open.length;
   }
 
-  function closeFileChoosers(browserId) {
+  function closeFileChoosers(contextId) {
     const closing = openFileChoosers.filter(
-      chooser => stillOpen(chooser) && chooser.context.top.browserId === browserId
+      chooser => stillOpen(chooser) && chooser.context.id === contextId
     );
     openFileChoosers.splice(
       0,
@@ -316,6 +316,7 @@ var liveWebInput = (() => {
     const keys = new Keys();
     const pointers = new WeakMap();
     const devicePointers = new WeakMap();
+    const closeChoosersOnPress = new WeakMap();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     let busy = Promise.resolve();
 
@@ -745,6 +746,10 @@ var liveWebInput = (() => {
           if (sent) {
             await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
           }
+          if (step.kind === "down" && closeChoosersOnPress.has(entry.tab)) {
+            closeFileChoosers(closeChoosersOnPress.get(entry.tab));
+            closeChoosersOnPress.delete(entry.tab);
+          }
           const done = ChromeUtils.now();
           dispatched.push(done - due);
           previous = { at: step.at, sent: sentAt, done };
@@ -777,8 +782,21 @@ var liveWebInput = (() => {
       async input_frames({ tab, name, args }) {
         return inContent(tabs.get(tab), 0, call(name, args), true);
       },
-      async input_close_choosers({ tab }) {
-        return closeFileChoosers(tabs.get(tab).tab.linkedBrowser.browserId);
+      async input_close_choosers_on_press({ tab, frame }) {
+        const { tab: nativeTab } = tabs.get(tab);
+        const top = nativeTab.linkedBrowser.browsingContext;
+        const context = frame
+          ? top?.getAllBrowsingContextsInSubtree().find(candidate => candidate.id === frame)
+          : top;
+        if (!context) {
+          throw new DriverError("stale");
+        }
+        closeChoosersOnPress.set(nativeTab, context.id);
+        return {};
+      },
+      async input_keep_choosers({ tab }) {
+        closeChoosersOnPress.delete(tabs.get(tab).tab);
+        return {};
       },
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;

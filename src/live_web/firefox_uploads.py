@@ -57,7 +57,6 @@ class FirefoxUploads:
         if not isinstance(target, FirefoxTarget):
             raise ProtocolError(STALE_REF, "element is detached")
         place = {"tab": self._handle(tab_id), "frame": target.frame}
-        await self._call("input_close_choosers", place)
         armed = await self._call(
             "upload_arm",
             {
@@ -68,11 +67,14 @@ class FirefoxUploads:
         )
         window = armed.get("window") if isinstance(armed, Mapping) else None
         try:
+            await self._call("input_close_choosers_on_press", place)
             await self.click(
                 tab_id, target=target, mark_visible_input=mark_visible_input
             )
             await self._await_answer({**place, "window": window})
         finally:
+            with contextlib.suppress(Exception):
+                await self._call("input_keep_choosers", place)
             with contextlib.suppress(Exception):
                 await self._call("upload_disarm", place)
         self._activity.take_unanswered_file_chooser(tab_id)

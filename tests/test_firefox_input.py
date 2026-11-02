@@ -38,6 +38,7 @@ from live_web.firefox_input import (
     glide_seconds,
     key_named,
     minimum_jerk,
+    page_safe,
 )
 from live_web.protocol import ProtocolError
 
@@ -264,6 +265,67 @@ class PlanTests(unittest.TestCase):
         )
         self.assertEqual({0}, {plan.steps[0]["frame"], plan.steps[-1]["frame"]})
         self.assertEqual(plan.steps[-2]["at"], plan.steps[-1]["at"])
+
+
+class ChordTests(unittest.TestCase):
+    def test_page_safe_chords_are_editing_and_caret_keys(self) -> None:
+        for combination in (
+            "a",
+            "Shift+A",
+            "?",
+            "Enter",
+            "Tab",
+            "Shift+Tab",
+            "Escape",
+            "Space",
+            "Meta+a",
+            "Meta+z",
+            "Meta+Shift+z",
+            "Meta+c",
+            "Meta+x",
+            "Meta+ArrowDown",
+            "Meta+Shift+ArrowUp",
+            "Meta+Backspace",
+            "Alt+ArrowLeft",
+            "Alt+Shift+ArrowRight",
+            "Alt+Delete",
+            "Shift+End",
+            "PageDown",
+        ):
+            with self.subTest(combination=combination):
+                self.assertTrue(page_safe(chord_named(combination)))
+
+    def test_chords_the_browser_binds_are_refused(self) -> None:
+        for combination in (
+            "Meta+q",
+            "Meta+w",
+            "Meta+t",
+            "Meta+n",
+            "Meta+l",
+            "Meta+o",
+            "Meta+s",
+            "Meta+p",
+            "Meta+v",
+            "Meta+ArrowLeft",
+            "Meta+ArrowRight",
+            "Meta+Shift+Backspace",
+            "Meta+Shift+Delete",
+            "Meta+1",
+            "Meta+=",
+            "Meta+Enter",
+            "Shift+Escape",
+            "Alt+Home",
+            "Control+Tab",
+            "Control+Shift+Tab",
+            "F5",
+            "F6",
+            "F11",
+            "Insert",
+            "Meta",
+            "Shift",
+        ):
+            with self.subTest(combination=combination):
+                self.assertFalse(page_safe(chord_named(combination)))
 
 
 class SendTests(unittest.IsolatedAsyncioTestCase):

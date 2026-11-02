@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Mon, 2 Nov 2026 12:41:54 +0100
+Subject: [PATCH] Count repeated presses on synthesized headless mouse events.
+
+Cocoa reports the click count the window server keeps: a press of the
+same button within the double-click interval and a few points of the
+last press raises it, so the page sees detail 2 and a dblclick.
+Headless synthesized presses always reported a count of 1. When
+MOZ_HEADLESS_CLICK_COUNT holds a double-click interval from 1 to
+5000 ms, the headless widget counts presses of one button that follow
+within that interval and within 3 desktop pixels on each axis, as
+macOS does by default. Without the variable, every press counts 1.
+
+Live-Web-Gate: MOZ_HEADLESS_CLICK_COUNT
+---
+ widget/headless/HeadlessWidget.cpp | 39 ++++++++++++++++++++++++++++++
+ widget/headless/HeadlessWidget.h   |  8 ++++++
+ 2 files changed, 47 insertions(+)
+
+diff --git a/widget/headless/HeadlessWidget.cpp b/widget/headless/HeadlessWidget.cpp
+index e6c4d1e..55f3221 100644
+--- a/widget/headless/HeadlessWidget.cpp
++++ b/widget/headless/HeadlessWidget.cpp
+@@ -448,6 +448,45 @@ nsresult HeadlessWidget::SynthesizeNativeMouseScrollEvent(
+   return NS_OK;
+ }
+ 
++static uint32_t HeadlessDoubleClickIntervalMs() {
++  static const uint32_t sIntervalMs = [] {
++    const char* value = getenv("MOZ_HEADLESS_CLICK_COUNT");
++    const int ms = value ? atoi(value) : 0;
++    return ms > 0 && ms <= 5000 ? uint32_t(ms) : 0;
++  }();
++  return sIntervalMs;
++}
++
++static constexpr float kHeadlessDoubleClickSpace = 3.0f;
++
++void HeadlessWidget::CountSynthesizedClick(WidgetMouseEvent& aEvent) {
++  const uint32_t intervalMs = HeadlessDoubleClickIntervalMs();
++  if (!intervalMs || aEvent.mClass != eMouseEventClass ||
++      aEvent.mMessage != eMouseDown) {
++    return;
++  }
++  const float space =
++      kHeadlessDoubleClickSpace * GetDesktopToDeviceScale().scale;
++  const LayoutDeviceIntPoint offset = aEvent.mRefPoint - mLastPressPoint;
++  const bool continues =
++      mLastPressCount > 0 && aEvent.mButton == mLastPressButton &&
++      (aEvent.mTimeStamp - mLastPressTime).ToMilliseconds() < intervalMs &&
++      std::abs(offset.x.value) <= space && std::abs(offset.y.value) <= space;
++  mLastPressCount = continues ? mLastPressCount + 1 : 1;
++  mLastPressTime = aEvent.mTimeStamp;
++  mLastPressPoint = aEvent.mRefPoint;
++  mLastPressButton = aEvent.mButton;
++  aEvent.mClickCount = mLastPressCount;
++}
++
++nsIWidget::ContentAndAPZEventStatus HeadlessWidget::DispatchInputEvent(
++    WidgetInputEvent* aEvent) {
++  if (WidgetMouseEvent* mouseEvent = aEvent->AsMouseEvent()) {
++    CountSynthesizedClick(*mouseEvent);
++  }
++  return nsIWidget::DispatchInputEvent(aEvent);
++}
++
+ nsresult HeadlessWidget::SynthesizeNativeTouchPoint(
+     uint32_t aPointerId, TouchPointerState aPointerState,
+     LayoutDeviceIntPoint aPoint, double aPointerPressure,
+diff --git a/widget/headless/HeadlessWidget.h b/widget/headless/HeadlessWidget.h
+index 1031bf3..4cef695 100644
+--- a/widget/headless/HeadlessWidget.h
++++ b/widget/headless/HeadlessWidget.h
+@@ -105,6 +105,9 @@ class HeadlessWidget final : public nsIWidget {
+         nsIWidget::NativeModifiers::NO_MODIFIERS, aCallback);
+   };
+ 
++  ContentAndAPZEventStatus DispatchInputEvent(
++      mozilla::WidgetInputEvent* aEvent) override;
++
+   nsresult SynthesizeNativeMouseScrollEvent(
+       LayoutDeviceIntPoint aPoint, uint32_t aNativeMessage, double aDeltaX,
+       double aDeltaY, double aDeltaZ, nsIWidget::NativeModifiers aModifierFlags,
+@@ -151,6 +154,11 @@ class HeadlessWidget final : public nsIWidget {
+   void MoveInternal(int32_t aX, int32_t aY);
+   // Resize while maintaining size mode.
+   void ResizeInternal(int32_t aWidth, int32_t aHeight, bool aRepaint);
++  void CountSynthesizedClick(mozilla::WidgetMouseEvent& aEvent);
++  mozilla::TimeStamp mLastPressTime;
++  LayoutDeviceIntPoint mLastPressPoint;
++  int16_t mLastPressButton = 0;
++  int32_t mLastPressCount = 0;
+   // Similarly, we must track the active window ourselves in order
+   // to dispatch (de)activation events properly.
+   void RaiseWindow();

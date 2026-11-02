@@ -24,6 +24,8 @@ from live_web.driver import (
     ScrollStop,
 )
 from live_web.firefox_input import (
+    CHOICE_AVOID_MARGIN_PX,
+    CROWDED_LABEL_DETAIL,
     DOUBLE_CLICK_SECONDS,
     GLIDE_LIMITS_SECONDS,
     NAMED_KEYS,
@@ -40,9 +42,11 @@ from live_web.firefox_input import (
     Plan,
     View,
     WheelSpot,
+    aim_clear,
     aim_inside,
     approach_from,
     chord_named,
+    clear_areas,
     glide_path,
     glide_seconds,
     key_named,
@@ -908,6 +912,108 @@ class WheelSpotTests(unittest.TestCase):
         self.assertIsNone(WheelSpot.of(None))
         with self.assertRaises(ProtocolError):
             WheelSpot.of([1, 2])
+
+
+LABEL_BOX = Box(100.0, 100.0, 300.0, 24.0)
+LINK_BOX = Box(220.0, 104.0, 170.0, 16.0)
+
+
+def near_link(point: Point) -> bool:
+    margin = CHOICE_AVOID_MARGIN_PX
+    return (
+        LINK_BOX.x - margin < point.x < LINK_BOX.x + LINK_BOX.width + margin
+        and LINK_BOX.y - margin < point.y < LINK_BOX.y + LINK_BOX.height + margin
+    )
+
+
+class ClearAimTests(unittest.TestCase):
+    def test_aims_vary_across_the_label_and_keep_off_its_link(self) -> None:
+        rng = random.Random(7)
+        areas = clear_areas(LABEL_BOX, (LINK_BOX,))
+        points = [aim_clear(areas, rng) for _ in range(2000)]
+
+        self.assertEqual([], [point for point in points if near_link(point)])
+        self.assertTrue(
+            all(
+                LABEL_BOX.x < point.x < LABEL_BOX.x + LABEL_BOX.width
+                and LABEL_BOX.y < point.y < LABEL_BOX.y + LABEL_BOX.height
+                for point in points
+            )
+        )
+        self.assertGreater(len({(round(p.x), round(p.y)) for p in points}), 500)
+        self.assertTrue(any(point.x < LINK_BOX.x for point in points))
+        self.assertTrue(any(point.x > LINK_BOX.x + LINK_BOX.width for point in points))
+
+    def test_a_label_its_links_fill_leaves_nothing_to_aim_at(self) -> None:
+        self.assertEqual([], clear_areas(LABEL_BOX, (Box(101.0, 99.0, 298.0, 26.0),)))
+
+    def test_a_label_without_links_is_aimed_whole(self) -> None:
+        self.assertEqual([LABEL_BOX], clear_areas(LABEL_BOX, ()))
+
+
+class ChoiceSender(Sender):
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_covered":
+            self.calls.append((method, dict(params or {})))
+            return None
+        return await super()._call(method, params)
+
+
+def as_list(box: Box) -> list[float]:
+    return [box.x, box.y, box.width, box.height]
+
+
+class ChoicePointTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def test_a_label_press_lands_beside_the_link_inside_it(self) -> None:
+        for seed in SEEDS:
+            sender = ChoiceSender(
+                seed,
+                reads={
+                    "choiceTargets": [
+                        [{"box": as_list(LABEL_BOX), "avoid": [as_list(LINK_BOX)]}]
+                    ],
+                    "viewport": [VIEW],
+                },
+            )
+            self.assertTrue(
+                await sender._press_choice_point("tab", self.target, unmarked)
+            )
+            [steps] = sender.sent()
+            down = next(step for step in steps if step["kind"] == "down")
+            with self.subTest(seed=seed):
+                self.assertFalse(near_link(Point(number(down, "x"), number(down, "y"))))
+
+    async def test_a_label_its_link_fills_fails_without_pressing(self) -> None:
+        sender = ChoiceSender(
+            1,
+            reads={
+                "choiceTargets": [
+                    [{"box": as_list(LABEL_BOX), "avoid": [as_list(LABEL_BOX)]}]
+                ],
+                "viewport": [VIEW],
+            },
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await sender._press_choice_point("tab", self.target, unmarked)
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertEqual(CROWDED_LABEL_DETAIL, refused.exception.detail)
+        self.assertEqual([], sender.sent())
+
+    async def test_a_label_out_of_view_falls_back_without_failing(self) -> None:
+        offscreen = Box(100.0, 900.0, 300.0, 24.0)
+        sender = ChoiceSender(
+            1,
+            reads={
+                "choiceTargets": [[{"box": as_list(offscreen), "avoid": []}]],
+                "viewport": [VIEW],
+            },
+        )
+        self.assertFalse(await sender._press_choice_point("tab", self.target, unmarked))
+        self.assertEqual([], sender.sent())
 
 
 if __name__ == "__main__":

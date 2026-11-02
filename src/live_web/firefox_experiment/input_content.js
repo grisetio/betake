@@ -243,19 +243,45 @@ if (typeof liveWebInputContent === "undefined") {
       if (hit === null) {
         return "nothing";
       }
-      if (holds(found, hit)) {
-        return null;
-      }
-      const control = found.localName === "label" ? found.control : null;
+      const control = found.localName === "label" ? found.control : found;
       if (control && holds(control, hit)) {
         return null;
       }
-      for (const label of found.labels || []) {
+      const labels = found.localName === "label" ? [found] : found.labels || [];
+      for (const label of labels) {
         if (holds(label, hit)) {
-          return null;
+          const instead = control ? pressedInstead(label, control, hit) : null;
+          return instead ? instead.localName : null;
         }
       }
-      return hit.localName;
+      return holds(found, hit) ? null : hit.localName;
+    }
+
+    function clickable(found) {
+      return found.matches(liveWebClickable.controls) || liveWebClickable.handles(found);
+    }
+
+    function pressedInstead(label, control, node) {
+      for (let up = node; up && up !== label; up = parentOf(up)) {
+        if (up !== control && clickable(up)) {
+          return up;
+        }
+      }
+      return null;
+    }
+
+    function pressedInsteadBoxes(label, control) {
+      const [screenX, screenY] = screenOrigin();
+      const boxes = [];
+      for (const inner of label.querySelectorAll("*")) {
+        if (holds(control, inner) || !pressedInstead(label, control, inner)) {
+          continue;
+        }
+        for (const rect of inner.getClientRects()) {
+          boxes.push([screenX + rect.left, screenY + rect.top, rect.width, rect.height]);
+        }
+      }
+      return boxes;
     }
 
     function sameControl(found, other) {
@@ -1041,13 +1067,13 @@ if (typeof liveWebInputContent === "undefined") {
       if (!enabled(control)) {
         return [];
       }
-      const boxes = Array.from(control.labels || [])
+      const areas = Array.from(control.labels || [])
         .filter(visible)
-        .map(box);
+        .map(label => ({ box: box(label), avoid: pressedInsteadBoxes(label, control) }));
       if (visible(control)) {
-        boxes.push(box(control));
+        areas.push({ box: box(control), avoid: [] });
       }
-      return boxes;
+      return areas;
     }
 
     function radioSteps({ target }) {

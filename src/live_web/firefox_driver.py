@@ -73,7 +73,7 @@ from .firefox_handoff import (
     StreamState,
 )
 from .firefox_identity import firefox_presentation
-from .firefox_input import InputState
+from .firefox_input import DOUBLE_CLICK_SECONDS, InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
     PAGE_LOAD_EVENT,
@@ -137,6 +137,7 @@ PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
     "MOZ_HEADLESS_DRAG": "1",
     "MOZ_HEADLESS_REFRESH_RATE": "60",
+    "MOZ_HEADLESS_CLICK_COUNT": str(round(DOUBLE_CLICK_SECONDS * 1000)),
 }
 TAB_OPENED_EVENT: Final = "tab_opened"
 TAB_NAVIGATED_EVENT: Final = "tab_navigated"

@@ -5,7 +5,6 @@ import contextlib
 import os
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Final
 
 from .downloads import (
@@ -14,6 +13,7 @@ from .downloads import (
     DownloadFailure,
     download_name,
     download_type,
+    read_bounded,
 )
 
 MAX_PENDING_DOWNLOADS_PER_TAB: Final[int] = 8
@@ -143,7 +143,7 @@ class PageDownloads:
         if failure is None:
             try:
                 path = await download.path()
-                read = await asyncio.to_thread(_read_bounded, path, self._max_bytes)
+                read = await asyncio.to_thread(read_bounded, path, self._max_bytes)
             except Exception:  # noqa: BLE001
                 failure = DownloadFailure.FAILED
             else:
@@ -179,10 +179,3 @@ def _partial_size(download: Any) -> int:
         return os.stat(path).st_size
     except OSError:
         return 0
-
-
-def _read_bounded(path: Path, max_bytes: int) -> bytes | None:
-    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    with os.fdopen(descriptor, "rb") as file:
-        content = file.read(max_bytes + 1)
-    return None if len(content) > max_bytes else content

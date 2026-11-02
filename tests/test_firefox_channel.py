@@ -126,6 +126,7 @@ class DriverErrorMappingTests(unittest.TestCase):
             ("SSL_ERROR_BAD_CERT_DOMAIN", "tls_failed"),
             ("SEC_ERROR_UNKNOWN_ISSUER", "tls_failed"),
             ("NS_ERROR_NET_ON_RESOLVED", "connection_failed"),
+            ("NS_BINDING_RETARGETED", "download_started"),
             ("0x80004005", "failed"),
             (None, "failed"),
         ):

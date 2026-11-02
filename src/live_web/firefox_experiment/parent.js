@@ -9,12 +9,14 @@ const BINARY_FRAME = 2;
 const HEADER_BYTES = 5;
 const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 const ERROR_PAGE_GRACE_MS = 2000;
+const DOWNLOAD_START_GRACE_MS = 2000;
 const BLANK_PAGE = "about:blank";
 const BROWSER_WINDOW_TYPE = "navigator:browser";
 const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
 const USER_CONTEXT_ARGUMENT = 5;
 const DEFAULT_USER_CONTEXT = Ci.nsIScriptSecurityManager.DEFAULT_USER_CONTEXT_ID;
-const IGNORED_STATUSES = ["NS_BINDING_ABORTED", "NS_BINDING_RETARGETED"];
+const RETARGETED_STATUS = "NS_BINDING_RETARGETED";
+const IGNORED_STATUSES = ["NS_BINDING_ABORTED"];
 const ERROR_PAGES = ["about:neterror", "about:certerror", "about:blocked"];
 const ERROR_PAGE_STATUSES = {
   dnsNotFound: "NS_ERROR_UNKNOWN_HOST",
@@ -469,10 +471,24 @@ async function openNewTabPage(tabs, win, browser, timeoutMs) {
 function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
   return new Promise((resolve, reject) => {
     let started = false;
+    let retargeted = false;
+    let downloaded = false;
     let timer = null;
     let errorPageTimer = null;
+    let downloadTimer = null;
     const navigation = lazy.WebNavigation;
     const listeners = [];
+    const unwatchDownloads =
+      typeof livewebWatchDownloadStarts === "function"
+        ? livewebWatchDownloadStarts(browserId => {
+            if (browserId === browser.browserId) {
+              downloaded = true;
+              if (retargeted) {
+                finish(resolve);
+              }
+            }
+          })
+        : () => {};
     const listen = (name, listener) => {
       navigation[name].addListener(listener);
       listeners.push([name, listener]);
@@ -480,9 +496,11 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
     const finish = (settle, value) => {
       lazy.clearTimeout(timer);
       lazy.clearTimeout(errorPageTimer);
+      lazy.clearTimeout(downloadTimer);
       for (const [name, listener] of listeners) {
         navigation[name].removeListener(listener);
       }
+      unwatchDownloads();
       settle(value);
     };
     const ours = details => details.browser === browser && details.frameId === 0;
@@ -518,6 +536,18 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
         return;
       }
       const status = statusName(Number(String(details.error).replace(/^\D+/, "")));
+      if (status === RETARGETED_STATUS) {
+        retargeted = true;
+        if (downloaded) {
+          finish(resolve);
+        } else {
+          downloadTimer ??= lazy.setTimeout(
+            () => finish(reject, new DriverError("navigation_failed", { status })),
+            DOWNLOAD_START_GRACE_MS
+          );
+        }
+        return;
+      }
       if (IGNORED_STATUSES.includes(status)) {
         return;
       }
@@ -701,6 +731,9 @@ function connect(extension) {
           : {}),
         ...(typeof livewebUploadCommands === "function"
           ? livewebUploadCommands(tabs, DriverError)
+          : {}),
+        ...(typeof livewebDownloadsCommands === "function"
+          ? livewebDownloadsCommands(tabs, DriverError, emit)
           : {}),
       };
       const command = Object.hasOwn(commands, method)

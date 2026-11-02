@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Final
 
 from .capture_store import ARTIFACT_NAME, MAX_CAPTURE_BYTES
@@ -61,3 +63,10 @@ def download_type(declared: str | None, name: str) -> str:
         return media_type
     guessed, _ = _TYPES.guess_type(name, strict=False)
     return guessed or DOWNLOAD_FALLBACK_TYPE
+
+
+def read_bounded(path: Path, max_bytes: int) -> bytes | None:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(descriptor, "rb") as file:
+        content = file.read(max_bytes + 1)
+    return None if len(content) > max_bytes else content

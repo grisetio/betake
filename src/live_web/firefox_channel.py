@@ -421,6 +421,7 @@ NAVIGATION_STATUS_REASONS: Final[Mapping[str, NavigationFailureReason]] = {
     "NS_ERROR_NET_TIMEOUT_EXTERNAL": NavigationFailureReason.CONNECTION_TIMED_OUT,
     "NS_ERROR_REDIRECT_LOOP": NavigationFailureReason.REDIRECT_LOOP,
     "NS_BINDING_ABORTED": NavigationFailureReason.ABORTED,
+    "NS_BINDING_RETARGETED": NavigationFailureReason.DOWNLOAD_STARTED,
     "NS_ERROR_OFFLINE": NavigationFailureReason.CONNECTION_FAILED,
 }
 NAVIGATION_STATUS_PREFIXES: Final[tuple[tuple[str, NavigationFailureReason], ...]] = (

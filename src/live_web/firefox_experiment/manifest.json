@@ -137,6 +137,23 @@
           ]
         ]
       }
+    },
+    "livewebDownloads": {
+      "schema": "downloads_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "downloads_parent.js",
+        "paths": [
+          [
+            "livewebDownloads"
+          ]
+        ]
+      }
     }
   }
 }

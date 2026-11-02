@@ -81,6 +81,7 @@ MEASURED_DRIVER_PREFS: dict[str, object] = {
     "browser.download.alwaysOpenPanel": False,
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
+    "browser.toolbars.bookmarks.visibility": "never",
 }
 PATCH_MANIFEST = {"format": 1, "tag": "FIREFOX_159_0", "patches": []}
 

@@ -36,6 +36,13 @@ CAMOUFOX_LAUNCH_TESTS = "tests.test_camoufox_driver.CamoufoxLifecycleTests"
 CAMOUFOX_RECOVERY_TESTS = "tests.test_camoufox_recovery.CamoufoxRecoveryTests"
 FRESH_TAB_OBSERVATIONS = "tests.test_camoufox_observations"
 PRIVATE_JAR = "fresh-tab"
+KEPT_SIZE_PROBE = """async () => {
+  const loaded = [innerWidth, innerHeight];
+  let resized = 0;
+  addEventListener("resize", () => { resized += 1; });
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  return { loaded, settled: [innerWidth, innerHeight], resized };
+}"""
 SOCKET_SAMPLES = 3
 ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
 SOCKET_SAMPLE_SECONDS = 2.5
@@ -429,6 +436,22 @@ class FirefoxFreshTabTests(FirefoxCase):
 
                 self.assertEqual([(page, server.url)], navigated)
                 self.assertEqual(server.url, await browsing.get_url(page))
+
+    async def test_a_page_in_a_fresh_tab_keeps_the_size_it_loaded_with(self) -> None:
+        server = self.enterContext(FixtureServer(KEPT_SIZE_PROBE))
+        browsing = firefox_browsing(self.config())
+        await browsing.start()
+        self.addAsyncCleanup(browsing.stop)
+
+        for jar in (None, PRIVATE_JAR):
+            with self.subTest(jar=jar):
+                server.reported.clear()
+                await browsing.create_tab(server.probe_url, jar=jar)
+                report = await server.report()
+
+                assert isinstance(report, dict), report
+                self.assertEqual(report["loaded"], report["settled"], report)
+                self.assertEqual(0, report["resized"], report)
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_RECOVERY_TESTS)

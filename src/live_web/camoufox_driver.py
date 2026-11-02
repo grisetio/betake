@@ -2148,6 +2148,13 @@ async def _wait_for_element_states(element: CamoufoxElement, *states: str) -> No
         await element.wait_for_element_state(state, timeout=engine_timeout_ms())
 
 
+async def _clickable_point(element: CamoufoxElement) -> Point | None:
+    box = _driver_box(await element.bounding_box())
+    if box is None:
+        return None
+    return Point(math.floor(box.x + box.width / 2), math.floor(box.y + box.height / 2))
+
+
 async def _wait_until_pointer_ready(element: CamoufoxElement, *states: str) -> None:
     await _wait_for_element_states(element, *states)
     await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
@@ -3915,6 +3922,7 @@ class CamoufoxDriver:
         return await read_current_signals(self._page(tab_id), context.cookies, None)
 
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
+        self._pointers.pop(tab_id, None)
         return await click_checkbox_with_pointer(self._page(tab_id))
 
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]:
@@ -5319,6 +5327,18 @@ class CamoufoxDriver:
         self._pointers[tab_id] = end
         await asyncio.sleep(self._pointer_rng.uniform(*SETTLE_DELAY_SECONDS))
 
+    async def _pointed(
+        self,
+        tab_id: str,
+        element: CamoufoxElement,
+        action: Callable[[], Awaitable[object]],
+    ) -> None:
+        point = await _clickable_point(element)
+        self._pointers.pop(tab_id, None)
+        await action()
+        if point is not None:
+            self._pointers[tab_id] = point
+
     async def hover(
         self,
         tab_id: str,
@@ -5331,7 +5351,9 @@ class CamoufoxDriver:
             target,
             mark_visible_input,
             lambda element: _wait_until_pointer_ready(element, *_HOVER_INPUT_STATES),
-            lambda element: element.hover(timeout=engine_timeout_ms()),
+            lambda element: self._pointed(
+                tab_id, element, lambda: element.hover(timeout=engine_timeout_ms())
+            ),
         )
 
     async def check(
@@ -5360,12 +5382,14 @@ class CamoufoxDriver:
         checked: bool | None,
     ) -> None:
         hidden: str | None = None
+        settled = False
 
         async def prepare(element: CamoufoxElement) -> None:
-            nonlocal hidden
+            nonlocal hidden, settled
             hidden = await _hidden_choice(element)
             if hidden is None:
                 if checked is not None and await element.is_checked() is checked:
+                    settled = True
                     return
                 await _wait_until_pointer_ready(element, *_POINTER_INPUT_STATES)
                 return
@@ -5376,12 +5400,20 @@ class CamoufoxDriver:
         async def send(element: CamoufoxElement) -> None:
             if hidden is not None:
                 await _press_choice(element, checked)
-            elif checked is None:
-                await element.click(timeout=engine_timeout_ms())
-            elif checked:
-                await element.check(timeout=engine_timeout_ms())
-            else:
-                await element.uncheck(timeout=engine_timeout_ms())
+                return
+            press = (
+                element.click
+                if checked is None
+                else element.check
+                if checked
+                else element.uncheck
+            )
+            if settled:
+                await press(timeout=engine_timeout_ms())
+                return
+            await self._pointed(
+                tab_id, element, lambda: press(timeout=engine_timeout_ms())
+            )
 
         await self._run_element_input(
             tab_id,
@@ -5500,7 +5532,11 @@ class CamoufoxDriver:
                 async with page.expect_file_chooser(
                     timeout=engine_timeout_ms(_FILE_CHOOSER_WAIT_MS)
                 ) as opened:
-                    await element.click(timeout=engine_timeout_ms())
+                    await self._pointed(
+                        tab_id,
+                        element,
+                        lambda: element.click(timeout=engine_timeout_ms()),
+                    )
                     clicked = True
                 chooser = await opened.value
             except Exception as error:

@@ -8,6 +8,7 @@ from typing import cast
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.challenge_input import Point
 from live_web.deadlines import (
     Deadline,
     DeadlineExpired,
@@ -68,6 +69,12 @@ class FakeElement:
         self.toggles = True
         self.hits: list[bool] = []
         self.segments: dict[str, object] | None = None
+        self.box: dict[str, float] | None = {
+            "x": 40.0,
+            "y": 300.5,
+            "width": 101.0,
+            "height": 30.0,
+        }
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
@@ -101,6 +108,9 @@ class FakeElement:
 
     async def scroll_into_view_if_needed(self, *, timeout: float | None = None) -> None:
         self.events.append(("scroll",))
+
+    async def bounding_box(self) -> dict[str, float] | None:
+        return self.box
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -249,6 +259,44 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                     ],
                     events,
                 )
+
+    async def test_pointer_presses_leave_the_pointer_where_playwright_put_it(
+        self,
+    ) -> None:
+        for method_name in ("click", "check", "uncheck", "hover"):
+            with self.subTest(method=method_name):
+                element = FakeElement([])
+                element.checked = method_name == "uncheck"
+                driver, tab_id, target = self.driver_with_target(element)
+                driver._pointers[tab_id] = Point(5, 5)
+
+                await getattr(driver, method_name)(
+                    tab_id, target=target, mark_visible_input=lambda: None
+                )
+
+                self.assertEqual(Point(90, 315), driver._pointers[tab_id])
+
+    async def test_a_press_on_a_boxless_target_forgets_the_pointer(self) -> None:
+        element = FakeElement([])
+        element.box = None
+        driver, tab_id, target = self.driver_with_target(element)
+        driver._pointers[tab_id] = Point(5, 5)
+
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+
+        self.assertNotIn(tab_id, driver._pointers)
+
+    async def test_a_choice_already_in_the_wanted_state_keeps_the_pointer(
+        self,
+    ) -> None:
+        element = FakeElement([])
+        element.checked = True
+        driver, tab_id, target = self.driver_with_target(element)
+        driver._pointers[tab_id] = Point(5, 5)
+
+        await driver.check(tab_id, target=target, mark_visible_input=lambda: None)
+
+        self.assertEqual(Point(5, 5), driver._pointers[tab_id])
 
     async def test_a_choice_already_in_the_wanted_state_needs_no_pointer(
         self,

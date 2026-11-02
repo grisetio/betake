@@ -10,8 +10,10 @@ import zlib
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self, cast
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from live_web.downloads import DownloadedFile
+from live_web.driver import DriverMediaBody
 from live_web.firefox_channel import FirefoxChannel
 from live_web.firefox_driver import FirefoxDriver
 from tests.firefox_live_support import (
@@ -41,6 +43,39 @@ MEASURED_PATHS: Final = frozenset(
         "/sw/picture.png",
     }
 )
+DOWNLOAD_WAIT_SECONDS: Final = 10.0
+SETTLE_MS: Final = 500
+EXPORT: Final = json.dumps({"rows": [1, 2, 3]}).encode()
+DOWNLOAD_PAGE: Final = f"""<!doctype html><title>Downloads</title>
+<img id="shown" src="/shown.png" alt="">
+<script>
+const download = async (href, name) => {{
+  const link = document.createElement("a");
+  link.href = href;
+  if (name) link.download = name;
+  document.body.append(link);
+  link.click();
+  for (;;) {{
+    try {{
+      await fetch("/served?path=" + encodeURIComponent(href));
+      return;
+    }} catch (error) {{
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }}
+  }}
+}};
+(async () => {{
+  await (await fetch("/kept.json")).json();
+  await document.getElementById("shown").decode();
+  await download("/export.json", null);
+  await download("/photo.png", "photo.png");
+  await new Promise((resolve) => setTimeout(resolve, {SETTLE_MS}));
+  history.pushState(null, "", "/downloads?after");
+  await (await fetch("/later.json")).json();
+  return {{ url: location.pathname + location.search }};
+}})().then((value) => value, (error) => ({{ error: String(error) }}))
+  .then((value) => fetch("/report", {{ method: "POST", body: JSON.stringify(value) }}));
+</script>"""
 MEASURE_PAGE: Final = """<!doctype html><title>Tap</title>
 <img id="picture" src="/picture.png" alt="">
 <script>
@@ -279,6 +314,95 @@ class TapServer:
         self._thread.join(5)
 
 
+class DownloadServer:
+    def __init__(self) -> None:
+        self.reports: list[object] = []
+        self.reported = threading.Event()
+        served = {path: threading.Event() for path in ("/export.json", "/photo.png")}
+        server = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                parts = urlsplit(self.path)
+                if parts.path == "/served":
+                    waited = served[parse_qs(parts.query)["path"][0]]
+                    self.respond(
+                        "text/plain",
+                        b"" if waited.wait(DOWNLOAD_WAIT_SECONDS) else b"late",
+                    )
+                    return
+                headers = {
+                    "/downloads": [("Content-Type", "text/html")],
+                    "/kept.json": [("Content-Type", "application/json")],
+                    "/later.json": [("Content-Type", "application/json")],
+                    "/export.json": [
+                        ("Content-Type", "application/json"),
+                        ("Content-Disposition", 'attachment; filename="export.json"'),
+                    ],
+                    "/shown.png": [("Content-Type", "image/png")],
+                    "/photo.png": [("Content-Type", "image/png")],
+                }.get(parts.path)
+                body = {
+                    "/downloads": DOWNLOAD_PAGE.encode(),
+                    "/kept.json": b'{"kept": true}',
+                    "/later.json": b'{"later": true}',
+                    "/export.json": EXPORT,
+                }.get(parts.path, PNG)
+                if headers is None:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                self.respond(None, body, headers)
+                if parts.path in served:
+                    served[parts.path].set()
+
+            def respond(
+                self,
+                kind: str | None,
+                body: bytes,
+                headers: list[tuple[str, str]] | None = None,
+            ) -> None:
+                self.send_response(200)
+                for name, value in headers or [("Content-Type", str(kind))]:
+                    self.send_header(name, value)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                server.reports.append(json.loads(self.rfile.read(length)))
+                server.reported.set()
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}{path}"
+
+    async def report(self) -> dict[str, object]:
+        reported = await asyncio.to_thread(self.reported.wait, REPORT_TIMEOUT_SECONDS)
+        if not reported:
+            raise AssertionError("the page sent no report")
+        return cast("dict[str, object]", self.reports[-1])
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(5)
+
+
 def timing(report: dict[str, object], name: str) -> dict[str, float]:
     return cast("dict[str, float]", report.pop(name))
 
@@ -350,6 +474,56 @@ class FirefoxResponseTapLiveTests(FirefoxCase):
             [{"serial": 1}, {"serial": 2}, {"serial": 3}], worker["bodies"]
         )
         self.assertEqual(untapped_requests, tapped_requests)
+
+    async def downloaded(
+        self, driver: FirefoxDriver
+    ) -> tuple[
+        dict[str, object],
+        tuple[DownloadedFile, ...],
+        set[str],
+        list[DriverMediaBody | None],
+    ]:
+        await self.started(driver)
+        with DownloadServer() as server:
+            tab = await driver.create_tab(server.url("/downloads"))
+            report = await server.report()
+            files = await driver.take_downloads(
+                tab.tab_id, timeout_ms=round(DOWNLOAD_WAIT_SECONDS * 1000)
+            )
+            held = await driver.page_data(tab.tab_id)
+            media = [
+                await driver.received_media(tab.tab_id, server.url(path))
+                for path in ("/shown.png", "/photo.png")
+            ]
+        await driver.stop()
+        return (
+            report,
+            files,
+            {urlsplit(response.url).path for response in held.responses},
+            media,
+        )
+
+    async def test_downloads_are_stored_whole_and_never_held_as_page_data_or_media(
+        self,
+    ) -> None:
+        untapped = await self.downloaded(UntappedFirefoxDriver(self.config()))
+        report, files, held, media = await self.downloaded(FirefoxDriver(self.config()))
+
+        self.assertEqual({"url": "/downloads?after"}, report)
+        self.assertEqual(
+            [
+                ("export.json", "application/json", EXPORT, None),
+                ("photo.png", "image/png", PNG, None),
+            ],
+            sorted(
+                (file.name, file.mime_type, file.content, file.failure)
+                for file in files
+            ),
+        )
+        self.assertCountEqual(untapped[1], files)
+        self.assertEqual({"/kept.json", "/later.json"}, held)
+        self.assertEqual([DriverMediaBody(PNG, "image/png"), None], media)
+        self.assertEqual((set(), [None, None]), (untapped[2], untapped[3]))
 
 
 if __name__ == "__main__":

@@ -160,6 +160,7 @@ PAGE = (
 )
 APPROACH_WINDOW_MS = 1000
 APPROACH_MOVES = 5
+PARKED = "#below-date"
 MIN_HOLD_MS = 40
 CENTRE_TOLERANCE_PX = 1.0
 SCROLL_ROUNDING_PX = 1.0
@@ -561,6 +562,10 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         driver, tab = await self.opened()
         offsets: list[float] = []
         for _ in range(3):
+            await driver.hover(
+                tab, target=await at(driver, tab, PARKED), mark_visible_input=unmarked
+            )
+            await self.server.take()
             await driver.click(
                 tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
             )

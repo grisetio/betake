@@ -167,6 +167,7 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "browser.download.alwaysOpenPanel": False,
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
+    "browser.toolbars.bookmarks.visibility": "never",
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",

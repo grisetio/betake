@@ -23,7 +23,7 @@ var liveWebInput = (() => {
     "keydown",
     "keyup",
     "compose",
-    "paste",
+    "copy",
   ]);
 
   const sleep = ms => new Promise(resolve => inputSetTimeout(resolve, ms));
@@ -81,7 +81,7 @@ var liveWebInput = (() => {
     }
   }
 
-  function paste(win, text) {
+  function copy(win, text) {
     const data = Cc["@mozilla.org/supports-string;1"].createInstance(
       Ci.nsISupportsString
     );
@@ -89,10 +89,14 @@ var liveWebInput = (() => {
     const transferable = Cc["@mozilla.org/widget/transferable;1"].createInstance(
       Ci.nsITransferable
     );
-    transferable.init(null);
+    transferable.init(win.docShell.QueryInterface(Ci.nsILoadContext));
     transferable.addDataFlavor("text/plain");
     transferable.setTransferData("text/plain", data);
-    win.windowUtils.sendContentCommandEvent("pasteTransferable", transferable);
+    Services.clipboard.setData(
+      transferable,
+      null,
+      Ci.nsIClipboard.kGlobalClipboard
+    );
   }
 
   function validPlan(steps) {
@@ -288,8 +292,8 @@ var liveWebInput = (() => {
               { onCompleteDispatch: resolve }
             )
           );
-        } else if (step.kind === "paste") {
-          paste(win, step.text);
+        } else if (step.kind === "copy") {
+          copy(win, step.text);
         } else {
           keys.send(win, step);
         }

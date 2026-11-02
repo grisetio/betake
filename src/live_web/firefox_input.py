@@ -68,6 +68,8 @@ SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
 SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
 SCROLL_TOLERANCE_PX: Final = 1.0
 WHEEL_LEAD_SECONDS: Final = (0.12, 0.25)
+WHEEL_NUDGE_PX: Final = (0.7, 2.0)
+WHEEL_NUDGE_TRIES: Final = 32
 PLAN_ADMIT_FACTOR: Final = 1.1
 PLAN_ADMIT_MARGIN_MS: Final = 250.0
 PASTE_SETTLE_MS: Final = 2000.0
@@ -1446,7 +1448,8 @@ class FirefoxInputOperations:
     ) -> DriverScroll:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + min(SCROLL_BUDGET_SECONDS, engine_timeout_ms() / 2000)
-        point = Point(point.x + self._input.rng.choice((-1.0, 1.0)), point.y)
+        scale = float(cast("float", await self._read(tab_id, 0, "scale")))
+        point = nudged(point, scale, self._input.rng)
         position, limit, size = _scroll_state(await read())
         start = position
         sent = 0
@@ -1587,6 +1590,23 @@ def admitted_ms(plan: Plan) -> float:
         PASTE_SETTLE_MS if any(step["kind"] == "clear" for step in plan.steps) else 0.0
     )
     return plan.elapsed_ms * PLAN_ADMIT_FACTOR + PLAN_ADMIT_MARGIN_MS + paste
+
+
+def device_pixel(point: Point, scale: float) -> tuple[int, int]:
+    return math.floor(point.x * scale + 0.5), math.floor(point.y * scale + 0.5)
+
+
+def nudged(point: Point, scale: float, rng: random.Random) -> Point:
+    resting = device_pixel(point, scale)
+    for _ in range(WHEEL_NUDGE_TRIES):
+        angle = rng.uniform(0, math.tau)
+        length = rng.uniform(*WHEEL_NUDGE_PX)
+        moved = Point(
+            point.x + length * math.cos(angle), point.y + length * math.sin(angle)
+        )
+        if device_pixel(moved, scale) != resting:
+            return moved
+    return Point((resting[0] + rng.choice((-1, 1))) / scale, point.y)
 
 
 def target_check(

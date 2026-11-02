@@ -27,6 +27,7 @@ var liveWebInput = (() => {
   const BARRIER_MS = 250;
   const PRESS_CHECK_LEAD_MS = 20;
   const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27, location: 0 };
+  const KEY_STARTS = new Set(["keydown", "compose"]);
   const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
@@ -563,6 +564,25 @@ var liveWebInput = (() => {
       };
     }
 
+    function keyTarget(entry) {
+      return {
+        document:
+          entry.tab.linkedBrowser.browsingContext?.currentWindowGlobal?.innerWindowId ??
+          null,
+        focused: Services.focus.focusedContentBrowsingContext,
+      };
+    }
+
+    function requireKeyTarget(entry, started) {
+      const now = keyTarget(entry);
+      if (now.document !== started.document) {
+        throw new DriverError("focus_changed", { document: true });
+      }
+      if (now.focused !== started.focused) {
+        throw new DriverError("focus_changed", { document: false });
+      }
+    }
+
     let clipboardOwner = null;
 
     function clearOwnedClipboard(owner) {
@@ -579,6 +599,7 @@ var liveWebInput = (() => {
       const dispatched = [];
       const held = new Map();
       const buttons = new Set();
+      const started = keyTarget(entry);
       const owner = {};
       let dragged = false;
       let begun = ChromeUtils.now();
@@ -618,6 +639,9 @@ var liveWebInput = (() => {
           await untilDue(due);
           if (free) {
             checkDeadline(deadline);
+            if (KEY_STARTS.has(step.kind)) {
+              requireKeyTarget(entry, started);
+            }
           }
           const sentAt = ChromeUtils.now();
           late.push(sentAt - due);

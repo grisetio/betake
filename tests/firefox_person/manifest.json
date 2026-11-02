@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "live-web person stand-in",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": { "id": "person@live-web.invalid" }
+  },
+  "background": { "scripts": ["background.js"] },
+  "permissions": ["<all_urls>", "tabs"],
+  "experiment_apis": {
+    "person": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "parent.js",
+        "paths": [["person"]]
+      }
+    }
+  }
+}

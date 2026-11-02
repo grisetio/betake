@@ -15,6 +15,7 @@ if (typeof liveWebInputContent === "undefined") {
     const WHEEL_SEARCH_STEP_PX = 24;
     const WHEEL_AIM_MARGIN = 0.15;
     const WHEEL_AIM_DEPTH_PX = [6, 40];
+    const WHEEL_SWEEP_STEP_PX = 8;
     const TEXT_TYPES = new Set([
       "text",
       "search",
@@ -487,7 +488,7 @@ if (typeof liveWebInputContent === "undefined") {
       return true;
     }
 
-    function pageScrollPoint({ horizontal, pointer, aim }) {
+    function pageScrollPoint({ horizontal, sign, distance, pointer, aim }) {
       const documentScroller = document.scrollingElement;
       if (!documentScroller) {
         return null;
@@ -519,7 +520,11 @@ if (typeof liveWebInputContent === "undefined") {
         return true;
       };
       const routes = found => !toInner(found);
-      return wheelPoint(documentScroller, viewArea(), routes, { pointer, aim });
+      return wheelPoint(documentScroller, viewArea(), routes, {
+        pointer,
+        aim,
+        sweep: sweepOf(horizontal, sign, distance),
+      });
     }
 
     function scrollerOf(found, horizontal, area) {
@@ -625,7 +630,12 @@ if (typeof liveWebInputContent === "undefined") {
       ];
     }
 
-    function wheelPoint(scroller, area, routes, { pointer, aim }) {
+    function sweepOf(horizontal, sign, distance) {
+      const along = sign * distance;
+      return horizontal ? [along, 0] : [0, along];
+    }
+
+    function wheelPoint(scroller, area, routes, { pointer, aim, sweep }) {
       if (area.right < area.left || area.bottom < area.top) {
         return null;
       }
@@ -635,12 +645,37 @@ if (typeof liveWebInputContent === "undefined") {
         const hit = deepestAt(x, y);
         return Boolean(hit && routes(hit));
       };
+      const [sweepX, sweepY] = sweep;
+      const sweepLength = Math.hypot(sweepX, sweepY);
+      const keepsRouting = point => {
+        if (!routesAt(point)) {
+          return false;
+        }
+        for (
+          let along = WHEEL_SWEEP_STEP_PX;
+          along <= sweepLength;
+          along += WHEEL_SWEEP_STEP_PX
+        ) {
+          const passing = [
+            point[0] + (sweepX / sweepLength) * along,
+            point[1] + (sweepY / sweepLength) * along,
+          ];
+          if (!inArea(area, passing)) {
+            return true;
+          }
+          if (!routesAt(passing)) {
+            return false;
+          }
+        }
+        return true;
+      };
       const found = (point, still) => {
         const same = Boolean(wheeled && wheeled.deref() === scroller);
         wheeled = new WeakRef(scroller);
         return { point, still, same };
       };
-      if (resting && inArea(area, resting) && routesAt(resting)) {
+      const rests = resting && inArea(area, resting);
+      if (rests && keepsRouting(resting)) {
         return found(pointer, true);
       }
       const [x, y] = wheelAnchor(area, resting, aim);
@@ -661,10 +696,15 @@ if (typeof liveWebInputContent === "undefined") {
       }
       const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
       candidates.sort((first, second) => distance(first) - distance(second));
-      const routed = candidates.find(routesAt);
+      const clear = candidates.find(keepsRouting);
+      if (!clear && rests && routesAt(resting)) {
+        return found(pointer, true);
+      }
+      const routed = clear || candidates.find(routesAt);
       if (!routed) {
         return null;
       }
+      const fits = clear ? keepsRouting : routesAt;
       const reach = distance(routed);
       const [low, high] = WHEEL_AIM_DEPTH_PX;
       const depth = low + (high - low) * aim[2];
@@ -673,12 +713,12 @@ if (typeof liveWebInputContent === "undefined") {
           routed[0] + ((routed[0] - x) / reach) * extra,
           routed[1] + ((routed[1] - y) / reach) * extra,
         ])
-        .find(point => reach > 0 && inArea(area, point) && routesAt(point));
+        .find(point => reach > 0 && inArea(area, point) && fits(point));
       const [px, py] = beyond || routed;
       return found([screenX + px, screenY + py], false);
     }
 
-    function routedPoint(scroller, area, horizontal, sign, aiming) {
+    function routedPoint(scroller, area, horizontal, sign, distance, aiming) {
       const { root, room, position, scrolls } = scrolling(horizontal);
       const canMove = node =>
         sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
@@ -699,7 +739,10 @@ if (typeof liveWebInputContent === "undefined") {
         }
         return scroller === root;
       };
-      return wheelPoint(scroller, area, routes, aiming);
+      return wheelPoint(scroller, area, routes, {
+        ...aiming,
+        sweep: sweepOf(horizontal, sign, distance),
+      });
     }
 
     function keep(scroller) {
@@ -708,7 +751,7 @@ if (typeof liveWebInputContent === "undefined") {
       return token;
     }
 
-    function scrollRoute({ target, horizontal, sign, pointer, aim }) {
+    function scrollRoute({ target, horizontal, sign, distance, pointer, aim }) {
       const found = element(target);
       const scroller = scrollerOf(found, horizontal, visibleArea);
       if (!scroller) {
@@ -721,7 +764,10 @@ if (typeof liveWebInputContent === "undefined") {
       }
       return {
         token: keep(scroller),
-        wheel: routedPoint(scroller, area, horizontal, sign, { pointer, aim }),
+        wheel: routedPoint(scroller, area, horizontal, sign, distance, {
+          pointer,
+          aim,
+        }),
       };
     }
 
@@ -775,7 +821,14 @@ if (typeof liveWebInputContent === "undefined") {
         sign,
         distance: Math.abs(delta),
         token: keep(scroller),
-        wheel: routedPoint(scroller, area, horizontal, sign, aiming),
+        wheel: routedPoint(
+          scroller,
+          area,
+          horizontal,
+          sign,
+          Math.abs(delta),
+          aiming,
+        ),
       };
     }
 

@@ -19,6 +19,7 @@ from live_web.driver import (
 from live_web.firefox_channel import BinaryFrame
 from live_web.firefox_handoff import (
     STREAM_FRAMES_PER_SECOND,
+    STREAM_SNAPSHOT_SPACING,
     FirefoxHandoffOperations,
     StreamState,
     frame_of,
@@ -117,6 +118,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         started = handoff.calls[0][1]
         self.assertEqual((1, HANDLE), (started["stream"], started["tab"]))
         self.assertEqual(1000 / STREAM_FRAMES_PER_SECOND, started["intervalMs"])
+        self.assertEqual(STREAM_SNAPSHOT_SPACING, started["snapshotSpacing"])
         self.assertEqual({"stream": 1}, handoff.calls[1][1])
         self.assertEqual({"tab": HANDLE}, handoff.calls[2][1])
 

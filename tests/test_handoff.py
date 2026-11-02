@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import socket
 import sqlite3
 import tempfile
@@ -48,6 +49,8 @@ SIGN_IN_URL = "https://accounts.example.com/login"
 
 
 class HandoffBrokerTests(unittest.TestCase):
+    request_ids = itertools.count()
+
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
@@ -86,7 +89,7 @@ class HandoffBrokerTests(unittest.TestCase):
         with open_command_request(
             self.broker.socket_path,
             session=session,
-            request_id=f"{operation}-{id(arguments)}",
+            request_id=f"{operation}-{next(self.request_ids)}",
             operation=operation,
             arguments=arguments or {},
         ) as connection:

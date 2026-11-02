@@ -293,6 +293,7 @@ source = { editable = "." }
 dependencies = [
     { name = "pillow" },
     { name = "publicsuffixlist" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -307,6 +308,7 @@ requires-dist = [
     { name = "pillow", specifier = "==13.0.0" },
     { name = "playwright", marker = "extra == 'camoufox'", specifier = "==1.62.0" },
     { name = "publicsuffixlist", specifier = "==1.1.2.20261023" },
+    { name = "pyyaml", specifier = "==6.0.3" },
 ]
 provides-extras = ["camoufox"]
 

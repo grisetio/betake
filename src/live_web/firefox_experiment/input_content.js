@@ -36,13 +36,22 @@ if (typeof liveWebInputContent === "undefined") {
       return [window.mozInnerScreenX, window.mozInnerScreenY];
     }
 
+    function viewportBox() {
+      const quirks = document.compatMode === "BackCompat";
+      const sized = quirks ? document.body : document.documentElement;
+      return sized
+        ? [sized.clientWidth, sized.clientHeight]
+        : [window.innerWidth, window.innerHeight];
+    }
+
     function viewport() {
       const [screenX, screenY] = screenOrigin();
+      const [clientWidth, clientHeight] = viewportBox();
       return {
         width: window.innerWidth,
         height: window.innerHeight,
-        clientWidth: document.documentElement.clientWidth,
-        clientHeight: document.documentElement.clientHeight,
+        clientWidth,
+        clientHeight,
         scrollX: window.scrollX,
         scrollY: window.scrollY,
         screenX,
@@ -280,8 +289,7 @@ if (typeof liveWebInputContent === "undefined") {
 
     function pageScrollPoint({ horizontal }) {
       const documentScroller = document.scrollingElement;
-      const width = Math.floor(document.documentElement.clientWidth);
-      const height = Math.floor(document.documentElement.clientHeight);
+      const [width, height] = viewportBox().map(Math.floor);
       const inset = 2;
       if (!documentScroller || width <= inset * 2 || height <= inset * 2) {
         throw new Error("page has no usable scroll viewport");
@@ -406,11 +414,12 @@ if (typeof liveWebInputContent === "undefined") {
 
     function viewArea() {
       const inset = 2;
+      const [width, height] = viewportBox();
       return {
         left: inset,
         top: inset,
-        right: document.documentElement.clientWidth - inset - 1,
-        bottom: document.documentElement.clientHeight - inset - 1,
+        right: width - inset - 1,
+        bottom: height - inset - 1,
       };
     }
 

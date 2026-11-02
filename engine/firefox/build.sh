@@ -19,6 +19,7 @@ rust_version=$(cat "$here/RUST_VERSION")
 jobs=${FIREFOX_JOBS:-10}
 config=${FIREFOX_BUILD:-add-on-devel}
 read -r pgo_task pgo_sha256 < "$here/PGO_PROFILE"
+read -r mozilla_task mozilla_sha256 < "$here/MOZILLA_BUILD"
 
 export MOZBUILD_STATE_PATH="$work/mozbuild"
 export RUSTUP_HOME="$work/rust/rustup"
@@ -38,6 +39,7 @@ export MOZ_SOURCE_REPO=https://github.com/mozilla-firefox/firefox
 export MOZ_SOURCE_CHANGESET="$revision"
 export PATH="$CARGO_HOME/bin:$PATH"
 build_date="$work/build-date"
+mozilla_app_dir="$work/mozilla-add-on-devel"
 
 fetch() {
   if [ ! -d "$work/src/.git" ]; then
@@ -67,6 +69,26 @@ profile() {
   curl -sSfL "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/$pgo_task/artifacts/public/build/profdata.tar.xz" -o "$FIREFOX_PGO/profdata.tar.xz"
   echo "$pgo_sha256  $FIREFOX_PGO/profdata.tar.xz" | shasum -a 256 -c -
   tar -xJf "$FIREFOX_PGO/profdata.tar.xz" -C "$FIREFOX_PGO" merged.profdata en-US.log
+}
+
+mozilla() {
+  if ! command -v 7zz >/dev/null; then
+    echo "mozilla needs 7zz to unpack Mozilla's disk image without mounting it" >&2
+    exit 2
+  fi
+  unpack="$work/dl/mozilla"
+  rm -rf "$unpack" "$mozilla_app_dir"
+  mkdir -p "$unpack"
+  curl -sSfL "https://firefox-ci-tc.services.mozilla.com/api/queue/v1/task/$mozilla_task/artifacts/public/build/target.dmg" -o "$unpack/target.dmg"
+  if ! echo "$mozilla_sha256  $unpack/target.dmg" | shasum -a 256 -c - >/dev/null; then
+    rm -rf "$unpack"
+    echo "Mozilla's build from task $mozilla_task does not match MOZILLA_BUILD" >&2
+    exit 1
+  fi
+  7zz x -y -bso0 -bsp0 -o"$unpack/volume" "$unpack/target.dmg" '*/*.app'
+  mkdir -p "$mozilla_app_dir"
+  mv "$unpack"/volume/*/*.app "$mozilla_app_dir/"
+  rm -rf "$unpack"
 }
 
 patch() {

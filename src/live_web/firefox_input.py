@@ -92,6 +92,9 @@ FOCUS_MISSED_DETAIL: Final = (
     "the click did not focus the field, so no keys were sent; "
     "run look again and click the field itself"
 )
+BROWSER_CHORD_DETAIL: Final = (
+    "{key} is not an editing or caret key; the browser would handle it, not the page"
+)
 POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
 OUTSIDE_VIEW_DETAIL: Final = (
     "the click point is outside the viewport even with the ref scrolled into view; "
@@ -123,6 +126,27 @@ SELECT_ALL: Final = (COMMAND_KEY, "a")
 PASTE: Final = (COMMAND_KEY, "v")
 TO_END: Final = (COMMAND_KEY, "ArrowDown")
 CLEAR_KEY: Final = "Backspace"
+MODIFIER_KEYS: Final = frozenset({"Shift", "Control", "Alt", "Meta"})
+ARROW_KEYS: Final = frozenset({"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"})
+PAGE_KEYS: Final = frozenset({"Home", "End", "PageUp", "PageDown"})
+DELETE_KEYS: Final = frozenset({"Backspace", "Delete"})
+VERTICAL_KEYS: Final = frozenset({"ArrowUp", "ArrowDown"})
+EDIT_COMMANDS: Final = frozenset({"a", "z", "c", "x"})
+PAGE_SAFE_KEYS: Final[Mapping[frozenset[str], frozenset[str]]] = {
+    frozenset(): frozenset({"Tab", "Enter", "Escape", " "})
+    | ARROW_KEYS
+    | PAGE_KEYS
+    | DELETE_KEYS,
+    frozenset({"Shift"}): frozenset({"Tab", "Enter", " "})
+    | ARROW_KEYS
+    | PAGE_KEYS
+    | DELETE_KEYS,
+    frozenset({"Meta"}): EDIT_COMMANDS | VERTICAL_KEYS | DELETE_KEYS,
+    frozenset({"Meta", "Shift"}): frozenset({"z"}) | VERTICAL_KEYS,
+    frozenset({"Alt"}): ARROW_KEYS | DELETE_KEYS,
+    frozenset({"Alt", "Shift"}): ARROW_KEYS,
+}
+TYPABLE_MODIFIERS: Final = (frozenset(), frozenset({"Shift"}))
 
 
 class Key(NamedTuple):
@@ -219,6 +243,23 @@ def key_named(name: str) -> Key:
     if len(named) == 1 and named.lower() in PRINTABLE_KEYS:
         return PRINTABLE_KEYS[named.lower()]
     raise invalid_target(f"unknown key: {name}")
+
+
+def page_safe(keys: Sequence[Key]) -> bool:
+    *held, last = keys
+    modifiers = frozenset(key.key for key in held)
+    if last.key in MODIFIER_KEYS or not modifiers <= MODIFIER_KEYS:
+        return False
+    if (
+        modifiers in TYPABLE_MODIFIERS
+        and len(last.key) == 1
+        and last.key in PRINTABLE_KEYS
+        and last.key not in "\t\n\r"
+        and last.key != " "
+    ):
+        return True
+    name = last.key.lower() if len(last.key) == 1 and last.key != " " else last.key
+    return name in PAGE_SAFE_KEYS.get(modifiers, frozenset())
 
 
 def chord_named(combination: str) -> tuple[Key, ...]:
@@ -1181,6 +1222,8 @@ class FirefoxInputOperations:
         mark_visible_input: VisibleInputMarker,
     ) -> None:
         keys = chord_named(key)
+        if not page_safe(keys):
+            raise invalid_target(BROWSER_CHORD_DETAIL.format(key=key))
         if target is None:
             plan = Plan(self._input.rng)
             plan.chord(keys)

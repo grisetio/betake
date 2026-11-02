@@ -12,6 +12,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "pillow==13.0.0",
     "publicsuffixlist==1.1.2.20261023",
+    "pyyaml==6.0.3",
 ]
 
 [project.optional-dependencies]

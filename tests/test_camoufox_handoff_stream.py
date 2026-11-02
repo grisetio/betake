@@ -3,6 +3,13 @@ from __future__ import annotations
 import unittest
 from typing import Final
 
+from live_web.firefox_driver import FirefoxDriver
+from live_web.firefox_handoff import (
+    COMPOSITOR_SOURCE,
+    FRAME_CAPTURE_GATE,
+    stream_source,
+)
+from live_web.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.firefox_build_support import read_displays_asleep
 from tests.firefox_live_support import FIREFOX_ENGINES
@@ -135,3 +142,34 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
             idle_rate + ADDED_LONG_GAPS_PER_MINUTE,
             (idle_rate, streamed_rate),
         )
+
+    def test_the_stream_takes_composited_frames_when_the_build_carries_them(
+        self,
+    ) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, tab_id = self.opened("animating.html", ANIMATING, READY_PREFIX)
+            browsing = self.running._driver
+            driver = (
+                browsing._driver(tab_id)
+                if isinstance(browsing, PrivateBrowsing)
+                else browsing
+            )
+            if not isinstance(driver, FirefoxDriver) or driver._running is None:
+                self.fail(f"no running Firefox driver: {driver!r}")
+            patches = driver._running.patches
+            expected = driver._stream_source()
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_message("handoff")
+            viewer.receive_frame()
+            running = dict(driver._streams.sources)
+            viewer.send({"type": "cancel"})
+            viewer.receive_message("ended")
+            self.assertEqual(
+                "cancelled", result_of(receive_message(connection))["outcome"]
+            )
+
+        self.assertEqual({tab_id: expected}, running)
+        carried = stream_source(patches, {FRAME_CAPTURE_GATE: "1"})
+        if carried == COMPOSITOR_SOURCE:
+            self.assertEqual(COMPOSITOR_SOURCE, expected)

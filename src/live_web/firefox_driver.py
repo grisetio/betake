@@ -125,6 +125,7 @@ EXPERIMENT_FILES: Final = (
 )
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
 APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
+PATCH_MANIFEST_IN_APP: Final = Path("Contents") / "Resources" / "live-web-patches.json"
 PATCH_MANIFEST_FORMAT: Final = 1
 TERMS_OF_USE_VERSION: Final = 4
 BROWSER_MODE: Final = BrowserMode.HEADLESS

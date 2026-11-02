@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import stat
@@ -16,23 +17,87 @@ from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     CamoufoxTransport,
 )
+from live_web.firefox_driver import (
+    APPLICATION_INI_IN_APP,
+    EXECUTABLE_IN_APP,
+    PATCH_MANIFEST_IN_APP,
+    FirefoxBuild,
+    FirefoxDriver,
+    FirefoxDriverConfig,
+)
+from live_web.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
 from live_web.installation import (
     ADDON_PATHS_ENV,
+    BROKER_ENGINE_ENV,
+    BROWSER_DIR_ENVS,
     CAMOUFOX_ADDON_PATH_ENV,
     CAMOUFOX_DISABLE_ADDONS_ENV,
     DISABLE_ADDONS_ENV,
     LEFTOVER_CREDENTIAL_FILES,
+    BrokerEngine,
     InstallationPaths,
     _serve_broker,
     create_production_broker,
+    firefox_driver_config,
     serve_installation_from_environment,
+    setup_firefox_installation,
     setup_installation,
 )
-from live_web.launch_failures import LaunchFailureCause
+from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
+from live_web.machine_identity import MachineIdentity
+from live_web.private_browsing import PrivateBrowsing
+from live_web.protected_fs import ensure_private_directory, replace_private_file
 from live_web.protocol import ProtocolError
+from live_web.protocol.errors import IDENTITY_INCOMPATIBLE
 from live_web.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
+from live_web.security_hold import watch_state_path
+from tests import live_engines
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
+
+PATCHED_VERSION = "159.0"
+PATCHED_TAG = "FIREFOX_159_0_RELEASE"
+PATCHED_BUILD_ID = "20261101031749"
+
+
+def make_patched_build(
+    root: Path, version: str = PATCHED_VERSION, tag: str = PATCHED_TAG
+) -> Path:
+    browser_dir = root / "firefox-patched"
+    app = browser_dir / "Nightly.app"
+    for relative in (EXECUTABLE_IN_APP, APPLICATION_INI_IN_APP):
+        (app / relative).parent.mkdir(parents=True, exist_ok=True)
+    (app / EXECUTABLE_IN_APP).write_bytes(b"")
+    (app / APPLICATION_INI_IN_APP).write_text(
+        f"[App]\nVersion={version}\nBuildID={PATCHED_BUILD_ID}\n", encoding="utf-8"
+    )
+    write_patch_manifest(browser_dir, {"format": 1, "tag": tag, "patches": []})
+    return browser_dir
+
+
+def write_patch_manifest(browser_dir: Path, manifest: object) -> None:
+    (browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
+
+def import_identity(data_dir: Path, identity: MachineIdentity) -> None:
+    ensure_private_directory(data_dir)
+    replace_private_file(
+        data_dir / "profile" / "machine-identity.json",
+        json.dumps(identity.record()).encode("utf-8"),
+    )
+
+
+def make_addon(root: Path, name: str, gecko_id: str | None) -> Path:
+    addon = root / name
+    addon.mkdir()
+    settings = {} if gecko_id is None else {"gecko": {"id": gecko_id}}
+    (addon / "manifest.json").write_text(
+        json.dumps({"browser_specific_settings": settings}), encoding="utf-8"
+    )
+    return addon
 
 
 class BrokerServeTests(unittest.IsolatedAsyncioTestCase):
@@ -251,7 +316,7 @@ class InstallationTests(unittest.TestCase):
                         addon_paths=(valid, invalid),
                     )
                     with self.assertRaisesRegex(
-                        ProtocolError, f"addon at {invalid} is missing or invalid"
+                        ProtocolError, f"add-on at {invalid} is missing or invalid"
                     ):
                         setup_installation(paths)
 
@@ -595,6 +660,304 @@ class InstallationTests(unittest.TestCase):
                 launches.append(transport.launches[0])
 
             self.assertEqual(launches[0], launches[1])
+
+
+class BrokerEngineEnvironmentTests(unittest.TestCase):
+    def environment(self, **variables: str) -> dict[str, str]:
+        return {
+            "LIVE_WEB_DATA_DIR": "/tmp/live-web-installation/data",
+            "LIVE_WEB_RUNTIME_DIR": "/tmp/live-web-installation/runtime",
+            **variables,
+        }
+
+    def test_camoufox_stays_the_default_engine(self) -> None:
+        for value in (None, "", "camoufox"):
+            with self.subTest(value=value):
+                environment = self.environment(
+                    LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox"
+                )
+                if value is not None:
+                    environment[BROKER_ENGINE_ENV] = value
+
+                paths = InstallationPaths.from_environment(environment)
+
+                self.assertIs(BrokerEngine.CAMOUFOX, paths.engine)
+                self.assertEqual(Path("/store/camoufox"), paths.browser_dir)
+
+    def test_camoufox_reads_no_firefox_variable(self) -> None:
+        environment = self.environment(
+            LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            **{RELEASE_LINE_ENV: "nightly"},
+        )
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertIs(BrokerEngine.CAMOUFOX, paths.engine)
+        self.assertEqual(Path("/store/camoufox"), paths.browser_dir)
+
+    def test_each_engine_needs_its_own_browser_directory(self) -> None:
+        for engine, missing in (
+            (BrokerEngine.CAMOUFOX, "LIVE_WEB_CAMOUFOX_BROWSER_DIR"),
+            (BrokerEngine.FIREFOX_PATCHED, "LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR"),
+        ):
+            with self.subTest(engine=engine):
+                other = next(
+                    name for name in BROWSER_DIR_ENVS.values() if name != missing
+                )
+                environment = self.environment(
+                    **{BROKER_ENGINE_ENV: engine.value, other: "/store/other"}
+                )
+                with self.assertRaisesRegex(
+                    RuntimeError, f"not configured: {missing}$"
+                ):
+                    InstallationPaths.from_environment(environment)
+
+    def test_the_patched_build_is_launched_from_its_own_directory(self) -> None:
+        environment = self.environment(
+            LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            **{BROKER_ENGINE_ENV: "firefox-patched"},
+        )
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertIs(BrokerEngine.FIREFOX_PATCHED, paths.engine)
+        self.assertEqual(Path("/store/firefox"), paths.browser_dir)
+
+    def test_no_build_but_the_patched_one_can_be_selected(self) -> None:
+        for value in ("firefox-signed", "firefox", "Camoufox", "chromium"):
+            with self.subTest(value=value):
+                environment = self.environment(
+                    LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+                    LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                    **{BROKER_ENGINE_ENV: value},
+                )
+                with self.assertRaisesRegex(
+                    RuntimeError,
+                    f"{BROKER_ENGINE_ENV} must be unset or one of "
+                    "'camoufox', 'firefox-patched'",
+                ):
+                    InstallationPaths.from_environment(environment)
+
+    def test_the_patched_build_follows_the_watchers_release_line(self) -> None:
+        for value, expected in ((None, ReleaseLine.RAPID), ("esr", ReleaseLine.ESR)):
+            with self.subTest(value=value):
+                environment = self.environment(
+                    LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                    **{BROKER_ENGINE_ENV: "firefox-patched"},
+                )
+                if value is not None:
+                    environment[RELEASE_LINE_ENV] = value
+
+                paths = InstallationPaths.from_environment(environment)
+
+                self.assertIs(expected, paths.release_line)
+
+        environment = self.environment(
+            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            **{BROKER_ENGINE_ENV: "firefox-patched", RELEASE_LINE_ENV: "nightly"},
+        )
+        with self.assertRaisesRegex(RuntimeError, RELEASE_LINE_ENV):
+            InstallationPaths.from_environment(environment)
+
+    def test_production_engines_share_the_live_suites_names(self) -> None:
+        for engine in BrokerEngine:
+            with self.subTest(engine=engine):
+                suite_engine = live_engines.Engine(engine.value)
+                self.assertEqual(
+                    live_engines.BROWSER_DIR_ENVS[suite_engine],
+                    BROWSER_DIR_ENVS[engine],
+                )
+
+    def test_selecting_the_broker_engine_never_turns_on_the_live_suite(self) -> None:
+        for engine in BrokerEngine:
+            with self.subTest(engine=engine):
+                self.assertFalse(
+                    live_engines.live_suite_enabled({BROKER_ENGINE_ENV: engine.value})
+                )
+
+
+class FirefoxInstallationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.paths = InstallationPaths(
+            data_dir=self.root / "data",
+            runtime_dir=self.root / "runtime",
+            browser_dir=make_patched_build(self.root),
+            addon_paths=(make_addon(self.root, "ubo", "ubo@example.invalid"),),
+            engine=BrokerEngine.FIREFOX_PATCHED,
+        )
+        import_identity(self.paths.data_dir, SYNTHETIC_IDENTITY)
+
+    def setup(self, paths: InstallationPaths | None = None) -> None:
+        chosen = self.paths if paths is None else paths
+        setup_firefox_installation(chosen, firefox_driver_config(chosen))
+
+    def assert_refused(
+        self, cause: LaunchFailureCause, paths: InstallationPaths
+    ) -> None:
+        config = firefox_driver_config(paths)
+        with self.assertRaises(LaunchCheckError) as refused:
+            setup_firefox_installation(paths, config)
+        self.assertIs(cause, refused.exception.cause)
+
+    def test_the_broker_drives_the_patched_build_on_a_profile_of_its_own(
+        self,
+    ) -> None:
+        broker = create_production_broker(self.root / "broker.sock", self.paths)
+
+        driving = broker._driver
+        assert isinstance(driving, PrivateBrowsing)
+        main = driving._main
+        assert isinstance(main, FirefoxDriver)
+        config: FirefoxDriverConfig = main._config
+        self.assertIs(FirefoxBuild.PATCHED, config.build)
+        self.assertEqual(PATCHED_VERSION, config.release.version)
+        self.assertEqual(self.paths.data_dir / "firefox-profile", config.profile_dir)
+        self.assertNotEqual(self.paths.profile_dir, config.profile_dir)
+        self.assertNotEqual(
+            self.paths.profile_authority_path, config.profile_authority_path
+        )
+        self.assertEqual(self.paths.addon_paths, config.addon_paths)
+        self.assertEqual(SYNTHETIC_IDENTITY, config.machine_identity)
+        hold = broker._security_hold
+        assert hold is not None
+        self.assertEqual(watch_state_path(self.paths.data_dir), hold.state_path)
+        self.assertIs(ReleaseLine.RAPID, hold.line)
+
+    def test_the_broker_refuses_to_start_without_an_imported_identity(self) -> None:
+        (self.paths.machine_identity_path).unlink()
+
+        with self.assertRaisesRegex(RuntimeError, "machine identity imported at"):
+            create_production_broker(self.root / "broker.sock", self.paths)
+
+    def test_setup_accepts_a_complete_build_and_leaves_camoufox_state_alone(
+        self,
+    ) -> None:
+        self.setup()
+
+        self.assertEqual(
+            0o700, stat.S_IMODE(self.paths.firefox_profile_dir.stat().st_mode)
+        )
+        self.assertFalse(self.paths.identity_path.exists())
+
+    def test_setup_refuses_a_missing_build(self) -> None:
+        config = firefox_driver_config(self.paths)
+        (self.paths.browser_dir / "Nightly.app" / EXECUTABLE_IN_APP).unlink()
+
+        with self.assertRaises(LaunchCheckError) as refused:
+            setup_firefox_installation(self.paths, config)
+
+        self.assertIs(LaunchFailureCause.FILE_MISSING, refused.exception.cause)
+
+    def test_setup_refuses_a_patch_manifest_that_is_missing_or_another_builds(
+        self,
+    ) -> None:
+        manifest_path = self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP
+        cases: tuple[tuple[str, object], ...] = (
+            ("another format", {"format": 2, "tag": PATCHED_TAG, "patches": []}),
+            ("no patch list", {"format": 1, "tag": PATCHED_TAG}),
+            ("no tag", {"format": 1, "patches": []}),
+            (
+                "another version",
+                {"format": 1, "tag": "FIREFOX_159_0_1_RELEASE", "patches": []},
+            ),
+            (
+                "another line",
+                {"format": 1, "tag": "FIREFOX_159_0esr_RELEASE", "patches": []},
+            ),
+            ("not an object", []),
+        )
+        for name, manifest in cases:
+            with self.subTest(name):
+                write_patch_manifest(self.paths.browser_dir, manifest)
+                self.assert_refused(
+                    LaunchFailureCause.PATCH_MANIFEST_MISMATCH, self.paths
+                )
+
+        manifest_path.write_text("{not json", encoding="utf-8")
+        self.assert_refused(LaunchFailureCause.PATCH_MANIFEST_MISMATCH, self.paths)
+        manifest_path.unlink()
+        self.assert_refused(LaunchFailureCause.PATCH_MANIFEST_MISMATCH, self.paths)
+
+    def test_an_esr_build_runs_only_on_the_esr_line(self) -> None:
+        esr = dataclasses.replace(
+            self.paths,
+            browser_dir=make_patched_build(
+                self.root / "esr", "140.5.0", "FIREFOX_140_5_0esr_RELEASE"
+            ),
+            release_line=ReleaseLine.ESR,
+        )
+
+        self.setup(esr)
+        self.assert_refused(
+            LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+            dataclasses.replace(esr, release_line=ReleaseLine.RAPID),
+        )
+
+    def test_setup_refuses_add_ons_the_browser_could_not_load(self) -> None:
+        shared = make_addon(self.root, "shared", "ubo@example.invalid")
+        cases = (
+            ("missing", (self.root / "missing",), "is missing or invalid"),
+            (
+                "no Gecko ID",
+                (make_addon(self.root, "anonymous", None),),
+                "names no Gecko ID",
+            ),
+            ("shared Gecko ID", (*self.paths.addon_paths, shared), "share the Gecko"),
+        )
+        for name, addon_paths, message in cases:
+            with self.subTest(name):
+                paths = dataclasses.replace(self.paths, addon_paths=addon_paths)
+                with self.assertRaisesRegex(ProtocolError, message):
+                    self.setup(paths)
+
+        self.setup(
+            dataclasses.replace(
+                self.paths, addon_paths=cases[0][1], disable_addons=True
+            )
+        )
+
+    def test_setup_refuses_an_identity_that_changed_or_vanished(self) -> None:
+        config = firefox_driver_config(self.paths)
+        changed = dataclasses.replace(
+            SYNTHETIC_IDENTITY, logical_cores=SYNTHETIC_IDENTITY.logical_cores + 1
+        )
+        import_identity(self.paths.data_dir, changed)
+
+        with self.assertRaisesRegex(ProtocolError, "changed") as refused:
+            setup_firefox_installation(self.paths, config)
+        self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
+
+        self.paths.machine_identity_path.unlink()
+        with self.assertRaisesRegex(ProtocolError, "cannot be loaded") as refused:
+            setup_firefox_installation(self.paths, config)
+        self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
+
+    def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
+        broker = create_production_broker(self.root / "broker.sock", self.paths)
+        (self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
+
+        with (
+            mock.patch(
+                "asyncio.create_subprocess_exec",
+                side_effect=AssertionError("a browser was spawned"),
+            ) as spawn,
+            RunningBroker(broker, start_browser=False),
+        ):
+            attempted = run_cli(self.root, ("tab", "list", "--json"))
+            failure = broker._launch_failure
+
+        self.assertEqual(1, attempted.returncode)
+        self.assertEqual(
+            "browser_unavailable", json.loads(attempted.stdout)["error"]["code"]
+        )
+        assert failure is not None
+        self.assertIs(LaunchFailureCause.PATCH_MANIFEST_MISMATCH, failure.cause)
+        spawn.assert_not_called()
 
 
 class LeftoverCredentialTests(unittest.TestCase):

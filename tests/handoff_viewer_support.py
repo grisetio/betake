@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Final, Self
 from urllib.parse import urlsplit
 
-from live_web.handoff_notice import HandoffNotice
+from live_web.handoff_notice import HandoffAnswer, HandoffNotice
 
 VIEWER_TIMEOUT: Final = 10.0
 FRAME_HEADER: Final = struct.Struct(">II")
@@ -38,14 +38,24 @@ class RecordingNotifier:
         self.notices: list[HandoffNotice] = []
         self.posted = threading.Event()
         self.withdrawn = threading.Event()
+        self._answers: list[
+            tuple[asyncio.AbstractEventLoop, asyncio.Future[HandoffAnswer]]
+        ] = []
 
-    async def __call__(self, notice: HandoffNotice) -> None:
+    async def __call__(self, notice: HandoffNotice) -> HandoffAnswer:
+        loop = asyncio.get_running_loop()
+        answer = loop.create_future()
+        self._answers.append((loop, answer))
         self.notices.append(notice)
         self.posted.set()
         try:
-            await _forever()
+            return await answer
         finally:
             self.withdrawn.set()
+
+    def answer(self, choice: HandoffAnswer) -> None:
+        loop, answer = self._answers[-1]
+        loop.call_soon_threadsafe(answer.set_result, choice)
 
     def wait_for_url(self, count: int = 1) -> str:
         deadline = time.monotonic() + VIEWER_TIMEOUT
@@ -54,10 +64,6 @@ class RecordingNotifier:
                 raise AssertionError("no handoff notice was posted")
             time.sleep(0.01)
         return self.notices[count - 1].url
-
-
-async def _forever() -> None:
-    await asyncio.Event().wait()
 
 
 def authority_of(url: str) -> str:

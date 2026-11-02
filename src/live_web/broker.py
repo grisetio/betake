@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Any, TypedDict, TypeVar, cast
 from urllib.parse import urlsplit
@@ -72,7 +73,7 @@ from .driver import (
     VisibleInputMarker,
 )
 from .handoff import Handoff, HandoffOutcome, HandoffServer
-from .handoff_notice import HandoffNotice, HandoffNotifier
+from .handoff_notice import HandoffAnswer, HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
     MAX_SQLITE_INTEGER,
@@ -345,6 +346,17 @@ class _DrivenInput:
 class _VisibleInputCall(TypedDict):
     target: object
     mark_visible_input: VisibleInputMarker
+
+
+def _end_declined_handoff(
+    handoff: Handoff, notice: asyncio.Future[HandoffAnswer]
+) -> None:
+    if (
+        not notice.cancelled()
+        and notice.exception() is None
+        and notice.result() is HandoffAnswer.DECLINED
+    ):
+        handoff.finish(HandoffOutcome.CANCELLED)
 
 
 def _handoff_site(url: str) -> str:
@@ -3361,7 +3373,7 @@ class Broker:
         handoff = Handoff(key.tab_id, _handoff_site(url), reason)
         self._handoffs[key] = handoff
         self._record_handoff(HandoffPhase.STARTED, event_context, key.workspace_id)
-        notice: asyncio.Future[None] | None = None
+        notice: asyncio.Future[HandoffAnswer] | None = None
         try:
             address = await self._handoff_server.admit(handoff)
             wait_seconds = max(
@@ -3375,6 +3387,7 @@ class Broker:
                         )
                     )
                 )
+                notice.add_done_callback(partial(_end_declined_handoff, handoff))
             if progress is not None and progress.session_turn is not None:
                 progress.session_turn.release()
             with contextlib.suppress(TimeoutError):

@@ -24,6 +24,7 @@ from live_web.driver import (
     WheelTurn,
 )
 from live_web.handoff import TOKEN_BYTES
+from live_web.handoff_notice import HandoffAnswer
 from live_web.journal import SQLiteJournal
 from live_web.reference import format_recovery
 from tests.broker_test_support import (
@@ -320,6 +321,69 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         for notice in self.notifier.notices:
             self.assertNotIn(notice.url.split("/")[-2].encode(), journal_bytes)
+
+    def test_declining_the_alert_ends_the_handoff_at_once_as_cancelled(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        token = url.split("/")[-2]
+        self.notifier.answer(HandoffAnswer.DECLINED)
+        terminal = receive_message(connection)
+        self.assertEqual(
+            {
+                "tab_id": self.tab_id,
+                "outcome": "cancelled",
+                "url": SIGN_IN_URL,
+                "title": "Sign in",
+            },
+            result_of(terminal),
+        )
+        self.assertNotIn(token, str(terminal))
+        self.assertFalse(self.broker_serves(url))
+        self.assertEqual([], self.driver.stream_events)
+        self.assertEqual(
+            ["handoff.started", "handoff.cancelled"],
+            [event_type for event_type, _ in self.journal_rows()],
+        )
+        journal_bytes = b"".join(
+            path.read_bytes() for path in (self.root / "journal").iterdir()
+        )
+        self.assertNotIn(token.encode(), journal_bytes)
+        logs = self.command("logs.list")
+        self.assertEqual("succeeded", logs["status"], logs)
+        self.assertIn("handoff.cancelled", str(logs))
+        self.assertNotIn(token, str(logs))
+
+    def test_the_cli_reports_a_declined_alert_without_the_token(self) -> None:
+        arguments = ("handoff", "Sign in with your password")
+        with ThreadPoolExecutor(1) as pool:
+            declined = pool.submit(run_cli, self.root, arguments, session="agent")
+            token = self.notifier.wait_for_url().split("/")[-2]
+            self.notifier.answer(HandoffAnswer.DECLINED)
+            completed = declined.result()
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertEqual(
+            f"outcome: cancelled\ntab_id: {self.tab_id}\nurl: {SIGN_IN_URL}\n"
+            "title: Sign in\n",
+            completed.stdout,
+        )
+        self.assertNotIn(token, completed.stdout + completed.stderr)
+        self.assertNotIn(token, " ".join(arguments))
+
+    def test_an_opened_or_unanswered_alert_leaves_the_handoff_to_the_page(
+        self,
+    ) -> None:
+        for answer in (HandoffAnswer.OPENED, HandoffAnswer.UNANSWERED):
+            with self.subTest(answer=answer):
+                self.notifier.withdrawn.clear()
+                connection, url = self.begin_handoff()
+                self.notifier.answer(answer)
+                self.assertTrue(self.notifier.withdrawn.wait(5))
+                self.assertEqual(200, http_request(url).status)
+                self.viewer(url).send({"type": "done"})
+                self.assertEqual(
+                    "done", result_of(receive_message(connection))["outcome"]
+                )
 
     def broker_serves(self, url: str) -> bool:
         try:

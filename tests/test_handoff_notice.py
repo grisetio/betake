@@ -6,7 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.handoff_notice import HandoffNotice, MacAlert, alert_script
+from live_web.handoff_notice import (
+    HandoffAnswer,
+    HandoffNotice,
+    MacAlert,
+    alert_script,
+)
 
 
 class AlertTests(unittest.TestCase):
@@ -26,9 +31,56 @@ class AlertTests(unittest.TestCase):
             '"quote \\" backslash \\\\ newline \\" & (do shell script \\"x\\")"',
             script,
         )
-        self.assertEqual(3, script.count("\n"))
+        self.assertEqual(6, script.count("\n"))
         self.assertIn('open location "http://127.0.0.1:1/h/secret-token/"', script)
         self.assertIn("giving up after 600", script)
+
+    def test_only_open_opens_the_page_and_each_answer_is_reported(self) -> None:
+        script = alert_script(self.notice())
+        self.assertIn('buttons {"Decline", "Open"} default button "Open"', script)
+        self.assertNotIn("Later", script)
+        opening = script.index("open location")
+        self.assertLess(script.index('return "declined"'), opening)
+        self.assertLess(script.index('return "unanswered"'), opening)
+        self.assertGreater(script.index('return "opened"'), opening)
+
+    def fake_osascript(self, root: Path, stdout: str, status: int = 0) -> Path:
+        record = root / "record"
+        executable = root / "osascript"
+        executable.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            f"with open({str(record)!r}, 'w') as out:\n"
+            "    out.write(repr(sys.argv) + '\\n' + sys.stdin.read())\n"
+            f"sys.stdout.write({stdout!r})\n"
+            f"sys.exit({status})\n",
+            encoding="utf-8",
+        )
+        executable.chmod(0o700)
+        return executable
+
+    def test_mac_alert_returns_the_users_answer_with_the_url_on_stdin_only(
+        self,
+    ) -> None:
+        for stdout, status, expected in (
+            ("declined\n", 0, HandoffAnswer.DECLINED),
+            ("opened\n", 0, HandoffAnswer.OPENED),
+            ("unanswered\n", 0, HandoffAnswer.UNANSWERED),
+            ("Decline\n", 0, HandoffAnswer.UNANSWERED),
+            ("declined\n", 1, HandoffAnswer.UNANSWERED),
+            ("", 1, HandoffAnswer.UNANSWERED),
+        ):
+            with (
+                self.subTest(stdout=stdout, status=status),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                executable = self.fake_osascript(root, stdout, status)
+                answer = asyncio.run(MacAlert(executable)(self.notice()))
+                argv, _, stdin = (root / "record").read_text("utf-8").partition("\n")
+                self.assertIs(expected, answer)
+                self.assertNotIn("secret-token", argv)
+                self.assertIn("secret-token", stdin)
 
     def test_mac_alert_passes_the_url_on_stdin_and_stops_with_the_handoff(
         self,

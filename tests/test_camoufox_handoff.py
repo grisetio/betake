@@ -12,7 +12,7 @@ from tests.handoff_viewer_support import (
     http_request,
     wait_until,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Engine, engine_neutral, engine_specific
 
 SIGN_IN = (
     "<html><head><title>Sign in</title><style>"
@@ -38,6 +38,21 @@ SIGN_IN = (
     "report('input:'+event.isTrusted+':'+code.value));"
     "code.addEventListener('keydown',(event)=>{"
     "if(event.key==='Enter')report('enter:'+event.isTrusted);});"
+    "</script></body></html>"
+)
+
+DOUBLE_CLICK = (
+    "<html><head><title>Rename</title><style>"
+    "body{margin:0}"
+    "#name{position:absolute;left:100px;top:100px;width:200px;height:60px;"
+    "background:#9ad}"
+    "</style></head><body><div id='name'></div><script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    "report('size:'+innerWidth+'x'+innerHeight);"
+    "const name=document.getElementById('name');"
+    "name.addEventListener('click',(event)=>report('click:'+event.detail));"
+    "name.addEventListener('dblclick',(event)=>"
+    "report('dblclick:'+event.isTrusted+':'+event.detail));"
     "</script></body></html>"
 )
 
@@ -181,3 +196,41 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "Sign in", self.session_result(session, "get", "title")["title"]
             )
+
+
+@engine_specific(
+    Engine.CAMOUFOX,
+    Engine.FIREFOX_PATCHED,
+    covered_by="the 0005 behaviour test on Mozilla's build",
+)
+class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
+    def test_a_persons_double_click_reaches_the_page_as_one(self) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("rename.html", DOUBLE_CLICK, "size:")
+            _connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "move", "x": 200, "y": 130})
+            for clicks in (1, 2):
+                for kind in ("down", "up"):
+                    viewer.send(
+                        {
+                            "type": kind,
+                            "x": 200,
+                            "y": 130,
+                            "button": "left",
+                            "clicks": clicks,
+                        }
+                    )
+
+            self.assert_event("dblclick:true:2")
+            self.assertEqual(
+                ["click:1", "click:2"],
+                [
+                    event
+                    for event in self.pages.input_events()
+                    if event.startswith("click:")
+                ],
+            )
+            viewer.send({"type": "cancel"})
+            viewer.receive_message("ended")

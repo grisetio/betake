@@ -19,6 +19,7 @@ from unittest import mock
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import (
+    MEDIA_PLUGIN_UPDATES_PREF,
     PINNED_BROWSER_BUILD,
     PINNED_CAMOUFOX_VERSION,
     PINNED_PLAYWRIGHT_VERSION,
@@ -26,6 +27,7 @@ from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
     CamoufoxLaunch,
     CamoufoxPage,
+    CamoufoxProxy,
 )
 from live_web.driver import (
     BrowserMode,
@@ -502,6 +504,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             "privacy.baselineFingerprintingProtection.overrides", preferences
         )
         self.assertNotIn("layout.css.devPixelsPerPx", preferences)
+        self.assertNotIn(MEDIA_PLUGIN_UPDATES_PREF, preferences)
         self.assertIs(True, captured["closed"])
 
     async def test_official_transport_excludes_all_addons_when_disabled(self) -> None:
@@ -615,6 +618,64 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(from_options, dict)
         self.assertEqual(str(executable), from_options["executable_path"])
 
+    async def test_official_transport_quiets_media_plugins_and_proxies_when_asked(
+        self,
+    ) -> None:
+        option_call: dict[str, object] = {}
+        manager_call: dict[str, object] = {}
+
+        class StubAsyncCamoufox:
+            def __init__(self, **kwargs: object) -> None:
+                manager_call.update(kwargs)
+
+            async def __aenter__(self) -> FakeContext:
+                return FakeContext()
+
+            async def __aexit__(self, *args: object) -> None:
+                pass
+
+        def stub_launch_options(**kwargs: object) -> dict[str, object]:
+            option_call.update(kwargs)
+            return dict(kwargs)
+
+        package = types.ModuleType("camoufox")
+        async_api = types.ModuleType("camoufox.async_api")
+        utils = types.ModuleType("camoufox.utils")
+        vars(async_api).update(AsyncCamoufox=StubAsyncCamoufox)
+        vars(utils).update(launch_options=stub_launch_options)
+        vars(package).update(async_api=async_api, utils=utils)
+        launch = CamoufoxLaunch(
+            executable_path="/runtime/camoufox",
+            user_data_dir=Path("/runtime/profile"),
+            identity=VALID_IDENTITY,
+            proxy=CamoufoxProxy("http://127.0.0.1:4100", ("127.0.0.1", ".invalid")),
+            update_media_plugins=False,
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "camoufox": package,
+                    "camoufox.async_api": async_api,
+                    "camoufox.utils": utils,
+                },
+            ),
+            install_identity_stub(),
+            mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
+        ):
+            await camoufox_driver.AsyncCamoufoxTransport().launch(launch)
+
+        from_options = manager_call["from_options"]
+        assert isinstance(from_options, dict)
+        self.assertEqual(
+            {"server": "http://127.0.0.1:4100", "bypass": "127.0.0.1,.invalid"},
+            from_options["proxy"],
+        )
+        self.assertNotIn("proxy", option_call)
+        preferences = option_call["firefox_user_prefs"]
+        assert isinstance(preferences, dict)
+        self.assertIs(False, preferences[MEDIA_PLUGIN_UPDATES_PREF])
+
     async def test_start_launches_one_headless_persistent_context(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -681,6 +742,23 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(transport.launches))
             self.assertEqual(addon_paths, transport.launches[0].addon_paths)
             self.assertIs(True, transport.launches[0].disable_addons)
+
+    async def test_start_carries_the_test_network_settings_to_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            transport = FakeTransport()
+            proxy = CamoufoxProxy("http://127.0.0.1:4100")
+            driver = CamoufoxDriver(
+                dataclasses.replace(
+                    self.config(root), proxy=proxy, update_media_plugins=False
+                ),
+                transport=transport,
+            )
+
+            await driver.start()
+
+            self.assertEqual(proxy, transport.launches[0].proxy)
+            self.assertIs(False, transport.launches[0].update_media_plugins)
 
     async def test_start_rejects_a_browser_build_outside_the_pin(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

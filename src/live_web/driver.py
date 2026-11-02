@@ -203,6 +203,17 @@ class PointerMove:
 
 
 @dataclass(frozen=True)
+class PathPoint:
+    point: DriverPoint
+    at_ms: float
+
+
+@dataclass(frozen=True)
+class PointerPath:
+    points: tuple[PathPoint, ...]
+
+
+@dataclass(frozen=True)
 class PointerPress:
     point: DriverPoint
     button: PointerButton
@@ -227,7 +238,9 @@ class TextEntry:
     text: str = field(repr=False)
 
 
-ForwardedInput = PointerMove | PointerPress | WheelTurn | KeyPress | TextEntry
+ForwardedInput = (
+    PointerMove | PointerPath | PointerPress | WheelTurn | KeyPress | TextEntry
+)
 
 
 @dataclass(frozen=True)

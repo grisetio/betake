@@ -20,6 +20,7 @@ from .driver import (
     KeyPress,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     TextEntry,
     WheelTurn,
@@ -194,6 +195,14 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         elif isinstance(event, PointerMove):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("move", x=point.x, y=point.y)
+        elif isinstance(event, PointerPath):
+            view = await self._stream_view(tab_id)
+            started_ms = event.points[0].at_ms
+            for sample in event.points:
+                offset_ms = sample.at_ms - started_ms
+                plan.wait(max(0.0, offset_ms - plan.elapsed_ms) / 1000)
+                point = clamped(view, sample.point)
+                plan.add("move", x=point.x, y=point.y)
         elif isinstance(event, PointerPress):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add(

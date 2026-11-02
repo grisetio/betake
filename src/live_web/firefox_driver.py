@@ -129,6 +129,8 @@ POLICY_ARGUMENTS: Final = (
     "true",
     "-DisableAppUpdate",
     "true",
+    f"-ExtensionSettings__{EXTENSION_ID}__updates_disabled",
+    "true",
 )
 AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS: Final = (
     "-ASWebAuthSessionBrokerRefreshed",

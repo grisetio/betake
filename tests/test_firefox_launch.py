@@ -48,6 +48,34 @@ CLEAN_REPORT: dict[str, object] = {
     "headless": True,
     "patches": None,
 }
+ANY_DATE = "any"
+MEASURED_DRIVER_PREFS: dict[str, object] = {
+    "xpinstall.signatures.required": False,
+    "extensions.experiments.enabled": True,
+    "extensions.autoDisableScopes": 0,
+    "termsofuse.acceptedVersion": 4,
+    "termsofuse.bypassNotification": True,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "startup.homepage_welcome_url": "",
+    "startup.homepage_welcome_url.additional": "",
+    "browser.aboutwelcome.enabled": False,
+    "browser.startup.page": 0,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.tabs.warnOnClose": False,
+    "browser.warnOnQuit": False,
+    "toolkit.startup.max_resumed_crashes": -1,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "datareporting.healthreport.uploadEnabled": False,
+    "app.shield.optoutstudies.enabled": False,
+    "app.normandy.enabled": False,
+    "signon.rememberSignons": False,
+    "signon.autofillForms": False,
+    "browser.formfill.enable": False,
+    "extensions.formautofill.addresses.enabled": False,
+    "extensions.formautofill.creditCards.enabled": False,
+    "widget.macos.native-context-menus": False,
+}
 PATCH_MANIFEST = {"format": 1, "tag": "FIREFOX_159_0", "patches": []}
 
 
@@ -103,6 +131,8 @@ class LaunchPlanTests(unittest.TestCase):
                     "-EnterprisePoliciesEnabled",
                     "true",
                     "-DisableAppUpdate",
+                    "true",
+                    "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
                     "true",
                     "-ASWebAuthSessionBrokerRefreshed",
                     "true",
@@ -185,6 +215,22 @@ class LaunchPlanTests(unittest.TestCase):
                 profile_authority_path=self.root / "authority.json",
                 patch_gates={"MOZ_MARIONETTE": "1"},
             )
+
+    def test_production_prefs_are_the_ones_measured_against_stock_firefox(
+        self,
+    ) -> None:
+        config = dataclasses.replace(self.config(), extra_prefs={})
+        launch = plan_launch(config, self.root / "channel", {})
+
+        self.assertEqual(MEASURED_DRIVER_PREFS, DRIVER_PREFS)
+        self.assertEqual(
+            {**MEASURED_DRIVER_PREFS, "termsofuse.acceptedDate": ANY_DATE},
+            {
+                **launch.prefs,
+                "termsofuse.acceptedDate": ANY_DATE,
+            },
+        )
+        self.assertNotIn(NONLOCAL_CONNECTIONS_ENV, launch.environment)
 
     def test_the_driver_keeps_firefoxs_network_stack_and_lets_no_page_dump(
         self,

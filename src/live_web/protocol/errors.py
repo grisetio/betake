@@ -44,6 +44,7 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "invalid_session",
         "covered_by_modal",
         "tab_handed_over",
+        "security_update_pending",
     }
 )
 
@@ -67,6 +68,7 @@ OUTPUT_TOO_LARGE: Final[str] = "output_too_large"
 PACING_TIMEOUT: Final[str] = "pacing_timeout"
 PROFILE_IN_USE: Final[str] = "profile_in_use"
 QUEUE_TIMEOUT: Final[str] = "queue_timeout"
+SECURITY_UPDATE_PENDING: Final[str] = "security_update_pending"
 SENSITIVE_INPUT: Final[str] = "sensitive_input"
 SITE_BLOCKED: Final[str] = "site_blocked"
 SITE_COOLING_DOWN: Final[str] = "site_cooling_down"

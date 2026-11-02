@@ -222,6 +222,8 @@ class FakeDriver:
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
+        self.forwarding = threading.Event()
+        self.forwarding.set()
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
@@ -863,6 +865,8 @@ class FakeDriver:
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         self.forwarded_inputs.append((tab_id, event))
+        if not self.forwarding.is_set():
+            await asyncio.to_thread(self.forwarding.wait)
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:

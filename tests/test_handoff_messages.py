@@ -15,6 +15,7 @@ from live_web.driver import (
     WheelTurn,
 )
 from live_web.handoff import (
+    FAST_POINTER_GAP_MS,
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
     HandoffOutcome,
@@ -116,6 +117,23 @@ class ViewerMessageTests(unittest.TestCase):
                 round(0.5 + 99.5 * scale + 100 * scale, 3),
             ),
             offsets(path(0, 0.5, 100, 200)),
+        )
+
+    def test_a_backlog_runs_in_order_at_no_more_than_a_fast_pointers_gap(
+        self,
+    ) -> None:
+        lone = PointerMove(DriverPoint(1, 1))
+        self.assertIs(lone, motion_run([lone]))
+        gap = FAST_POINTER_GAP_MS
+        run = motion_run([lone, path(100, 108), lone, path(200, 200.4)])
+        assert isinstance(run, PointerPath)
+        self.assertEqual(
+            [1, 0, 1, 1, 0, 1],
+            [sample.point.x for sample in run.points],
+        )
+        self.assertEqual(
+            (0.0, gap, 2 * gap, 3 * gap, 4 * gap, 4 * gap + 0.4),
+            tuple(sample.at_ms for sample in run.points),
         )
 
     def test_malformed_or_unbounded_messages_are_dropped(self) -> None:

@@ -68,6 +68,7 @@ MAX_PATH_POINTS: Final = 128
 MAX_PATH_SPAN_MS: Final = 1000 / 30
 FAST_POINTER_GAP_MS: Final = 1000 / 1000
 _TIMESTAMP_LIMIT_MS: Final = 1e12
+_PENDING_INPUTS: Final = 256
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
@@ -182,7 +183,9 @@ def motion_run(motion: Sequence[PointerMove | PointerPath]) -> ForwardedInput:
         return motion[0]
     timed = [sample for event in motion for sample in _timed(event)]
     gaps = _gaps(timed)
-    if (span := sum(gaps)) > MAX_PATH_SPAN_MS:
+    if len(motion) > 1:
+        gaps = [min(gap, FAST_POINTER_GAP_MS) for gap in gaps]
+    elif (span := sum(gaps)) > MAX_PATH_SPAN_MS:
         gaps = [
             max(gap * MAX_PATH_SPAN_MS / span, min(gap, FAST_POINTER_GAP_MS))
             for gap in gaps
@@ -549,18 +552,42 @@ class HandoffServer:
                 if latest:
                     await socket.send_frame(latest.pop())
 
+        pending: asyncio.Queue[ForwardedInput | HandoffOutcome | None] = asyncio.Queue(
+            _PENDING_INPUTS
+        )
+
+        async def read_input() -> None:
+            with contextlib.suppress(OSError, EOFError):
+                while (payload := await socket.receive()) is not None:
+                    parsed = parse_viewer_message(payload)
+                    if parsed is not None:
+                        await pending.put(parsed)
+                    if isinstance(parsed, HandoffOutcome):
+                        return
+            await pending.put(None)
+
         async def forward_input() -> None:
-            while (payload := await socket.receive()) is not None:
-                parsed = parse_viewer_message(payload)
-                if isinstance(parsed, HandoffOutcome):
-                    handoff.finish(parsed)
+            held: ForwardedInput | HandoffOutcome | None = None
+            while True:
+                event = held if held is not None else await pending.get()
+                held = None
+                if event is None:
                     return
-                if parsed is None:
-                    continue
-                if isinstance(parsed, PointerPath):
-                    parsed = motion_run([parsed])
+                if isinstance(event, HandoffOutcome):
+                    handoff.finish(event)
+                    return
+                if isinstance(event, (PointerMove, PointerPath)):
+                    motion: list[PointerMove | PointerPath] = [event]
+                    while not pending.empty():
+                        queued = pending.get_nowait()
+                        if isinstance(queued, (PointerMove, PointerPath)):
+                            motion.append(queued)
+                        else:
+                            held = queued
+                            break
+                    event = motion_run(motion)
                 with contextlib.suppress(Exception):
-                    await self._driver.forward_input(handoff.tab_id, parsed)
+                    await self._driver.forward_input(handoff.tab_id, event)
 
         await socket.send_text(
             {
@@ -573,16 +600,17 @@ class HandoffServer:
         )
         async with self._driver.stream_tab(handoff.tab_id, on_frame):
             sender = asyncio.ensure_future(send_frames())
-            receiver = asyncio.ensure_future(forward_input())
+            reader = asyncio.ensure_future(read_input())
+            forwarder = asyncio.ensure_future(forward_input())
             try:
                 await asyncio.wait(
-                    {sender, receiver, handoff.ending},
+                    {sender, forwarder, handoff.ending},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
             finally:
-                for task in (sender, receiver):
+                for task in (sender, reader, forwarder):
                     task.cancel()
-                await asyncio.gather(sender, receiver, return_exceptions=True)
+                await asyncio.gather(sender, reader, forwarder, return_exceptions=True)
         if handoff.ending.done():
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text(

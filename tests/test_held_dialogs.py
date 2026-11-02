@@ -71,6 +71,16 @@ class HeldDialogsTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(dialogs.open("tab-1"))
 
+    async def test_a_closed_dialog_is_released_only_by_its_own_handle(self) -> None:
+        dialogs = HeldDialogs()
+        with dialogs.holding("tab-1"):
+            dialogs.hold("tab-1", "2", CONFIRM)
+
+        dialogs.closed("tab-1", "1")
+        self.assertEqual(CONFIRM, dialogs.open("tab-1"))
+        dialogs.closed("tab-1", "2")
+        self.assertIsNone(dialogs.open("tab-1"))
+
 
 if __name__ == "__main__":
     unittest.main()

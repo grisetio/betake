@@ -17,7 +17,7 @@ from tests.camoufox_live_support import (
     looked_refs,
     snapshot_ref,
 )
-from tests.live_engines import engine_neutral
+from tests.live_engines import Engine, engine_neutral
 
 RECORDED_EVENTS = (
     "pointerover",
@@ -165,9 +165,26 @@ REPORTED_STATE = (
     "mutations",
 )
 
+FOCUSED_BY_SCRIPT = {Engine.CAMOUFOX: "#238"}
+
 Event = dict[str, object]
 Report = dict[str, object]
 Expected = tuple[str, str | None]
+
+
+def focus_press(field: str) -> tuple[Expected, ...]:
+    return (
+        ("pointerdown", field),
+        ("mousedown", field),
+        ("focus", field),
+        ("pointerup", field),
+        ("mouseup", field),
+        ("click", field),
+    )
+
+
+def script_focus(field: str) -> tuple[Expected, ...]:
+    return (("focus", field),)
 
 
 def delivered(expected: Sequence[Expected], events: Sequence[Event]) -> bool:
@@ -371,6 +388,8 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
             for listed in looked_refs(self.session_result(session, "look"))
             if listed["role"] == "clickable"
         )
+        pressed = self.engine.name not in FOCUSED_BY_SCRIPT
+        focused = focus_press if pressed else script_focus
         commands: tuple[tuple[tuple[str, ...], tuple[Expected, ...], int], ...] = (
             (
                 ("click", refs["click"]),
@@ -412,22 +431,30 @@ class CamoufoxRealInputTests(CamoufoxLiveHarness, unittest.TestCase):
             ),
             (
                 ("type", refs["type"], "cd"),
-                tuple((kind, "type-field") for _ in "cd" for kind in KEYSTROKE),
-                0,
+                (
+                    *focused("type-field"),
+                    *((kind, "type-field") for _ in "cd" for kind in KEYSTROKE),
+                ),
+                int(pressed),
             ),
             (
                 ("fill", refs["fill"], "filled"),
-                (("beforeinput", "fill-field"), ("input", "fill-field")),
-                0,
+                (
+                    *focused("fill-field"),
+                    ("beforeinput", "fill-field"),
+                    ("input", "fill-field"),
+                ),
+                int(pressed),
             ),
             (
                 ("press", refs["press"], "Enter"),
                 (
+                    *focused("press-field"),
                     ("keydown", "press-field"),
                     ("keypress", "press-field"),
                     ("keyup", "press-field"),
                 ),
-                0,
+                int(pressed),
             ),
             (
                 ("press", "Escape"),

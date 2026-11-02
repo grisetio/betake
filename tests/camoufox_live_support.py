@@ -27,6 +27,7 @@ from live_web.registry import (
     SEARCH_ENGINES,
     SearchEngine,
 )
+from live_web.security_hold import SecurityHold
 from tests.broker_test_support import RunningBroker, run_cli
 from tests.live_engines import BrowsingSettings, LiveEngineCase, release_tree_acls
 
@@ -1039,17 +1040,18 @@ class CamoufoxLiveHarness(LiveEngineCase):
         self.assertEqual("failed", payload["status"], payload)
         return payload["error"]
 
-    def broker(self) -> Broker:
-        driver = self.engine.browsing(
-            BrowsingSettings(
-                profile_dir=self.profile_dir,
-                profile_authority_path=self.root / "profile-authority.json",
-                ignore_https_errors=self.ignore_https_errors,
-                disable_addons=self.disable_addons,
-                idle_stop_seconds=self.private_idle_seconds,
-                firefox_prefs=self.firefox_prefs,
-            )
+    def browsing_settings(self) -> BrowsingSettings:
+        return BrowsingSettings(
+            profile_dir=self.profile_dir,
+            profile_authority_path=self.root / "profile-authority.json",
+            ignore_https_errors=self.ignore_https_errors,
+            disable_addons=self.disable_addons,
+            idle_stop_seconds=self.private_idle_seconds,
+            firefox_prefs=self.firefox_prefs,
         )
+
+    def broker(self) -> Broker:
+        driver = self.engine.browsing(self.browsing_settings())
         self.current_broker = Broker(
             self.root / "broker.sock",
             driver=driver,
@@ -1068,8 +1070,12 @@ class CamoufoxLiveHarness(LiveEngineCase):
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
             handoff_notifier=self.handoff_notifier,
+            security_hold=self.security_hold(),
         )
         return self.current_broker
+
+    def security_hold(self) -> SecurityHold | None:
+        return None
 
     def session_name(self, label: str = "agent") -> str:
         return f"camoufox-{label}"

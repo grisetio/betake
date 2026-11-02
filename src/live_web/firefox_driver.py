@@ -78,6 +78,8 @@ EXPERIMENT_FILES: Final = (
     *PAGE_EXPERIMENT_FILES,
     *SIGNAL_EXPERIMENT_FILES,
     *ADDONS_EXPERIMENT_FILES,
+    "jars_schema.json",
+    "jars_parent.js",
     "input.js",
     "input_content.js",
 )
@@ -487,13 +489,30 @@ class FirefoxDriver(
             raise RuntimeError("firefox driver is already started")
         if self._profile_lock is not None or self._processes.tracking:
             await self._teardown(shutdown_failure_detail=None, require_exit=True)
-        executable = executable_path(self._config.browser_dir)
         found = read_release(self._config.app)
         if found != self._config.release:
             raise LaunchCheckError(
                 LaunchFailureCause.BROWSER_VERSION_MISMATCH,
                 "the browser on disk is not the expected release",
             )
+        await self._claim_profile()
+        try:
+            self._running = await self._launch()
+        except BaseException as error:
+            exited = await _finish_despite_cancellation(
+                self._release_after_failed_launch()
+            )
+            if not exited:
+                raise ProtocolError(
+                    BROWSER_CRASHED,
+                    "the browser failed to start and its process did not exit",
+                ) from error
+            raise
+        await self._processes.adopt()
+        self._running.channel.set_event_handler(self._on_event)
+
+    async def _claim_profile(self) -> None:
+        executable = executable_path(self._config.browser_dir)
         profile_lock = ProfileLock(
             self._config.profile_dir, self._config.profile_authority_path
         )
@@ -512,20 +531,6 @@ class FirefoxDriver(
             profile_lock.release()
             raise
         self._profile_lock = profile_lock
-        try:
-            self._running = await self._launch()
-        except BaseException as error:
-            exited = await _finish_despite_cancellation(
-                self._release_after_failed_launch()
-            )
-            if not exited:
-                raise ProtocolError(
-                    BROWSER_CRASHED,
-                    "the browser failed to start and its process did not exit",
-                ) from error
-            raise
-        await self._processes.adopt()
-        self._running.channel.set_event_handler(self._on_event)
 
     async def _launch(self) -> _Running:
         listener = ChannelListener.open(self._config.channel_parent)
@@ -855,9 +860,18 @@ class FirefoxDriver(
     ) -> DriverTab:
         if jar is not None:
             raise invalid_target("this browser keeps no private jars")
+        return await self._open_tab("open_tab", {}, url, tab_id)
+
+    async def _open_tab(
+        self,
+        method: str,
+        params: Mapping[str, object],
+        url: str | None,
+        tab_id: str | None,
+    ) -> DriverTab:
         if tab_id is not None and tab_id in self._tabs:
             raise ProtocolError(BROWSER_STATE_CHANGED, "the tab ID is already in use")
-        opened = await self._call("open_tab")
+        opened = await self._call(method, params)
         if not isinstance(opened, dict) or not isinstance(opened.get("tab"), str):
             raise ProtocolError(BROWSER_CRASHED, "the browser tab could not be created")
         handle = cast("str", opened["tab"])

@@ -86,6 +86,23 @@
           ]
         ]
       }
+    },
+    "livewebJars": {
+      "schema": "jars_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "jars_parent.js",
+        "paths": [
+          [
+            "livewebJars"
+          ]
+        ]
+      }
     }
   }
 }

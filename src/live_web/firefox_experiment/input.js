@@ -317,6 +317,7 @@ var liveWebInput = (() => {
     const pointers = new WeakMap();
     const devicePointers = new WeakMap();
     const closeChoosersOnPress = new WeakMap();
+    const heldInput = new WeakMap();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     let busy = Promise.resolve();
 
@@ -626,16 +627,26 @@ var liveWebInput = (() => {
       }
     }
 
-    async function run(entry, steps, deadline, scale, check) {
+    function heldBy(tab) {
+      let persisted = heldInput.get(tab);
+      if (!persisted) {
+        persisted = { keys: new Map(), buttons: new Set(), dragged: false };
+        heldInput.set(tab, persisted);
+      }
+      return persisted;
+    }
+
+    async function run(entry, steps, deadline, scale, check, hold = false) {
       const { win } = entry;
       const utils = win.windowUtils;
       const late = [];
       const dispatched = [];
-      const held = new Map();
-      const buttons = new Set();
+      const persisted = hold ? heldBy(entry.tab) : null;
+      const held = persisted ? persisted.keys : new Map();
+      const buttons = persisted ? persisted.buttons : new Set();
       const started = keyTarget(entry);
       const owner = {};
-      let dragged = false;
+      let dragged = persisted ? persisted.dragged : false;
       let begun = ChromeUtils.now();
       let previous = null;
       let dropdownChecked = false;
@@ -756,7 +767,11 @@ var liveWebInput = (() => {
         }
       } finally {
         clearOwnedClipboard(owner);
-        await release(entry, scale, held, buttons, dragged);
+        if (persisted) {
+          persisted.dragged = buttons.size > 0 && dragged;
+        } else {
+          await release(entry, scale, held, buttons, dragged);
+        }
       }
       return {
         late,
@@ -811,7 +826,26 @@ var liveWebInput = (() => {
       async input_covered({ tab, frame, target, point }) {
         return (await covered(tabs.get(tab), { frame, target }, point, Infinity)).by;
       },
-      async input_run({ tab, frames, steps, deadline, check }) {
+      async input_release({ tab }) {
+        return exclusive(async () => {
+          const entry = tabs.get(tab);
+          const persisted = heldInput.get(entry.tab);
+          heldInput.delete(entry.tab);
+          if (!persisted || (!persisted.keys.size && !persisted.buttons.size)) {
+            return { released: 0 };
+          }
+          const scale = await contentValue(entry, 0, "scale", {});
+          await release(
+            entry,
+            scale,
+            persisted.keys,
+            persisted.buttons,
+            persisted.dragged
+          );
+          return { released: persisted.keys.size + persisted.buttons.size };
+        });
+      },
+      async input_run({ tab, frames, steps, deadline, check, hold }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -839,7 +873,7 @@ var liveWebInput = (() => {
               ? DROPDOWN_DISMISS_MS[1]
               : 0
           );
-          const ran = await run(entry, steps, deadline, scale, check);
+          const ran = await run(entry, steps, deadline, scale, check, hold === true);
           await barrier(entry, targets);
           return ran;
         });

@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-from contextlib import AbstractAsyncContextManager
 from typing import Final
 
 from .driver import (
     DriverPoint,
     DriverScroll,
-    ForwardedInput,
-    FrameHandler,
     ScrollDirection,
     VisibleInputMarker,
 )
@@ -145,12 +142,4 @@ class UnsupportedPageOperations:
         target: object | None = None,
         mark_visible_input: VisibleInputMarker,
     ) -> DriverScroll | None:
-        raise unsupported_operation()
-
-    def stream_tab(
-        self, tab_id: str, on_frame: FrameHandler
-    ) -> AbstractAsyncContextManager[None]:
-        raise unsupported_operation()
-
-    async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         raise unsupported_operation()

@@ -28,7 +28,9 @@ const livewebStreamModule = (() => {
       return null;
     }
     const scale = Math.min(1, limits.width / box.width, limits.height / box.height);
+    const drawing = ChromeUtils.now();
     const image = await global.drawSnapshot(null, scale, BACKGROUND);
+    const drawnMs = ChromeUtils.now() - drawing;
     const { width, height } = image;
     const canvas = new entry.win.OffscreenCanvas(width, height);
     canvas
@@ -39,6 +41,7 @@ const livewebStreamModule = (() => {
       quality: limits.quality,
     });
     return {
+      drawnMs,
       width: Math.round(width / scale),
       height: Math.round(height / scale),
       jpeg: new Uint8Array(await blob.arrayBuffer()),
@@ -75,6 +78,7 @@ const livewebStreamModule = (() => {
     async run() {
       while (!this.stopped) {
         const started = ChromeUtils.now();
+        let drawnMs = 0;
         let entry;
         try {
           entry = this.tabs.get(this.tab);
@@ -86,6 +90,7 @@ const livewebStreamModule = (() => {
           try {
             frame = await snapshot(entry, this.options);
           } catch (error) {}
+          drawnMs = frame?.drawnMs ?? 0;
           if (frame && !this.stopped) {
             this.channel.sendBinary(
               {
@@ -99,7 +104,11 @@ const livewebStreamModule = (() => {
             this.frames += 1;
           }
         }
-        await this.sleep(started + this.options.intervalMs - ChromeUtils.now());
+        const spacingMs = Math.max(
+          this.options.intervalMs,
+          this.options.snapshotSpacing * drawnMs
+        );
+        await this.sleep(started + spacingMs - ChromeUtils.now());
       }
     }
 
@@ -114,7 +123,15 @@ const livewebStreamModule = (() => {
   }
 
   const commandsFor = (tabs, DriverError, channel) => ({
-    async stream_start({ stream, tab, width, height, quality, intervalMs }) {
+    async stream_start({
+      stream,
+      tab,
+      width,
+      height,
+      quality,
+      intervalMs,
+      snapshotSpacing,
+    }) {
       if (!Number.isInteger(stream) || streams.has(stream)) {
         throw new DriverError("invalid_stream");
       }
@@ -124,6 +141,7 @@ const livewebStreamModule = (() => {
         height: requirePositive(DriverError, height),
         quality: requirePositive(DriverError, quality),
         intervalMs: requirePositive(DriverError, intervalMs),
+        snapshotSpacing: requirePositive(DriverError, snapshotSpacing),
       };
       streams.set(stream, new Stream(stream, tabs, tab, channel, options));
       return {};

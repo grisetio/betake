@@ -39,6 +39,7 @@ from .firefox_input import (
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
 STREAM_FRAME_TYPE: Final = "frame"
 STREAM_FRAMES_PER_SECOND: Final = 30
+STREAM_SNAPSHOT_SPACING: Final = 10
 TYPED_BUDGET_SHARE: Final = 0.5
 NATIVE_BUTTONS: Final[Mapping[PointerButton, int]] = {
     PointerButton.LEFT: 0,
@@ -133,6 +134,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                     "height": SCREEN_HEIGHT,
                     "quality": STREAM_FRAME_QUALITY / 100,
                     "intervalMs": 1000 / STREAM_FRAMES_PER_SECOND,
+                    "snapshotSpacing": STREAM_SNAPSHOT_SPACING,
                 },
             )
             yield

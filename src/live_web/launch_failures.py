@@ -12,6 +12,7 @@ from .protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     PROFILE_IN_USE,
+    SECURITY_UPDATE_PENDING,
     ProtocolError,
 )
 
@@ -25,6 +26,7 @@ class LaunchFailureCause(StrEnum):
     ADDRESS_IN_USE = "address_in_use"
     PROFILE_IN_USE = "profile_in_use"
     IDENTITY_INCOMPATIBLE = "identity_incompatible"
+    SECURITY_UPDATE_PENDING = "security_update_pending"
     TIMEOUT = "timeout"
     EXPERIMENT_UNAVAILABLE = "experiment_unavailable"
     EXPERIMENTS_DISABLED = "experiments_disabled"
@@ -65,6 +67,7 @@ _OS_ERROR_TYPE_CAUSES: Final[tuple[tuple[type[OSError], LaunchFailureCause], ...
 _PROTOCOL_CAUSES: Final[dict[str, LaunchFailureCause]] = {
     PROFILE_IN_USE: LaunchFailureCause.PROFILE_IN_USE,
     IDENTITY_INCOMPATIBLE: LaunchFailureCause.IDENTITY_INCOMPATIBLE,
+    SECURITY_UPDATE_PENDING: LaunchFailureCause.SECURITY_UPDATE_PENDING,
 }
 
 _CHAIN_LIMIT: Final = 16

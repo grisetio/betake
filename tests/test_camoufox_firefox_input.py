@@ -121,6 +121,10 @@ PAGE = (
     "if(params.get('shift'))window.addEventListener('mousemove',()=>setTimeout(()=>{"
     "const moved=document.getElementById(params.get('shift'));"
     "moved.style.left='700px';moved.style.top='400px';},30),{once:true});"
+    "if(params.get('swap'))window.addEventListener('mousemove',()=>setTimeout(()=>{"
+    "const old=document.getElementById('click');const twin=old.cloneNode(true);"
+    "if(params.get('swap')==='other')twin.textContent='Other';"
+    "old.replaceWith(twin);},30),{once:true});"
     "const flush=()=>{const batch=pending;pending=[];"
     "fetch('/events',{method:'POST',body:JSON.stringify(batch)});};"
     "setInterval(()=>{if(pending.length)flush();},50);"
@@ -955,6 +959,23 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(STALE_REF, caught.exception.code)
         events = await self.server.take()
         self.assertTrue(of(events, "mousemove"))
+        self.assertEqual([], of(events, "pointerdown") + of(events, "mousedown"))
+
+    async def test_a_target_replaced_by_its_twin_during_the_glide_is_pressed(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path="/?swap=same")
+        await self.press(driver, tab, "#click")
+        self.assertEqual(1, len(clicked(await self.server.take(), "click")))
+
+    async def test_a_target_replaced_by_another_control_is_not_pressed(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path="/?swap=other")
+        with self.assertRaises(ProtocolError) as caught:
+            await self.press(driver, tab, "#click")
+        self.assertEqual(STALE_REF, caught.exception.code)
+        events = await self.server.take()
         self.assertEqual([], of(events, "pointerdown") + of(events, "mousedown"))
 
     async def test_a_return_that_submits_stops_the_rest_of_the_text(self) -> None:

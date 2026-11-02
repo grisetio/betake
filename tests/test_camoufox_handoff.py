@@ -1,24 +1,12 @@
 from __future__ import annotations
 
-import socket
 import time
 import unittest
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import cast
-from unittest import mock
 
-from live_web.broker import Broker
-from live_web.driver import DriverFrame, FrameHandler
-from tests.broker_test_support import (
-    RunningBroker,
-    open_command_request,
-    receive_message,
-    result_of,
-)
-from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.broker_test_support import RunningBroker, receive_message, result_of
+from tests.camoufox_live_support import snapshot_ref
+from tests.handoff_live_support import REASON, HandoffLiveHarness
 from tests.handoff_viewer_support import (
-    RecordingNotifier,
     ScriptedViewer,
     authority_of,
     http_request,
@@ -52,87 +40,20 @@ SIGN_IN = (
     "if(event.key==='Enter')report('enter:'+event.isTrusted);});"
     "</script></body></html>"
 )
-EVENT_TIMEOUT = 10.0
-REASON = "Enter the code we texted you"
 
 
 @engine_neutral
-class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.notifier = RecordingNotifier()
-        self.handoff_notifier = self.notifier
-        self.frames: list[DriverFrame] = []
-
-    def counted_broker(self) -> Broker:
-        broker = self.broker()
-        stream_tab = broker._driver.stream_tab
-
-        @asynccontextmanager
-        async def counted(tab_id: str, on_frame: FrameHandler) -> AsyncIterator[None]:
-            def count(frame: DriverFrame) -> None:
-                self.frames.append(frame)
-                on_frame(frame)
-
-            async with stream_tab(tab_id, count):
-                yield
-
-        patcher = mock.patch.object(broker._driver, "stream_tab", counted)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.running = broker
-        return broker
+class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
+    def opened_sign_in(self) -> tuple[str, str]:
+        return self.opened("sign-in.html", SIGN_IN, "size:")
 
     @property
     def sign_in_url(self) -> str:
-        return self.pages.index_url.rsplit("/", 1)[0] + "/sign-in.html"
-
-    def opened(self) -> tuple[str, str]:
-        (self.root / "fixture-pages" / "sign-in.html").write_text(
-            SIGN_IN, encoding="utf-8"
-        )
-        self.start_browser()
-        session = self.session_name()
-        opened = self.session_result(session, "tab", "new", self.sign_in_url)
-        wait_until(
-            lambda: any(
-                event.startswith("size:") for event in self.pages.input_events()
-            ),
-            EVENT_TIMEOUT,
-        )
-        return session, cast("str", opened["tab_id"])
+        return self.page_url("sign-in.html")
 
     def viewport(self) -> str:
         return next(
             event for event in self.pages.input_events() if event.startswith("size:")
-        )
-
-    def begin_handoff(
-        self, session: str, arguments: dict[str, object] | None = None
-    ) -> tuple[socket.socket, str]:
-        count = len(self.notifier.notices) + 1
-        connection = open_command_request(
-            self.root / "broker.sock",
-            session=session,
-            request_id=f"handoff-{count}",
-            operation="tab.handoff",
-            arguments={"reason": REASON, **(arguments or {})},
-            timeout=60,
-        )
-        self.addCleanup(connection.close)
-        self.assertEqual("accepted", receive_message(connection)["type"])
-        return connection, self.notifier.wait_for_url(count)
-
-    def viewer(self, url: str) -> ScriptedViewer:
-        viewer = ScriptedViewer.connect(url)
-        assert isinstance(viewer, ScriptedViewer), viewer
-        self.addCleanup(viewer.close)
-        return viewer
-
-    def viewing(self) -> bool:
-        server = self.running._handoff_server
-        return any(
-            server.viewing(handoff) for handoff in self.running._handoffs.values()
         )
 
     def click(self, viewer: ScriptedViewer, x: int, y: int) -> None:
@@ -140,17 +61,11 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
         for kind in ("down", "up"):
             viewer.send({"type": kind, "x": x, "y": y, "button": "left", "clicks": 1})
 
-    def assert_event(self, event: str) -> None:
-        self.assertTrue(
-            self.pages.wait_for_input_event(event, EVENT_TIMEOUT),
-            self.pages.input_events(),
-        )
-
     def test_the_user_drives_the_tab_through_a_checked_viewer_and_hands_it_back(
         self,
     ) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
-            session, tab_id = self.opened()
+            session, tab_id = self.opened_sign_in()
             snapshot = self.session_result(session, "snapshot", "-i")
             stale = snapshot_ref(str(snapshot["content"]), "Continue")
             connection, url = self.begin_handoff(session)
@@ -241,7 +156,7 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
-            session, tab_id = self.opened()
+            session, tab_id = self.opened_sign_in()
             connection, url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()

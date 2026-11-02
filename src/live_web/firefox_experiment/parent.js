@@ -9,6 +9,8 @@ const BINARY_FRAME = 2;
 const HEADER_BYTES = 5;
 const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 const ERROR_PAGE_GRACE_MS = 2000;
+const BROWSER_WINDOW_TYPE = "navigator:browser";
+const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
 const IGNORED_STATUSES = ["NS_BINDING_ABORTED", "NS_BINDING_RETARGETED"];
 const ERROR_PAGES = ["about:neterror", "about:certerror", "about:blocked"];
 const ERROR_PAGE_STATUSES = {
@@ -258,11 +260,12 @@ class Tabs {
     this.entries = new Map();
     this.closing = new Set();
     this.onClosed = null;
+    this.onOpened = null;
+    this.watched = new WeakSet();
   }
 
-  add(win) {
+  add(win, tab = win.gBrowser.selectedTab) {
     const id = String(this.next++);
-    const tab = win.gBrowser.selectedTab;
     this.entries.set(id, { win, tab });
     const gone = () => {
       if (!this.entries.delete(id)) {
@@ -275,6 +278,50 @@ class Tabs {
     tab.addEventListener("TabClose", gone, { once: true });
     win.addEventListener("unload", gone, { once: true });
     return id;
+  }
+
+  idOf(browserId) {
+    for (const [id, entry] of this.entries) {
+      if (entry.tab.linkedBrowser.browserId === browserId) {
+        return id;
+      }
+    }
+    return null;
+  }
+
+  openerOf(tab) {
+    const opener = tab.linkedBrowser.browsingContext?.opener?.top;
+    if (opener) {
+      return this.idOf(opener.browserId);
+    }
+    const openerTab = tab.openerTab;
+    return openerTab ? this.idOf(openerTab.linkedBrowser.browserId) : null;
+  }
+
+  adopt(win, tab) {
+    if (this.idOf(tab.linkedBrowser.browserId) !== null) {
+      return;
+    }
+    const opener = this.openerOf(tab);
+    const id = this.add(win, tab);
+    if (this.onOpened) {
+      this.onOpened({ opener, ...this.describe(id) });
+    }
+  }
+
+  watchWindow(win) {
+    if (this.watched.has(win)) {
+      return;
+    }
+    this.watched.add(win);
+    win.addEventListener("TabOpen", event => this.adopt(win, event.target));
+  }
+
+  watch() {
+    for (const win of Services.wm.getEnumerator(BROWSER_WINDOW_TYPE)) {
+      this.watchWindow(win);
+    }
+    Services.obs.addObserver(win => this.watchWindow(win), WINDOW_READY_TOPIC);
   }
 
   get(id) {
@@ -561,6 +608,8 @@ function connect() {
   };
   channel = new Channel(path, onRequest, quit);
   tabs.onClosed = id => channel.send({ type: "event", name: "tab_closed", tab: id });
+  tabs.onOpened = described => emit({ name: "tab_opened", ...described });
+  tabs.watch();
   return channel;
 }
 

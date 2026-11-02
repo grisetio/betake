@@ -19,10 +19,7 @@ from tests.test_camoufox_native_windows import (
     browser_processes,
 )
 
-CAMOUFOX_GAP: Final = (
-    "no Camoufox test, since Camoufox still hands mailto: to Mail and freezes "
-    "on window.print() (#211, #212),"
-)
+CAMOUFOX_GAP: Final = "#211 and #212"
 LAUNCHD_PID: Final = 1
 APPLICATION_EXECUTABLE: Final = re.compile(
     r"/(?:System/)?Applications/[^/]+\.app/Contents/MacOS/[^/]+"

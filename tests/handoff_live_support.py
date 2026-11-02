@@ -26,6 +26,10 @@ JPEG_START: Final = b"\xff\xd8\xff"
 SEEN_PREFIX: Final = "seen:"
 TICK_PREFIX: Final = "tick:"
 READY_PREFIX: Final = "ready:"
+GAPS_PREFIX: Final = "gaps:"
+GAP_TIMER_MS: Final = 10
+LONG_GAP_MS: Final = 50
+DENSE_CELLS: Final = 4000
 ANIMATING: Final = (
     "<html><head><title>Animating</title><style>"
     "body{margin:0;font-family:sans-serif}"
@@ -72,6 +76,54 @@ ANIMATING: Final = (
     "setTimeout(()=>{settled=true;report('ready:'+state());},1000);"
     "</script></body></html>"
 )
+
+DENSE: Final = (
+    "<html><head><title>Dense</title><style>"
+    "body{margin:0;overflow:hidden}"
+    "#cells{position:fixed;inset:0;display:grid;"
+    "grid-template-columns:repeat(auto-fill,22px);grid-auto-rows:22px;gap:1px}"
+    "#cells span{font:9px/22px serif;text-align:center;border-radius:6px;"
+    "box-shadow:0 1px 3px rgba(0,0,0,.4),inset 0 0 4px rgba(255,255,255,.6);"
+    "background:linear-gradient(135deg,#fde,#9cf);opacity:.85;overflow:hidden}"
+    "#drift{position:fixed;left:0;top:300px;width:80px;height:80px;"
+    "background:#36c}"
+    "</style></head><body><div id='cells'></div><div id='drift'></div>"
+    "<script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    f"const cells=[];for(let i=0;i<{DENSE_CELLS};i++)"
+    "cells.push('<span>'+((i*7919)%1000)+'</span>');"
+    "document.getElementById('cells').innerHTML=cells.join('');"
+    "const drift=document.getElementById('drift');let frames=0;"
+    "const frame=()=>{frames+=1;"
+    "drift.style.transform='translateX('+((frames*4)%1200)+'px)';"
+    "requestAnimationFrame(frame);};"
+    "requestAnimationFrame(frame);"
+    "let gaps=0;let last=performance.now();"
+    "setInterval(()=>{const now=performance.now();"
+    f"if(now-last>={LONG_GAP_MS})gaps+=1;last=now;}},{GAP_TIMER_MS});"
+    f"setInterval(()=>report('{GAPS_PREFIX}'+gaps+'|'+performance.now()),1000);"
+    f"setTimeout(()=>report('{READY_PREFIX}'),1000);"
+    "</script></body></html>"
+)
+
+
+@dataclass(frozen=True)
+class Gaps:
+    count: int
+    at_ms: float
+
+
+def gaps_of(event: str) -> Gaps | None:
+    if not event.startswith(GAPS_PREFIX):
+        return None
+    count, at_ms = event.removeprefix(GAPS_PREFIX).split("|")
+    return Gaps(int(count), float(at_ms))
+
+
+def long_gaps_per_minute(events: list[str]) -> float:
+    reports = [gaps for event in events if (gaps := gaps_of(event)) is not None]
+    first, last = reports[0], reports[-1]
+    return (last.count - first.count) / ((last.at_ms - first.at_ms) / 60_000)
 
 
 @dataclass(frozen=True)

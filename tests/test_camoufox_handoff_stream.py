@@ -8,12 +8,16 @@ from tests.firefox_build_support import read_displays_asleep
 from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_live_support import (
     ANIMATING,
+    DENSE,
+    GAP_TIMER_MS,
+    LONG_GAP_MS,
     READY_PREFIX,
     SEEN_PREFIX,
     HandoffLiveHarness,
     Tick,
     frame_rate,
     jpeg_files,
+    long_gaps_per_minute,
     tick_of,
 )
 from tests.handoff_viewer_support import StreamedFrame
@@ -29,6 +33,13 @@ SETTLE_SECONDS: Final = 1.0
 STREAMED_FRAMES_AT_LEAST: Final = 10
 LONG_TASK: Final = f"{SEEN_PREFIX}long-task"
 FRAME_RATE_TOLERANCE: Final = 0.05
+DENSE_IDLE_SECONDS: Final = 10.0
+DENSE_STREAM_SECONDS: Final = 20.0
+DENSE_FRAMES_AT_LEAST: Final = 2
+AGREED_SNAPSHOT_SPACING: Final = 10
+ADDED_LONG_GAPS_PER_MINUTE: Final = 60_000 / (
+    AGREED_SNAPSHOT_SPACING * (LONG_GAP_MS - GAP_TIMER_MS)
+)
 
 
 def signals(events: list[str], *, besides: str | None = None) -> list[str]:
@@ -99,5 +110,28 @@ class FirefoxHandoffStreamTests(HandoffLiveHarness, unittest.TestCase):
         self.assertLessEqual(
             abs(streamed_rate - idle_rate),
             idle_rate * FRAME_RATE_TOLERANCE,
+            (idle_rate, streamed_rate),
+        )
+
+    def test_a_dense_page_sees_few_long_gaps_while_streamed(self) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _ = self.opened("dense.html", DENSE, READY_PREFIX)
+            idle = self.idle_for(DENSE_IDLE_SECONDS)
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_message("handoff")
+            streamed, frames = self.watch_stream(viewer, DENSE_STREAM_SECONDS)
+            viewer.send({"type": "cancel"})
+            viewer.receive_message("ended")
+            self.assertEqual(
+                "cancelled", result_of(receive_message(connection))["outcome"]
+            )
+
+        self.assertGreaterEqual(len(frames), DENSE_FRAMES_AT_LEAST)
+        idle_rate = long_gaps_per_minute(idle)
+        streamed_rate = long_gaps_per_minute(streamed)
+        self.assertLessEqual(
+            streamed_rate,
+            idle_rate + ADDED_LONG_GAPS_PER_MINUTE,
             (idle_rate, streamed_rate),
         )

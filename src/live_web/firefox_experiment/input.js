@@ -22,8 +22,11 @@ var liveWebInput = (() => {
     "{7340433f-48c3-47a7-96ad-c3e9ed44418f}"
   );
   const DROPDOWN_DISMISS_MS = [600, 900];
+  const ADMIT_FACTOR = 1.1;
+  const ADMIT_MARGIN_MS = 250;
   const BARRIER_MS = 250;
   const PRESS_CHECK_LEAD_MS = 20;
+  const ESCAPE = { key: "Escape", code: "Escape", keyCode: 27, location: 0 };
   const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
@@ -275,6 +278,18 @@ var liveWebInput = (() => {
     return Promise.race([pending, expired]).finally(() => inputClearTimeout(timer));
   }
 
+  function planLength(steps) {
+    return steps.length ? steps[steps.length - 1].at : 0;
+  }
+
+  function admit(steps, deadline, extraMs = 0) {
+    const paste = steps.some(step => step.kind === "clear") ? PASTE_SETTLE_MS : 0;
+    const needed = planLength(steps) * ADMIT_FACTOR + ADMIT_MARGIN_MS + paste + extraMs;
+    if (Date.now() + needed >= deadline) {
+      throw new DriverError("timeout");
+    }
+  }
+
   function inside([x, y, width, height], [px, py]) {
     return x <= px && px <= x + width - 1 && y <= py && py <= y + height - 1;
   }
@@ -453,7 +468,7 @@ var liveWebInput = (() => {
       );
     }
 
-    async function release(entry, scale, held, buttons) {
+    async function release(entry, scale, held, buttons, dragged) {
       const { win } = entry;
       for (const step of [...held.values()].reverse()) {
         try {
@@ -461,6 +476,12 @@ var liveWebInput = (() => {
         } catch {}
       }
       const point = pointers.get(entry.tab);
+      if (buttons.size && point && dragged) {
+        try {
+          keys.send(win, { ...ESCAPE, kind: "keydown" });
+          keys.send(win, { ...ESCAPE, kind: "keyup" });
+        } catch {}
+      }
       for (const button of buttons) {
         if (!point) {
           break;
@@ -559,6 +580,7 @@ var liveWebInput = (() => {
       const held = new Map();
       const buttons = new Set();
       const owner = {};
+      let dragged = false;
       let begun = ChromeUtils.now();
       let previous = null;
       let dropdownChecked = false;
@@ -594,7 +616,9 @@ var liveWebInput = (() => {
             await pressable(entry, check, [step.x, step.y], deadline);
           }
           await untilDue(due);
-          checkDeadline(deadline);
+          if (free) {
+            checkDeadline(deadline);
+          }
           const sentAt = ChromeUtils.now();
           late.push(sentAt - due);
           let sent;
@@ -610,6 +634,9 @@ var liveWebInput = (() => {
               sent = nativeMouse(utils, device, step.kind, step.button);
             }
             devicePointers.set(entry.tab, device);
+            if (step.kind === "move" && buttons.size) {
+              dragged = true;
+            }
           } else if (step.kind === "wheel") {
             const [x, y] = devicePoint(scale, step.x, step.y);
             devicePointers.set(entry.tab, [x, y]);
@@ -662,7 +689,7 @@ var liveWebInput = (() => {
         }
       } finally {
         clearOwnedClipboard(owner);
-        await release(entry, scale, held, buttons);
+        await release(entry, scale, held, buttons, dragged);
       }
       return {
         late,
@@ -704,7 +731,7 @@ var liveWebInput = (() => {
           throw new DriverError("invalid_plan");
         }
         tabs.get(tab);
-        checkDeadline(deadline);
+        admit(steps, deadline);
         return exclusive(async () => {
           checkDeadline(deadline);
           const entry = tabs.get(tab);
@@ -715,12 +742,11 @@ var liveWebInput = (() => {
           }
           await recheck(entry, check, deadline);
           const scale = await contentValue(entry, 0, "scale", {}, deadline);
-          const length =
-            (steps.length ? steps[steps.length - 1].at : 0) +
-            (openDropdowns(entry.win).length ? DROPDOWN_DISMISS_MS[1] : 0);
-          if (Date.now() + length >= deadline) {
-            throw new DriverError("timeout");
-          }
+          admit(
+            steps,
+            deadline,
+            openDropdowns(entry.win).length ? DROPDOWN_DISMISS_MS[1] : 0
+          );
           const ran = await run(entry, steps, deadline, scale, check);
           await barrier(entry, targets);
           return ran;

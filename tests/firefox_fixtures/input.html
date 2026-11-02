@@ -21,6 +21,7 @@ div { position: absolute; box-sizing: border-box; }
 const log = [];
 const types = [
   "pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mouseup", "click",
+  "dblclick",
   "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend",
 ];
 for (const type of types) {
@@ -31,6 +32,7 @@ for (const type of types) {
       time: event.timeStamp,
       buttons: event.buttons,
       trusted: event.isTrusted,
+      detail: event.detail,
     };
     if ("pressure" in event) {
       entry.pressure = event.pressure;

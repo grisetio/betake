@@ -444,6 +444,25 @@ def drag_problems(report: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+def click_count_problems(report: Mapping[str, Any]) -> list[str]:
+    log = report["page"]["log"]
+    problems: list[str] = []
+    for kind in ("mousedown", "click"):
+        details = [e["detail"] for e in log if e["type"] == kind]
+        if details != CLICK_COUNT_DETAILS:
+            problems.append(f"{kind} details {details}")
+    double = [e for e in log if e["type"] == "dblclick"]
+    if [(e["trusted"], e["detail"]) for e in double] != [(True, 2)]:
+        problems.append(
+            f"dblclick events {[(e['trusted'], e['detail']) for e in double]}"
+        )
+    return problems
+
+
+def double_clicks(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [e for e in report["page"]["log"] if e["type"] == "dblclick"]
+
+
 def cadence_problems(report: Mapping[str, Any]) -> list[str]:
     idle = report["page"]["idleFrames"]
     moves = sum(
@@ -472,6 +491,8 @@ def cadence_problems(report: Mapping[str, Any]) -> list[str]:
     return problems
 
 
+CLICK_COUNT_INTERVAL_MS = 500
+CLICK_COUNT_DETAILS = [1, 2, 1, 1, 1, 1]
 CADENCE_MOVES = 71
 CADENCE_INTERVAL_MS = 1000 / 120
 CADENCE_MEDIAN_TOLERANCE_MS = 0.2
@@ -520,6 +541,29 @@ def drag_steps() -> list[dict[str, object]]:
     return drag_to(400, 100, 30) + drag_to(400, 300, 800)
 
 
+def press_at(x: int, y: int, pause_ms: int) -> list[dict[str, object]]:
+    return [
+        {"type": "down", "x": x, "y": y, "delayMs": pause_ms},
+        {"type": "up", "x": x, "y": y, "delayMs": 30},
+    ]
+
+
+def click_count_steps() -> list[dict[str, object]]:
+    settle = CLICK_COUNT_INTERVAL_MS + 300
+    return [
+        {"type": "move", "x": 100, "y": 450, "delayMs": 30},
+        *press_at(100, 450, 30),
+        *press_at(100, 450, 120),
+        {"type": "move", "x": 300, "y": 450, "delayMs": settle},
+        *press_at(300, 450, 30),
+        *press_at(300, 450, 670),
+        {"type": "move", "x": 500, "y": 450, "delayMs": settle},
+        *press_at(500, 450, 30),
+        {"type": "move", "x": 510, "y": 450, "delayMs": 60},
+        *press_at(510, 450, 60),
+    ]
+
+
 def cadence_steps() -> list[dict[str, object]]:
     return [
         {"type": "move", "x": 60 + 8 * i, "y": 420 + (i % 20) * 4, "delayMs": 8}
@@ -535,7 +579,7 @@ class Behaviour:
     problems: Callable[[Mapping[str, Any]], list[str]]
     stock_follows_the_display: bool = False
 
-    def run(self, app: Path, *, enabled: bool) -> list[str]:
+    def report(self, app: Path, *, enabled: bool) -> dict[str, Any]:
         result = run_browser(
             app,
             variables=self.variables if enabled else {},
@@ -545,9 +589,18 @@ class Behaviour:
         )
         if "error" in result.reports.get("driver", {}):
             raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
-        return self.problems(result.reports)
+        return result.reports
+
+    def run(self, app: Path, *, enabled: bool) -> list[str]:
+        return self.problems(self.report(app, enabled=enabled))
 
 
+CLICK_COUNT_BEHAVIOUR = Behaviour(
+    "0005",
+    {"MOZ_HEADLESS_CLICK_COUNT": str(CLICK_COUNT_INTERVAL_MS)},
+    click_count_steps,
+    click_count_problems,
+)
 BEHAVIOURS: tuple[Behaviour, ...] = (
     Behaviour(
         "0001",
@@ -569,6 +622,7 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
         cadence_problems,
         stock_follows_the_display=True,
     ),
+    CLICK_COUNT_BEHAVIOUR,
 )
 
 

@@ -6,12 +6,14 @@ from pathlib import Path
 
 from tests.firefox_build_support import (
     BEHAVIOURS,
+    CLICK_COUNT_BEHAVIOUR,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
     STOCK_CADENCE_FOLLOWS_THE_DISPLAY,
     Behaviour,
     app_from_environment,
     detection_report,
+    double_clicks,
     environment_differences,
     load_patchset,
     read_displays_asleep,
@@ -87,6 +89,16 @@ class PatchedBuildTests(unittest.TestCase):
                 self.assertNotEqual(
                     stock_problems(self, behaviour, self.app, enabled=False), []
                 )
+
+    def test_presses_never_double_click_without_the_click_count_gate(self) -> None:
+        manifest_patch(self.app, CLICK_COUNT_BEHAVIOUR.patch_number)
+
+        report = CLICK_COUNT_BEHAVIOUR.report(self.app, enabled=False)
+
+        self.assertEqual([], double_clicks(report))
+        self.assertEqual(
+            {1}, {e["detail"] for e in report["page"]["log"] if e["type"] == "click"}
+        )
 
 
 @unittest.skipUnless(

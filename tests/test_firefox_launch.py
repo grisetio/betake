@@ -275,14 +275,14 @@ class LaunchPlanTests(unittest.TestCase):
 
         self.assertLessEqual(
             {
-                "MOZ_HEADLESS_WIDTH": "3360",
-                "MOZ_HEADLESS_HEIGHT": "2100",
+                "MOZ_HEADLESS_WIDTH": "2880",
+                "MOZ_HEADLESS_HEIGHT": "1800",
                 "MOZ_HEADLESS_COLOR_DEPTH": "30",
                 "MOZ_HEADLESS_HDR": "1",
                 "MOZ_HEADLESS_REFRESH_RATE": "100",
                 "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
                 TIME_ZONE_ENV: "Pacific/Chatham",
-                WINDOW_ENV: "0,50,3360,1948",
+                WINDOW_ENV: "0,50,2880,1648",
             }.items(),
             environment.items(),
         )

@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import socket
+import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, cast
+from types import TracebackType
+from typing import Final, Self, cast
 from unittest import mock
 
 from live_web.broker import Broker
-from live_web.driver import DriverFrame, FrameHandler
+from live_web.driver import DriverFrame, FrameHandler, SemanticDriver
 from tests.broker_test_support import open_command_request, receive_message
-from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.camoufox_live_support import BROWSER_TIMEOUT_SECONDS, CamoufoxLiveHarness
 from tests.handoff_viewer_support import (
     RecordingNotifier,
     ScriptedViewer,
@@ -159,6 +163,48 @@ def jpeg_files(root: Path) -> list[Path]:
     return found
 
 
+class ViewerBrowser:
+    def __init__(self, driver: SemanticDriver) -> None:
+        self.driver = driver
+        self.tab_id = ""
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+
+    def run[Result](self, call: Coroutine[object, object, Result]) -> Result:
+        return asyncio.run_coroutine_threadsafe(call, self._loop).result(
+            BROWSER_TIMEOUT_SECONDS
+        )
+
+    def open(self, url: str) -> Self:
+        self._thread.start()
+        try:
+            self.run(self.driver.start())
+            self.tab_id = self.run(self.driver.create_tab(url)).tab_id
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def close(self) -> None:
+        try:
+            self.run(self.driver.stop())
+        finally:
+            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join(BROWSER_TIMEOUT_SECONDS)
+            self._loop.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
 class HandoffLiveHarness(CamoufoxLiveHarness):
     notifier: RecordingNotifier
     frames: list[DriverFrame]
@@ -226,6 +272,17 @@ class HandoffLiveHarness(CamoufoxLiveHarness):
         assert isinstance(viewer, ScriptedViewer), viewer
         self.addCleanup(viewer.close)
         return viewer
+
+    def viewer_browser(self, url: str) -> ViewerBrowser:
+        profile_dir = self.root / "viewer-profile"
+        self.engine.prepare_profile(profile_dir)
+        settings = dataclasses.replace(
+            self.browsing_settings(),
+            profile_dir=profile_dir,
+            profile_authority_path=self.root / "viewer-profile-authority.json",
+            browser_output=None,
+        )
+        return ViewerBrowser(self.engine.browsing(settings)).open(url)
 
     def viewing(self) -> bool:
         server = self.running._handoff_server

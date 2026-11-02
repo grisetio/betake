@@ -638,11 +638,27 @@ var liveWebInput = (() => {
       return persisted;
     }
 
-    async function run(entry, steps, deadline, scale, check, hold = false) {
+    async function dispatchedAll(pending) {
+      await Promise.race([
+        Promise.all(pending.splice(0)),
+        sleep(DISPATCH_WAIT_MS),
+      ]);
+    }
+
+    async function run(
+      entry,
+      steps,
+      deadline,
+      scale,
+      check,
+      hold = false,
+      queue = false
+    ) {
       const { win } = entry;
       const utils = win.windowUtils;
       const late = [];
       const dispatched = [];
+      const queued = [];
       const persisted = hold ? heldBy(entry.tab) : null;
       const held = persisted ? persisted.keys : new Map();
       const buttons = persisted ? persisted.buttons : new Set();
@@ -654,6 +670,9 @@ var liveWebInput = (() => {
       let dropdownChecked = false;
       try {
         for (const step of steps) {
+          if (step.kind !== "move") {
+            await dispatchedAll(queued);
+          }
           const free = held.size === 0 && buttons.size === 0;
           if (!dropdownChecked && step.kind !== "move") {
             dropdownChecked = true;
@@ -756,7 +775,9 @@ var liveWebInput = (() => {
           if (POINTER_STEPS.has(step.kind)) {
             pointers.set(entry.tab, [step.x, step.y]);
           }
-          if (sent) {
+          if (sent && queue && step.kind === "move") {
+            queued.push(sent);
+          } else if (sent) {
             await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
           }
           if (step.kind === "down" && closeChoosersOnPress.has(entry.tab)) {
@@ -767,6 +788,7 @@ var liveWebInput = (() => {
           dispatched.push(done - due);
           previous = { at: step.at, sent: sentAt, done };
         }
+        await dispatchedAll(queued);
       } finally {
         clearOwnedClipboard(owner);
         if (persisted) {
@@ -847,7 +869,7 @@ var liveWebInput = (() => {
           return { released: persisted.keys.size + persisted.buttons.size };
         });
       },
-      async input_run({ tab, frames, steps, deadline, check, hold }) {
+      async input_run({ tab, frames, steps, deadline, check, hold, queue }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -875,7 +897,15 @@ var liveWebInput = (() => {
               ? DROPDOWN_DISMISS_MS[1]
               : 0
           );
-          const ran = await run(entry, steps, deadline, scale, check, hold === true);
+          const ran = await run(
+            entry,
+            steps,
+            deadline,
+            scale,
+            check,
+            hold === true,
+            queue === true
+          );
           await barrier(entry, targets);
           return ran;
         });

@@ -231,6 +231,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                         "deadline": time.time() * 1000 + budget_ms,
                         "check": None,
                         "hold": True,
+                        "queue": True,
                     },
                 )
             except Exception:

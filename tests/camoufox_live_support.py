@@ -77,6 +77,18 @@ def snapshot_ref(snapshot_content: str, needle: str) -> str:
     raise AssertionError(f"no ref found for {needle!r} in {snapshot_content!r}")
 
 
+MARKUP_TITLE = "Fixture Title"
+DEFERRED_TITLE = "Fixture Title From Script"
+TITLE_PAGES: Mapping[str, str] = {
+    "markup": f"<title>{MARKUP_TITLE}</title>",
+    "untitled": "",
+    "empty": "<title></title>",
+    "deferred": (
+        f'<title>{MARKUP_TITLE}</title><script defer src="deferred-title.js"></script>'
+    ),
+}
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
@@ -474,6 +486,16 @@ class FixturePages:
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
         )
+        titles = pages / "titles"
+        titles.mkdir()
+        for name, head in TITLE_PAGES.items():
+            (titles / f"{name}.html").write_text(
+                f"<html><head>{head}</head><body><p>{name}</p></body></html>",
+                encoding="utf-8",
+            )
+        (titles / "deferred-title.js").write_text(
+            f"document.title = {json.dumps(DEFERRED_TITLE)};", encoding="utf-8"
+        )
         fixture = self
 
         class FixtureHandler(QuietHandler):
@@ -632,6 +654,10 @@ class FixturePages:
     def input_sequence_url(self, sequence_id: str) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/input-sequence.html?id={quote(sequence_id)}"
+
+    def title_url(self, name: str) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/titles/{name}.html"
 
     def _challenge_url(self, path: str, host: str = "127.0.0.1") -> str:
         port = self._server.server_address[1]

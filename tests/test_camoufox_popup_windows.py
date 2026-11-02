@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final, cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
-from tests.live_engines import Engine, engine_specific
+from tests.live_engines import Engine, engine_neutral
 
 if TYPE_CHECKING:
     _WorkflowBase = CamoufoxLiveHarness
@@ -16,10 +16,6 @@ else:
 
 POLL_SECONDS: Final = 0.05
 POP_UP_TIMEOUT_SECONDS: Final = 10.0
-SCRIPTED_ON_FIREFOX: Final = (
-    "FirefoxSizedPopUpTests in test_camoufox_firefox_popups opens the pop-up"
-    " from a page script until #296 adds clicks"
-)
 OPENER_PAGE: Final = "shop.html"
 POP_UP_PAGE: Final = "sign-in-window.html"
 SIZED_POP_UP: Final = "320x240"
@@ -139,8 +135,8 @@ class SizedPopUpWorkflow(_WorkflowBase):
             self.stop_browser()
 
 
-@engine_specific(Engine.CAMOUFOX, covered_by=SCRIPTED_ON_FIREFOX)
-class CamoufoxSizedPopUpTests(
+@engine_neutral
+class ClickedSizedPopUpTests(
     SizedPopUpWorkflow, CamoufoxLiveHarness, unittest.TestCase
 ):
     def open_sized_pop_up(self, session: str) -> str:
@@ -158,7 +154,7 @@ class CamoufoxSizedPopUpTests(
         return opener
 
     def pop_up_size(self, opener_size: str) -> str:
-        return opener_size
+        return opener_size if self.engine.name == Engine.CAMOUFOX else SIZED_POP_UP
 
 
 if __name__ == "__main__":

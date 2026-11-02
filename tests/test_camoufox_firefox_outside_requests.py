@@ -181,14 +181,19 @@ class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
                 plain.stdout,
             )
 
-    def test_an_unknown_scheme_link_opens_no_application(self) -> None:
+    def test_an_unknown_scheme_link_opens_no_application_and_the_report_says_so(
+        self,
+    ) -> None:
         with self.outside() as (session, tab):
             link = self.ref(session, tab, 'link "Open the desktop app"')
 
             with self.nothing_outside_the_browser():
                 clicked = self.session_result(session, "click", link, "--tab", tab)
 
-            self.assertEqual({"changed": False}, clicked)
+            self.assertEqual(
+                [{"scheme": UNKNOWN_SCHEME, "opened": False}], clicked["external_apps"]
+            )
+            self.assertNotIn("navigated", clicked)
             self.assertIn("events: beforeunload\n", self.page_text(session, tab))
             self.assert_page_usable(session, tab)
 

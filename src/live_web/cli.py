@@ -821,6 +821,25 @@ def _render_file_chooser(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
+def _render_outside_requests(result: Mapping[str, object], out: TextIO) -> None:
+    for request in _mappings(result, "external_apps"):
+        scheme = request.get("scheme")
+        if not isinstance(scheme, str) or request.get("opened") is not False:
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            f"the page asked another application to open a {scheme}: link; "
+            "live-web did not open it\n"
+        )
+    printed = result.get("print")
+    if printed is None:
+        return
+    if printed != "cancelled":
+        raise RuntimeError("broker returned an invalid action result")
+    out.write(
+        "the page asked to print; live-web closed the print preview without printing\n"
+    )
+
+
 _DOWNLOAD_FAILURES = MappingProxyType(
     {
         DownloadFailure.TOO_LARGE: (
@@ -881,6 +900,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
     _render_open_dialog(result, out)
     _render_file_chooser(result, out)
+    _render_outside_requests(result, out)
     _render_downloads(result, out)
     for tab in _mappings(result, "new_tabs"):
         tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")

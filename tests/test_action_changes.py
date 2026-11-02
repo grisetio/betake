@@ -790,6 +790,37 @@ class ReporterTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual({"changed": False}, await fixture.act())
 
+    async def test_outside_requests_the_action_caused_are_reported_refused(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Contact")))
+        baseline = await fixture.reporter.begin(WORKSPACE, TAB)
+        fixture.driver.external_apps[TAB] = ("mailto", "tel")
+        fixture.driver.prints.add(TAB)
+
+        report = await fixture.reporter.finish(baseline)
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "external_apps": [
+                    {"scheme": "mailto", "opened": False},
+                    {"scheme": "tel", "opened": False},
+                ],
+                "print": "cancelled",
+            },
+            report,
+        )
+
+    async def test_outside_requests_from_before_the_action_are_discarded(
+        self,
+    ) -> None:
+        fixture = Fixture(page(button("Contact")))
+        fixture.driver.external_apps[TAB] = ("mailto",)
+        fixture.driver.prints.add(TAB)
+
+        self.assertEqual({"changed": False}, await fixture.act())
+
     async def test_an_unobservable_page_says_so_without_failing(self) -> None:
         fixture = Fixture(page(button("Open")))
         baseline = await fixture.reporter.begin(WORKSPACE, TAB)

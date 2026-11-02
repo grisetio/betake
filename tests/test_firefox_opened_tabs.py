@@ -9,7 +9,9 @@ from typing import Final
 
 from live_web.driver import DriverPageOpened, DriverTab
 from live_web.firefox_driver import (
+    EXTERNAL_APP_REQUESTED_EVENT,
     FILE_CHOOSER_OPENED_EVENT,
+    PRINT_REQUESTED_EVENT,
     TAB_CLOSED_EVENT,
     TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
@@ -175,6 +177,42 @@ class OpenedTabTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(cancelled.is_set())
         self.assertEqual(set(), self.driver._report_tasks)
         self.assertEqual({}, self.driver._tabs)
+
+
+class OutsideRequestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.driver = RecordingDriver(Path(directory.name))
+        self.driver._tabs["tab-1"] = "1"
+        self.driver._handles["1"] = "tab-1"
+
+    def test_each_refused_scheme_is_reported_once_for_its_tab(self) -> None:
+        for scheme in ("mailto", "mailto", "Mailto", "tel", 7):
+            self.driver._on_event(
+                {"name": EXTERNAL_APP_REQUESTED_EVENT, "tab": "1", "scheme": scheme}
+            )
+
+        self.assertEqual(
+            ("mailto", "tel"), self.driver.take_external_app_requests("tab-1")
+        )
+        self.assertEqual((), self.driver.take_external_app_requests("tab-1"))
+
+    def test_a_print_request_is_reported_once(self) -> None:
+        self.driver._on_event({"name": PRINT_REQUESTED_EVENT, "tab": "1"})
+
+        self.assertTrue(self.driver.take_print_request("tab-1"))
+        self.assertFalse(self.driver.take_print_request("tab-1"))
+
+    def test_a_closed_tab_forgets_its_requests(self) -> None:
+        self.driver._on_event(
+            {"name": EXTERNAL_APP_REQUESTED_EVENT, "tab": "1", "scheme": "mailto"}
+        )
+        self.driver._on_event({"name": PRINT_REQUESTED_EVENT, "tab": "1"})
+        self.driver._on_event({"name": TAB_CLOSED_EVENT, "tab": "1"})
+
+        self.assertEqual((), self.driver.take_external_app_requests("tab-1"))
+        self.assertFalse(self.driver.take_print_request("tab-1"))
 
 
 if __name__ == "__main__":

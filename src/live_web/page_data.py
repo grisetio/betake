@@ -26,7 +26,10 @@ DATA_NEIGHBOUR_CHARS: Final[int] = 40
 DATA_NEIGHBOURS: Final[int] = 4
 DATA_TOP_KEYS: Final[int] = 10
 REDACTED: Final[str] = "[redacted]"
-_JSON_TYPES: Final = frozenset({"application/json", "text/json", "application/x-json"})
+JSON_MEDIA_TYPES: Final = frozenset(
+    {"application/json", "text/json", "application/x-json"}
+)
+JSON_TYPE_FAMILY: Final = ("application/", "+json")
 _SECRET_PARTS: Final = (
     "token",
     "password",
@@ -80,8 +83,9 @@ def is_json_type(declared: object) -> bool:
     if not isinstance(declared, str):
         return False
     media_type = declared.split(";", 1)[0].strip().lower()
-    return media_type in _JSON_TYPES or (
-        media_type.startswith("application/") and media_type.endswith("+json")
+    prefix, suffix = JSON_TYPE_FAMILY
+    return media_type in JSON_MEDIA_TYPES or (
+        media_type.startswith(prefix) and media_type.endswith(suffix)
     )
 
 

@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import math
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from .driver import DriverJsonResponse
@@ -51,8 +52,10 @@ class ResponseBodies:
                 return
         except Exception:  # noqa: BLE001
             return
-        self._requested.setdefault(page, {})[request] = self._next_sequence
-        self._next_sequence += 1
+        self.started(page, request)
+
+    def started(self, page: object, request: object) -> None:
+        self._requested.setdefault(page, {})[request] = self._allocate()
 
     def request_ended(self, page: object, request: object) -> None:
         self._requested.get(page, {}).pop(request, None)
@@ -61,8 +64,7 @@ class ResponseBodies:
         return len(self._requested.get(page, {})) + len(self._reading.get(page, ()))
 
     def response(self, page: object, response: Any) -> None:
-        sequence = self._next_sequence
-        self._next_sequence += 1
+        sequence = self._allocate()
         try:
             request = response.request
             self.request_ended(page, request)
@@ -72,14 +74,48 @@ class ResponseBodies:
             declared = headers.get("content-type")
             length = headers.get("content-length")
             url = str(response.url)
+            body = response.body
         except Exception:  # noqa: BLE001
             return
+        self._expect_body(page, sequence, url, declared, length, body)
+
+    def responded(
+        self,
+        page: object,
+        request: object,
+        *,
+        url: str,
+        declared: str | None,
+        length: int | None,
+        body: Callable[[], Awaitable[bytes]],
+        navigation: bool = False,
+    ) -> None:
+        sequence = self._allocate()
+        self.request_ended(page, request)
+        if navigation:
+            self._navigations[page] = sequence
+        self._expect_body(page, sequence, url, declared, length, body)
+
+    def _allocate(self) -> int:
+        sequence = self._next_sequence
+        self._next_sequence += 1
+        return sequence
+
+    def _expect_body(
+        self,
+        page: object,
+        sequence: int,
+        url: str,
+        declared: object,
+        length: object,
+        body: Callable[[], Awaitable[object]],
+    ) -> None:
         if not is_json_type(declared) or _too_long(length, self._max_body_bytes):
             return
         reading = self._reading.setdefault(page, set())
         if len(reading) >= self._max_reading:
             return
-        task = asyncio.ensure_future(self._read(page, sequence, url, response))
+        task = asyncio.ensure_future(self._read(page, sequence, url, body))
         reading.add(task)
         task.add_done_callback(reading.discard)
 
@@ -143,9 +179,15 @@ class ResponseBodies:
         self._floors.clear()
         self._navigations.clear()
 
-    async def _read(self, page: object, sequence: int, url: str, response: Any) -> None:
+    async def _read(
+        self,
+        page: object,
+        sequence: int,
+        url: str,
+        read_body: Callable[[], Awaitable[object]],
+    ) -> None:
         try:
-            body = await response.body()
+            body = await read_body()
         except Exception:  # noqa: BLE001
             return
         if not isinstance(body, bytes) or len(body) > self._max_body_bytes:

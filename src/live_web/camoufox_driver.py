@@ -140,9 +140,15 @@ from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
 from .page_media import (
     NOT_MODIFIED,
     MediaResponses,
+    canvas_gone,
     data_url_body,
     largest_source,
     media_body,
+    memory_cached_media,
+    no_image_source,
+    no_media,
+    revalidated_media,
+    unloaded_media,
 )
 from .profile_lock import ProfileLock
 from .protected_fs import (
@@ -4314,11 +4320,7 @@ class CamoufoxDriver:
         try:
             found = await element.evaluate(_MEDIA_SCRIPT)
             if not isinstance(found, dict):
-                raise ProtocolError(
-                    NOT_FOUND,
-                    "the ref shows no image, SVG, background image, video poster, "
-                    "or canvas",
-                )
+                raise no_media()
             kind = MediaKind(found["kind"])
             if kind is MediaKind.CANVAS:
                 canvas = (
@@ -4327,7 +4329,7 @@ class CamoufoxDriver:
                     else await element.query_selector("canvas")
                 )
                 if canvas is None:
-                    raise ProtocolError(NOT_FOUND, "the ref's canvas has gone")
+                    raise canvas_gone()
                 png = await canvas.screenshot(
                     type="png", scale="device", timeout=engine_timeout_ms()
                 )
@@ -4357,7 +4359,7 @@ class CamoufoxDriver:
                 failure_detail="the ref's media could not be read",
             )
         if url is None:
-            raise ProtocolError(NOT_FOUND, "the ref's image has no source")
+            raise no_image_source()
         return DriverMedia(kind, url, data_url_body(url))
 
     async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
@@ -4388,21 +4390,12 @@ class CamoufoxDriver:
         if (response is not None and response.status == NOT_MODIFIED) or (
             response is None and drawn and self._media.revalidated(page, url)
         ):
-            raise ProtocolError(
-                NOT_FOUND,
-                "the browser drew the image from its cache after the site confirmed "
-                "it unchanged, and those cached bytes cannot be read without a "
-                "request the page would not make",
-            )
+            raise revalidated_media()
         if response is None and drawn:
-            raise ProtocolError(
-                NOT_FOUND,
-                "the browser drew the image from its memory cache, and those bytes "
-                "cannot be read without a request the page would not make",
-            )
+            raise memory_cached_media()
         body = None if response is None else await media_body(response)
         if body is None:
-            raise ProtocolError(NOT_FOUND, "the browser could not load the media")
+            raise unloaded_media()
         return body
 
     async def capture_view(

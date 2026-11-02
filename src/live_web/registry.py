@@ -976,7 +976,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("fill",),
         "page.fill",
-        "Replace a field's value.",
+        "Replace a field's value; give dates and times as 2026-11-02T14:30.",
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,

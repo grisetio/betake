@@ -568,6 +568,10 @@ class FakeDriver:
                 rendered_text=self.element_text[target],
             )
         if kind is ElementInspectionKind.VALUE:
+            if target not in self.element_values:
+                raise ProtocolError(
+                    NOT_FOUND, "the observed element has no current value"
+                )
             return DriverElementValueInspection(
                 input_type=input_type,
                 value=self.element_values[target],

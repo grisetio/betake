@@ -995,6 +995,7 @@ class CamoufoxLiveHarness(LiveEngineCase):
     search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     handoff_notifier: HandoffNotifier | None = None
+    firefox_prefs: Mapping[str, object] = {}
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -1046,6 +1047,7 @@ class CamoufoxLiveHarness(LiveEngineCase):
                 ignore_https_errors=self.ignore_https_errors,
                 disable_addons=self.disable_addons,
                 idle_stop_seconds=self.private_idle_seconds,
+                firefox_prefs=self.firefox_prefs,
             )
         )
         self.current_broker = Broker(

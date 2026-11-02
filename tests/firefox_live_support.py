@@ -6,6 +6,7 @@ import json
 import tempfile
 import threading
 import unittest
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Self
@@ -33,15 +34,23 @@ Promise.resolve((%s)()).then(
 
 
 class FixtureServer:
-    def __init__(self, probe_script: str = "async () => ({})") -> None:
+    def __init__(
+        self,
+        probe_script: str = "async () => ({})",
+        *,
+        pages: Mapping[str, str] | None = None,
+    ) -> None:
         self.reports: list[object] = []
         self.reported = threading.Event()
-        probe = (PROBE_PAGE % probe_script).encode("utf-8")
+        bodies = {
+            "/probe": (PROBE_PAGE % probe_script).encode("utf-8"),
+            **{path: page.encode("utf-8") for path, page in (pages or {}).items()},
+        }
         server = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                body = probe if self.path == "/probe" else INDEX
+                body = bodies.get(self.path, INDEX)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))

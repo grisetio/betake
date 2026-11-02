@@ -194,7 +194,7 @@ FREE = (
     "</script></body></html>"
 )
 
-PARTLY = FREE.replace("top:200px", "top:760px").replace(
+PARTLY = FREE.replace("top:200px", "top:calc(100vh - 54px)").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
 

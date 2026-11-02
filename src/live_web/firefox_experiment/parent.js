@@ -710,12 +710,16 @@ this.liveweb = class extends ExtensionAPI {
       this.extension.rootURI.resolve("input.js"),
       { target: globalThis, allowUnsafeURL: true }
     );
+    this.restoreFilePickers = liveWebInput.blockFilePickers();
     this.channel = connect(this.extension);
   }
 
   onShutdown(isAppShutdown) {
     if (this.channel && !isAppShutdown) {
       this.channel.close();
+    }
+    if (this.restoreFilePickers && !isAppShutdown) {
+      this.restoreFilePickers();
     }
   }
 

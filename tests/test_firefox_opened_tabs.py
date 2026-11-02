@@ -5,16 +5,21 @@ import tempfile
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Final
 
 from live_web.driver import DriverPageOpened, DriverTab
 from live_web.firefox_driver import (
     TAB_CLOSED_EVENT,
+    TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
 )
+
+POPUP_URL: Final = "http://127.0.0.1/sign-in"
+SIGNED_IN_URL: Final = "http://127.0.0.1/signed-in"
 
 
 class RecordingDriver(FirefoxDriver):
@@ -92,6 +97,36 @@ class OpenedTabTests(unittest.IsolatedAsyncioTestCase):
         await self.settled()
 
         self.assertEqual([None, None], [event.opener_tab_id for event in self.opened])
+
+    async def test_a_navigation_during_the_report_is_repeated_once_it_is_recorded(
+        self,
+    ) -> None:
+        release = asyncio.Event()
+        recorded: list[tuple[str, str]] = []
+
+        async def record(event: DriverPageOpened) -> None:
+            await release.wait()
+            recorded.extend(self.navigated)
+            self.opened.append(event)
+
+        self.driver.set_page_opened_handler(record)
+        self.open("2")
+        await asyncio.sleep(0)
+        for url in (POPUP_URL, SIGNED_IN_URL):
+            self.driver._on_event({"name": TAB_NAVIGATED_EVENT, "tab": "2", "url": url})
+        release.set()
+        await self.settled()
+
+        tab_id = self.opened[0].tab.tab_id
+        self.assertEqual([(tab_id, POPUP_URL), (tab_id, SIGNED_IN_URL)], recorded)
+        self.assertEqual(
+            [
+                (tab_id, POPUP_URL),
+                (tab_id, SIGNED_IN_URL),
+                (tab_id, SIGNED_IN_URL),
+            ],
+            self.navigated,
+        )
 
     async def test_a_pop_up_closed_before_its_report_is_reported_closed_first(
         self,

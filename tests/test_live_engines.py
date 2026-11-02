@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import inspect
+import io
 import os
 import re
 import subprocess
@@ -29,7 +31,7 @@ from tests.live_engines import (
     live_modules,
     skip_reason,
 )
-from tests.live_gate import EngineResult, GateOutcome, gate_engine
+from tests.live_gate import EngineResult, GateOutcome, GateResult, gate_engine
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
 LIVE_ENVIRONMENT = (
@@ -224,6 +226,29 @@ class LiveGateTests(unittest.TestCase):
                 self.assertEqual([problem], result.problems)
         self.assertFalse(EngineResult("camoufox", []).passed_gate)
         self.assertFalse(EngineResult("camoufox", [passed], exit_code=2).passed_gate)
+
+    def test_a_failing_or_erroring_subtest_fails_the_gate(self) -> None:
+        class Subtests(unittest.TestCase):
+            def test_parts(self) -> None:
+                for part in ("ok", "wrong", "broken"):
+                    with self.subTest(part=part):
+                        if part == "wrong":
+                            self.fail("wrong")
+                        if part == "broken":
+                            raise RuntimeError("broken")
+
+        result = GateResult(Engine.CAMOUFOX)
+        with contextlib.redirect_stderr(io.StringIO()):
+            Subtests("test_parts").run(result)
+        gate = EngineResult(Engine.CAMOUFOX, result.outcomes)
+        self.assertFalse(gate.passed_gate)
+        self.assertEqual(
+            [("failed", "part='wrong'"), ("error", "part='broken'")],
+            [
+                (entry.outcome, entry.test.rsplit("(", 1)[1].rstrip(")"))
+                for entry in gate.problems
+            ],
+        )
 
     def test_an_engine_without_its_browser_fails_every_live_class_at_setup(
         self,

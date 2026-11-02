@@ -104,7 +104,7 @@ def gate_suite(pattern: str) -> unittest.TestSuite:
 
 
 def declared_skip(test: unittest.TestCase, engine: str) -> bool:
-    declaration = declaration_of(type(test))
+    declaration = declaration_of(type(getattr(test, "test_case", test)))
     known = known_engine(engine)
     return (
         isinstance(declaration, EngineSpecific)
@@ -145,6 +145,22 @@ class GateResult(unittest.TestResult):
     def addError(self, test: unittest.TestCase, err: ExcInfo) -> None:
         super().addError(test, err)
         self._record(GateOutcome(test.id(), "error", detail=described(err)))
+
+    def addSubTest(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        err: ExcInfo | None,
+    ) -> None:
+        super().addSubTest(test, subtest, err)
+        if err is None:
+            return
+        failed = err[0] is not None and issubclass(err[0], test.failureException)
+        self._record(
+            GateOutcome(
+                subtest.id(), "failed" if failed else "error", detail=described(err)
+            )
+        )
 
     def addSkip(self, test: unittest.TestCase, reason: str) -> None:
         super().addSkip(test, reason)

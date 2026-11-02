@@ -246,7 +246,9 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
             handoff.steps(),
         )
         self.assertEqual(1, handoff.methods().count("input_read"))
-        self.assertTrue(all(run["hold"] is True for run in handoff.runs()))
+        self.assertTrue(
+            all(run["hold"] is True and run["queue"] is True for run in handoff.runs())
+        )
         self.assertEqual(
             (140.5, 70.0),
             (handoff._input.pointers[TAB].x, handoff._input.pointers[TAB].y),

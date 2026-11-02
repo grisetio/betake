@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, cast
 
-from live_web.device_identity import DISPLAY_REFRESH_RATE
 from live_web.driver import DriverPoint, PointerButton, PointerMove, PointerPress
 from tests.firefox_build_support import read_displays_asleep
 from tests.firefox_live_support import FixtureServer
@@ -198,8 +197,8 @@ class FirefoxMachineIdentityTests(PresentedDeviceCase):
 
 @engine_specific(Engine.CAMOUFOX, covered_by=FIREFOX_TESTS)
 class CamoufoxGeneratedIdentityTests(PresentedDeviceCase):
-    async def test_frames_miss_the_claimed_rate(self) -> None:
-        self.assertNotEqual([], await self.frames(DISPLAY_REFRESH_RATE))
+    async def test_frames_miss_the_captured_rate(self) -> None:
+        self.assertNotEqual([], await self.frames(SYNTHETIC_IDENTITY.refresh_rate))
 
     async def test_moves_sent_faster_than_frames_arrive_several_a_frame(
         self,

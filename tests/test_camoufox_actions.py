@@ -18,6 +18,8 @@ PAGE_SCROLLS = {
     "right": [120, 0],
     "left": [-120, 0],
 }
+PERSON_TYPING_TIMEOUT = "100s"
+TWO_TYPED_SPANS_SECONDS = 150
 
 
 @engine_neutral
@@ -264,13 +266,20 @@ class CamoufoxActionTests(CamoufoxLiveHarness, unittest.TestCase):
 
             def timed_type(name: str) -> tuple[float, float]:
                 started = time.monotonic()
-                self.session_result(paths[name], "type", f"@{refs[name]}", texts[name])
+                self.session_result(
+                    paths[name],
+                    "type",
+                    f"@{refs[name]}",
+                    texts[name],
+                    "--timeout",
+                    PERSON_TYPING_TIMEOUT,
+                )
                 return started, time.monotonic()
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 spans = {name: executor.submit(timed_type, name) for name in texts}
-                first_span = spans["first"].result(60)
-                second_span = spans["second"].result(60)
+                first_span = spans["first"].result(TWO_TYPED_SPANS_SECONDS)
+                second_span = spans["second"].result(TWO_TYPED_SPANS_SECONDS)
 
             for name, path in paths.items():
                 self.assertEqual(

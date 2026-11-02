@@ -116,7 +116,6 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "extensions.formautofill.addresses.enabled": False,
     "extensions.formautofill.creditCards.enabled": False,
     "widget.macos.native-context-menus": False,
-    "browser.link.open_newwindow.restriction": 0,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",

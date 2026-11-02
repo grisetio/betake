@@ -68,9 +68,11 @@ from .firefox_downloads import (
     FirefoxDownloads,
 )
 from .firefox_handoff import (
+    FRAME_CAPTURE_GATE,
     STREAM_EXPERIMENT_FILES,
     FirefoxHandoffOperations,
     StreamState,
+    stream_source,
 )
 from .firefox_identity import firefox_presentation
 from .firefox_input import DOUBLE_CLICK_SECONDS, InputState
@@ -138,6 +140,7 @@ PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_DRAG": "1",
     "MOZ_HEADLESS_REFRESH_RATE": "60",
     "MOZ_HEADLESS_CLICK_COUNT": str(round(DOUBLE_CLICK_SECONDS * 1000)),
+    FRAME_CAPTURE_GATE: "1",
 }
 TAB_OPENED_EVENT: Final = "tab_opened"
 TAB_NAVIGATED_EVENT: Final = "tab_navigated"
@@ -825,6 +828,13 @@ class FirefoxDriver(
         if running is None or not running.channel.is_open:
             raise ProtocolError(BROWSER_CRASHED, "the browser is not running")
         return running.channel
+
+    def _stream_source(self) -> str:
+        running = self._running
+        return stream_source(
+            running.patches if running is not None else None,
+            self._config.patch_gates,
+        )
 
     def _handle(self, tab_id: str) -> str:
         handle = self._tabs.get(tab_id)

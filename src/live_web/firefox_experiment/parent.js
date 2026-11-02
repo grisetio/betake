@@ -270,8 +270,8 @@ class Tabs {
     this.preparing = new WeakSet();
   }
 
-  openWindow() {
-    const win = lazy.BrowserWindowTracker.openWindow();
+  openWindow(options = {}) {
+    const win = lazy.BrowserWindowTracker.openWindow(options);
     this.ownWindows.add(win);
     return new Promise(resolve => {
       const ready = subject => {
@@ -398,6 +398,7 @@ class Tabs {
       tab: id,
       url: browser.currentURI.spec,
       title: browser.contentTitle,
+      jar: tab.userContextId,
     };
   }
 
@@ -680,6 +681,9 @@ function connect(extension) {
         ...(typeof livewebPageCommands === "function" ? livewebPageCommands(tabs, DriverError) : {}),
         ...(typeof livewebSignalsCommands === "function"
           ? livewebSignalsCommands(tabs, DriverError, emit)
+          : {}),
+        ...(typeof livewebJarCommands === "function"
+          ? livewebJarCommands(tabs, DriverError)
           : {}),
       };
       const command = Object.hasOwn(commands, method)

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import os
+import re
 import signal
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 from .broker import Broker
 from .camoufox_driver import (
@@ -20,18 +24,57 @@ from .camoufox_driver import (
     executable_path,
     read_browser_build,
 )
+from .firefox_addons import enabled_addons
+from .firefox_driver import (
+    PATCH_MANIFEST_FORMAT,
+    PATCH_MANIFEST_IN_APP,
+    FirefoxBuild,
+    FirefoxDriverConfig,
+    find_app,
+    read_release,
+)
+from .firefox_releases import (
+    DEFAULT_RELEASE_LINE,
+    FirefoxVersion,
+    ReleaseLine,
+    release_line_from_environment,
+)
 from .handoff_notice import MacAlert
 from .journal import JournalError, SQLiteJournal
+from .launch_failures import LaunchCheckError, LaunchFailureCause
+from .machine_identity import (
+    MachineIdentity,
+    MachineIdentityError,
+    identity_path,
+    load_machine_identity,
+)
 from .page_classifier import registrable_site
-from .private_browsing import camoufox_browsing
+from .private_browsing import camoufox_browsing, firefox_browsing
 from .protected_fs import ProtectedPathError, ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, IDENTITY_INCOMPATIBLE
+from .security_hold import SecurityHold, patched_build_hold
 
+
+class BrokerEngine(StrEnum):
+    CAMOUFOX = "camoufox"
+    FIREFOX_PATCHED = "firefox-patched"
+
+
+BROKER_ENGINE_ENV: Final = "LIVE_WEB_BROKER_ENGINE"
+DEFAULT_BROKER_ENGINE: Final = BrokerEngine.CAMOUFOX
+BROWSER_DIR_ENVS: Final[Mapping[BrokerEngine, str]] = {
+    BrokerEngine.CAMOUFOX: "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
+    BrokerEngine.FIREFOX_PATCHED: "LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR",
+}
 _REQUIRED_ENVIRONMENT = (
     "LIVE_WEB_DATA_DIR",
     "LIVE_WEB_RUNTIME_DIR",
-    "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
+)
+FIREFOX_PROFILE_NAME: Final = "firefox-profile"
+FIREFOX_PROFILE_AUTHORITY_NAME: Final = "firefox-profile-authority.json"
+RELEASE_TAG: Final = re.compile(
+    r"FIREFOX_(?P<numbers>\d+(?:_\d+)*)(?P<esr>esr)?_RELEASE"
 )
 ADDON_PATHS_ENV: Final = "LIVE_WEB_ADDON_PATHS"
 DISABLE_ADDONS_ENV: Final = "LIVE_WEB_DISABLE_ADDONS"
@@ -70,6 +113,25 @@ def _agreed[Value](
     return next(iter(parsed.values()), unset)
 
 
+def _parse_engine(value: str | None) -> BrokerEngine:
+    if not value:
+        return DEFAULT_BROKER_ENGINE
+    try:
+        return BrokerEngine(value)
+    except ValueError:
+        choices = ", ".join(f"'{engine.value}'" for engine in BrokerEngine)
+        raise RuntimeError(
+            f"{BROKER_ENGINE_ENV} must be unset or one of {choices}"
+        ) from None
+
+
+def _parse_release_line(environ: Mapping[str, str]) -> ReleaseLine:
+    try:
+        return release_line_from_environment(environ)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from None
+
+
 def _parse_account_sites(value: str | None) -> tuple[str, ...]:
     if not value:
         return ()
@@ -91,12 +153,20 @@ class InstallationPaths:
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     account_sites: tuple[str, ...] = ()
+    engine: BrokerEngine = DEFAULT_BROKER_ENGINE
+    release_line: ReleaseLine = DEFAULT_RELEASE_LINE
 
     @classmethod
     def from_environment(
         cls, environ: Mapping[str, str] = os.environ
     ) -> InstallationPaths:
-        missing = [name for name in _REQUIRED_ENVIRONMENT if not environ.get(name)]
+        engine = _parse_engine(environ.get(BROKER_ENGINE_ENV))
+        browser_dir_env = BROWSER_DIR_ENVS[engine]
+        missing = [
+            name
+            for name in (*_REQUIRED_ENVIRONMENT, browser_dir_env)
+            if not environ.get(name)
+        ]
         if missing:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
@@ -104,7 +174,13 @@ class InstallationPaths:
         return cls(
             data_dir=Path(environ["LIVE_WEB_DATA_DIR"]),
             runtime_dir=Path(environ["LIVE_WEB_RUNTIME_DIR"]),
-            browser_dir=Path(environ["LIVE_WEB_CAMOUFOX_BROWSER_DIR"]),
+            browser_dir=Path(environ[browser_dir_env]),
+            engine=engine,
+            release_line=(
+                _parse_release_line(environ)
+                if engine is BrokerEngine.FIREFOX_PATCHED
+                else DEFAULT_RELEASE_LINE
+            ),
             addon_paths=_agreed(
                 environ,
                 (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV),
@@ -150,6 +226,18 @@ class InstallationPaths:
     def profile_authority_path(self) -> Path:
         return self.runtime_dir / "profile-authority.json"
 
+    @property
+    def firefox_profile_dir(self) -> Path:
+        return self.data_dir / FIREFOX_PROFILE_NAME
+
+    @property
+    def firefox_profile_authority_path(self) -> Path:
+        return self.runtime_dir / FIREFOX_PROFILE_AUTHORITY_NAME
+
+    @property
+    def machine_identity_path(self) -> Path:
+        return identity_path(self.data_dir)
+
 
 def _run_artifact_command(command: list[str]) -> None:
     subprocess.run(command, check=True)
@@ -187,26 +275,115 @@ def prepare_browser_artifacts(browser_dir: Path) -> None:
         )
 
 
-def setup_installation(paths: InstallationPaths) -> None:
-    if not paths.disable_addons:
-        for addon_path in paths.addon_paths:
-            if not (addon_path.is_dir() and (addon_path / "manifest.json").is_file()):
-                raise ProtocolError(
-                    BROWSER_CRASHED,
-                    f"the Camoufox addon at {addon_path} is missing or invalid",
-                )
+def _check_addon_directories(paths: InstallationPaths) -> None:
+    if paths.disable_addons:
+        return
+    for addon_path in paths.addon_paths:
+        if not (addon_path.is_dir() and (addon_path / "manifest.json").is_file()):
+            raise ProtocolError(
+                BROWSER_CRASHED,
+                f"the add-on at {addon_path} is missing or invalid",
+            )
+
+
+def _ensure_private_directories(*directories: Path) -> None:
     try:
-        ensure_private_directory(paths.data_dir)
-        ensure_private_directory(paths.runtime_dir)
-        ensure_private_directory(paths.profile_dir)
+        for directory in directories:
+            ensure_private_directory(directory)
     except (OSError, ProtectedPathError) as error:
         raise ProtocolError(
             IDENTITY_INCOMPATIBLE,
             "installation directory is missing, unsafe, or incompatible",
         ) from error
 
+
+def setup_installation(paths: InstallationPaths) -> None:
+    _check_addon_directories(paths)
+    _ensure_private_directories(paths.data_dir, paths.runtime_dir, paths.profile_dir)
     create_or_load_identity(paths.identity_path)
     prepare_browser_artifacts(paths.browser_dir)
+
+
+def _imported_identity(paths: InstallationPaths) -> MachineIdentity:
+    try:
+        return load_machine_identity(paths.machine_identity_path)
+    except MachineIdentityError as error:
+        raise RuntimeError(
+            f"the patched Firefox build presents the machine identity imported at "
+            f"{paths.machine_identity_path}, which cannot be loaded: {error}"
+        ) from error
+
+
+def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
+    return FirefoxDriverConfig(
+        profile_dir=paths.firefox_profile_dir,
+        browser_dir=paths.browser_dir,
+        build=FirefoxBuild.PATCHED,
+        release=read_release(find_app(paths.browser_dir)),
+        profile_authority_path=paths.firefox_profile_authority_path,
+        addon_paths=paths.addon_paths,
+        disable_addons=paths.disable_addons,
+        machine_identity=_imported_identity(paths),
+    )
+
+
+def _tag_release(tag: object) -> tuple[FirefoxVersion, ReleaseLine] | None:
+    match = RELEASE_TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if match is None:
+        return None
+    version = FirefoxVersion.parse(match["numbers"].replace("_", "."))
+    return version, ReleaseLine.ESR if match["esr"] else ReleaseLine.RAPID
+
+
+def check_patched_build(config: FirefoxDriverConfig, line: ReleaseLine) -> None:
+    try:
+        app = find_app(config.browser_dir)
+    except ProtocolError as error:
+        raise LaunchCheckError(
+            LaunchFailureCause.FILE_MISSING,
+            f"the patched build at {config.browser_dir} is missing",
+        ) from error
+    try:
+        manifest = json.loads((app / PATCH_MANIFEST_IN_APP).read_text("utf-8"))
+    except (OSError, UnicodeError, ValueError) as error:
+        raise LaunchCheckError(
+            LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+            f"the patched build at {app} carries no readable patch manifest",
+        ) from error
+    fields = cast("dict[str, object]", manifest) if isinstance(manifest, dict) else {}
+    expected = (FirefoxVersion.parse(config.release.version), line)
+    if not (
+        fields.get("format") == PATCH_MANIFEST_FORMAT
+        and isinstance(fields.get("patches"), list)
+        and _tag_release(fields.get("tag")) == expected
+    ):
+        raise LaunchCheckError(
+            LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+            f"the patch manifest at {app} does not describe Firefox "
+            f"{config.release.version} on the {line} line",
+        )
+
+
+def setup_firefox_installation(
+    paths: InstallationPaths, config: FirefoxDriverConfig
+) -> None:
+    _check_addon_directories(paths)
+    enabled_addons(config.addon_paths, disabled=config.disable_addons)
+    _ensure_private_directories(
+        paths.data_dir, paths.runtime_dir, paths.firefox_profile_dir
+    )
+    try:
+        identity = load_machine_identity(paths.machine_identity_path)
+    except MachineIdentityError as error:
+        raise ProtocolError(
+            IDENTITY_INCOMPATIBLE, "the imported machine identity cannot be loaded"
+        ) from error
+    if identity != config.machine_identity:
+        raise ProtocolError(
+            IDENTITY_INCOMPATIBLE,
+            "the imported machine identity changed since the broker started",
+        )
+    check_patched_build(config, paths.release_line)
 
 
 def remove_leftover_credentials(data_dir: Path) -> None:
@@ -259,22 +436,31 @@ def create_production_broker(
     transport: CamoufoxTransport | None = None,
     private_transport: PrivateCamoufoxTransport | None = None,
 ) -> Broker:
-    driver = camoufox_browsing(
-        CamoufoxDriverConfig(
-            profile_dir=paths.profile_dir,
-            browser_dir=paths.browser_dir,
-            identity_path=paths.identity_path,
-            profile_authority_path=paths.profile_authority_path,
-            addon_paths=paths.addon_paths,
-            disable_addons=paths.disable_addons,
-        ),
-        transport=transport,
-        private_transport=private_transport,
-    )
+    prepare_launch: Callable[[], None]
+    security_hold: SecurityHold | None = None
+    if paths.engine is BrokerEngine.FIREFOX_PATCHED:
+        config = firefox_driver_config(paths)
+        driver = firefox_browsing(config)
+        security_hold = patched_build_hold(config, paths.data_dir, paths.release_line)
+        prepare_launch = functools.partial(setup_firefox_installation, paths, config)
+    else:
+        driver = camoufox_browsing(
+            CamoufoxDriverConfig(
+                profile_dir=paths.profile_dir,
+                browser_dir=paths.browser_dir,
+                identity_path=paths.identity_path,
+                profile_authority_path=paths.profile_authority_path,
+                addon_paths=paths.addon_paths,
+                disable_addons=paths.disable_addons,
+            ),
+            transport=transport,
+            private_transport=private_transport,
+        )
+        prepare_launch = functools.partial(setup_installation, paths)
     return Broker(
         socket_path,
         driver=driver,
-        prepare_launch=lambda: setup_installation(paths),
+        prepare_launch=prepare_launch,
         journal_factory=lambda: _open_journal(paths),
         capture_dir=paths.capture_dir,
         look_dir=paths.look_dir,
@@ -282,4 +468,5 @@ def create_production_broker(
         account_sites=paths.account_sites,
         protected_paths=(paths.data_dir, paths.runtime_dir),
         handoff_notifier=MacAlert(),
+        security_hold=security_hold,
     )

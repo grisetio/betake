@@ -2216,7 +2216,10 @@ _WHEEL_POINT_HELPERS = r"""
   const wheelSearchStep = 24;
   const wheelAimMargin = 0.15;
   const [wheelDepthLow, wheelDepthHigh] = [6, 40];
-  const wheelPoint = (area, routes, pointer, aim) => {
+  const wheelSweepStep = 8;
+  const wheelSweep = (horizontal, sign, distance) =>
+    horizontal ? [sign * distance, 0] : [0, sign * distance];
+  const wheelPoint = (area, routes, pointer, aim, [sweepX, sweepY]) => {
     if (area.right < area.left || area.bottom < area.top) return null;
     const inArea = ([x, y]) => x >= area.left && x <= area.right
       && y >= area.top && y <= area.bottom;
@@ -2224,7 +2227,19 @@ _WHEEL_POINT_HELPERS = r"""
       const target = deepestElementFromPoint(x, y);
       return Boolean(target && routes(target));
     };
-    if (pointer && inArea(pointer) && routesAt(pointer)) {
+    const sweepLength = Math.hypot(sweepX, sweepY);
+    const keepsRouting = (point) => {
+      if (!routesAt(point)) return false;
+      for (let along = wheelSweepStep; along <= sweepLength; along += wheelSweepStep) {
+        const passing = [point[0] + sweepX / sweepLength * along,
+                         point[1] + sweepY / sweepLength * along];
+        if (!inArea(passing)) return true;
+        if (!routesAt(passing)) return false;
+      }
+      return true;
+    };
+    const rests = pointer && inArea(pointer);
+    if (rests && keepsRouting(pointer)) {
       return { point: pointer, still: true };
     }
     const depth = (share) => wheelDepthLow + (wheelDepthHigh - wheelDepthLow) * share;
@@ -2250,20 +2265,26 @@ _WHEEL_POINT_HELPERS = r"""
     const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
     candidates.sort((first, second) => distance(first) - distance(second));
     const whole = ([cx, cy]) => [Math.floor(cx), Math.floor(cy)];
-    const routed = candidates.map(whole).find((point) => inArea(point) && routesAt(point));
+    const inside = candidates.map(whole).filter(inArea);
+    const clear = inside.find(keepsRouting);
+    if (!clear && rests && routesAt(pointer)) {
+      return { point: pointer, still: true };
+    }
+    const routed = clear || inside.find(routesAt);
     if (!routed) return null;
+    const fits = clear ? keepsRouting : routesAt;
     const reach = distance(routed);
     const beyond = reach > 0 && [depth(aim[2]), depth(aim[2]) / 2]
       .map((extra) => whole([routed[0] + (routed[0] - x) / reach * extra,
                              routed[1] + (routed[1] - y) / reach * extra]))
-      .find((point) => inArea(point) && routesAt(point));
+      .find((point) => inArea(point) && fits(point));
     return { point: beyond || routed, still: false };
   };
 """
 
 _PAGE_SCROLL_POINT_SCRIPT = (
     r"""
-({ horizontal, pointer, aim }) => {
+({ horizontal, sign, distance, pointer, aim }) => {
   const documentScroller = document.scrollingElement;
   const root = document.documentElement;
   const width = Math.floor(root.clientWidth);
@@ -2313,7 +2334,8 @@ _PAGE_SCROLL_POINT_SCRIPT = (
     left: inset, top: inset, right: width - inset - 1, bottom: height - inset - 1,
   };
   const found = wheelPoint(
-    area, (target) => !routesToInnerScroller(target), pointer, aim);
+    area, (target) => !routesToInnerScroller(target), pointer, aim,
+    wheelSweep(horizontal, sign, distance));
   if (!found) {
     throw new Error('page has no visible point routed to the document scroller');
   }
@@ -2353,10 +2375,15 @@ def _wheel_aim(pointer: Point | None, rng: random.Random) -> dict[str, object]:
 
 
 async def _page_scroll_point(
-    page: CamoufoxPage, horizontal: bool, aiming: Mapping[str, object]
+    page: CamoufoxPage,
+    horizontal: bool,
+    sign: int,
+    distance: int,
+    aiming: Mapping[str, object],
 ) -> _WheelSpot:
     found = await page.evaluate(
-        _PAGE_SCROLL_POINT_SCRIPT, {"horizontal": horizontal, **aiming}
+        _PAGE_SCROLL_POINT_SCRIPT,
+        {"horizontal": horizontal, "sign": sign, "distance": distance, **aiming},
     )
     return _wheel_spot(found)
 
@@ -2463,7 +2490,7 @@ _SCROLLER_SCRIPT = (
 
 _SCROLL_ROUTE_SCRIPT = (
     r"""
-(scroller, { ref, horizontal, sign, box, pointer, aim }) => {
+(scroller, { ref, horizontal, sign, distance, box, pointer, aim }) => {
 """
     + _SCROLLER_HELPERS
     + r"""
@@ -2516,7 +2543,8 @@ _SCROLL_ROUTE_SCRIPT = (
   if (holds(scroller, ref)) area = clip(area, refRect);
   const [dx, dy] = [box.x - refRect.left, box.y - refRect.top];
   const local = pointer && [pointer[0] - dx, pointer[1] - dy];
-  const found = wheelPoint(area, routes, local, aim);
+  const found = wheelPoint(
+    area, routes, local, aim, wheelSweep(horizontal, sign, distance));
   if (!found) return null;
   return {
     point: found.still ? pointer : [found.point[0] + dx, found.point[1] + dy],
@@ -2570,6 +2598,7 @@ async def _scroll_route(
     element: CamoufoxElement,
     horizontal: bool,
     sign: int,
+    distance: int,
     aiming: Mapping[str, object],
 ) -> _ScrollRoute | None:
     box = _driver_box(await element.bounding_box())
@@ -2589,6 +2618,7 @@ async def _scroll_route(
                 "ref": element,
                 "horizontal": horizontal,
                 "sign": sign,
+                "distance": distance,
                 "box": {"x": box.x, "y": box.y},
                 **aiming,
             },
@@ -5563,7 +5593,9 @@ class CamoufoxDriver:
         horizontal, sign = _scroll_horizontal(direction), _scroll_sign(direction)
         interrupted: list[bool] = []
         if target is None:
-            spot = await _page_scroll_point(page, horizontal, self._wheel_aim(tab_id))
+            spot = await _page_scroll_point(
+                page, horizontal, sign, pixels, self._wheel_aim(tab_id)
+            )
             mark_visible_input()
             await self._reach_wheel_spot(tab_id, page, spot, _PAGE_WHEEL)
             scrolled = await self._dialogs.until_dialog(
@@ -5589,7 +5621,9 @@ class CamoufoxDriver:
             await _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES)
             await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
             routes.append(
-                await _scroll_route(element, horizontal, sign, self._wheel_aim(tab_id))
+                await _scroll_route(
+                    element, horizontal, sign, pixels, self._wheel_aim(tab_id)
+                )
             )
 
         async def wheel(_element: CamoufoxElement) -> None:

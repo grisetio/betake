@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -33,6 +34,7 @@ from tests.live_engines import (
     BrowsingSettings,
     LiveEngineCase,
     PublicTarget,
+    browser_output_dir,
     declaration_of,
     release_tree_acls,
 )
@@ -1015,9 +1017,17 @@ class CamoufoxLiveHarness(LiveEngineCase):
         self.pages = FixturePages(self.root)
         self.profile_dir = self.root / "profile"
         self.engine.prepare_profile(self.profile_dir)
+        self.browser_output = self.root / "browser-output.log"
+        self.kept_output_dir = browser_output_dir()
 
     def tearDown(self) -> None:
         self.pages.close()
+        if self.kept_output_dir is not None and self.browser_output.is_file():
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            shutil.copyfile(
+                self.browser_output,
+                self.kept_output_dir / f"{self.id()}-{stamp}.log",
+            )
         self.assert_no_browser_left(self.root)
         release_tree_acls(self.root)
         self._temporary.cleanup()
@@ -1060,6 +1070,9 @@ class CamoufoxLiveHarness(LiveEngineCase):
             idle_stop_seconds=self.private_idle_seconds,
             firefox_prefs=self.firefox_prefs,
             outside_network=isinstance(declaration_of(type(self)), PublicTarget),
+            browser_output=(
+                None if self.kept_output_dir is None else self.browser_output
+            ),
         )
 
     def broker(self) -> Broker:

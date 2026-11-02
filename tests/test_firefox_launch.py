@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +27,7 @@ from live_web.firefox_driver import (
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
+    browser_output_target,
     check_startup_report,
     executable_path,
     plan_launch,
@@ -416,6 +419,40 @@ class LaunchProcesses:
         await self.may_finish.wait()
         self.closed.append(CloseOutcome(exited=True))
         return self.closed[-1]
+
+
+class BrowserOutputTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_the_shipped_driver_discards_what_the_browser_prints(self) -> None:
+        config = FirefoxDriverConfig(
+            profile_dir=self.root / "profile",
+            browser_dir=self.root / "browser",
+            build=FirefoxBuild.PATCHED,
+            release=RELEASE,
+            profile_authority_path=self.root / "authority.json",
+        )
+        self.assertIsNone(config.browser_output)
+        with browser_output_target(None) as output:
+            self.assertEqual(subprocess.DEVNULL, output)
+
+    def test_an_output_file_keeps_every_launch_privately(self) -> None:
+        path = self.root / "browser-output.log"
+        script = "import sys; print('out', flush=True); print('err', file=sys.stderr)"
+        for _ in range(2):
+            with browser_output_target(path) as output:
+                subprocess.run(
+                    [sys.executable, "-c", script],
+                    stdout=output,
+                    stderr=output,
+                    check=True,
+                )
+
+        self.assertEqual(["out", "err", "out", "err"], path.read_text().split())
+        self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
 
 
 class FailingLaunchDriver(FirefoxDriver):

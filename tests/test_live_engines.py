@@ -10,6 +10,7 @@ from pathlib import Path
 
 from tests.live_engines import (
     BROWSER_DIR_ENVS,
+    BROWSER_OUTPUT_ENV,
     DEFAULT_ENGINE,
     ENGINE_DRIVERS,
     ENGINE_ENV,
@@ -22,6 +23,7 @@ from tests.live_engines import (
     LiveEngineCase,
     LiveEngineSetupError,
     PublicTarget,
+    browser_output_dir,
     declaration_of,
     live_engine,
     live_modules,
@@ -30,7 +32,12 @@ from tests.live_engines import (
 from tests.live_gate import EngineResult, GateOutcome, gate_engine
 
 ISSUE_REFERENCE = re.compile(r"#\d+")
-LIVE_ENVIRONMENT = (SMOKE_ENV, ENGINE_ENV, *BROWSER_DIR_ENVS.values())
+LIVE_ENVIRONMENT = (
+    SMOKE_ENV,
+    ENGINE_ENV,
+    BROWSER_OUTPUT_ENV,
+    *BROWSER_DIR_ENVS.values(),
+)
 
 
 def live_test_classes() -> list[type[unittest.TestCase]]:
@@ -152,6 +159,27 @@ class EngineSelectionTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(LiveEngineSetupError, "no firefox-signed driver"):
             live_engine(environ, drivers)
+
+
+class BrowserOutputTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary.cleanup)
+        self.directory = Path(self._temporary.name)
+
+    def test_live_runs_discard_browser_output_unless_a_directory_keeps_it(
+        self,
+    ) -> None:
+        self.assertIsNone(browser_output_dir({}))
+        self.assertEqual(
+            self.directory,
+            browser_output_dir({BROWSER_OUTPUT_ENV: str(self.directory)}),
+        )
+
+    def test_a_missing_output_directory_is_a_setup_error(self) -> None:
+        missing = self.directory / "missing"
+        with self.assertRaisesRegex(LiveEngineSetupError, BROWSER_OUTPUT_ENV):
+            browser_output_dir({BROWSER_OUTPUT_ENV: str(missing)})
 
 
 class LiveSkipTests(unittest.TestCase):

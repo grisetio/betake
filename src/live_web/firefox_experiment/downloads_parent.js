@@ -3,7 +3,6 @@
 const livewebDownloadsModule = (() => {
   const SAVER_CONTRACT = "@mozilla.org/helperapplauncherdialog;1";
   const SAVER_CID = Components.ID("{98c9549f-bc72-46a2-8098-8df44620fc50}");
-  const MAX_BYTES_PREF = "live-web.download.max-bytes";
   const FOLDER = "live-web-downloads";
   const REFUSED_LAUNCHES = ["launchDownload", "launchFile", "showContainingDirectory"];
 
@@ -19,6 +18,7 @@ const livewebDownloadsModule = (() => {
     emit: null,
     next: 1,
     folder: null,
+    maxBytes: null,
     ready: null,
     list: null,
     entries: new Map(),
@@ -80,7 +80,7 @@ const livewebDownloadsModule = (() => {
       return;
     }
     const size = Math.max(download.currentBytes, download.target.size ?? 0);
-    if (size > Services.prefs.getIntPref(MAX_BYTES_PREF, 0)) {
+    if (size > state.maxBytes) {
       finish(entry, { failure: "too_large" });
       download.finalize(true).catch(() => {});
     } else if (download.succeeded) {
@@ -93,7 +93,7 @@ const livewebDownloadsModule = (() => {
   const save = (launcher, defaultName) => {
     launcher.MIMEInfo.preferredAction = Ci.nsIMIMEInfo.saveToDisk;
     const owner = tabOf(launcher.browsingContextId);
-    if (!owner || !state.folder) {
+    if (!owner || !state.folder || state.maxBytes === null) {
       Services.tm.dispatchToMainThread(() => launcher.saveDestinationAvailable(null));
       return;
     }
@@ -185,6 +185,13 @@ const livewebDownloadsModule = (() => {
     state.tabs = tabs;
     state.emit = emit;
     return {
+      async download_limit({ maxBytes }) {
+        if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+          throw new DriverError("invalid_download_limit");
+        }
+        state.maxBytes = maxBytes;
+        return {};
+      },
       async download_discard({ download }) {
         const entry = state.entries.get(String(download));
         if (!entry || entry.discarded) {

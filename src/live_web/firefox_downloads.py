@@ -22,7 +22,7 @@ DOWNLOAD_EXPERIMENT_FILES: Final = ("downloads_schema.json", "downloads_parent.j
 DOWNLOAD_STARTED_EVENT: Final = "download_started"
 DOWNLOAD_FINISHED_EVENT: Final = "download_finished"
 DOWNLOAD_FOLDER: Final = "live-web-downloads"
-DOWNLOAD_MAX_BYTES_PREF: Final = "live-web.download.max-bytes"
+DOWNLOAD_LIMIT_COMMAND: Final = "download_limit"
 REPORTED_FAILURES: Final = {
     DownloadFailure.TOO_LARGE.value: DownloadFailure.TOO_LARGE,
 }

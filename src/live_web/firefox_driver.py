@@ -57,7 +57,7 @@ from .firefox_downloads import (
     DOWNLOAD_EXPERIMENT_FILES,
     DOWNLOAD_FINISHED_EVENT,
     DOWNLOAD_FOLDER,
-    DOWNLOAD_MAX_BYTES_PREF,
+    DOWNLOAD_LIMIT_COMMAND,
     DOWNLOAD_STARTED_EVENT,
     FirefoxDownloads,
 )
@@ -158,10 +158,8 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "extensions.formautofill.creditCards.enabled": False,
     "widget.macos.native-context-menus": False,
     "browser.download.alwaysOpenPanel": False,
-    "browser.download.enable_spam_prevention": False,
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
-    DOWNLOAD_MAX_BYTES_PREF: DOWNLOAD_MAX_BYTES,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",
@@ -609,6 +607,11 @@ class FirefoxDriver(
             listener.close()
         report = await channel.call("startup_report", timeout=REQUEST_TIMEOUT_SECONDS)
         patches = check_startup_report(report, self._config, process.pid)
+        await channel.call(
+            DOWNLOAD_LIMIT_COMMAND,
+            {"maxBytes": DOWNLOAD_MAX_BYTES},
+            timeout=REQUEST_TIMEOUT_SECONDS,
+        )
         self._launch_channel = None
         return _Running(process, channel, patches)
 

@@ -5,9 +5,9 @@ import plistlib
 import pwd
 import stat
 import subprocess
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import Final, NamedTuple, cast
 
 USER_DEFAULTS_OF_USERS_FIREFOX: Final = "org.mozilla.firefox"
 DEFAULTS: Final = "/usr/bin/defaults"
@@ -105,9 +105,28 @@ def outside_state(
     return snapshot
 
 
+def changed_keys(before: object, after: object) -> list[str] | None:
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return None
+    earlier = cast("Mapping[str, object]", before)
+    later = cast("Mapping[str, object]", after)
+    return sorted(
+        key
+        for key in earlier.keys() | later.keys()
+        if earlier.get(key) != later.get(key)
+    )
+
+
+def described_change(name: str, before: object, after: object) -> str:
+    keys = changed_keys(before, after)
+    if keys is None:
+        return f"{name}: {before} -> {after}"
+    return f"{name}: keys changed: {', '.join(keys)}"
+
+
 def changes(before: Snapshot, after: Snapshot) -> list[str]:
     return sorted(
-        f"{path}: {before.get(path)} -> {after.get(path)}"
-        for path in before.keys() | after.keys()
-        if before.get(path) != after.get(path)
+        described_change(name, before.get(name), after.get(name))
+        for name in before.keys() | after.keys()
+        if before.get(name) != after.get(name)
     )

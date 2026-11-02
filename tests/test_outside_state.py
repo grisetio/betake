@@ -103,6 +103,29 @@ class OutsideStateTests(unittest.TestCase):
                 self.defaults[domain] = {"NSTreatUnknownArgumentsAsOpen": "NO"}
                 self.assertEqual(watched, bool(changes(before, self.snapshot())))
 
+    def test_a_changed_defaults_domain_names_only_the_keys_that_changed(
+        self,
+    ) -> None:
+        self.defaults["org.mozilla.firefox"] = {
+            "NSTreatUnknownArgumentsAsOpen": "NO",
+            "NSWindow Frame NSColorPanel": "1 2 3 4",
+        }
+        before = self.snapshot()
+        self.defaults["org.mozilla.firefox"] = {
+            "NSTreatUnknownArgumentsAsOpen": "NO",
+            "NSWindow Frame NSColorPanel": "5 6 7 8",
+            "ASWebAuthSessionBrokerRefreshed": True,
+        }
+        self.assertEqual(
+            [
+                (
+                    "defaults org.mozilla.firefox: keys changed: "
+                    "ASWebAuthSessionBrokerRefreshed, NSWindow Frame NSColorPanel"
+                )
+            ],
+            changes(before, self.snapshot()),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

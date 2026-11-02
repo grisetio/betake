@@ -404,6 +404,16 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
   });
 }
 
+async function describeLoaded(tabs, id, deadline) {
+  const { tab } = tabs.get(id);
+  const title =
+    typeof livewebDocumentTitle === "function"
+      ? await livewebDocumentTitle(tab, deadline - ChromeUtils.now())
+      : null;
+  const described = tabs.describe(id);
+  return typeof title === "string" ? { ...described, title } : described;
+}
+
 async function readPatchManifest() {
   const file = Services.dirsvc.get("GreD", Ci.nsIFile);
   file.append(PATCH_MANIFEST);
@@ -456,6 +466,7 @@ function commandsFor(tabs) {
       return tabs.describe(tabs.add(win));
     },
     async navigate({ tab, url, timeoutMs }) {
+      const deadline = ChromeUtils.now() + timeoutMs;
       const browser = browserOf(tab);
       let uri;
       try {
@@ -472,9 +483,10 @@ function commandsFor(tabs) {
           }),
         uri.spec
       );
-      return tabs.describe(tab);
+      return describeLoaded(tabs, tab, deadline);
     },
     async traverse({ tab, direction, timeoutMs }) {
+      const deadline = ChromeUtils.now() + timeoutMs;
       const browser = browserOf(tab);
       const back = direction === "back";
       if (back ? browser.canGoBack : browser.canGoForward) {
@@ -482,14 +494,15 @@ function commandsFor(tabs) {
           back ? browser.goBack() : browser.goForward()
         );
       }
-      return tabs.describe(tab);
+      return describeLoaded(tabs, tab, deadline);
     },
     async reload({ tab, timeoutMs }) {
+      const deadline = ChromeUtils.now() + timeoutMs;
       const browser = browserOf(tab);
       await awaitDocument(browser, timeoutMs, () =>
         browser.reloadWithFlags(Ci.nsIWebNavigation.LOAD_FLAGS_NONE)
       );
-      return tabs.describe(tab);
+      return describeLoaded(tabs, tab, deadline);
     },
     async describe_tab({ tab }) {
       return tabs.describe(tab);

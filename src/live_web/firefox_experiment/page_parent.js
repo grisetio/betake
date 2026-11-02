@@ -80,6 +80,15 @@ const livewebPageModule = (() => {
     return second.result === undefined ? second : second.result;
   };
 
+  const documentTitle = (nativeTab, timeoutMs) =>
+    new Promise(resolve => {
+      const timer = setTimeout(() => resolve(null), Math.max(0, timeoutMs));
+      execute(nativeTab, 0, "document.title").then(({ result }) => {
+        clearTimeout(timer);
+        resolve(typeof result === "string" ? result : null);
+      });
+    });
+
   const frames = nativeTab => {
     const found = [];
     const visit = (context, parent) => {
@@ -137,6 +146,7 @@ const livewebPageModule = (() => {
 
   return {
     commandsFor,
+    documentTitle,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
@@ -151,6 +161,10 @@ const livewebPageModule = (() => {
 
 function livewebPageCommands(tabs, DriverError) {
   return livewebPageModule.commandsFor(tabs, DriverError);
+}
+
+function livewebDocumentTitle(nativeTab, timeoutMs) {
+  return livewebPageModule.documentTitle(nativeTab, timeoutMs);
 }
 
 this.livewebPage = livewebPageModule.api;

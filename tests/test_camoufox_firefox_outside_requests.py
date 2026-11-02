@@ -6,6 +6,7 @@ import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Final, cast
 
 from live_web.browser_processes import PsProcessTable
@@ -28,12 +29,15 @@ WATCH_POLL_SECONDS: Final = 0.05
 LATE_WINDOW_SECONDS: Final = 2.0
 UNKNOWN_SCHEME: Final = "x-live-web-unknown"
 PRINT_ANSWER_MIN_MS: Final = 1000
+RECEIPT_NAME: Final = "receipt.txt"
+RECEIPT: Final = "receipt 42\n"
 
 OUTSIDE_PAGE: Final = (
     "<html><head><title>Outside requests</title></head><body>"
     '<p id="status">outside ready</p><p id="log">events: none</p>'
     '<a href="mailto:someone@example.invalid">Write to us</a> '
     f'<a href="{UNKNOWN_SCHEME}:open">Open the desktop app</a> '
+    f'<a href="{RECEIPT_NAME}" download>Save receipt</a> '
     '<button type="button" id="print">Print receipt</button> '
     '<button type="button" id="ping">Ping</button> '
     '<label>Portrait <input type="file" id="portrait"></label> '
@@ -79,14 +83,15 @@ def application_processes() -> dict[int, str]:
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_GAP)
 class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
-    def outside(self) -> Iterator[tuple[str, str]]:
+    def outside(self, *private: str) -> Iterator[tuple[str, str]]:
         pages = self.root / "fixture-pages"
         (pages / "outside.html").write_text(OUTSIDE_PAGE, encoding="utf-8")
+        (pages / RECEIPT_NAME).write_text(RECEIPT, encoding="utf-8")
         with RunningBroker(self.broker(), start_browser=False):
             self.start_browser()
             session = self.session_name()
             url = self.pages.index_url.rsplit("/", 1)[0] + "/outside.html"
-            opened = self.session_result(session, "tab", "new", url)
+            opened = self.session_result(session, "tab", "new", *private, url)
             tab = str(opened["tab_id"])
             self.session_result(
                 session, "wait", "--text", "outside ready", "--tab", tab
@@ -217,6 +222,34 @@ class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
                 "without printing\n",
                 plain.stdout,
             )
+
+    def test_a_private_tab_refuses_apps_cancels_prints_and_stores_downloads(
+        self,
+    ) -> None:
+        with self.outside("--private") as (session, tab):
+            write = self.ref(session, tab, 'link "Write to us"')
+            receipt = self.ref(session, tab, 'button "Print receipt"')
+            save = self.ref(session, tab, 'link "Save receipt"')
+
+            with self.nothing_outside_the_browser():
+                wrote = self.session_result(session, "click", write, "--tab", tab)
+                printed = self.session_result(session, "click", receipt, "--tab", tab)
+                saved = self.session_result(session, "click", save, "--tab", tab)
+
+            self.assertEqual(
+                [{"scheme": "mailto", "opened": False}], wrote["external_apps"]
+            )
+            self.assertEqual("cancelled", printed["print"])
+            downloads = cast("list[dict[str, object]]", saved["downloads"])
+            self.assertEqual(
+                [(RECEIPT_NAME, len(RECEIPT))],
+                [(item["name"], item["size"]) for item in downloads],
+            )
+            self.assertEqual(
+                RECEIPT,
+                Path(cast("str", downloads[0]["path"])).read_text(encoding="utf-8"),
+            )
+            self.assert_page_usable(session, tab)
 
     def test_no_page_trigger_puts_a_window_on_screen_or_starts_an_application(
         self,

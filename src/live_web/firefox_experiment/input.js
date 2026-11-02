@@ -779,6 +779,13 @@ var liveWebInput = (() => {
       async input_read({ tab, frame, name, args }) {
         return inContent(tabs.get(tab), frame, call(name, args));
       },
+      async input_segments({ tab, frame, target }) {
+        return inContent(
+          tabs.get(tab),
+          frame,
+          call("segments", { target, locales: Services.locale.webExposedLocales })
+        );
+      },
       async input_frames({ tab, name, args }) {
         return inContent(tabs.get(tab), 0, call(name, args), true);
       },

@@ -30,6 +30,7 @@ from live_web.firefox_input import (
     Box,
     FirefoxInputOperations,
     InputState,
+    LeadingSegment,
     Plan,
     View,
     aim_inside,
@@ -45,7 +46,7 @@ from live_web.firefox_input import (
 )
 from live_web.firefox_page import FirefoxTarget
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import STALE_REF
+from live_web.protocol.errors import INVALID_TARGET, STALE_REF
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -582,6 +583,139 @@ class TabTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProtocolError):
             await self.tabbed([-1, 1, 0])
         self.assertEqual(2, len(self.chords))
+
+
+VIEW = {
+    "clientWidth": 800,
+    "clientHeight": 600,
+    "scrollX": 0,
+    "scrollY": 0,
+    "screenX": 0,
+    "screenY": 0,
+}
+DATE_BOX = [100.0, 100.0, 150.0, 24.0]
+DATE_SEGMENTS = {
+    "type": "date",
+    "value": "",
+    "min": None,
+    "defaultValue": None,
+    "step": None,
+    "minutes": ["month", "literal", "day", "literal", "year"],
+    "seconds": ["month", "literal", "day", "literal", "year"],
+    "insets": [3.0, 2.0, 3.0, 2.0],
+    "lead": 12.0,
+    "rtl": False,
+}
+
+
+class SegmentedSender(Sender):
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_covered":
+            self.calls.append((method, dict(params or {})))
+            return None
+        if method == "input_segments":
+            self.calls.append((method, dict(params or {})))
+            return {"value": DATE_SEGMENTS}
+        return await super()._call(method, params)
+
+
+def segmented_sender(typable: object) -> SegmentedSender:
+    ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
+    return SegmentedSender(
+        3,
+        reads={
+            "typable": [typable],
+            "actionable": [ready, ready],
+            "revealRoute": [None],
+            "viewport": [VIEW] * 4,
+            "control": [{"focused": True, "documentFocused": True}],
+        },
+    )
+
+
+class SegmentedTypingTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def test_a_target_that_takes_no_keys_is_refused_before_input(
+        self,
+    ) -> None:
+        for operation in ("type_text", "fill"):
+            sender = segmented_sender(None)
+            with (
+                self.subTest(operation=operation),
+                self.assertRaises(ProtocolError) as refused,
+            ):
+                await getattr(sender, operation)(
+                    "tab", "x", target=self.target, mark_visible_input=unmarked
+                )
+            self.assertEqual(INVALID_TARGET, refused.exception.code)
+            self.assertEqual([], sender.sent())
+
+    async def test_text_a_date_input_cannot_take_is_refused_before_input(
+        self,
+    ) -> None:
+        sender = segmented_sender("segments")
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.type_text(
+                "tab", "11/02/2026", target=self.target, mark_visible_input=unmarked
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertEqual([], sender.sent())
+
+    async def test_a_date_is_pressed_on_its_first_segment_then_keyed_in_order(
+        self,
+    ) -> None:
+        for operation in ("type_text", "fill"):
+            sender = segmented_sender("segments")
+            with self.subTest(operation=operation):
+                await getattr(sender, operation)(
+                    "tab",
+                    "2026-11-02",
+                    target=self.target,
+                    mark_visible_input=unmarked,
+                )
+                press, keys = sender.sent()
+                down = next(step for step in press if step["kind"] == "down")
+                self.assertTrue(103 <= number(down, "x") <= 115, down)
+                self.assertTrue(102 <= number(down, "y") <= 122, down)
+                self.assertEqual(
+                    list("11022026"),
+                    [key for kind, key in keys_of(keys) if kind == "keydown"],
+                )
+
+    async def test_filling_a_date_with_nothing_clears_every_segment(self) -> None:
+        sender = segmented_sender("segments")
+        await sender.fill("tab", "", target=self.target, mark_visible_input=unmarked)
+        _, keys = sender.sent()
+        self.assertEqual(
+            [
+                ("keydown", "Meta"),
+                ("keydown", "Backspace"),
+                ("keyup", "Backspace"),
+                ("keyup", "Meta"),
+            ],
+            keys_of(keys),
+        )
+
+
+class LeadingSegmentTests(unittest.TestCase):
+    def test_the_first_segment_sits_at_the_inline_start_of_the_content(self) -> None:
+        box = Box(100, 100, 150, 24)
+        reply = {"insets": [3, 2, 5, 2], "lead": 12, "rtl": False}
+        self.assertEqual(Box(103, 102, 12, 20), LeadingSegment.of(reply).within(box))
+        self.assertEqual(
+            Box(233, 102, 12, 20),
+            LeadingSegment.of({**reply, "rtl": True}).within(box),
+        )
+
+    def test_the_segment_never_outgrows_the_content(self) -> None:
+        reply = {"insets": [3, 2, 3, 2], "lead": 40, "rtl": False}
+        self.assertEqual(
+            Box(103, 102, 14, 20),
+            LeadingSegment.of(reply).within(Box(100, 100, 20, 24)),
+        )
 
 
 class WheelNudgeTests(unittest.TestCase):

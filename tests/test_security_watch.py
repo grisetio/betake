@@ -21,7 +21,9 @@ from live_web.firefox_releases import (
 from live_web.security_advisories import ADVISORY_LISTING_URL, advisory_file_url
 from live_web.security_hold import (
     AdvisoryVerdict,
+    PauseReason,
     WatchState,
+    evaluate,
     parse_watch_state,
     watch_state_path,
 )
@@ -119,6 +121,44 @@ class WatchTests(unittest.TestCase):
         by_version = {str(watched.version): watched for watched in state.releases}
         self.assertEqual("mfsa2026-120", by_version["153.6"].advisory)
         self.assertEqual(AdvisoryVerdict.NOT_EXPLOITED, by_version["153.6"].verdict)
+
+    def test_an_advisory_for_a_later_esr_major_pauses_an_ended_branch(
+        self,
+    ) -> None:
+        details = json.loads(PRODUCT_DETAILS)
+        details["releases"]["firefox-153.7.0esr"] = {
+            **details["releases"]["firefox-153.6.0esr"],
+            "date": "2026-11-24",
+            "version": "153.7.0",
+        }
+        later_major = (
+            advisory("mfsa2026-120")
+            .replace(b"Firefox ESR 153.6", b"Firefox ESR 153.7")
+            .replace(
+                b"advisories:\n",
+                b"advisories:\n  CVE-2026-0001:\n    description: |\n"
+                b"      We have had reports of this vulnerability being exploited "
+                b"in the wild.\n",
+                1,
+            )
+        )
+        fake = mozilla(
+            **{
+                PRODUCT_DETAILS_URL: json.dumps(details).encode(),
+                ADVISORY_LISTING_URL.format(year=2026): listing(
+                    "mfsa2026-120", "mfsa2026-130"
+                ),
+                advisory_file_url("mfsa2026-130"): later_major,
+            }
+        )
+        now = datetime(2026, 11, 24, 18, tzinfo=UTC)
+
+        state = watch(None, ReleaseLine.ESR, fake, now)
+        standing = evaluate(ReleaseLine.ESR, FirefoxVersion.parse("115.44"), state, now)
+
+        self.assertIs(PauseReason.EXPLOITED_IN_THE_WILD, standing.pause)
+        self.assertEqual(("CVE-2026-0001",), standing.exploited)
+        self.assertEqual(FirefoxVersion.parse("153.7"), standing.newest)
 
     def test_an_exploited_release_is_recorded_with_its_flaws(self) -> None:
         fake = mozilla(**{advisory_file_url("mfsa2026-118"): exploited_159()})

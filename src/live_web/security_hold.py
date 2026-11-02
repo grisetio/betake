@@ -14,7 +14,7 @@ from .firefox_releases import (
     FirefoxVersion,
     ReleaseLine,
     UpstreamRelease,
-    same_branch,
+    running_branch,
 )
 from .protected_fs import replace_private_file
 from .protocol.errors import SECURITY_UPDATE_PENDING, ProtocolError
@@ -270,12 +270,10 @@ def evaluate(
             now,
             unknown=frozenset(unknown | {UnknownSource.WATCH_STATE}),
         )
-    branch = [
-        watched
-        for watched in state.releases
-        if same_branch(line, running, watched.version)
-    ]
-    newer = [watched for watched in branch if watched.version > running]
+    branch = running_branch(
+        line, running, (watched.release for watched in state.releases)
+    )
+    newer = [watched for watched in state.releases if watched.version in branch.ahead]
     behind_since = min(
         (watched.release.published_at for watched in newer), default=None
     )
@@ -306,7 +304,7 @@ def evaluate(
         line,
         running,
         now,
-        newest=max((watched.version for watched in branch), default=None),
+        newest=branch.newest,
         behind_since=behind_since,
         checked_at=checked_at,
         pause=pause,

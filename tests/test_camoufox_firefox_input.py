@@ -192,6 +192,7 @@ OPEN_CHOOSERS = (
 )
 ZOOM_POLL_SECONDS = 0.1
 ZOOM_TIMEOUT_SECONDS = 5.0
+APP_UNITS_PER_CSS_PIXEL = 60
 STALE_PLAN_SECONDS = 2.5
 SITE_ZOOMS = (1.1, 0.9)
 FULL_ZOOM_SETTING = "browser.content.full-zoom"
@@ -508,7 +509,9 @@ class FirefoxInputFixture(_FixtureBase):
         until = loop.time() + ZOOM_TIMEOUT_SECONDS
         while True:
             current = await driver.run_page_script(tab, "() => devicePixelRatio")
-            if abs(cast("float", current) - ratio) < 0.01:
+            if round(APP_UNITS_PER_CSS_PIXEL / cast("float", current)) == round(
+                APP_UNITS_PER_CSS_PIXEL / ratio
+            ):
                 return
             if loop.time() >= until:
                 self.fail(f"the page zoom stayed at {current}, not {ratio}")
@@ -1041,7 +1044,9 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 seed_site_zoom(config.profile_dir, FIXTURE_HOST, zoom)
                 driver = await self.started(FirefoxDriver(config))
                 tab = (await driver.create_tab(self.server.url)).tab_id
-                await self.zoomed_to(driver, tab, zoom)
+                identity = config.machine_identity
+                base = 1 if identity is None else identity.pixel_ratio
+                await self.zoomed_to(driver, tab, zoom * base)
                 await self.server.take()
                 await driver.click(
                     tab,

@@ -15,6 +15,9 @@ const livewebDataModule = (() => {
   const ENCODINGS = ["gzip", "deflate", "br", "x-gzip", "x-deflate", "zstd"];
   const PLAIN_ENCODING = "identity";
   const NOT_MODIFIED = 304;
+  const NO_DOCUMENT_STATUSES = [204, 205];
+  const UNKNOWN_TYPE = "application/x-unknown-content-type";
+  const ANY_TYPE = "*/*";
   const SEGMENT_BYTES = 0x8000;
   const UNBOUNDED = 0xffffffff;
   const DOCUMENT = "document";
@@ -446,6 +449,39 @@ const livewebDataModule = (() => {
     return null;
   };
 
+  const attachment = channel => {
+    try {
+      return channel.contentDisposition === Ci.nsIChannel.DISPOSITION_ATTACHMENT;
+    } catch (error) {
+      return false;
+    }
+  };
+
+  const undisplayable = type => {
+    if (!type || type === UNKNOWN_TYPE) {
+      return false;
+    }
+    try {
+      const navigation = Cc["@mozilla.org/webnavigation-info;1"].getService(
+        Ci.nsIWebNavigationInfo
+      );
+      const converters = Cc["@mozilla.org/streamConverters;1"].getService(
+        Ci.nsIStreamConverterService
+      );
+      return (
+        navigation.isTypeSupported(type) === Ci.nsIWebNavigationInfo.UNSUPPORTED &&
+        !converters.canConvert(type, ANY_TYPE)
+      );
+    } catch (error) {
+      return false;
+    }
+  };
+
+  const handedOff = (channel, status) =>
+    NO_DOCUMENT_STATUSES.includes(status) ||
+    attachment(channel) ||
+    undisplayable(channel.contentType);
+
   const isData = kind => state.limits.json.kinds.includes(kind);
 
   const isJson = type => {
@@ -559,7 +595,7 @@ const livewebDataModule = (() => {
       return;
     }
     if (found.kind === DOCUMENT) {
-      if (topic !== MERGED_TOPIC) {
+      if (topic !== MERGED_TOPIC && !handedOff(channel, status)) {
         state.emit({
           name: "data_response",
           tab: found.tab,

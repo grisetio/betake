@@ -15,7 +15,7 @@ from live_web.firefox_releases import (
     UpstreamRelease,
     line_releases,
     release_line_from_environment,
-    same_branch,
+    running_branch,
 )
 
 FIXTURE = (
@@ -71,18 +71,83 @@ class VersionTests(unittest.TestCase):
             with self.subTest(version=text), self.assertRaises(ValueError):
                 FirefoxVersion.parse(text)
 
-    def test_an_esr_build_stays_on_its_own_major(self) -> None:
-        running = FirefoxVersion.parse("153.5.1")
 
-        self.assertTrue(
-            same_branch(ReleaseLine.ESR, running, FirefoxVersion.parse("153.6.0"))
+def release(version: str, published_on: date) -> UpstreamRelease:
+    return UpstreamRelease(FirefoxVersion.parse(version), published_on)
+
+
+def ahead(branch_ahead: frozenset[FirefoxVersion]) -> list[str]:
+    return [str(version) for version in sorted(branch_ahead)]
+
+
+class RunningBranchTests(unittest.TestCase):
+    def test_the_rapid_line_counts_every_newer_release(self) -> None:
+        releases = line_releases(
+            product_details(), ReleaseLine.RAPID, since=date(2026, 1, 1)
         )
-        self.assertFalse(
-            same_branch(ReleaseLine.ESR, running, FirefoxVersion.parse("115.44.0"))
+
+        branch = running_branch(
+            ReleaseLine.RAPID, FirefoxVersion.parse("158.0"), releases
         )
-        self.assertTrue(
-            same_branch(ReleaseLine.RAPID, running, FirefoxVersion.parse("159.0"))
+
+        self.assertEqual(["158.0.1", "159.0"], ahead(branch.ahead))
+        self.assertEqual(FirefoxVersion.parse("159.0"), branch.newest)
+
+    def test_esr_majors_come_from_the_esr_keys_in_product_details(self) -> None:
+        releases = line_releases(
+            product_details(), ReleaseLine.ESR, since=date(2026, 1, 1)
         )
+
+        overlap = running_branch(
+            ReleaseLine.ESR, FirefoxVersion.parse("115.44"), releases
+        )
+        behind_on_branch = running_branch(
+            ReleaseLine.ESR, FirefoxVersion.parse("115.43"), releases
+        )
+        newer_major = running_branch(
+            ReleaseLine.ESR, FirefoxVersion.parse("153.5.1"), releases
+        )
+
+        self.assertEqual([], ahead(overlap.ahead))
+        self.assertEqual(FirefoxVersion.parse("115.44"), overlap.newest)
+        self.assertEqual(["115.44"], ahead(behind_on_branch.ahead))
+        self.assertEqual(["153.6"], ahead(newer_major.ahead))
+        self.assertEqual(FirefoxVersion.parse("153.6"), newer_major.newest)
+
+    def test_a_later_esr_major_counts_once_the_running_branch_stops_shipping(
+        self,
+    ) -> None:
+        releases = (
+            release("153.11", date(2027, 5, 18)),
+            release("175.0", date(2027, 5, 18)),
+            release("153.12", date(2027, 6, 15)),
+            release("175.2", date(2027, 6, 15)),
+            release("175.3", date(2027, 7, 13)),
+            release("175.4", date(2027, 8, 10)),
+        )
+
+        last = running_branch(ReleaseLine.ESR, FirefoxVersion.parse("153.12"), releases)
+        earlier = running_branch(
+            ReleaseLine.ESR, FirefoxVersion.parse("153.11"), releases
+        )
+
+        self.assertEqual(["175.3", "175.4"], ahead(last.ahead))
+        self.assertEqual(FirefoxVersion.parse("175.4"), last.newest)
+        self.assertEqual(["153.12", "175.3", "175.4"], ahead(earlier.ahead))
+
+    def test_a_branch_missing_from_the_data_is_superseded_by_later_majors(
+        self,
+    ) -> None:
+        releases = (
+            release("115.44", date(2026, 10, 27)),
+            release("175.3", date(2027, 7, 13)),
+        )
+
+        branch = running_branch(
+            ReleaseLine.ESR, FirefoxVersion.parse("153.12"), releases
+        )
+
+        self.assertEqual(["175.3"], ahead(branch.ahead))
 
 
 class ProductDetailsTests(unittest.TestCase):

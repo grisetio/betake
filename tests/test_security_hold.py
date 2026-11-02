@@ -61,6 +61,23 @@ def state(
 
 
 BEHIND = state(watched("158.0.1", date(2026, 10, 20)), watched("159.0"))
+LAST_ESR = FirefoxVersion.parse("153.12")
+END_OF_LIFE_AT = datetime(2027, 7, 13, tzinfo=UTC)
+
+
+def end_of_life(checked_at: datetime, exploited: tuple[str, ...] = ()) -> WatchState:
+    return state(
+        watched("153.12", date(2027, 6, 15)),
+        watched("175.2", date(2027, 6, 15)),
+        watched(
+            "175.3",
+            END_OF_LIFE_AT.date(),
+            AdvisoryVerdict.EXPLOITED if exploited else AdvisoryVerdict.NOT_EXPLOITED,
+            exploited,
+        ),
+        line=ReleaseLine.ESR,
+        checked_at=checked_at,
+    )
 
 
 class ToleranceTests(unittest.TestCase):
@@ -148,7 +165,7 @@ class ToleranceTests(unittest.TestCase):
 
         self.assertFalse(standing.paused)
 
-    def test_an_esr_build_waits_only_for_its_own_branch(self) -> None:
+    def test_an_esr_build_ignores_older_esr_majors(self) -> None:
         esr = state(
             watched("153.5.1", date(2026, 10, 20)),
             watched("153.6", date(2026, 10, 27)),
@@ -163,6 +180,63 @@ class ToleranceTests(unittest.TestCase):
         self.assertIs(PauseReason.TOLERANCE_SPENT, on_branch.pause)
         self.assertEqual(FirefoxVersion.parse("153.6"), on_branch.newest)
         self.assertFalse(current.paused)
+
+    def test_the_overlap_with_a_later_esr_major_changes_nothing(self) -> None:
+        overlap = state(
+            watched("153.12", date(2027, 6, 15)),
+            watched("175.0", date(2027, 5, 18)),
+            watched("175.2", date(2027, 6, 15)),
+            line=ReleaseLine.ESR,
+            checked_at=datetime(2027, 7, 1, tzinfo=UTC),
+        )
+
+        standing = evaluate(
+            ReleaseLine.ESR,
+            FirefoxVersion.parse("153.12"),
+            overlap,
+            datetime(2027, 7, 1, tzinfo=UTC),
+        )
+
+        self.assertFalse(standing.paused)
+        self.assertEqual(FirefoxVersion.parse("153.12"), standing.newest)
+        self.assertIsNone(standing.behind_since)
+        self.assertEqual(TOLERANCE, standing.tolerance_left)
+
+    def test_the_first_release_after_esr_end_of_life_starts_the_tolerance(
+        self,
+    ) -> None:
+        ended = END_OF_LIFE_AT
+        inside = evaluate(
+            ReleaseLine.ESR,
+            LAST_ESR,
+            end_of_life(ended + TOLERANCE - timedelta(seconds=1)),
+            ended + TOLERANCE - timedelta(seconds=1),
+        )
+        spent = evaluate(
+            ReleaseLine.ESR,
+            LAST_ESR,
+            end_of_life(ended + TOLERANCE),
+            ended + TOLERANCE,
+        )
+
+        self.assertFalse(inside.paused)
+        self.assertEqual(ended, inside.behind_since)
+        self.assertEqual(FirefoxVersion.parse("175.3"), inside.newest)
+        self.assertEqual(timedelta(seconds=1), inside.tolerance_left)
+        self.assertIs(PauseReason.TOLERANCE_SPENT, spent.pause)
+        self.assertIn("Firefox 175.3", spent.error().detail)
+
+    def test_an_exploited_flaw_after_esr_end_of_life_pauses_at_once(self) -> None:
+        standing = evaluate(
+            ReleaseLine.ESR,
+            LAST_ESR,
+            end_of_life(END_OF_LIFE_AT, exploited=("CVE-2027-0001",)),
+            END_OF_LIFE_AT,
+        )
+
+        self.assertIs(PauseReason.EXPLOITED_IN_THE_WILD, standing.pause)
+        self.assertEqual(("CVE-2027-0001",), standing.exploited)
+        self.assertEqual(timedelta(0), standing.behind)
 
     def test_the_pause_error_says_why_and_when_to_retry(self) -> None:
         standing = evaluate(ReleaseLine.RAPID, RUNNING, BEHIND, RELEASED_AT + TOLERANCE)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
@@ -75,12 +75,6 @@ class FirefoxVersion:
         return ".".join(str(number) for number in shown)
 
 
-def same_branch(
-    line: ReleaseLine, running: FirefoxVersion, other: FirefoxVersion
-) -> bool:
-    return line is ReleaseLine.RAPID or running.major == other.major
-
-
 @dataclass(frozen=True)
 class UpstreamRelease:
     version: FirefoxVersion
@@ -89,6 +83,36 @@ class UpstreamRelease:
     @property
     def published_at(self) -> datetime:
         return datetime.combine(self.published_on, time(), UTC)
+
+
+@dataclass(frozen=True)
+class RunningBranch:
+    newest: FirefoxVersion | None
+    ahead: frozenset[FirefoxVersion]
+
+
+def running_branch(
+    line: ReleaseLine, running: FirefoxVersion, releases: Iterable[UpstreamRelease]
+) -> RunningBranch:
+    listed = tuple(releases)
+    own = [
+        release
+        for release in listed
+        if line is ReleaseLine.RAPID or release.version.major == running.major
+    ]
+    ahead = {release for release in own if release.version > running}
+    if line is ReleaseLine.ESR:
+        last_own = max((release.published_on for release in own), default=None)
+        ahead.update(
+            release
+            for release in listed
+            if release.version.major > running.major
+            and (last_own is None or release.published_on > last_own)
+        )
+    return RunningBranch(
+        newest=max((release.version for release in (*own, *ahead)), default=None),
+        ahead=frozenset(release.version for release in ahead),
+    )
 
 
 def _on_line(key: str, category: object, line: ReleaseLine) -> bool:

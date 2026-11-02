@@ -1,0 +1,290 @@
+from __future__ import annotations
+
+import random
+import unittest
+from collections.abc import Mapping
+from typing import cast
+from unittest import mock
+
+from live_web.driver import (
+    DriverFrame,
+    DriverPoint,
+    KeyPress,
+    PointerButton,
+    PointerMove,
+    PointerPress,
+    TextEntry,
+    WheelTurn,
+)
+from live_web.firefox_channel import BinaryFrame
+from live_web.firefox_handoff import (
+    STREAM_FRAMES_PER_SECOND,
+    FirefoxHandoffOperations,
+    StreamState,
+    frame_of,
+    typed_plans,
+)
+from live_web.firefox_input import InputState, Plan, admitted_ms
+
+VIEW = {
+    "clientWidth": 800,
+    "clientHeight": 600,
+    "scrollX": 0,
+    "scrollY": 0,
+    "screenX": 100,
+    "screenY": 40,
+}
+TAB = "tab-1"
+HANDLE = "7"
+
+
+class Handoff(FirefoxHandoffOperations):
+    def __init__(self, *, fails: set[str] | None = None) -> None:
+        self._input = InputState(random.Random(3))
+        self._streams = StreamState()
+        self.calls: list[tuple[str, dict[str, object]]] = []
+        self.fails = fails or set()
+
+    def _handle(self, tab_id: str) -> str:
+        return HANDLE
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        self.calls.append((method, dict(params or {})))
+        if method in self.fails:
+            raise RuntimeError("engine failed")
+        if method == "input_read":
+            return {"value": VIEW}
+        if method == "input_pointer":
+            return None
+        return {}
+
+    def methods(self) -> list[str]:
+        return [method for method, _ in self.calls]
+
+    def runs(self) -> list[dict[str, object]]:
+        return [params for method, params in self.calls if method == "input_run"]
+
+    def steps(self) -> list[dict[str, object]]:
+        return [
+            step
+            for params in self.runs()
+            for step in cast("list[dict[str, object]]", params["steps"])
+        ]
+
+
+def frame(header: Mapping[str, object], payload: bytes = b"\xff\xd8") -> BinaryFrame:
+    return BinaryFrame(header, payload)
+
+
+class FrameParsingTests(unittest.TestCase):
+    def test_a_frame_names_its_stream_and_the_viewport_it_shows(self) -> None:
+        parsed = frame_of(
+            frame({"type": "frame", "stream": 3, "width": 1366, "height": 683})
+        )
+
+        self.assertEqual((3, DriverFrame(b"\xff\xd8", 1366, 683)), parsed)
+
+    def test_malformed_frames_are_dropped(self) -> None:
+        for header, payload in (
+            ({"type": "other", "stream": 3, "width": 1, "height": 1}, b"x"),
+            ({"type": "frame", "stream": True, "width": 1, "height": 1}, b"x"),
+            ({"type": "frame", "stream": 3, "width": 0, "height": 1}, b"x"),
+            ({"type": "frame", "stream": 3, "width": 1.5, "height": 1}, b"x"),
+            ({"type": "frame", "stream": 3, "height": 1}, b"x"),
+            ({"type": "frame", "stream": 3, "width": 1, "height": 1}, b""),
+        ):
+            with self.subTest(header=header, payload=payload):
+                self.assertIsNone(frame_of(frame(header, payload)))
+
+
+class StreamTests(unittest.IsolatedAsyncioTestCase):
+    async def test_frames_reach_the_viewer_only_while_its_stream_runs(self) -> None:
+        handoff = Handoff()
+        received: list[DriverFrame] = []
+        header = {"type": "frame", "stream": 1, "width": 10, "height": 20}
+
+        async with handoff.stream_tab(TAB, received.append):
+            handoff._on_binary(frame(header))
+            handoff._on_binary(frame({**header, "stream": 2}))
+        handoff._on_binary(frame(header))
+
+        self.assertEqual([DriverFrame(b"\xff\xd8", 10, 20)], received)
+        self.assertEqual(
+            ["stream_start", "stream_stop", "input_release"], handoff.methods()
+        )
+        started = handoff.calls[0][1]
+        self.assertEqual((1, HANDLE), (started["stream"], started["tab"]))
+        self.assertEqual(1000 / STREAM_FRAMES_PER_SECOND, started["intervalMs"])
+        self.assertEqual({"stream": 1}, handoff.calls[1][1])
+        self.assertEqual({"tab": HANDLE}, handoff.calls[2][1])
+
+    async def test_each_stream_gets_its_own_number(self) -> None:
+        handoff = Handoff()
+        for _ in range(2):
+            async with handoff.stream_tab(TAB, lambda frame: None):
+                pass
+
+        self.assertEqual(
+            [1, 2],
+            [
+                params["stream"]
+                for method, params in handoff.calls
+                if method == "stream_start"
+            ],
+        )
+
+    async def test_held_input_is_released_even_when_stopping_fails(self) -> None:
+        handoff = Handoff(fails={"stream_stop"})
+
+        async with handoff.stream_tab(TAB, lambda frame: None):
+            pass
+
+        self.assertEqual(
+            ["stream_start", "stream_stop", "input_release"], handoff.methods()
+        )
+        self.assertEqual({}, handoff._streams.handlers)
+
+    async def test_a_stream_that_fails_to_start_keeps_no_handler(self) -> None:
+        handoff = Handoff(fails={"stream_start"})
+
+        with self.assertRaises(RuntimeError):
+            async with handoff.stream_tab(TAB, lambda frame: None):
+                pass
+
+        self.assertEqual({}, handoff._streams.handlers)
+
+
+class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pointer_input_lands_on_the_screen_point_the_viewer_shows(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        point = DriverPoint(40.5, 30)
+
+        await handoff.forward_input(TAB, PointerMove(point))
+        await handoff.forward_input(
+            TAB, PointerPress(point, PointerButton.RIGHT, pressed=True)
+        )
+        await handoff.forward_input(
+            TAB, PointerPress(point, PointerButton.RIGHT, pressed=False)
+        )
+        await handoff.forward_input(TAB, WheelTurn(point, DriverPoint(0, 120)))
+
+        self.assertEqual(
+            [
+                {"kind": "move", "at": 0.0, "x": 140.5, "y": 70.0},
+                {"kind": "down", "at": 0.0, "x": 140.5, "y": 70.0, "button": 2},
+                {"kind": "up", "at": 0.0, "x": 140.5, "y": 70.0, "button": 2},
+                {
+                    "kind": "wheel",
+                    "at": 0.0,
+                    "x": 140.5,
+                    "y": 70.0,
+                    "dx": 0.0,
+                    "dy": 120.0,
+                },
+            ],
+            handoff.steps(),
+        )
+        self.assertEqual(1, handoff.methods().count("input_read"))
+        self.assertTrue(all(run["hold"] is True for run in handoff.runs()))
+        self.assertEqual(
+            (140.5, 70.0),
+            (handoff._input.pointers[TAB].x, handoff._input.pointers[TAB].y),
+        )
+
+    async def test_points_past_the_frame_edge_stay_inside_the_viewport(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, PointerMove(DriverPoint(800, 600)))
+
+        step = handoff.steps()[0]
+        self.assertEqual((899, 639), (step["x"], step["y"]))
+
+    async def test_keys_go_down_and_up_as_the_person_presses_them(self) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("A", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("A", pressed=False))
+        await handoff.forward_input(TAB, KeyPress("CapsLock", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=False))
+
+        self.assertEqual(
+            [
+                ("keydown", "Shift", "ShiftLeft"),
+                ("keydown", "A", "KeyA"),
+                ("keyup", "A", "KeyA"),
+                ("keydown", "CapsLock", "CapsLock"),
+                ("keyup", "Shift", "ShiftLeft"),
+            ],
+            [(step["kind"], step["key"], step["code"]) for step in handoff.steps()],
+        )
+        self.assertEqual(5, len(handoff.runs()))
+
+    async def test_pasted_text_is_typed_as_keys(self) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, TextEntry("Hi é"))
+
+        steps = handoff.steps()
+        self.assertEqual(
+            ["Shift", "H", "i", " "],
+            [step["key"] for step in steps if step["kind"] == "keydown"],
+        )
+        self.assertEqual(
+            [{"kind": "compose", "text": "é"}],
+            [
+                {"kind": step["kind"], "text": step["text"]}
+                for step in steps
+                if step["kind"] == "compose"
+            ],
+        )
+        self.assertNotIn("copy", [step["kind"] for step in steps])
+
+    async def test_long_text_is_typed_in_runs_that_fit_the_deadline(self) -> None:
+        handoff = Handoff()
+        text = "a" * 400
+
+        with mock.patch(
+            "live_web.firefox_handoff.engine_timeout_ms", return_value=5_000
+        ):
+            await handoff.forward_input(TAB, TextEntry(text))
+
+        runs = handoff.runs()
+        self.assertGreater(len(runs), 1)
+        self.assertEqual(
+            len(text),
+            sum(1 for step in handoff.steps() if step["kind"] == "keydown"),
+        )
+        for run in runs:
+            plan = Plan(random.Random(0))
+            plan.steps = cast("list[dict[str, object]]", run["steps"])
+            plan.elapsed_ms = float(cast("float", plan.steps[-1]["at"]))
+            self.assertLess(admitted_ms(plan), 5_000)
+
+    async def test_a_failed_run_recovers_the_pointer_and_raises(self) -> None:
+        handoff = Handoff(fails={"input_run"})
+
+        with self.assertRaises(RuntimeError):
+            await handoff.forward_input(TAB, KeyPress("Enter", pressed=True))
+
+        self.assertEqual(["input_run", "input_pointer"], handoff.methods())
+
+
+class TypedPlanTests(unittest.TestCase):
+    def test_every_character_is_typed_once_across_the_plans(self) -> None:
+        plans = list(typed_plans("hello world", Plan(random.Random(1)), 400.0))
+
+        self.assertGreater(len(plans), 1)
+        typed = "".join(
+            str(step["key"])
+            for plan in plans
+            for step in plan.steps
+            if step["kind"] == "keydown"
+        )
+        self.assertEqual("hello world", typed)

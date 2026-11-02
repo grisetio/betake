@@ -67,7 +67,12 @@ from .firefox_downloads import (
     DOWNLOAD_STARTED_EVENT,
     FirefoxDownloads,
 )
-from .firefox_input import FirefoxInputOperations, InputState
+from .firefox_handoff import (
+    STREAM_EXPERIMENT_FILES,
+    FirefoxHandoffOperations,
+    StreamState,
+)
+from .firefox_input import InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
     PAGE_LOAD_EVENT,
@@ -109,6 +114,7 @@ EXPERIMENT_FILES: Final = (
     "outside_schema.json",
     "outside_parent.js",
     *DATA_EXPERIMENT_FILES,
+    *STREAM_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -485,7 +491,7 @@ class FirefoxDriver(
     FirefoxDialogs,
     FirefoxDownloads,
     FirefoxUploads,
-    FirefoxInputOperations,
+    FirefoxHandoffOperations,
     FirefoxPageSignals,
     FirefoxPageData,
     UnsupportedPageOperations,
@@ -519,6 +525,7 @@ class FirefoxDriver(
         self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._input = InputState()
+        self._streams = StreamState()
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
         self._dismissals: set[asyncio.Task[None]] = set()
@@ -575,6 +582,7 @@ class FirefoxDriver(
             raise
         await self._processes.adopt()
         self._running.channel.set_event_handler(self._on_event)
+        self._running.channel.set_binary_handler(self._on_binary)
 
     async def _claim_profile(self) -> None:
         executable = executable_path(self._config.browser_dir)
@@ -727,6 +735,7 @@ class FirefoxDriver(
         self._page_loads.reset()
         self._tap.reset()
         self._input.pointers.clear()
+        self._streams.reset()
         self._activity.reset()
         if (
             running is None

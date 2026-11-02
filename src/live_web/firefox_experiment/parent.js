@@ -741,6 +741,9 @@ function connect(extension) {
         ...(typeof livewebDataCommands === "function"
           ? livewebDataCommands(tabs, DriverError, emit)
           : {}),
+        ...(typeof livewebStreamCommands === "function"
+          ? livewebStreamCommands(tabs, DriverError, channel)
+          : {}),
       };
       const command = Object.hasOwn(commands, method)
         ? commands[method]

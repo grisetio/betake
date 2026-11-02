@@ -205,6 +205,23 @@
           ]
         ]
       }
+    },
+    "livewebStream": {
+      "schema": "stream_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "stream_parent.js",
+        "paths": [
+          [
+            "livewebStream"
+          ]
+        ]
+      }
     }
   }
 }

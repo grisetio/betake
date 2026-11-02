@@ -507,7 +507,7 @@ if (typeof liveWebInputContent === "undefined") {
     }
 
     function revealAxis(found, horizontal) {
-      const { root } = scrolling(horizontal);
+      const { root, room, position } = scrolling(horizontal);
       let current = found;
       let scroller = ancestorScroller(current, horizontal);
       let area = scrollerArea(scroller, root);
@@ -534,6 +534,10 @@ if (typeof liveWebInputContent === "undefined") {
           ? low - floor
           : (low + high) / 2 - (floor + ceiling) / 2;
       const sign = delta > 0 ? 1 : -1;
+      const travel = sign < 0 ? position(scroller) : room(scroller) - position(scroller);
+      if (travel < 1 && high > floor && low < ceiling) {
+        return null;
+      }
       return {
         horizontal,
         sign,

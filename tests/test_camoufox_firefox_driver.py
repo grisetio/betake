@@ -347,7 +347,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
             ),
             "patch manifest": FailedCheck(
                 LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
-                config={"build": other_build},
+                config={"build": other_build, "machine_identity": None},
             ),
             "updater": FailedCheck(
                 LaunchFailureCause.UPDATER_ENABLED, driver=WithoutUpdatePolicy

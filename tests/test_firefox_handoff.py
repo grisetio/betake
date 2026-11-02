@@ -17,12 +17,17 @@ from live_web.driver import (
     WheelTurn,
 )
 from live_web.firefox_channel import BinaryFrame
+from live_web.firefox_driver import PATCH_GATES
 from live_web.firefox_handoff import (
+    COMPOSITOR_SOURCE,
+    FRAME_CAPTURE_GATE,
+    SNAPSHOT_SOURCE,
     STREAM_FRAMES_PER_SECOND,
     STREAM_SNAPSHOT_SPACING,
     FirefoxHandoffOperations,
     StreamState,
     frame_of,
+    stream_source,
     typed_plans,
 )
 from live_web.firefox_input import InputState, Plan, admitted_ms
@@ -39,15 +44,30 @@ TAB = "tab-1"
 HANDLE = "7"
 
 
+def manifest(*gates: list[str]) -> dict[str, object]:
+    return {"format": 1, "patches": [{"name": "p", "gates": g} for g in gates]}
+
+
 class Handoff(FirefoxHandoffOperations):
-    def __init__(self, *, fails: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        fails: set[str] | None = None,
+        source: str = SNAPSHOT_SOURCE,
+        started: object = None,
+    ) -> None:
         self._input = InputState(random.Random(3))
         self._streams = StreamState()
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.fails = fails or set()
+        self.source = source
+        self.started = {} if started is None else started
 
     def _handle(self, tab_id: str) -> str:
         return HANDLE
+
+    def _stream_source(self) -> str:
+        return self.source
 
     async def _call(
         self, method: str, params: Mapping[str, object] | None = None
@@ -59,6 +79,8 @@ class Handoff(FirefoxHandoffOperations):
             return {"value": VIEW}
         if method == "input_pointer":
             return None
+        if method == "stream_start":
+            return self.started
         return {}
 
     def methods(self) -> list[str]:
@@ -77,6 +99,25 @@ class Handoff(FirefoxHandoffOperations):
 
 def frame(header: Mapping[str, object], payload: bytes = b"\xff\xd8") -> BinaryFrame:
     return BinaryFrame(header, payload)
+
+
+class StreamSourceTests(unittest.TestCase):
+    def test_the_compositor_runs_only_on_a_build_that_carries_its_enabled_gate(
+        self,
+    ) -> None:
+        carried = manifest(["MOZ_HEADLESS_DRAG"], [FRAME_CAPTURE_GATE])
+        enabled = {FRAME_CAPTURE_GATE: "1"}
+
+        self.assertEqual(COMPOSITOR_SOURCE, stream_source(carried, enabled))
+        self.assertEqual(
+            SNAPSHOT_SOURCE, stream_source(manifest(["MOZ_HEADLESS_DRAG"]), enabled)
+        )
+        self.assertEqual(SNAPSHOT_SOURCE, stream_source(carried, {}))
+        self.assertEqual(SNAPSHOT_SOURCE, stream_source(None, enabled))
+        self.assertEqual(SNAPSHOT_SOURCE, stream_source({"patches": None}, enabled))
+
+    def test_the_patched_build_enables_frame_capture(self) -> None:
+        self.assertEqual("1", PATCH_GATES[FRAME_CAPTURE_GATE])
 
 
 class FrameParsingTests(unittest.TestCase):
@@ -121,6 +162,18 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(STREAM_SNAPSHOT_SPACING, started["snapshotSpacing"])
         self.assertEqual({"stream": 1}, handoff.calls[1][1])
         self.assertEqual({"tab": HANDLE}, handoff.calls[2][1])
+
+    async def test_the_stream_asks_for_the_source_and_records_the_one_that_runs(
+        self,
+    ) -> None:
+        handoff = Handoff(source=COMPOSITOR_SOURCE, started={"source": SNAPSHOT_SOURCE})
+
+        async with handoff.stream_tab(TAB, lambda frame: None):
+            running = dict(handoff._streams.sources)
+
+        self.assertEqual(COMPOSITOR_SOURCE, handoff.calls[0][1]["source"])
+        self.assertEqual({TAB: SNAPSHOT_SOURCE}, running)
+        self.assertEqual({}, handoff._streams.sources)
 
     async def test_each_stream_gets_its_own_number(self) -> None:
         handoff = Handoff()

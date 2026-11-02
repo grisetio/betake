@@ -40,6 +40,9 @@ STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
 STREAM_FRAME_TYPE: Final = "frame"
 STREAM_FRAMES_PER_SECOND: Final = 30
 STREAM_SNAPSHOT_SPACING: Final = 10
+FRAME_CAPTURE_GATE: Final = "MOZ_HEADLESS_FRAME_CAPTURE"
+COMPOSITOR_SOURCE: Final = "compositor"
+SNAPSHOT_SOURCE: Final = "snapshot"
 TYPED_BUDGET_SHARE: Final = 0.5
 NATIVE_BUTTONS: Final[Mapping[PointerButton, int]] = {
     PointerButton.LEFT: 0,
@@ -66,6 +69,21 @@ def frame_of(frame: BinaryFrame) -> tuple[int, DriverFrame] | None:
     return cast("int", stream), DriverFrame(
         frame.payload, cast("int", width), cast("int", height)
     )
+
+
+def stream_source(
+    patches: Mapping[str, object] | None, gates: Mapping[str, str]
+) -> str:
+    listed = patches.get("patches") if patches is not None else None
+    carried = isinstance(listed, list) and any(
+        isinstance(patch, Mapping)
+        and isinstance(patch.get("gates"), list)
+        and FRAME_CAPTURE_GATE in patch["gates"]
+        for patch in listed
+    )
+    if carried and gates.get(FRAME_CAPTURE_GATE) == "1":
+        return COMPOSITOR_SOURCE
+    return SNAPSHOT_SOURCE
 
 
 def handoff_key(name: str) -> Key:
@@ -98,15 +116,19 @@ class StreamState:
     numbers: Iterator[int] = field(default_factory=lambda: itertools.count(1))
     handlers: dict[int, FrameHandler] = field(default_factory=dict)
     views: dict[str, View] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.handlers.clear()
         self.views.clear()
+        self.sources.clear()
 
 
 class FirefoxHandoffOperations(FirefoxInputOperations):
     if TYPE_CHECKING:
         _streams: StreamState
+
+        def _stream_source(self) -> str: ...
 
     def _on_binary(self, frame: BinaryFrame) -> None:
         parsed = frame_of(frame)
@@ -125,7 +147,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         stream = next(self._streams.numbers)
         self._streams.handlers[stream] = on_frame
         try:
-            await self._call(
+            started = await self._call(
                 "stream_start",
                 {
                     "stream": stream,
@@ -135,12 +157,18 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
                     "quality": STREAM_FRAME_QUALITY / 100,
                     "intervalMs": 1000 / STREAM_FRAMES_PER_SECOND,
                     "snapshotSpacing": STREAM_SNAPSHOT_SPACING,
+                    "source": self._stream_source(),
                 },
+            )
+            source = started.get("source") if isinstance(started, Mapping) else None
+            self._streams.sources[tab_id] = (
+                source if isinstance(source, str) else SNAPSHOT_SOURCE
             )
             yield
         finally:
             self._streams.handlers.pop(stream, None)
             self._streams.views.pop(tab_id, None)
+            self._streams.sources.pop(tab_id, None)
             with contextlib.suppress(Exception):
                 await self._call("stream_stop", {"stream": stream})
             with contextlib.suppress(Exception):

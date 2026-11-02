@@ -161,12 +161,13 @@ class TreeRecordingDriver(FirefoxDriver):
 class WithoutUpdatePolicy(TreeRecordingDriver):
     def plan_launch(self, channel: Path) -> FirefoxLaunch:
         launch = super().plan_launch(channel)
-        arguments = tuple(
-            argument
-            for argument in launch.arguments
-            if argument not in POLICY_ARGUMENTS
+        arguments = list(launch.arguments)
+        start = arguments.index(POLICY_ARGUMENTS[0])
+        assert (
+            tuple(arguments[start : start + len(POLICY_ARGUMENTS)]) == POLICY_ARGUMENTS
         )
-        return dataclasses.replace(launch, arguments=arguments)
+        del arguments[start : start + len(POLICY_ARGUMENTS)]
+        return dataclasses.replace(launch, arguments=tuple(arguments))
 
 
 @dataclasses.dataclass(frozen=True)

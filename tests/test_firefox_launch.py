@@ -96,7 +96,14 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("--remote-debugging-port", launch.arguments)
         if sys.platform == "darwin":
             self.assertEqual(
-                ("-EnterprisePoliciesEnabled", "true", "-DisableAppUpdate", "true"),
+                (
+                    "-EnterprisePoliciesEnabled",
+                    "true",
+                    "-DisableAppUpdate",
+                    "true",
+                    "-ASWebAuthSessionBrokerRefreshed",
+                    "true",
+                ),
                 launch.arguments[5:],
             )
 
@@ -126,6 +133,18 @@ class LaunchPlanTests(unittest.TestCase):
             },
             environment,
         )
+
+    @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
+    def test_both_builds_start_with_the_authentication_broker_already_refreshed(
+        self,
+    ) -> None:
+        for build in FirefoxBuild:
+            with self.subTest(build=build):
+                arguments = plan_launch(
+                    self.config(build), self.root / "channel", {}
+                ).arguments
+                flag = arguments.index("-ASWebAuthSessionBrokerRefreshed")
+                self.assertEqual("true", arguments[flag + 1])
 
     def test_only_the_patched_build_receives_its_patch_gates(self) -> None:
         patched = plan_launch(self.config(FirefoxBuild.PATCHED), self.root / "c", {})

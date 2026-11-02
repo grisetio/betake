@@ -123,6 +123,10 @@ POLICY_ARGUMENTS: Final = (
     "-DisableAppUpdate",
     "true",
 )
+AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS: Final = (
+    "-ASWebAuthSessionBrokerRefreshed",
+    "true",
+)
 
 
 class FirefoxBuild(StrEnum):
@@ -245,7 +249,11 @@ def plan_launch(
     channel: Path,
     environ: Mapping[str, str] = os.environ,
 ) -> FirefoxLaunch:
-    policies = POLICY_ARGUMENTS if sys.platform == "darwin" else ()
+    macos_arguments = (
+        (*POLICY_ARGUMENTS, *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS)
+        if sys.platform == "darwin"
+        else ()
+    )
     return FirefoxLaunch(
         arguments=(
             str(config.app / EXECUTABLE_IN_APP),
@@ -253,7 +261,7 @@ def plan_launch(
             "-no-remote",
             "-profile",
             str(config.profile_dir),
-            *policies,
+            *macos_arguments,
         ),
         environment=launch_environment(config, channel, environ),
         prefs=launch_prefs(config),

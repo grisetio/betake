@@ -673,9 +673,13 @@ class FirefoxInputOperations:
         mark_visible_input: VisibleInputMarker,
         point: DriverPoint | None = None,
     ) -> None:
-        await self._press_target(
-            tab_id, self._target(target), mark_visible_input, point=point
-        )
+        scoped = self._target(target)
+        if point is None:
+            choice = await self._choice(tab_id, scoped)
+            if choice.get("hidden") is not None and not choice.get("labelled"):
+                await self._press_hidden_choice(tab_id, scoped, mark_visible_input)
+                return
+        await self._press_target(tab_id, scoped, mark_visible_input, point=point)
 
     async def _require_look_view(
         self, tab_id: str, scroll: DriverPoint, points: Sequence[DriverPoint]
@@ -873,14 +877,29 @@ class FirefoxInputOperations:
         if hidden is None:
             await self._press_target(tab_id, target, mark_visible_input)
         else:
-            await self._ready(tab_id, target, ("enabled",))
-            await self._focus_by_keyboard(tab_id, target, mark_visible_input)
-            plan = Plan(self._input.rng)
-            plan.wait(KEY_GAP.sample(plan.rng))
-            plan.chord((NAMED_KEYS["Space"],))
-            await self._send(tab_id, plan, (target.frame,))
+            await self._press_hidden_choice(tab_id, target, mark_visible_input)
         if (await self._choice(tab_id, target)).get("checked") is not checked:
             raise invalid_target(UNCHANGED_CHOICE_DETAIL)
+
+    async def _press_hidden_choice(
+        self, tab_id: str, target: FirefoxTarget, mark_visible_input: VisibleInputMarker
+    ) -> None:
+        await self._ready(tab_id, target, ("enabled",))
+        await self._focus_by_keyboard(tab_id, target, mark_visible_input)
+        steps = await self._read(
+            tab_id, target.frame, "radioSteps", {"target": target.marker()}
+        )
+        if not isinstance(steps, int) or abs(steps) > TAB_REACH:
+            raise invalid_target(UNREACHABLE_DETAIL)
+        keys = (NAMED_KEYS["ArrowDown" if steps > 0 else "ArrowUp"],) * abs(steps) or (
+            NAMED_KEYS["Space"],
+        )
+        plan = Plan(self._input.rng)
+        for key in keys:
+            plan.wait(KEY_GAP.sample(plan.rng))
+            plan.chord((key,))
+        mark_visible_input()
+        await self._send(tab_id, plan, (target.frame,))
 
     async def _control(
         self, tab_id: str, target: FirefoxTarget

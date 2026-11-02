@@ -134,6 +134,13 @@ if (typeof liveWebInputContent === "undefined") {
       );
     }
 
+    function rendered(found) {
+      return (
+        found.getClientRects().length > 0 &&
+        getComputedStyle(found).visibility === "visible"
+      );
+    }
+
     function enabled(found) {
       for (let node = found; node; node = parentOf(node)) {
         if (node.getAttribute && node.getAttribute("aria-disabled") === "true") {
@@ -583,6 +590,7 @@ if (typeof liveWebInputContent === "undefined") {
         checkable: native || ["checkbox", "radio", "switch"].includes(role),
         type: native ? control.type : role,
         hidden,
+        labelled: found !== control,
         checked,
         focused: document.activeElement === control,
       };
@@ -647,22 +655,33 @@ if (typeof liveWebInputContent === "undefined") {
       if (found.tabIndex < 0 || found.matches(":disabled") || found.inert) {
         return false;
       }
-      if (!visible(found)) {
+      if (!rendered(found)) {
         return false;
       }
       if (found.localName === "input" && found.type === "hidden") {
         return false;
       }
-      if (found.localName === "input" && found.type === "radio" && found.name) {
-        const group = Array.from(
-          (found.form || document).querySelectorAll(
-            `input[type="radio"][name="${CSS.escape(found.name)}"]`
-          )
-        );
+      const group = radioGroup(found);
+      if (group) {
         const checked = group.find(radio => radio.checked);
         return checked ? checked === found : group[0] === found;
       }
       return true;
+    }
+
+    function radioGroup(found) {
+      if (found.localName !== "input" || found.type !== "radio" || !found.name) {
+        return null;
+      }
+      return Array.from(
+        (found.form || document).querySelectorAll(
+          `input[type="radio"][name="${CSS.escape(found.name)}"]`
+        )
+      ).filter(radio => radio.form === found.form);
+    }
+
+    function labelledControl(found) {
+      return found.localName === "label" && found.control ? found.control : found;
     }
 
     function tabOrder() {
@@ -674,19 +693,34 @@ if (typeof liveWebInputContent === "undefined") {
     }
 
     function tabDistance({ target }) {
-      const found = element(target);
-      const control =
-        found.localName === "label" && found.control ? found.control : found;
-      if (document.activeElement === control) {
+      const control = labelledControl(element(target));
+      const group = radioGroup(control);
+      const active = document.activeElement;
+      if (active === control || (group && group.includes(active))) {
         return 0;
       }
       const order = tabOrder();
-      const goal = order.indexOf(control);
+      const goal = group
+        ? order.findIndex(found => group.includes(found))
+        : order.indexOf(control);
       if (goal < 0) {
         return null;
       }
-      const current = order.indexOf(document.activeElement);
+      const current = order.indexOf(active);
       return current < 0 ? goal + 1 : goal - current;
+    }
+
+    function radioSteps({ target }) {
+      const control = labelledControl(element(target));
+      const group = radioGroup(control);
+      if (!group) {
+        return 0;
+      }
+      const reachable = group.filter(
+        radio => radio === control || (!radio.disabled && rendered(radio))
+      );
+      const from = reachable.indexOf(document.activeElement);
+      return from < 0 ? null : reachable.indexOf(control) - from;
     }
 
     function usable(found) {
@@ -729,6 +763,7 @@ if (typeof liveWebInputContent === "undefined") {
       widgets,
       option,
       tabDistance,
+      radioSteps,
     };
 
     async function run(name, args) {

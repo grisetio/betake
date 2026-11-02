@@ -68,6 +68,9 @@ SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
 SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
 SCROLL_TOLERANCE_PX: Final = 1.0
 WHEEL_LEAD_SECONDS: Final = (0.12, 0.25)
+PLAN_ADMIT_FACTOR: Final = 1.1
+PLAN_ADMIT_MARGIN_MS: Final = 250.0
+PASTE_SETTLE_MS: Final = 2000.0
 POINTER_STATES: Final = ("visible", "enabled", "stable")
 HOVER_STATES: Final = ("visible", "stable")
 ENABLED_STATES: Final = ("visible", "enabled")
@@ -640,7 +643,7 @@ class FirefoxInputOperations:
         async with self._exclusive():
             self._space_from_last_press(plan)
             budget_ms = engine_timeout_ms()
-            if plan.elapsed_ms >= budget_ms:
+            if admitted_ms(plan) >= budget_ms:
                 raise DeadlineExpired
             try:
                 result = await self._call(
@@ -1560,6 +1563,13 @@ class FirefoxInputOperations:
         self._plan_click(tab_id, plan, spot, view, min(box.width, box.height))
         await self._send(tab_id, plan, (frame,))
         return True
+
+
+def admitted_ms(plan: Plan) -> float:
+    paste = (
+        PASTE_SETTLE_MS if any(step["kind"] == "clear" for step in plan.steps) else 0.0
+    )
+    return plan.elapsed_ms * PLAN_ADMIT_FACTOR + PLAN_ADMIT_MARGIN_MS + paste
 
 
 def target_check(

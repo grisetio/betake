@@ -1,9 +1,8 @@
 "use strict";
 
 var liveWebInput = (() => {
-  const { setTimeout: inputSetTimeout } = ChromeUtils.importESModule(
-    "resource://gre/modules/Timer.sys.mjs"
-  );
+  const { setTimeout: inputSetTimeout, clearTimeout: inputClearTimeout } =
+    ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
   const CONTENT_FILE = "input_content.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
@@ -23,6 +22,7 @@ var liveWebInput = (() => {
     "{7340433f-48c3-47a7-96ad-c3e9ed44418f}"
   );
   const DROPDOWN_DISMISS_MS = [600, 900];
+  const BARRIER_MS = 250;
   const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
@@ -262,6 +262,18 @@ var liveWebInput = (() => {
     }
   }
 
+  function bounded(pending, deadline) {
+    pending.catch(() => {});
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = inputSetTimeout(
+        () => reject(new DriverError("timeout")),
+        Math.max(0, deadline - Date.now())
+      );
+    });
+    return Promise.race([pending, expired]).finally(() => inputClearTimeout(timer));
+  }
+
   function commands(tabs, extension) {
     const keys = new Keys();
     const pointers = new WeakMap();
@@ -309,8 +321,9 @@ var liveWebInput = (() => {
       return `liveWebInputContent.run(${JSON.stringify(name)}, ${JSON.stringify(args || {})})`;
     }
 
-    async function contentValue(entry, frameId, name, args) {
-      const reply = await inContent(entry, frameId, call(name, args));
+    async function contentValue(entry, frameId, name, args, deadline = Infinity) {
+      const asked = inContent(entry, frameId, call(name, args));
+      const reply = await (Number.isFinite(deadline) ? bounded(asked, deadline) : asked);
       if (reply && reply.stale) {
         throw new DriverError("stale");
       }
@@ -322,15 +335,17 @@ var liveWebInput = (() => {
       return reply.value;
     }
 
-    async function recheck(entry, check) {
+    async function recheck(entry, check, deadline) {
       if (!check) {
         return;
       }
-      const state = await contentValue(entry, check.frame, "actionable", {
-        target: check.target,
-        states: [],
-        point: check.point,
-      });
+      const state = await contentValue(
+        entry,
+        check.frame,
+        "actionable",
+        { target: check.target, states: [], point: check.point },
+        deadline
+      );
       if (
         check.box &&
         state.box.some(
@@ -347,23 +362,32 @@ var liveWebInput = (() => {
       }
       if (check.frame !== 0) {
         const { screenX, screenY, clientWidth, clientHeight } = state.view;
-        const hit = await contentValue(entry, 0, "frameCovering", {
-          point: check.point,
-          frame: [screenX, screenY, clientWidth, clientHeight],
-        });
+        const hit = await contentValue(
+          entry,
+          0,
+          "frameCovering",
+          {
+            point: check.point,
+            frame: [screenX, screenY, clientWidth, clientHeight],
+          },
+          deadline
+        );
         if (hit !== null) {
           throw new DriverError("target_covered", { by: hit });
         }
       }
     }
 
-    async function settlePaste(entry, frame) {
-      const until = ChromeUtils.now() + PASTE_SETTLE_MS;
-      while (ChromeUtils.now() < until) {
+    async function settlePaste(entry, frame, deadline) {
+      const until = Math.min(deadline, Date.now() + PASTE_SETTLE_MS);
+      while (Date.now() < until) {
         let settled;
         try {
-          settled = await contentValue(entry, frame, "pasteSettled");
-        } catch {
+          settled = await contentValue(entry, frame, "pasteSettled", {}, until);
+        } catch (error) {
+          if (error instanceof DriverError && error.errorClass === "timeout") {
+            throw error;
+          }
           return;
         }
         if (settled) {
@@ -427,11 +451,15 @@ var liveWebInput = (() => {
       return open.length > 0;
     }
 
-    async function activate(entry) {
+    async function activate(entry, deadline) {
       const { win, tab } = entry;
       if (win.gBrowser.selectedTab !== tab) {
-        dismissDropdowns(win);
+        const dropdown = openDropdowns(win).length > 0;
         win.gBrowser.selectedTab = tab;
+        if (dropdown) {
+          await bounded(sleep(between(DROPDOWN_DISMISS_MS)), deadline);
+          dismissDropdowns(win);
+        }
       }
       if (Services.focus.activeWindow !== win) {
         win.focus();
@@ -441,9 +469,10 @@ var liveWebInput = (() => {
         Services.focus.setFocus(browser, Services.focus.FLAG_NOSCROLL);
       }
       for (let check = 0; check < ACTIVATION_CHECKS; check++) {
+        checkDeadline(deadline);
         if (
           Services.focus.activeWindow === win &&
-          (await contentValue(entry, 0, "focused"))
+          (await contentValue(entry, 0, "focused", {}, deadline))
         ) {
           return;
         }
@@ -471,6 +500,15 @@ var liveWebInput = (() => {
       };
     }
 
+    let clipboardOwner = null;
+
+    function clearOwnedClipboard(owner) {
+      if (clipboardOwner === owner) {
+        clipboardOwner = null;
+        clearClipboard();
+      }
+    }
+
     async function run(entry, steps, deadline, scale) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -478,7 +516,7 @@ var liveWebInput = (() => {
       const dispatched = [];
       const held = new Map();
       const buttons = new Set();
-      let copied = false;
+      const owner = {};
       let begun = ChromeUtils.now();
       let previous = null;
       let dropdownChecked = false;
@@ -487,6 +525,7 @@ var liveWebInput = (() => {
           if (!dropdownChecked && step.kind !== "move") {
             dropdownChecked = true;
             await untilDue(begun + step.at);
+            checkDeadline(deadline);
             if (dismissDropdowns(win)) {
               const pause = between(DROPDOWN_DISMISS_MS);
               await sleep(pause);
@@ -509,8 +548,8 @@ var liveWebInput = (() => {
             : begun + step.at;
           await untilDue(due);
           checkDeadline(deadline);
-          const started = ChromeUtils.now();
-          late.push(started - due);
+          const sentAt = ChromeUtils.now();
+          late.push(sentAt - due);
           let sent;
           if (step.kind in NATIVE_MOUSE) {
             const device = devicePoint(scale, step.x, step.y);
@@ -543,12 +582,15 @@ var liveWebInput = (() => {
             );
           } else if (step.kind === "copy") {
             copy(win, step.text);
-            copied = true;
-            await contentValue(entry, step.frame, "watchPaste");
+            clipboardOwner = owner;
+            inputSetTimeout(
+              () => clearOwnedClipboard(owner),
+              Math.max(0, deadline - Date.now())
+            );
+            await contentValue(entry, step.frame, "watchPaste", {}, deadline);
           } else if (step.kind === "clear") {
-            await settlePaste(entry, step.frame);
-            clearClipboard();
-            copied = false;
+            await settlePaste(entry, step.frame, deadline);
+            clearOwnedClipboard(owner);
           } else {
             keys.send(win, step);
           }
@@ -569,12 +611,10 @@ var liveWebInput = (() => {
           }
           const done = ChromeUtils.now();
           dispatched.push(done - due);
-          previous = { at: step.at, sent: started, done };
+          previous = { at: step.at, sent: sentAt, done };
         }
       } finally {
-        if (copied) {
-          clearClipboard();
-        }
+        clearOwnedClipboard(owner);
         await release(entry, scale, held, buttons);
       }
       return {
@@ -583,6 +623,15 @@ var liveWebInput = (() => {
         scale,
         durationMs: ChromeUtils.now() - begun,
       };
+    }
+
+    async function barrier(entry, frames) {
+      await Promise.race([
+        Promise.all(
+          frames.map(frame => contentValue(entry, frame, "focused").catch(() => {}))
+        ),
+        sleep(BARRIER_MS),
+      ]);
     }
 
     return {
@@ -595,7 +644,7 @@ var liveWebInput = (() => {
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;
       },
-      async input_run({ tab, frames, steps, deadline, check, timeoutMs }) {
+      async input_run({ tab, frames, steps, deadline, check }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -609,13 +658,13 @@ var liveWebInput = (() => {
         return exclusive(async () => {
           checkDeadline(deadline);
           const entry = tabs.get(tab);
-          const targets = new Set([0, ...(frames || [])]);
-          await activate(entry);
+          const targets = [...new Set([0, ...(frames || [])])];
+          await activate(entry, deadline);
           for (const frame of targets) {
-            await contentValue(entry, frame, "inputAllowed", { timeoutMs });
+            await contentValue(entry, frame, "inputAllowed", {}, deadline);
           }
-          await recheck(entry, check);
-          const scale = await contentValue(entry, 0, "scale");
+          await recheck(entry, check, deadline);
+          const scale = await contentValue(entry, 0, "scale", {}, deadline);
           const length =
             (steps.length ? steps[steps.length - 1].at : 0) +
             (openDropdowns(entry.win).length ? DROPDOWN_DISMISS_MS[1] : 0);
@@ -623,11 +672,7 @@ var liveWebInput = (() => {
             throw new DriverError("timeout");
           }
           const ran = await run(entry, steps, deadline, scale);
-          for (const frame of targets) {
-            try {
-              await contentValue(entry, frame, "focused");
-            } catch {}
-          }
+          await barrier(entry, targets);
           return ran;
         });
       },

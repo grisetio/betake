@@ -738,6 +738,9 @@ function connect(extension) {
         ...(typeof livewebOutsideCommands === "function"
           ? livewebOutsideCommands(tabs, DriverError, emit)
           : {}),
+        ...(typeof livewebDataCommands === "function"
+          ? livewebDataCommands(tabs, DriverError, emit)
+          : {}),
       };
       const command = Object.hasOwn(commands, method)
         ? commands[method]

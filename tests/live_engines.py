@@ -34,6 +34,7 @@ from live_web.firefox_driver import (
 from live_web.firefox_driver import executable_path as firefox_executable_path
 from live_web.private_browsing import camoufox_browsing, firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import LOOPBACK, outside_requests
 
 if TYPE_CHECKING:
@@ -187,6 +188,9 @@ def firefox_config(
         refuse_nonlocal_connections=loopback_only,
         disable_addons=settings.disable_addons,
         browser_output=settings.browser_output,
+        machine_identity=(
+            SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None
+        ),
     )
 
 

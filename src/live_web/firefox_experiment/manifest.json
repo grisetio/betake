@@ -69,6 +69,23 @@
           ]
         ]
       }
+    },
+    "livewebAddons": {
+      "schema": "addons_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "addons_parent.js",
+        "paths": [
+          [
+            "livewebAddons"
+          ]
+        ]
+      }
     }
   }
 }

@@ -37,6 +37,12 @@ from .driver import (
     PageOpenedHandler,
     invalid_target,
 )
+from .firefox_addons import (
+    ADDONS_EXPERIMENT_FILES,
+    addon_policy_arguments,
+    enabled_addons,
+    install_addons,
+)
 from .firefox_channel import (
     CHANNEL_ENV,
     ChannelListener,
@@ -71,6 +77,7 @@ EXPERIMENT_FILES: Final = (
     "background.js",
     *PAGE_EXPERIMENT_FILES,
     *SIGNAL_EXPERIMENT_FILES,
+    *ADDONS_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -193,6 +200,8 @@ class FirefoxDriverConfig:
     channel_parent: Path | None = None
     patch_gates: Mapping[str, str] = field(default_factory=lambda: dict(PATCH_GATES))
     refuse_nonlocal_connections: bool = False
+    addon_paths: tuple[Path, ...] = ()
+    disable_addons: bool = False
 
     def __post_init__(self) -> None:
         for name in self.patch_gates:
@@ -202,6 +211,10 @@ class FirefoxDriverConfig:
     @property
     def app(self) -> Path:
         return find_app(self.browser_dir)
+
+    @property
+    def addons(self) -> dict[str, Path]:
+        return enabled_addons(self.addon_paths, disabled=self.disable_addons)
 
     @property
     def browser_home(self) -> Path:
@@ -262,7 +275,11 @@ def plan_launch(
     environ: Mapping[str, str] = os.environ,
 ) -> FirefoxLaunch:
     macos_arguments = (
-        (*POLICY_ARGUMENTS, *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS)
+        (
+            *POLICY_ARGUMENTS,
+            *addon_policy_arguments(config.addons),
+            *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
+        )
         if sys.platform == "darwin"
         else ()
     )
@@ -315,6 +332,7 @@ def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
     experiment = experiment_path(config.profile_dir)
     ensure_private_directory(experiment.parent)
     _write_if_changed(experiment, experiment_archive())
+    install_addons(config.profile_dir, config.addons)
     prefs = "".join(
         f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
     )
@@ -687,7 +705,7 @@ class FirefoxDriver(
         return LaunchConfiguration(
             browser_mode=BROWSER_MODE,
             browser_build=build,
-            addons=(),
+            addons=tuple(self._config.addons),
             identity_digest=hashlib.sha256(patches.encode("utf-8")).hexdigest()[:16],
         )
 

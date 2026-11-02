@@ -190,7 +190,7 @@ var liveWebInput = (() => {
       return [].values();
     }
 
-    open(_callback) {
+    open(callback) {
       const context = this.browsingContext;
       if (!context || context.isDiscarded) {
         return;
@@ -198,6 +198,7 @@ var liveWebInput = (() => {
       openFileChoosers.push({
         context,
         window: context.currentWindowGlobal?.innerWindowId,
+        callback,
       });
       fileChooserListener?.(context.top.browserId);
     }
@@ -213,6 +214,21 @@ var liveWebInput = (() => {
     const open = openFileChoosers.filter(stillOpen);
     openFileChoosers.splice(0, openFileChoosers.length, ...open);
     return open.length;
+  }
+
+  function closeFileChoosers(browserId) {
+    const closing = openFileChoosers.filter(
+      chooser => stillOpen(chooser) && chooser.context.top.browserId === browserId
+    );
+    openFileChoosers.splice(
+      0,
+      openFileChoosers.length,
+      ...openFileChoosers.filter(chooser => !closing.includes(chooser))
+    );
+    for (const { callback } of closing) {
+      callback?.done(Ci.nsIFilePicker.returnOK);
+    }
+    return closing.length;
   }
 
   function watchFileChoosers(listener) {
@@ -760,6 +776,9 @@ var liveWebInput = (() => {
       },
       async input_frames({ tab, name, args }) {
         return inContent(tabs.get(tab), 0, call(name, args), true);
+      },
+      async input_close_choosers({ tab }) {
+        return closeFileChoosers(tabs.get(tab).tab.linkedBrowser.browserId);
       },
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;

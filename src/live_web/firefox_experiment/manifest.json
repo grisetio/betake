@@ -120,6 +120,23 @@
           ]
         ]
       }
+    },
+    "livewebUpload": {
+      "schema": "upload_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "upload_parent.js",
+        "paths": [
+          [
+            "livewebUpload"
+          ]
+        ]
+      }
     }
   }
 }

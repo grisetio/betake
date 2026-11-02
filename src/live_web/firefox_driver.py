@@ -61,6 +61,7 @@ from .firefox_signals import (
     FirefoxPageSignals,
 )
 from .firefox_unsupported import UnsupportedPageOperations
+from .firefox_uploads import UPLOAD_EXPERIMENT_FILES, FirefoxUploads
 from .held_dialogs import HeldDialogs
 from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .page_activity import PageActivityTracker
@@ -86,6 +87,7 @@ EXPERIMENT_FILES: Final = (
     "jars_schema.json",
     "jars_parent.js",
     *DIALOG_EXPERIMENT_FILES,
+    *UPLOAD_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -453,6 +455,7 @@ class _Running:
 
 class FirefoxDriver(
     FirefoxDialogs,
+    FirefoxUploads,
     FirefoxInputOperations,
     FirefoxPageSignals,
     UnsupportedPageOperations,

@@ -4,25 +4,39 @@ import asyncio
 import dataclasses
 import itertools
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import unittest
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import TYPE_CHECKING, Self, cast
 
-from live_web.driver import ScrollDirection
+from live_web.deadlines import DeadlineExpired
+from live_web.driver import DriverPoint, ScrollDirection
 from live_web.firefox_driver import FirefoxDriver
+from live_web.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
 from live_web.firefox_page import FirefoxTarget
+from live_web.protocol import ProtocolError
+from live_web.protocol.errors import INVALID_TARGET
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import Engine, engine_specific
+from tests.macos_windows import OnScreenWindow, on_screen_windows
+from tests.test_camoufox_native_windows import (
+    OPEN_AND_SAVE_PANEL_OWNER,
+    browser_processes,
+)
 
 REAL_INPUT_TESTS = "tests.test_camoufox_real_input.CamoufoxRealInputTests"
 POINTER_TESTS = "tests.test_camoufox_pointer.CamoufoxPointerTests"
 RECORDED_EVENTS = (
     "pointerrawupdate",
     "pointermove",
+    "mousemove",
     "pointerdown",
     "pointerup",
     "mousedown",
@@ -45,6 +59,7 @@ RECORDED_EVENTS = (
     "copy",
     "cut",
     "paste",
+    "cancel",
 )
 DOCTYPE = "<!doctype html>"
 QUIRKS_PATH = "/quirks"
@@ -68,6 +83,13 @@ PAGE = (
     '<button id="far" class="at" style="left:60px;top:2200px">Far</button>'
     '<button id="peek" class="at" style="left:700px;top:-12px;height:40px">'
     "Peek</button>"
+    '<input id="trap" class="at" style="left:60px;top:420px" '
+    'onmousedown="event.preventDefault()">'
+    '<label id="agree" class="at" style="left:300px;top:420px">Agree '
+    '<input id="hidden-box" type="checkbox" style="opacity:0"></label>'
+    '<input id="file" type="file" class="at" style="left:60px;top:480px">'
+    '<button id="zoomed" class="at" '
+    'style="left:600px;top:500px;width:40px;height:30px">Z</button>'
     "<script>(()=>{"
     "const name=node=>node&&node.id?node.id:node&&node.nodeName?"
     "node.nodeName.toLowerCase():'window';"
@@ -117,6 +139,26 @@ SCROLL_ROUNDING_PX = 1.0
 FOCUS_TO_TEXT_MS = 50
 QUIET_SECONDS = 0.5
 RECORD_TIMEOUT_SECONDS = 20.0
+WINDOW_POLL_SECONDS = 0.05
+FILE_PICKER_SECONDS = 5.0
+ZOOM_POLL_SECONDS = 0.1
+ZOOM_TIMEOUT_SECONDS = 5.0
+STALE_PLAN_SECONDS = 2.5
+SITE_ZOOMS = (1.1, 0.9)
+FULL_ZOOM_SETTING = "browser.content.full-zoom"
+FIXTURE_HOST = "127.0.0.1"
+OPEN_SELECT = "() => document.querySelector('#choose').matches(':open')"
+REFUSED_CHORDS = (
+    "Meta+t",
+    "Meta+w",
+    "Meta+l",
+    "Meta+q",
+    "Meta+v",
+    "Meta+ArrowLeft",
+    "Meta+Shift+Delete",
+    "Shift+Escape",
+    "F6",
+)
 
 Event = dict[str, object]
 
@@ -316,6 +358,58 @@ def pasteboard_change_count() -> int:
     return int(probe.stdout)
 
 
+@contextmanager
+def watched_windows() -> Iterator[list[OnScreenWindow]]:
+    browser = browser_processes()
+    if not browser:
+        raise AssertionError("the browser runs under the test process")
+    before = {window.window_id for window in on_screen_windows()}
+    appeared: list[OnScreenWindow] = []
+    stopped = threading.Event()
+
+    def watch() -> None:
+        while not stopped.is_set():
+            appeared.extend(
+                window
+                for window in on_screen_windows()
+                if window.window_id not in before
+                and (window.pid in browser or window.owner == OPEN_AND_SAVE_PANEL_OWNER)
+                and window not in appeared
+            )
+            time.sleep(WINDOW_POLL_SECONDS)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        yield appeared
+    finally:
+        stopped.set()
+        watcher.join()
+
+
+def seed_site_zoom(profile: Path, host: str, zoom: float) -> None:
+    database = profile / "content-prefs.sqlite"
+    if not database.exists():
+        raise AssertionError("the browser kept no content preferences")
+    with closing(sqlite3.connect(database)) as prefs, prefs:
+        prefs.execute("INSERT INTO groups(name) VALUES (?)", (host,))
+        prefs.execute("INSERT INTO settings(name) VALUES (?)", (FULL_ZOOM_SETTING,))
+        prefs.execute(
+            "INSERT INTO prefs(groupID, settingID, value, timestamp) "
+            "SELECT groups.id, settings.id, ?, 0 FROM groups, settings "
+            "WHERE groups.name = ? AND settings.name = ?",
+            (zoom, host, FULL_ZOOM_SETTING),
+        )
+
+
+def keyed(events: Sequence[Event], key: str) -> list[Event]:
+    return [e for e in events if e["type"] == "keydown" and e["key"] == key]
+
+
+def clicked(events: Sequence[Event], target: str) -> list[Event]:
+    return [e for e in of(events, "click") if e["target"] == target]
+
+
 if TYPE_CHECKING:
     _FixtureBase = FirefoxCase
 else:
@@ -345,6 +439,28 @@ class FirefoxInputFixture(_FixtureBase):
     @property
     def patched(self) -> bool:
         return self.engine.name == Engine.FIREFOX_PATCHED
+
+    async def raw_chord(self, driver: FirefoxDriver, tab: str, *names: str) -> None:
+        plan = Plan(driver._input.rng)
+        plan.chord(tuple(key_named(name) for name in names))
+        await driver._send(tab, plan, (0,))
+
+    async def screen_point(
+        self, driver: FirefoxDriver, tab: str, x: float, y: float
+    ) -> tuple[float, float]:
+        point = (await driver._view(tab)).on_screen(DriverPoint(x, y))
+        return point.x, point.y
+
+    async def zoomed_to(self, driver: FirefoxDriver, tab: str, ratio: float) -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + ZOOM_TIMEOUT_SECONDS
+        while True:
+            current = await driver.run_page_script(tab, "() => devicePixelRatio")
+            if abs(cast("float", current) - ratio) < 0.01:
+                return
+            if loop.time() >= until:
+                self.fail(f"the page zoom stayed at {current}, not {ratio}")
+            await asyncio.sleep(ZOOM_POLL_SECONDS)
 
     def assert_real(self, events: Sequence[Event]) -> None:
         self.assertTrue(events)
@@ -415,7 +531,9 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             await driver.press(tab, chord, target=source, mark_visible_input=unmarked)
         await self.server.take()
         field = await at(driver, tab, "#type")
-        await driver.press(tab, "Meta+v", target=field, mark_visible_input=unmarked)
+        await driver.click(tab, target=field, mark_visible_input=unmarked)
+        await self.server.take()
+        await self.raw_chord(driver, tab, "Meta", "v")
         return await self.server.take(), field
 
     async def test_fill_presses_command_v_on_the_browser_clipboard_as_stock_does(
@@ -439,18 +557,24 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual("pasted value", of(events, "input")[-1]["value"])
         self.assertEqual([], of(events, "copy") + of(events, "cut"))
 
-        await driver.press(
-            tab,
-            "Meta+v",
-            target=await at(driver, tab, "#fill"),
+        second = (await driver.create_tab(self.server.url + "?second")).tab_id
+        await driver.click(
+            second,
+            target=await at(driver, second, "#fill"),
             mark_visible_input=unmarked,
         )
+        await self.server.take()
+        await self.raw_chord(driver, second, "Meta", "v")
         later = await self.server.take()
         self.assertEqual(pasteboard, pasteboard_change_count())
+        (paste,) = of(later, "paste")
+        self.assertEqual("", paste["clip"], "fill leaves nothing on the clipboard")
+        self.assertEqual([], of(later, "input"))
         self.assertEqual(
-            "pasted value",
-            of(later, "paste")[0]["clip"],
-            "a person's clipboard keeps it",
+            "seed",
+            await driver.run_page_script(
+                second, "() => document.querySelector('#fill').value"
+            ),
         )
 
     async def test_fill_inserts_nothing_when_the_page_cancels_the_paste(
@@ -618,6 +742,240 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assert_real(events)
         positions = [cast("float", e["x"]) for e in of(events, "pointerrawupdate")]
         self.assertTrue(any(position % 1 == 0.5 for position in positions), positions)
+
+    async def test_a_plan_past_its_deadline_stops_and_lets_go_of_what_it_held(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        x, y = await self.screen_point(driver, tab, 100, 90)
+        plan = Plan(driver._input.rng)
+        plan.key("keydown", key_named("Shift"))
+        plan.wait(0.05)
+        plan.add("down", x=x, y=y)
+        plan.wait(0.05)
+        plan.add("clear", frame=0)
+        plan.wait(0.05)
+        plan.key("keydown", key_named("q"))
+        plan.wait(0.05)
+        plan.key("keyup", key_named("q"))
+        with self.assertRaises(DeadlineExpired):
+            await driver._call(
+                "input_run",
+                {
+                    "tab": driver._handle(tab),
+                    "frames": [0],
+                    "steps": plan.steps,
+                    "deadline": time.time() * 1000 + 1000,
+                    "check": None,
+                },
+            )
+        events = await self.server.take()
+        self.assertEqual([], keyed(events, "q") + keyed(events, "Q"))
+        self.assertEqual(1, len(of(events, "pointerdown")))
+        self.assertEqual(1, len(of(events, "pointerup")))
+        self.assertEqual(
+            ["keydown", "keyup"],
+            [e["type"] for e in events if e["key"] == "Shift"],
+        )
+
+    async def test_a_queued_plan_past_its_deadline_never_starts(self) -> None:
+        driver, tab = await self.opened()
+        slow = Plan(driver._input.rng)
+        slow.wait(1.5)
+        slow.chord((key_named("Shift"),))
+        stale = Plan(driver._input.rng)
+        stale.chord((key_named("q"),))
+
+        async def run(plan: Plan, seconds: float) -> object:
+            return await driver._call(
+                "input_run",
+                {
+                    "tab": driver._handle(tab),
+                    "frames": [0],
+                    "steps": plan.steps,
+                    "deadline": time.time() * 1000 + seconds * 1000,
+                    "check": None,
+                },
+            )
+
+        first = asyncio.create_task(run(slow, STALE_PLAN_SECONDS))
+        await asyncio.sleep(0.1)
+        with self.assertRaises(DeadlineExpired):
+            await run(stale, 0.3)
+        await first
+        events = await self.server.take()
+        self.assertEqual([], keyed(events, "q"))
+        self.assertEqual(1, len(keyed(events, "Shift")))
+
+    async def test_a_press_that_does_not_focus_the_field_sends_no_keys(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        await driver.click(
+            tab, target=await at(driver, tab, "#type"), mark_visible_input=unmarked
+        )
+        await self.server.take()
+        with self.assertRaises(ProtocolError) as raised:
+            await driver.fill(
+                tab,
+                "secret",
+                target=await at(driver, tab, "#trap"),
+                mark_visible_input=unmarked,
+            )
+        events = await self.server.take()
+        self.assertEqual(INVALID_TARGET, raised.exception.code)
+        self.assertEqual([], of(events, "keydown") + of(events, "input"))
+        self.assertEqual(1, len(of(events, "pointerdown")))
+        self.assertEqual(
+            ["ab", ""],
+            await driver.run_page_script(
+                tab,
+                "() => ['#type', '#trap'].map(s => document.querySelector(s).value)",
+            ),
+        )
+
+    async def test_presses_land_on_target_at_site_zoom(self) -> None:
+        for zoom in SITE_ZOOMS:
+            with self.subTest(zoom=zoom):
+                config = self.config()
+                seeding = FirefoxDriver(config)
+                await seeding.start()
+                try:
+                    await seeding.create_tab(self.server.url)
+                finally:
+                    await seeding.stop()
+                seed_site_zoom(config.profile_dir, FIXTURE_HOST, zoom)
+                driver = await self.started(FirefoxDriver(config))
+                tab = (await driver.create_tab(self.server.url)).tab_id
+                await self.zoomed_to(driver, tab, zoom)
+                await self.server.take()
+                await driver.click(
+                    tab,
+                    target=await at(driver, tab, "#zoomed"),
+                    mark_visible_input=unmarked,
+                )
+                events = await self.server.take()
+                self.assert_real(events)
+                self.assertEqual(1, len(clicked(events, "zoomed")))
+                (down,) = of(events, "pointerdown")
+                self.assertEqual("zoomed", down["target"])
+                await driver.stop()
+
+    async def test_browser_shortcuts_are_refused_before_any_key(self) -> None:
+        driver, tab = await self.opened()
+        field = await at(driver, tab, "#type")
+        for chord in REFUSED_CHORDS:
+            for target in (None, field):
+                with self.subTest(chord=chord, target=target is not None):
+                    with self.assertRaises(ProtocolError) as raised:
+                        await driver.press(
+                            tab, chord, target=target, mark_visible_input=unmarked
+                        )
+                    self.assertEqual(INVALID_TARGET, raised.exception.code)
+        events = await self.server.take()
+        self.assertEqual([], of(events, "keydown"))
+        self.assertEqual(
+            self.server.url,
+            await driver.run_page_script(tab, "() => location.href"),
+        )
+
+    async def test_a_hidden_checkbox_is_pressed_through_its_label(self) -> None:
+        driver, tab = await self.opened()
+        await driver.check(
+            tab,
+            target=await at(driver, tab, "#hidden-box"),
+            mark_visible_input=unmarked,
+        )
+        events = await self.server.take()
+        self.assert_real(events)
+        (down,) = of(events, "pointerdown")
+        self.assertIn(down["target"], {"agree", "hidden-box"})
+        self.assertEqual([], keyed(events, "Tab") + keyed(events, " "))
+        self.assertTrue(
+            await driver.run_page_script(
+                tab, "() => document.querySelector('#hidden-box').checked"
+            )
+        )
+
+    async def test_quick_presses_on_one_spot_stay_single_clicks(self) -> None:
+        driver, tab = await self.opened()
+        for _ in range(2):
+            await driver.click(
+                tab,
+                target=await at(driver, tab, "#click"),
+                mark_visible_input=unmarked,
+                point=DriverPoint(40, 30),
+            )
+        events = await self.server.take()
+        self.assert_real(events)
+        first, second = of(events, "pointerdown")
+        self.assertGreaterEqual(
+            cast("float", second["time"]) - cast("float", first["time"]),
+            DOUBLE_CLICK_SECONDS * 1000,
+        )
+        self.assertEqual([1, 1], [e["detail"] for e in clicked(events, "click")])
+        self.assertEqual([], of(events, "dblclick"))
+
+    async def test_the_pointer_never_moves_in_place(self) -> None:
+        driver, tab = await self.opened()
+        for selector in ("#click", "#check", "#click"):
+            await driver.hover(
+                tab, target=await at(driver, tab, selector), mark_visible_input=unmarked
+            )
+            await driver.click(
+                tab, target=await at(driver, tab, selector), mark_visible_input=unmarked
+            )
+        events = await self.server.take()
+        self.assert_real(events)
+        moves = [(e["x"], e["y"]) for e in events if e["type"] in {"pointerrawupdate"}]
+        self.assertTrue(moves)
+        self.assertEqual(
+            [], [pair for pair in itertools.pairwise(moves) if pair[0] == pair[1]]
+        )
+
+    async def test_an_open_dropdown_takes_the_approach_and_closes_at_the_press(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        await driver.click(
+            tab, target=await at(driver, tab, "#choose"), mark_visible_input=unmarked
+        )
+        opened = await self.server.take()
+        self.assertEqual([], clicked(opened, "choose"))
+        self.assertTrue(await driver.run_page_script(tab, OPEN_SELECT))
+        await driver.click(
+            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+        )
+        events = await self.server.take()
+        self.assert_real(events)
+        (down,) = of(events, "pointerdown")
+        self.assertEqual("click", down["target"])
+        self.assertEqual([], of(events[: events.index(down)], "pointerrawupdate"))
+        self.assertEqual([1], [e["detail"] for e in clicked(events, "click")])
+        self.assertEqual(
+            [False, "Alpha"],
+            await driver.run_page_script(
+                tab,
+                "() => [document.querySelector('#choose').matches(':open'), "
+                "document.querySelector('#choose').value]",
+            ),
+        )
+
+    async def test_a_file_input_click_puts_no_panel_on_screen(self) -> None:
+        driver, tab = await self.opened()
+        with watched_windows() as appeared:
+            await driver.click(
+                tab, target=await at(driver, tab, "#file"), mark_visible_input=unmarked
+            )
+            await asyncio.sleep(FILE_PICKER_SECONDS)
+        events = await self.server.take()
+        self.assertEqual([], appeared)
+        self.assertEqual(1, len(of(events, "cancel")))
+        self.assertEqual([], [e for e in of(events, "change") if e["target"] == "file"])
+        await driver.click(
+            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+        )
+        self.assertEqual(1, len(clicked(await self.server.take(), "click")))
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)

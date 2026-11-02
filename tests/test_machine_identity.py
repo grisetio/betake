@@ -88,8 +88,8 @@ class CaptureImportTests(unittest.TestCase):
     def test_the_import_reads_the_machine_values_of_the_capture(self) -> None:
         self.assertEqual(
             MachineIdentity(
-                screen=Size(1680, 1050),
-                available=Area(0, 25, 1680, 974),
+                screen=Size(1440, 900),
+                available=Area(0, 25, 1440, 824),
                 pixel_ratio=2,
                 colour_depth=30,
                 hdr=True,
@@ -240,7 +240,7 @@ class ImpossibleCaptureTests(unittest.TestCase):
 
     def test_an_available_screen_outside_the_screen_is_refused(self) -> None:
         def outside(device: dict[str, Any], record: dict[str, Any]) -> None:
-            device["screen"]["availHeight"] = 1050
+            device["screen"]["availHeight"] = 900
 
         self.assertIn("outside", self.refused(outside))
 
@@ -320,7 +320,7 @@ class ImportCommandTests(unittest.TestCase):
         code, out, _ = self.run_main(str(self.capture), data_dir=data_dir)
 
         self.assertEqual(0, code)
-        self.assertIn("1680x1050 at pixel ratio 2", out)
+        self.assertIn("1440x900 at pixel ratio 2", out)
         self.assertEqual(
             SYNTHETIC_IDENTITY, load_machine_identity(identity_path(data_dir))
         )

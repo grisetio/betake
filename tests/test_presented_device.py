@@ -34,22 +34,22 @@ def report(**changes: Any) -> dict[str, Any]:
         "frames": [],
         "events": [move(1)],
         "screen": {
-            "width": 1680,
-            "height": 1050,
+            "width": 1440,
+            "height": 900,
             "availLeft": 0,
             "availTop": 25,
-            "availWidth": 1680,
-            "availHeight": 974,
+            "availWidth": 1440,
+            "availHeight": 824,
             "colorDepth": 30,
             "pixelDepth": 30,
         },
         "window": {
             "screenX": 0,
             "screenY": 25,
-            "outerWidth": 1680,
-            "outerHeight": 974,
-            "innerWidth": 1680,
-            "innerHeight": 889,
+            "outerWidth": 1440,
+            "outerHeight": 824,
+            "innerWidth": 1440,
+            "innerHeight": 739,
             "mozInnerScreenX": 0,
             "mozInnerScreenY": 110,
             "devicePixelRatio": 2,
@@ -91,7 +91,7 @@ class PresentedDeviceCheckTests(unittest.TestCase):
 
     def test_a_window_past_the_available_screen_fails(self) -> None:
         self.assertEqual([], window_problems(report()))
-        tall = {**report()["window"], "outerHeight": 1050}
+        tall = {**report()["window"], "outerHeight": 900}
         self.assertNotEqual([], window_problems(report(window=tall)))
 
     def test_presses_need_the_buttons_and_pressure_of_a_mouse(self) -> None:

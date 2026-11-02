@@ -6,6 +6,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
 
 UBLOCK_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
 CONSENT_O_MATIC_PATH_ENV = "LIVE_WEB_CONSENT_O_MATIC_PATH"
@@ -31,6 +32,9 @@ NON_ESSENTIAL_CATEGORIES = (
     "targeting",
 )
 
+UBLOCK_ASSETS = Path("assets") / "assets.json"
+UBLOCK_REMOTE_KEYS = ("cdnURLs", "patchURLs")
+REMOTE_SCHEMES = ("http://", "https://")
 UBLOCK_PROBE_SCRIPT = "live-web-probe.js"
 UBLOCK_PROBE_TEMPLATE = """\
 const origin = "ORIGIN";
@@ -240,8 +244,28 @@ def copy_addon(source: Path, destination: Path) -> Path:
     return destination
 
 
+def local_contents(urls: object) -> list[str]:
+    listed = [urls] if isinstance(urls, str) else list(cast("list[str]", urls))
+    return [url for url in listed if not url.startswith(REMOTE_SCHEMES)]
+
+
+def offline_ublock_assets(destination: Path) -> None:
+    path = destination / UBLOCK_ASSETS
+    assets = cast("dict[str, dict[str, object]]", json.loads(path.read_text("utf-8")))
+    for asset in assets.values():
+        for key in UBLOCK_REMOTE_KEYS:
+            asset.pop(key, None)
+        local = local_contents(asset.get("contentURL", []))
+        if local:
+            asset["contentURL"] = local
+        else:
+            asset["off"] = True
+    path.write_text(json.dumps(assets), encoding="utf-8")
+
+
 def instrumented_ublock(source: Path, destination: Path, origin: str) -> Path:
     copy_addon(source, destination)
+    offline_ublock_assets(destination)
     (destination / UBLOCK_PROBE_SCRIPT).write_text(
         UBLOCK_PROBE_TEMPLATE.replace("ORIGIN", origin), encoding="utf-8"
     )

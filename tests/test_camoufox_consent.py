@@ -25,6 +25,7 @@ from tests.addon_support import (
 )
 from tests.live_engines import Engine, LiveEngineCase, engine_specific
 
+FIREFOX_CONSENT_TESTS = "tests.test_camoufox_firefox_addons.FirefoxConsentTests"
 STARTUP_TIMEOUT = 240.0
 CONSENT_TIMEOUT = 90.0
 DISABLED_OBSERVATION_SECONDS = 10.0
@@ -34,7 +35,7 @@ BANNER_STATE_EXPRESSION = """() => {
 }"""
 
 
-@engine_specific(Engine.CAMOUFOX, covered_by="#301")
+@engine_specific(Engine.CAMOUFOX, covered_by=FIREFOX_CONSENT_TESTS)
 class CamoufoxConsentTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         values = {

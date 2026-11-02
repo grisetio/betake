@@ -184,6 +184,7 @@ def firefox_config(
             **settings.firefox_prefs,
         },
         refuse_nonlocal_connections=loopback_only,
+        disable_addons=settings.disable_addons,
     )
 
 

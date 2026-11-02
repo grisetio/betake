@@ -288,9 +288,29 @@ class RepositorySeriesTests(unittest.TestCase):
                 self.assertRegex(patch.name, r"^\d{4}-")
 
 
+FAKE_CURL = """#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then
+    printf 'not the pinned build' > "$2"
+  fi
+  shift
+done
+"""
+
+
+def fake_tool(directory: Path, name: str, script: str) -> None:
+    tool = directory / name
+    _ = tool.write_text(script)
+    tool.chmod(0o755)
+
+
 class BuildScriptTests(unittest.TestCase):
-    def run_build(self, work: Path, *steps: str) -> subprocess.CompletedProcess[str]:
+    def run_build(
+        self, work: Path, *steps: str, tools: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
         environment = {**os.environ, "FIREFOX_WORK": str(work)}
+        if tools is not None:
+            environment["PATH"] = f"{tools}{os.pathsep}{environment['PATH']}"
         return subprocess.run(
             ["sh", str(ENGINE_DIR / "build.sh"), *steps],
             env=environment,
@@ -332,6 +352,29 @@ class BuildScriptTests(unittest.TestCase):
             self.assertEqual(len(build_ids), 1, steps)
             self.assertRegex(build_ids.pop(), r"^\d{14}$")
             self.assertNotIn("20000101000000", seen.read_text())
+
+    def test_the_comparison_build_pin_names_a_task_and_a_sha256(self) -> None:
+        task, sha256 = (ENGINE_DIR / "MOZILLA_BUILD").read_text().split()
+
+        self.assertRegex(task, r"^[A-Za-z0-9_-]{22}$")
+        self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+
+    def test_a_comparison_build_with_another_hash_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tools, work = root / "tools", root / "work"
+            tools.mkdir()
+            unpacked = root / "unpacked"
+            fake_tool(tools, "curl", FAKE_CURL)
+            fake_tool(tools, "7zz", f"#!/bin/sh\ntouch {unpacked}\n")
+
+            result = self.run_build(work, "mozilla", tools=tools)
+
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("does not match MOZILLA_BUILD", result.stderr)
+            self.assertFalse(unpacked.exists())
+            self.assertFalse((work / "mozilla-add-on-devel").exists())
+            self.assertFalse((work / "dl" / "mozilla").exists())
 
     def test_the_build_writes_the_manifest_after_packaging(self) -> None:
         script = (ENGINE_DIR / "build.sh").read_text()

@@ -89,6 +89,7 @@ PAGE = (
     '<input id="hidden-box" type="checkbox" style="opacity:0"></label>'
     '<input id="file" type="file" class="at" style="left:60px;top:480px">'
     '<input id="file-two" type="file" class="at" style="left:60px;top:540px">'
+    '<p id="words" class="at" style="left:300px;top:600px">quick brown</p>'
     '<button id="zoomed" class="at" '
     'style="left:600px;top:500px;width:40px;height:30px">Z</button>'
     "<script>(()=>{"
@@ -142,6 +143,19 @@ QUIET_SECONDS = 0.5
 RECORD_TIMEOUT_SECONDS = 20.0
 WINDOW_POLL_SECONDS = 0.05
 UNANSWERED_CHOOSER_SECONDS = 6.0
+QUICK_FIND_KEYS = ("b", "Escape", "/", "q", "u", "Escape", "b")
+PAGE_FOCUS_AND_SELECTION = "() => [document.hasFocus(), String(getSelection())]"
+PRESSED = ["keydown", "keypress", "keyup"]
+TAKEN_BY_FIND = ["keydown", "keypress"]
+QUICK_FIND_SEEN = [
+    ("b", PRESSED, [True, ""]),
+    ("Escape", ["keydown", "keyup"], [True, ""]),
+    ("/", TAKEN_BY_FIND, [False, ""]),
+    ("q", TAKEN_BY_FIND, [False, "q"]),
+    ("u", TAKEN_BY_FIND, [False, "u"]),
+    ("Escape", ["keydown", "keyup"], [True, "u"]),
+    ("b", TAKEN_BY_FIND, [False, "b"]),
+]
 CHOOSER_TIMEOUT_SECONDS = 5.0
 CHOOSER_POLL_SECONDS = 0.1
 OPEN_CHOOSERS = (
@@ -984,6 +998,25 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 "document.querySelector('#choose').value]",
             ),
         )
+
+    async def test_a_slash_opens_quick_find_which_then_takes_each_letter(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        seen: list[tuple[str, list[str], object]] = []
+        for key in QUICK_FIND_KEYS:
+            await driver.press(tab, key, target=None, mark_visible_input=unmarked)
+            await asyncio.sleep(QUIET_SECONDS)
+            events = [e for e in await self.server.take() if e["key"] == key]
+            self.assert_real(events)
+            seen.append(
+                (
+                    key,
+                    [str(event["type"]) for event in events],
+                    await driver.run_page_script(tab, PAGE_FOCUS_AND_SELECTION),
+                )
+            )
+        self.assertEqual(QUICK_FIND_SEEN, seen)
 
     async def test_a_file_chooser_stays_open_unanswered_without_a_panel(self) -> None:
         driver, tab = await self.opened()

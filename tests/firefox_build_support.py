@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import ctypes
 import importlib.util
 import json
 import os
+import plistlib
 import shutil
 import signal
 import statistics
@@ -32,6 +32,16 @@ LAUNCH_TIMEOUT_SECONDS = 90.0
 LOG_TAIL_CHARS = 4000
 STOP_TIMEOUT_SECONDS = 15.0
 TIMING_KEYS = frozenset({"rafMedianMs"})
+DISPLAY_COPROCESSORS_COMMAND = (
+    "/usr/sbin/ioreg",
+    "-a",
+    "-r",
+    "-c",
+    "AppleDCPExpert",
+    "-d",
+    "1",
+)
+DISPLAY_COPROCESSOR_OFF = 0
 
 LOOPBACK_ONLY_PREFS: dict[str, object] = {
     "network.proxy.type": 1,
@@ -105,14 +115,19 @@ def app_from_environment(name: str) -> Path | None:
     return Path(value) if value else None
 
 
-def main_display_asleep() -> bool:
-    graphics = ctypes.CDLL(
-        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+def displays_asleep(ioreg_plist: bytes) -> bool:
+    if not ioreg_plist.strip():
+        return False
+    coprocessors = plistlib.loads(ioreg_plist)
+    states = [coprocessor.get("DCPPowerState") for coprocessor in coprocessors]
+    return bool(states) and all(state == DISPLAY_COPROCESSOR_OFF for state in states)
+
+
+def read_displays_asleep() -> bool:
+    completed = subprocess.run(
+        DISPLAY_COPROCESSORS_COMMAND, capture_output=True, check=False
     )
-    graphics.CGMainDisplayID.restype = ctypes.c_uint32
-    graphics.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]
-    graphics.CGDisplayIsAsleep.restype = ctypes.c_bool
-    return bool(graphics.CGDisplayIsAsleep(graphics.CGMainDisplayID()))
+    return completed.returncode == 0 and displays_asleep(completed.stdout)
 
 
 class FixtureServer:

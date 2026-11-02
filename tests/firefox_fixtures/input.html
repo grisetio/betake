@@ -35,6 +35,9 @@ for (const type of types) {
     if ("pressure" in event) {
       entry.pressure = event.pressure;
     }
+    if (event.type === "pointermove") {
+      entry.coalesced = event.getCoalescedEvents().length;
+    }
     if (event.dataTransfer) {
       entry.dropEffect = event.dataTransfer.dropEffect;
       if (event.type === "drop") {

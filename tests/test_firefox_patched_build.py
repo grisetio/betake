@@ -8,10 +8,13 @@ from tests.firefox_build_support import (
     BEHAVIOURS,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
+    STOCK_CADENCE_FOLLOWS_THE_DISPLAY,
+    Behaviour,
     app_from_environment,
     detection_report,
     environment_differences,
     load_patchset,
+    read_displays_asleep,
     run_browser,
 )
 
@@ -26,6 +29,17 @@ def manifest_patch(app: Path, number: str) -> dict[str, object]:
         if patch["name"].startswith(f"{number}-"):
             return patch
     raise AssertionError(f"the build's manifest carries no patch {number}")
+
+
+def stock_problems(
+    case: unittest.TestCase, behaviour: Behaviour, app: Path, *, enabled: bool
+) -> list[str]:
+    if behaviour.stock_follows_the_display and not read_displays_asleep():
+        case.skipTest(STOCK_CADENCE_FOLLOWS_THE_DISPLAY)
+    problems = behaviour.run(app, enabled=enabled)
+    if behaviour.stock_follows_the_display and not read_displays_asleep():
+        case.skipTest(STOCK_CADENCE_FOLLOWS_THE_DISPLAY)
+    return problems
 
 
 @unittest.skipUnless(PATCHED_APP, f"set {PATCHED_APP_ENV} to a patched Nightly.app")
@@ -70,7 +84,9 @@ class PatchedBuildTests(unittest.TestCase):
             with self.subTest(patch=behaviour.patch_number):
                 manifest_patch(self.app, behaviour.patch_number)
 
-                self.assertNotEqual(behaviour.run(self.app, enabled=False), [])
+                self.assertNotEqual(
+                    stock_problems(self, behaviour, self.app, enabled=False), []
+                )
 
 
 @unittest.skipUnless(
@@ -98,7 +114,9 @@ class MozillaBuildComparisonTests(unittest.TestCase):
     def test_each_behaviour_fails_on_mozillas_build(self) -> None:
         for behaviour in BEHAVIOURS:
             with self.subTest(patch=behaviour.patch_number):
-                self.assertNotEqual(behaviour.run(self.mozilla, enabled=True), [])
+                self.assertNotEqual(
+                    stock_problems(self, behaviour, self.mozilla, enabled=True), []
+                )
 
 
 if __name__ == "__main__":

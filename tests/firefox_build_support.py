@@ -361,11 +361,6 @@ def _run_browser(
         )
 
 
-def percentile(values: Sequence[float], fraction: float) -> float:
-    ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, round(fraction * (len(ordered) - 1)))]
-
-
 def segments_from_dragstart(
     log: Sequence[Mapping[str, Any]],
 ) -> list[list[Mapping[str, Any]]]:
@@ -447,19 +442,41 @@ def drag_problems(report: Mapping[str, Any]) -> list[str]:
 
 def cadence_problems(report: Mapping[str, Any]) -> list[str]:
     idle = report["page"]["idleFrames"]
-    moves = sum(e["type"] == "pointermove" for e in report["page"]["log"])
+    moves = sum(
+        entry["coalesced"]
+        for entry in report["page"]["log"]
+        if entry["type"] == "pointermove"
+    )
     problems: list[str] = []
-    if not idle or percentile(idle, 0.95) >= 9.0:
-        problems.append(
-            f"idle rAF p95 {idle and round(percentile(idle, 0.95), 2)} ms,"
-            f" median {idle and round(statistics.median(idle), 2)} ms"
-        )
-    if moves < CADENCE_MOVES - 2:
-        problems.append(f"{moves} pointermove for {CADENCE_MOVES} moves")
+    if not idle:
+        problems.append("no idle rAF interval")
+    else:
+        median = statistics.median(idle)
+        share = sum(
+            abs(interval - CADENCE_INTERVAL_MS) <= CADENCE_INTERVAL_TOLERANCE_MS
+            for interval in idle
+        ) / len(idle)
+        if abs(median - CADENCE_INTERVAL_MS) > CADENCE_MEDIAN_TOLERANCE_MS:
+            problems.append(f"idle rAF median {median:.2f} ms")
+        if share < CADENCE_MINIMUM_SHARE:
+            problems.append(
+                f"{share:.0%} of {len(idle)} idle rAF intervals within"
+                f" {CADENCE_INTERVAL_TOLERANCE_MS} ms of {CADENCE_INTERVAL_MS:.2f} ms"
+            )
+    if moves != CADENCE_MOVES:
+        problems.append(f"{moves} coalesced pointer moves for {CADENCE_MOVES} moves")
     return problems
 
 
 CADENCE_MOVES = 71
+CADENCE_INTERVAL_MS = 1000 / 120
+CADENCE_MEDIAN_TOLERANCE_MS = 0.2
+CADENCE_INTERVAL_TOLERANCE_MS = 1.0
+CADENCE_MINIMUM_SHARE = 0.9
+STOCK_CADENCE_FOLLOWS_THE_DISPLAY = (
+    "a display is awake or its state is unknown, and stock headless Firefox"
+    " then takes vsync from it, so it may reach the patched cadence"
+)
 
 
 def held_button_steps() -> list[dict[str, object]]:
@@ -512,6 +529,7 @@ class Behaviour:
     variables: Mapping[str, str]
     steps: Callable[[], list[dict[str, object]]]
     problems: Callable[[Mapping[str, Any]], list[str]]
+    stock_follows_the_display: bool = False
 
     def run(self, app: Path, *, enabled: bool) -> list[str]:
         result = run_browser(
@@ -541,7 +559,11 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
     ),
     Behaviour("0003", {"MOZ_HEADLESS_DRAG": "1"}, drag_steps, drag_problems),
     Behaviour(
-        "0004", {"MOZ_HEADLESS_REFRESH_RATE": "120"}, cadence_steps, cadence_problems
+        "0004",
+        {"MOZ_HEADLESS_REFRESH_RATE": "120"},
+        cadence_steps,
+        cadence_problems,
+        stock_follows_the_display=True,
     ),
 )
 

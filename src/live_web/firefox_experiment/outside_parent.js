@@ -7,10 +7,12 @@ const livewebOutsideModule = (() => {
   const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
   const PRINT_ANSWER_MIN_MS = 1000;
   const PRINT_ANSWER_SPREAD_MS = 1000;
+  const UNKNOWN_PROTOCOL_ERROR = `Error code ${Cr.NS_ERROR_UNKNOWN_PROTOCOL}`;
 
   const modules = {};
   ChromeUtils.defineESModuleGetters(modules, {
     setTimeout: "resource://gre/modules/Timer.sys.mjs",
+    WebNavigation: "resource://gre/modules/WebNavigation.sys.mjs",
   });
 
   const state = { tabs: null, emit: null };
@@ -53,6 +55,21 @@ const livewebOutsideModule = (() => {
       registrar.unregisterFactory(DISPATCH_CHOOSER_CID, factory);
       registrar.registerFactory(original, "", DISPATCH_CHOOSER_CONTRACT, null);
     };
+  };
+
+  const reportUnknownSchemes = () => {
+    const listener = ({ browser, error, url }) => {
+      if (error !== UNKNOWN_PROTOCOL_ERROR || !browser || !state.tabs || !state.emit) {
+        return;
+      }
+      const tab = state.tabs.idOf(browser.browserId);
+      const scheme = String(url).split(":", 1)[0].toLowerCase();
+      if (tab !== null && scheme) {
+        state.emit({ name: "external_app_requested", tab, scheme });
+      }
+    };
+    modules.WebNavigation.onErrorOccurred.addListener(listener);
+    return () => modules.WebNavigation.onErrorOccurred.removeListener(listener);
   };
 
   const closePreview = (printUtils, sourceBrowser) => {
@@ -124,6 +141,7 @@ const livewebOutsideModule = (() => {
     api: class extends ExtensionAPI {
       onStartup() {
         this.restoreExternalApps = refuseExternalApps();
+        this.unwatchUnknownSchemes = reportUnknownSchemes();
         this.restorePrints = cancelPrintsInEveryWindow();
       }
 
@@ -132,6 +150,7 @@ const livewebOutsideModule = (() => {
           return;
         }
         this.restoreExternalApps?.();
+        this.unwatchUnknownSchemes?.();
         this.restorePrints?.();
       }
 

@@ -414,8 +414,20 @@ class ActionReportRenderingTests(unittest.TestCase):
             ),
         )
 
+    def test_a_date_field_reports_the_value_it_took(self) -> None:
+        self.assertEqual(
+            (0, "value: 2026-11-02\nno interactive changes\n", ""),
+            render(
+                "fill",
+                "@e1",
+                "2026-11-02",
+                result={"changed": False, "value": "2026-11-02"},
+            ),
+        )
+
     def test_malformed_results_fail_loudly(self) -> None:
         malformed: tuple[dict[str, object], ...] = (
+            {"changed": False, "value": 20261102},
             {"appeared": "none"},
             {"changed": True, "moved": [{"ref": "@e8", "by": [0, 1], "onto": "@e4"}]},
             {"changed": False, "unobserved_near": 4},

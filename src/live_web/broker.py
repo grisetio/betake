@@ -30,6 +30,7 @@ from urllib.parse import urlsplit
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
+from .date_keys import VALUE_REPORTED_TYPES
 from .deadlines import (
     Deadline,
     DeadlineClock,
@@ -249,6 +250,7 @@ LOOK_FRAME_LIMIT = 64
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
+_VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
@@ -3682,6 +3684,20 @@ class Broker:
             )
         return inspection
 
+    async def _typed_value(self, tab_id: str, target: object) -> str | None:
+        try:
+            inspection = await self._driver.inspect_element(
+                tab_id, target=target, kind=ElementInspectionKind.VALUE
+            )
+        except ProtocolError:
+            return None
+        if (
+            isinstance(inspection, DriverElementValueInspection)
+            and inspection.input_type in VALUE_REPORTED_TYPES
+        ):
+            return inspection.value
+        return None
+
     async def _drive_input(
         self,
         operation: str,
@@ -4840,9 +4856,10 @@ class Broker:
                 )
 
             scrolled: DriverScroll | None = None
+            typed_value: str | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled
+                nonlocal baseline, scrolled, typed_value
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -4868,6 +4885,8 @@ class Broker:
                     start=driven.start,
                 )
                 scrolled = driven.scroll
+                if operation in _VALUE_REPORTING_OPERATIONS and target is not None:
+                    typed_value = await self._typed_value(key[1], target)
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -4909,6 +4928,8 @@ class Broker:
                 report = self._with_scroll(
                     (workspace_id, tab_id), report, scrolled, arguments
                 )
+            if typed_value is not None:
+                report = {**report, "value": typed_value}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

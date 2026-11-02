@@ -2,6 +2,7 @@
 
 {
   packages = [
+    pkgs._7zz
     pkgs.basedpyright
     pkgs.openssl
     pkgs.ruff

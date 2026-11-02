@@ -25,6 +25,7 @@ from .driver import (
     ScrollDirection,
     ScrollStop,
     VisibleInputMarker,
+    drop_outside_after_scroll,
     invalid_target,
 )
 from .firefox_page import FirefoxTarget
@@ -80,9 +81,6 @@ POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
 OUTSIDE_VIEW_DETAIL: Final = (
     "the click point is outside the viewport even with the ref scrolled into view; "
     "choose a point in the part of the ref that fits on screen"
-)
-DROP_OUTSIDE_DETAIL: Final = (
-    "the drop point is outside the viewport; scroll so both ends are visible"
 )
 SCROLLED_SINCE_LOOK_DETAIL: Final = "the page scrolled since look; run look again"
 OUTSIDE_LOOK_DETAIL: Final = "the point is outside the look image"
@@ -246,6 +244,14 @@ class Box:
             self.x <= point.x <= self.x + self.width - 1
             and self.y <= point.y <= self.y + self.height - 1
         )
+
+    def clip(self, other: Box) -> Box | None:
+        left, top = max(self.x, other.x), max(self.y, other.y)
+        right = min(self.x + self.width, other.x + other.width)
+        bottom = min(self.y + self.height, other.y + other.height)
+        if right <= left or bottom <= top:
+            return None
+        return Box(left, top, right - left, bottom - top)
 
 
 @dataclass(frozen=True)
@@ -624,16 +630,17 @@ class FirefoxInputOperations:
             box, _, _ = await self._ready(tab_id, target, ("visible",))
             if not (0 <= point.x <= box.width and 0 <= point.y <= box.height):
                 raise invalid_target(POINT_OUTSIDE_DETAIL)
-        await self._ready(tab_id, target, states)
-        await self._reveal(tab_id, target)
-
-        def aim(box: Box) -> Point:
-            if point is None:
-                return aim_inside(box, rng)
-            return Point(box.x + point.x, box.y + point.y)
-
-        box, view, spot = await self._ready(tab_id, target, states, aim)
-        assert spot is not None
+            await self._reveal(tab_id, target)
+            box, view, _ = await self._ready(tab_id, target, ("visible",))
+            spot = Point(box.x + point.x, box.y + point.y)
+        else:
+            await self._ready(tab_id, target, states)
+            await self._reveal(tab_id, target)
+            box, view, aimed = await self._ready(
+                tab_id, target, states, lambda box: aim_inside(box, rng)
+            )
+            assert aimed is not None
+            spot = aimed
         top = await self._view(tab_id)
         if not top.box.contains(spot) or not view.box.contains(spot):
             raise invalid_target(OUTSIDE_VIEW_DETAIL)
@@ -731,6 +738,41 @@ class FirefoxInputOperations:
         mark_visible_input()
         await self._send(tab_id, plan)
 
+    async def _drag_ends(
+        self,
+        tab_id: str,
+        source: FirefoxTarget,
+        source_point: DriverPoint | None,
+        drop: FirefoxTarget | None,
+        destination_point: DriverPoint | None,
+        offset: DriverPoint | None,
+    ) -> tuple[Point, Point, View]:
+        rng = self._input.rng
+        box, _, _ = await self._ready(tab_id, source, ENABLED_STATES)
+        top = await self._view(tab_id)
+        if source_point is None:
+            start = aim_inside(box.clip(top.box) or box, rng)
+        elif 0 <= source_point.x <= box.width and 0 <= source_point.y <= box.height:
+            start = Point(box.x + source_point.x, box.y + source_point.y)
+        else:
+            raise invalid_target(POINT_OUTSIDE_DETAIL)
+        if drop is None:
+            assert offset is not None
+            return start, Point(start.x + offset.x, start.y + offset.y), top
+        drop_box, _, _ = await self._ready(tab_id, drop, ("visible",))
+        if destination_point is None:
+            return start, aim_inside(drop_box, rng), top
+        if not (
+            0 <= destination_point.x <= drop_box.width
+            and 0 <= destination_point.y <= drop_box.height
+        ):
+            raise invalid_target(POINT_OUTSIDE_DETAIL)
+        return (
+            start,
+            Point(drop_box.x + destination_point.x, drop_box.y + destination_point.y),
+            top,
+        )
+
     async def drag(
         self,
         tab_id: str,
@@ -746,30 +788,24 @@ class FirefoxInputOperations:
         drop = None if destination is None else self._target(destination)
         if (drop is None) == (offset is None):
             raise invalid_target("a drag needs a destination ref or an offset")
-        _, _, start = await self._pointer_target(
-            tab_id, source, ENABLED_STATES, source_point
+        ends = functools.partial(
+            self._drag_ends,
+            tab_id,
+            source,
+            source_point,
+            drop,
+            destination_point,
+            offset,
         )
-        top = await self._view(tab_id)
-        if drop is None:
-            assert offset is not None
-            end = Point(start.x + offset.x, start.y + offset.y)
-        else:
-            rng = self._input.rng
-            drop_box, _, _ = await self._ready(tab_id, drop, ("visible",))
-            if destination_point is not None and not (
-                0 <= destination_point.x <= drop_box.width
-                and 0 <= destination_point.y <= drop_box.height
-            ):
-                raise invalid_target(POINT_OUTSIDE_DETAIL)
-            end = (
-                aim_inside(drop_box, rng)
-                if destination_point is None
-                else Point(
-                    drop_box.x + destination_point.x, drop_box.y + destination_point.y
-                )
-            )
-        if not top.box.contains(end):
-            raise invalid_target(DROP_OUTSIDE_DETAIL)
+        start, end, top = await ends()
+        if not (top.box.contains(start) and top.box.contains(end)):
+            before = top.scroll
+            await self._reveal(tab_id, source)
+            start, end, top = await ends()
+            if not top.box.contains(end):
+                raise invalid_target(drop_outside_after_scroll(before, top.scroll))
+            if not top.box.contains(start):
+                raise invalid_target(OUTSIDE_VIEW_DETAIL)
         plan = Plan(self._input.rng)
         self._plan_drag(tab_id, plan, start, end, top)
         mark_visible_input()

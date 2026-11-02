@@ -210,10 +210,10 @@ def apply_cases(patches: Sequence[Patch]) -> list[tuple[str, list[Patch]]]:
     return cases
 
 
-def apply_patch(tree: Path, patch: Patch) -> str | None:
+def apply_patch(tree: Path, patch: Patch, *options: str) -> str | None:
     environment = {**os.environ, "GIT_CEILING_DIRECTORIES": str(tree.parent)}
     result = subprocess.run(
-        ["git", "apply", "--whitespace=nowarn", "-p1", str(patch.path)],
+        ["git", "apply", *options, "--whitespace=nowarn", "-p1", str(patch.path)],
         cwd=tree,
         env=environment,
         capture_output=True,
@@ -403,6 +403,18 @@ def write_manifest(
     return target
 
 
+def write_tree_manifest(patch_set: PatchSet, source: Path, app_dir: Path) -> Path:
+    for patch in patch_set.patches:
+        error = apply_patch(source, patch, "--check", "--reverse")
+        if error is not None:
+            raise PatchSetError(f"{source} does not carry {patch.name}: {error}")
+    tag, revision = patch_set.pinned()
+    document = manifest_document(tag, revision, patch_set.patches)
+    target = manifest_path(app_bundle(app_dir))
+    target.write_text(json.dumps(document, indent=2) + "\n")
+    return target
+
+
 def read_manifest(app: Path) -> dict[str, Any]:
     return json.loads(manifest_path(app).read_text())
 
@@ -421,6 +433,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     manifest.add_argument("--tag", required=True)
     manifest.add_argument("--revision", required=True)
     manifest.add_argument("--app-dir", type=Path, required=True)
+    tree_manifest = commands.add_parser("tree-manifest")
+    tree_manifest.add_argument("--source", type=Path, required=True)
+    tree_manifest.add_argument("--app-dir", type=Path, required=True)
     arguments = parser.parse_args(argv)
     try:
         patch_set = PatchSet.load(arguments.engine_dir)
@@ -440,6 +455,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return report(
                 patch_set, canary_refs(fetch_product_details()), fetch_from_github
             )
+        if arguments.command == "tree-manifest":
+            print(write_tree_manifest(patch_set, arguments.source, arguments.app_dir))
+            return 0
         target = write_manifest(
             patch_set,
             arguments.source,

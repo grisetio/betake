@@ -10,8 +10,10 @@ from live_web.driver import (
     DriverFrame,
     DriverPoint,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     TextEntry,
     WheelTurn,
@@ -248,6 +250,32 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (140.5, 70.0),
             (handoff._input.pointers[TAB].x, handoff._input.pointers[TAB].y),
+        )
+
+    async def test_a_path_moves_through_every_point_at_its_offset_in_one_run(
+        self,
+    ) -> None:
+        handoff = Handoff()
+        path = PointerPath(
+            (
+                PathPoint(DriverPoint(10, 20), 500.0),
+                PathPoint(DriverPoint(11, 21), 504.0),
+                PathPoint(DriverPoint(12, 22), 504.0),
+                PathPoint(DriverPoint(950, 22), 508.5),
+            )
+        )
+
+        await handoff.forward_input(TAB, path)
+
+        self.assertEqual(1, len(handoff.runs()))
+        self.assertEqual(
+            [
+                {"kind": "move", "at": 0.0, "x": 110.0, "y": 60.0},
+                {"kind": "move", "at": 4.0, "x": 111.0, "y": 61.0},
+                {"kind": "move", "at": 4.0, "x": 112.0, "y": 62.0},
+                {"kind": "move", "at": 8.5, "x": 899.0, "y": 62.0},
+            ],
+            handoff.steps(),
         )
 
     async def test_points_past_the_frame_edge_stay_inside_the_viewport(

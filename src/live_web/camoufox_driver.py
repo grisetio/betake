@@ -104,6 +104,7 @@ from .driver import (
     PageClosedHandler,
     PageOpenedHandler,
     PointerMove,
+    PointerPath,
     PointerPress,
     SanitizedCause,
     ScrollDirection,
@@ -4336,6 +4337,9 @@ class CamoufoxDriver:
         page = cast("CamoufoxStreamedPage", self._page(tab_id))
         if isinstance(event, PointerMove):
             await page.mouse.move(event.point.x, event.point.y)
+        elif isinstance(event, PointerPath):
+            for sample in event.points:
+                await page.mouse.move(sample.point.x, sample.point.y)
         elif isinstance(event, PointerPress):
             await page.mouse.move(event.point.x, event.point.y)
             press = page.mouse.down if event.pressed else page.mouse.up

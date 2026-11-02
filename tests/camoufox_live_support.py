@@ -29,7 +29,13 @@ from live_web.registry import (
 )
 from live_web.security_hold import SecurityHold
 from tests.broker_test_support import RunningBroker, run_cli
-from tests.live_engines import BrowsingSettings, LiveEngineCase, release_tree_acls
+from tests.live_engines import (
+    BrowsingSettings,
+    LiveEngineCase,
+    PublicTarget,
+    declaration_of,
+    release_tree_acls,
+)
 
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
@@ -1053,6 +1059,7 @@ class CamoufoxLiveHarness(LiveEngineCase):
             disable_addons=self.disable_addons,
             idle_stop_seconds=self.private_idle_seconds,
             firefox_prefs=self.firefox_prefs,
+            outside_network=isinstance(declaration_of(type(self)), PublicTarget),
         )
 
     def broker(self) -> Broker:

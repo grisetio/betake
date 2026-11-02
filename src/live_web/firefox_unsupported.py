@@ -16,7 +16,6 @@ from .driver import (
 )
 from .protocol import ProtocolError
 from .protocol.errors import UNSUPPORTED_OPERATION
-from .uploads import UploadFile
 
 UNSUPPORTED_DETAIL: Final = "the Firefox driver does not support this yet"
 
@@ -146,16 +145,6 @@ class UnsupportedPageOperations:
         self,
         tab_id: str,
         value: str,
-        *,
-        target: object,
-        mark_visible_input: VisibleInputMarker,
-    ) -> None:
-        raise unsupported_operation()
-
-    async def upload(
-        self,
-        tab_id: str,
-        file: UploadFile,
         *,
         target: object,
         mark_visible_input: VisibleInputMarker,

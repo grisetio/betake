@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, ClassVar, Protocol
 from live_web.browser_processes import ProcessRecord, PsProcessTable
 from live_web.camoufox_driver import (
     CamoufoxDriverConfig,
+    CamoufoxProxy,
     create_or_load_identity,
     executable_path,
     read_browser_build,
@@ -34,7 +35,7 @@ from live_web.firefox_driver import (
 from live_web.firefox_driver import executable_path as firefox_executable_path
 from live_web.private_browsing import camoufox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
-from tests.outside_requests import outside_requests
+from tests.outside_requests import LOOPBACK, outside_requests
 
 if TYPE_CHECKING:
     from live_web.driver import SemanticDriver
@@ -85,21 +86,39 @@ def _prepare_camoufox_profile(profile_dir: Path) -> None:
     create_or_load_identity(profile_dir / "identity.json")
 
 
-def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+UNRESOLVABLE_DOMAIN = ".invalid"
+CAMOUFOX_DIRECT_HOSTS = (LOOPBACK, "::1", "localhost", UNRESOLVABLE_DOMAIN)
+
+
+def camoufox_config(
+    browser_dir: Path, settings: BrowsingSettings
+) -> CamoufoxDriverConfig:
     if settings.firefox_prefs:
         raise LiveEngineSetupError(
             "Camoufox takes no Firefox prefs from the live suite"
         )
-    return camoufox_browsing(
-        CamoufoxDriverConfig(
-            profile_dir=settings.profile_dir,
-            browser_dir=browser_dir,
-            identity_path=settings.profile_dir / "identity.json",
-            browser_build=read_browser_build(browser_dir),
-            profile_authority_path=settings.profile_authority_path,
-            ignore_https_errors=settings.ignore_https_errors,
-            disable_addons=settings.disable_addons,
+    return CamoufoxDriverConfig(
+        profile_dir=settings.profile_dir,
+        browser_dir=browser_dir,
+        identity_path=settings.profile_dir / "identity.json",
+        browser_build=read_browser_build(browser_dir),
+        profile_authority_path=settings.profile_authority_path,
+        ignore_https_errors=settings.ignore_https_errors,
+        disable_addons=settings.disable_addons,
+        proxy=(
+            None
+            if settings.outside_network
+            else CamoufoxProxy(
+                f"http://{LOOPBACK}:{outside_requests().port}", CAMOUFOX_DIRECT_HOSTS
+            )
         ),
+        update_media_plugins=settings.outside_network,
+    )
+
+
+def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+    return camoufox_browsing(
+        camoufox_config(browser_dir, settings),
         idle_stop_seconds=settings.idle_stop_seconds,
     )
 
@@ -145,6 +164,7 @@ def loopback_only_prefs() -> dict[str, object]:
     return {
         **LOOPBACK_ONLY_PREFS,
         **dict.fromkeys(PROXY_PORT_PREFS, port),
+        "network.proxy.no_proxies_on": UNRESOLVABLE_DOMAIN,
     }
 
 

@@ -15,6 +15,12 @@
         "parameters": []
       },
       {
+        "name": "dialogs",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
         "name": "capture",
         "type": "function",
         "async": true,

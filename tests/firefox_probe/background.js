@@ -14,6 +14,41 @@ async function post(server, name, value) {
   await fetch(`${server}/report/${name}`, { method: "POST", body: JSON.stringify(value) });
 }
 
+function loaded(tabId) {
+  return new Promise(resolve => {
+    const listener = (updatedId, change) => {
+      if (updatedId === tabId && change.status === "complete") {
+        browser.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    };
+    browser.tabs.onUpdated.addListener(listener);
+  });
+}
+
+async function openTabs(urls) {
+  const [first] = await browser.tabs.query({ currentWindow: true, active: true });
+  let opened = 0;
+  for (const url of urls) {
+    const tab = opened === 0 && first
+      ? await browser.tabs.update(first.id, { url })
+      : await browser.tabs.create({ url, active: false });
+    await loaded(tab.id);
+    opened += 1;
+  }
+  return opened;
+}
+
+async function watchDialogs(times) {
+  const started = Date.now();
+  const samples = [];
+  for (const at of times) {
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, at - (Date.now() - started))));
+    samples.push({ at, ...(await browser.probe.dialogs()) });
+  }
+  return samples;
+}
+
 async function run() {
   const config = JSON.parse(await browser.probe.config());
   if (!config.server) {
@@ -21,6 +56,14 @@ async function run() {
   }
   try {
     await post(config.server, "manifest", { text: await browser.probe.manifest() });
+    if (config.dialogsAt) {
+      await post(config.server, "dialogs", await watchDialogs(config.dialogsAt));
+      return;
+    }
+    if (config.tabs) {
+      await post(config.server, "tabs", { opened: await openTabs(config.tabs) });
+      return;
+    }
     const tab = await browser.tabs.create({ url: config.url, active: true });
     await waitFor(`${config.server}/await/ready`);
     const sent = await browser.probe.mouse(tab.id, config.steps || []);

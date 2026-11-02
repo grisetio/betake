@@ -27,13 +27,12 @@ from live_web.camoufox_driver import (
 )
 from live_web.firefox_driver import (
     FirefoxBuild,
-    FirefoxDriver,
     FirefoxDriverConfig,
     find_app,
     read_release,
 )
 from live_web.firefox_driver import executable_path as firefox_executable_path
-from live_web.private_browsing import camoufox_browsing
+from live_web.private_browsing import camoufox_browsing, firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.outside_requests import LOOPBACK, outside_requests
 
@@ -196,8 +195,9 @@ FIREFOX_BUILDS: Mapping[Engine, FirefoxBuild] = {
 
 def _firefox_driver(engine: Engine) -> EngineDriver:
     def browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
-        return FirefoxDriver(
-            firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings)
+        return firefox_browsing(
+            firefox_config(FIREFOX_BUILDS[engine], browser_dir, settings),
+            idle_stop_seconds=settings.idle_stop_seconds,
         )
 
     return EngineDriver(firefox_executable_path, _prepare_firefox_profile, browsing)

@@ -9,6 +9,7 @@ from typing import Final
 
 from live_web.driver import DriverPageOpened, DriverTab
 from live_web.firefox_driver import (
+    FILE_CHOOSER_OPENED_EVENT,
     TAB_CLOSED_EVENT,
     TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
@@ -178,3 +179,25 @@ class OpenedTabTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FileChooserTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.driver = RecordingDriver(Path(directory.name))
+        self.driver._tabs["tab-1"] = "1"
+        self.driver._handles["1"] = "tab-1"
+
+    def test_an_opened_chooser_is_reported_once_for_its_tab(self) -> None:
+        self.driver._on_event({"name": FILE_CHOOSER_OPENED_EVENT, "tab": "1"})
+        self.driver._on_event({"name": FILE_CHOOSER_OPENED_EVENT, "tab": "9"})
+
+        self.assertTrue(self.driver.take_unanswered_file_chooser("tab-1"))
+        self.assertFalse(self.driver.take_unanswered_file_chooser("tab-1"))
+
+    def test_a_closed_tab_forgets_its_chooser(self) -> None:
+        self.driver._on_event({"name": FILE_CHOOSER_OPENED_EVENT, "tab": "1"})
+        self.driver._on_event({"name": TAB_CLOSED_EVENT, "tab": "1"})
+
+        self.assertFalse(self.driver.take_unanswered_file_chooser("tab-1"))

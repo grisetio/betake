@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Self, cast
 
 from live_web.deadlines import DeadlineExpired
-from live_web.driver import DriverPoint, ScrollDirection
+from live_web.driver import DriverPoint, LoadState, ScrollDirection
 from live_web.firefox_driver import FirefoxDriver
 from live_web.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
 from live_web.firefox_page import FirefoxTarget
@@ -88,6 +88,7 @@ PAGE = (
     '<label id="agree" class="at" style="left:300px;top:420px">Agree '
     '<input id="hidden-box" type="checkbox" style="opacity:0"></label>'
     '<input id="file" type="file" class="at" style="left:60px;top:480px">'
+    '<input id="file-two" type="file" class="at" style="left:60px;top:540px">'
     '<button id="zoomed" class="at" '
     'style="left:600px;top:500px;width:40px;height:30px">Z</button>'
     "<script>(()=>{"
@@ -140,7 +141,12 @@ FOCUS_TO_TEXT_MS = 50
 QUIET_SECONDS = 0.5
 RECORD_TIMEOUT_SECONDS = 20.0
 WINDOW_POLL_SECONDS = 0.05
-FILE_PICKER_SECONDS = 5.0
+UNANSWERED_CHOOSER_SECONDS = 6.0
+CHOOSER_TIMEOUT_SECONDS = 5.0
+CHOOSER_POLL_SECONDS = 0.1
+OPEN_CHOOSERS = (
+    "() => [...document.querySelectorAll('input[type=file]:open')].map(i => i.id)"
+)
 ZOOM_POLL_SECONDS = 0.1
 ZOOM_TIMEOUT_SECONDS = 5.0
 STALE_PLAN_SECONDS = 2.5
@@ -461,6 +467,24 @@ class FirefoxInputFixture(_FixtureBase):
             if loop.time() >= until:
                 self.fail(f"the page zoom stayed at {current}, not {ratio}")
             await asyncio.sleep(ZOOM_POLL_SECONDS)
+
+    async def until_file_choosers(self, driver: FirefoxDriver, count: int) -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + CHOOSER_TIMEOUT_SECONDS
+        while True:
+            ping = cast("dict[str, int]", await driver._call("ping"))
+            if ping["file_choosers"] == count:
+                return
+            if loop.time() >= until:
+                self.fail(
+                    f"{ping['file_choosers']} file choosers stayed open, not {count}"
+                )
+            await asyncio.sleep(CHOOSER_POLL_SECONDS)
+
+    async def press(self, driver: FirefoxDriver, tab: str, selector: str) -> None:
+        await driver.click(
+            tab, target=await at(driver, tab, selector), mark_visible_input=unmarked
+        )
 
     def assert_real(self, events: Sequence[Event]) -> None:
         self.assertTrue(events)
@@ -961,21 +985,46 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             ),
         )
 
-    async def test_a_file_input_click_puts_no_panel_on_screen(self) -> None:
+    async def test_a_file_chooser_stays_open_unanswered_without_a_panel(self) -> None:
         driver, tab = await self.opened()
         with watched_windows() as appeared:
-            await driver.click(
-                tab, target=await at(driver, tab, "#file"), mark_visible_input=unmarked
+            await self.press(driver, tab, "#file")
+            await self.until_file_choosers(driver, 1)
+            self.assertTrue(driver.take_unanswered_file_chooser(tab))
+            await asyncio.sleep(UNANSWERED_CHOOSER_SECONDS)
+            self.assertEqual(["file"], await driver.run_page_script(tab, OPEN_CHOOSERS))
+            await self.press(driver, tab, "#file")
+            await asyncio.sleep(QUIET_SECONDS)
+            await self.until_file_choosers(driver, 1)
+            self.assertFalse(driver.take_unanswered_file_chooser(tab))
+            await self.press(driver, tab, "#file-two")
+            await self.until_file_choosers(driver, 2)
+            self.assertTrue(driver.take_unanswered_file_chooser(tab))
+            await self.press(driver, tab, "#click")
+            events = await self.server.take()
+            self.assertEqual(1, len(clicked(events, "click")))
+            self.assertEqual(
+                [], [e for e in events if e["type"] in ("cancel", "change")]
             )
-            await asyncio.sleep(FILE_PICKER_SECONDS)
-        events = await self.server.take()
+            self.assertEqual(
+                ["file", "file-two"], await driver.run_page_script(tab, OPEN_CHOOSERS)
+            )
+            await driver.navigate(
+                tab, self.server.url, wait_until=LoadState.DOM_CONTENT_LOADED
+            )
+            await self.until_file_choosers(driver, 0)
+            await self.server.take()
+            await self.press(driver, tab, "#file")
+            await self.until_file_choosers(driver, 1)
+            self.assertTrue(driver.take_unanswered_file_chooser(tab))
+            await driver.close_tab(tab)
+            await self.until_file_choosers(driver, 0)
+            other = (await driver.create_tab(self.server.url)).tab_id
+            await self.server.take()
+            await self.press(driver, other, "#click")
+            self.assertEqual(1, len(clicked(await self.server.take(), "click")))
         self.assertEqual([], appeared)
-        self.assertEqual(1, len(of(events, "cancel")))
-        self.assertEqual([], [e for e in of(events, "change") if e["target"] == "file"])
-        await driver.click(
-            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
-        )
-        self.assertEqual(1, len(clicked(await self.server.take(), "click")))
+        self.assertFalse(driver.take_unanswered_file_chooser(other))
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=POINTER_TESTS)

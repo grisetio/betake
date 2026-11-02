@@ -290,10 +290,11 @@ def run_browser(
     page: str,
     wait_for: str,
     steps: Sequence[Mapping[str, object]] | None,
+    capture: bool = False,
 ) -> BrowserRun:
     scratch = Path(tempfile.mkdtemp(prefix="live-web-firefox-"))
     try:
-        return _run_browser(scratch, app, variables, page, wait_for, steps)
+        return _run_browser(scratch, app, variables, page, wait_for, steps, capture)
     finally:
         subprocess.run(["/bin/chmod", "-RN", str(scratch)], check=False)
         shutil.rmtree(scratch)
@@ -306,6 +307,7 @@ def _run_browser(
     page: str,
     wait_for: str,
     steps: Sequence[Mapping[str, object]] | None,
+    capture: bool,
 ) -> BrowserRun:
     with FixtureServer() as server:
         profile = scratch / "profile"
@@ -328,7 +330,12 @@ def _run_browser(
         else:
             prefs.update(PROBE_PREFS)
             prefs["liveweb.probe.config"] = json.dumps(
-                {"server": server.base_url, "url": url, "steps": list(steps)}
+                {
+                    "server": server.base_url,
+                    "url": url,
+                    "steps": list(steps),
+                    "capture": capture,
+                }
             )
             write_probe_xpi(profile / "extensions" / f"{PROBE_ID}.xpi")
         (profile / "user.js").write_text(
@@ -463,6 +470,24 @@ def double_clicks(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [e for e in report["page"]["log"] if e["type"] == "dblclick"]
 
 
+def frame_capture_problems(report: Mapping[str, Any]) -> list[str]:
+    capture = report.get("capture")
+    if capture is None:
+        return ["no capture report"]
+    if "error" in capture:
+        return [f"capture failed: {capture['error']}"]
+    problems: list[str] = []
+    if capture["frame"] != capture["box"]:
+        problems.append(f"frame {capture['frame']} for a {capture['box']} box")
+    for name, expected in CAPTURE_COLOURS.items():
+        pixel = capture["pixels"][name]
+        if max(abs(a - b) for a, b in zip(pixel, expected, strict=True)) > (
+            CAPTURE_COLOUR_TOLERANCE
+        ):
+            problems.append(f"{name} pixel {pixel}, expected {list(expected)}")
+    return problems
+
+
 def cadence_problems(report: Mapping[str, Any]) -> list[str]:
     idle = report["page"]["idleFrames"]
     moves = sum(
@@ -493,6 +518,12 @@ def cadence_problems(report: Mapping[str, Any]) -> list[str]:
 
 CLICK_COUNT_INTERVAL_MS = 500
 CLICK_COUNT_DETAILS = [1, 2, 1, 1, 1, 1]
+CAPTURE_COLOURS: dict[str, tuple[int, int, int]] = {
+    "source": (0x99, 0xCC, 0xFF),
+    "accept": (0x99, 0xFF, 0x99),
+    "page": (0xFF, 0xFF, 0xFF),
+}
+CAPTURE_COLOUR_TOLERANCE = 16
 CADENCE_MOVES = 71
 CADENCE_INTERVAL_MS = 1000 / 120
 CADENCE_MEDIAN_TOLERANCE_MS = 0.2
@@ -578,6 +609,7 @@ class Behaviour:
     steps: Callable[[], list[dict[str, object]]]
     problems: Callable[[Mapping[str, Any]], list[str]]
     stock_follows_the_display: bool = False
+    capture: bool = False
 
     def report(self, app: Path, *, enabled: bool) -> dict[str, Any]:
         result = run_browser(
@@ -586,6 +618,7 @@ class Behaviour:
             page="input.html",
             wait_for="page",
             steps=self.steps(),
+            capture=self.capture,
         )
         if "error" in result.reports.get("driver", {}):
             raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
@@ -600,6 +633,13 @@ CLICK_COUNT_BEHAVIOUR = Behaviour(
     {"MOZ_HEADLESS_CLICK_COUNT": str(CLICK_COUNT_INTERVAL_MS)},
     click_count_steps,
     click_count_problems,
+)
+FRAME_CAPTURE_BEHAVIOUR = Behaviour(
+    "0006",
+    {"MOZ_HEADLESS_FRAME_CAPTURE": "1"},
+    list,
+    frame_capture_problems,
+    capture=True,
 )
 BEHAVIOURS: tuple[Behaviour, ...] = (
     Behaviour(
@@ -623,6 +663,7 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
         stock_follows_the_display=True,
     ),
     CLICK_COUNT_BEHAVIOUR,
+    FRAME_CAPTURE_BEHAVIOUR,
 )
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from tests.firefox_build_support import (
     BEHAVIOURS,
     CLICK_COUNT_BEHAVIOUR,
+    FRAME_CAPTURE_BEHAVIOUR,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
     STOCK_CADENCE_FOLLOWS_THE_DISPLAY,
@@ -99,6 +100,13 @@ class PatchedBuildTests(unittest.TestCase):
         self.assertEqual(
             {1}, {e["detail"] for e in report["page"]["log"] if e["type"] == "click"}
         )
+
+    def test_frame_capture_refuses_to_start_without_its_gate(self) -> None:
+        manifest_patch(self.app, FRAME_CAPTURE_BEHAVIOUR.patch_number)
+
+        report = FRAME_CAPTURE_BEHAVIOUR.report(self.app, enabled=False)
+
+        self.assertEqual({"error": "NS_ERROR_NOT_AVAILABLE"}, report["capture"])
 
 
 @unittest.skipUnless(

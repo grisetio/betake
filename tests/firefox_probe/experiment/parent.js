@@ -9,6 +9,9 @@ const { setTimeout } = ChromeUtils.importESModule(
 const NATIVE_MESSAGES = { move: 3, down: 1, up: 2 };
 const CONFIG_PREF = "liveweb.probe.config";
 const MANIFEST_NAME = "live-web-patches.json";
+const CAPTURE_CONTRACT = "@mozilla.org/widget/headless-frame-capture;1";
+const CAPTURE_WAIT_MS = 5000;
+const CAPTURE_POINTS = { source: [100, 70], accept: [400, 100], page: [250, 300] };
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -50,6 +53,70 @@ this.probe = class extends ExtensionAPI {
             sent += 1;
           }
           return sent;
+        },
+        async capture(tabId) {
+          const tab = context.extension.tabManager.get(tabId).nativeTab;
+          const browser = tab.linkedBrowser;
+          const win = tab.ownerDocument.defaultView;
+          const factory = Cc[CAPTURE_CONTRACT];
+          if (!factory || !Ci.nsIHeadlessFrameCapture) {
+            return { error: "absent" };
+          }
+          let deliver;
+          const delivered = new Promise(resolve => {
+            deliver = resolve;
+          });
+          let session;
+          try {
+            session = factory
+              .getService(Ci.nsIHeadlessFrameCapture)
+              .start(win, (jpeg, width, height) => deliver({ jpeg, width, height }), 90);
+          } catch (error) {
+            return { error: error.name || String(error) };
+          }
+          try {
+            const box = browser.getBoundingClientRect();
+            const ratio = win.devicePixelRatio;
+            session.setRegion(
+              Math.round(box.left * ratio),
+              Math.round(box.top * ratio),
+              Math.round(box.width * ratio),
+              Math.round(box.height * ratio),
+              Math.round(box.width),
+              Math.round(box.height)
+            );
+            const frame = await Promise.race([
+              delivered,
+              delay(CAPTURE_WAIT_MS).then(() => null),
+            ]);
+            if (!frame) {
+              return { error: "no frame" };
+            }
+            const input = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
+              Ci.nsIBinaryInputStream
+            );
+            input.setInputStream(frame.jpeg);
+            const length = frame.jpeg.available();
+            const buffer = new ArrayBuffer(length);
+            input.readArrayBuffer(length, buffer);
+            const bitmap = await win.createImageBitmap(
+              new win.Blob([buffer], { type: "image/jpeg" })
+            );
+            const canvas = new win.OffscreenCanvas(bitmap.width, bitmap.height);
+            const drawing = canvas.getContext("2d");
+            drawing.drawImage(bitmap, 0, 0);
+            const pixels = {};
+            for (const [name, [x, y]] of Object.entries(CAPTURE_POINTS)) {
+              pixels[name] = Array.from(drawing.getImageData(x, y, 1, 1).data.slice(0, 3));
+            }
+            return {
+              frame: [frame.width, frame.height],
+              box: [Math.round(box.width), Math.round(box.height)],
+              pixels,
+            };
+          } finally {
+            session.stop();
+          }
         },
       },
     };

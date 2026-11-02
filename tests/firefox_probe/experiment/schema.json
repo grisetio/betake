@@ -15,6 +15,12 @@
         "parameters": []
       },
       {
+        "name": "capture",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "tabId", "type": "integer" }]
+      },
+      {
         "name": "mouse",
         "type": "function",
         "async": true,

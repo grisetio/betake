@@ -79,7 +79,7 @@ PORTFOLIO_PAGES = {
 HARBOR_SMALL = png_image(40, 30, (20, 120, 140))
 HARBOR_LARGE = png_image(80, 60, (20, 120, 140))
 WATCHED_PAGE = b"""<!doctype html><html><head><title>Watched</title></head><body>
-<img src="/harbor-40.png" srcset="/harbor-40.png 40w, /harbor-80.png 80w" sizes="40px"
+<img src="/harbor-40.png" srcset="/harbor-40.png 40w, /harbor-80.png 80w" sizes="20px"
  alt="Harbor" width="40" height="30">
 <button type="button" onclick="navigator.sendBeacon('/report', 'timeline ' +
  performance.getEntriesByType('resource').map((entry) => entry.name).join(' '))">Report</button>

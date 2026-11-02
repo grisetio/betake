@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import re
 import unittest
+from collections import Counter
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
@@ -108,6 +110,26 @@ CONFIGURATOR = (
     "</body></html>"
 )
 
+LABEL_PRESSES = 200
+
+LINKED_TERMS = (
+    '<html><head><meta charset="utf-8"><title>Terms</title><style>'
+    ".zero{position:absolute;opacity:0;width:0;height:0;margin:0}"
+    ".box{display:inline-block;width:16px;height:16px;border:1px solid #333}"
+    "label{display:inline-block;padding:4px}"
+    "</style></head><body>"
+    '<input type="checkbox" id="terms" class="zero" name="terms">'
+    '<label for="terms"><span class="box"></span> I accept the '
+    '<a href="#terms-text">terms and conditions of carriage</a></label>'
+    '<p id="terms-text">Terms text</p>'
+    '<p id="status">followed 0 times</p>'
+    "<script>let followed=0;"
+    "document.querySelector('a').addEventListener('click',()=>{followed+=1;"
+    "document.getElementById('status').textContent="
+    "'followed '+followed+' times';});</script>"
+    "</body></html>"
+)
+
 
 @engine_neutral
 class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
@@ -193,6 +215,37 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "trim=lr")
             refused = self.session_error(session, "uncheck", f"@{refs['trim-lr']}")
             self.assertEqual("invalid_target", refused["code"])
+            self.stop_browser()
+
+    def test_label_presses_never_follow_a_link_inside_the_label(self) -> None:
+        url = self.fixture_url("terms.html", LINKED_TERMS)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "wait", "--text", "followed 0 times")
+            content = str(self.session_result(session, "snapshot", "-i")["content"])
+            terms = snapshot_ref(
+                content, 'checkbox "I accept the terms and conditions of carriage"'
+            )
+            outcomes: Counter[str] = Counter()
+            for press in range(LABEL_PRESSES):
+                command = "uncheck" if press % 2 else "check"
+                completed = self.cli(session, command, f"@{terms}", "--json")
+                payload = json.loads(completed.stdout)
+                outcomes[
+                    "succeeded"
+                    if payload["status"] == "succeeded"
+                    else str(payload["error"]["code"])
+                ] += 1
+            followed = re.search(
+                r"followed (\d+) times",
+                str(self.session_result(session, "snapshot")["content"]),
+            )
+            assert followed is not None
+            self.assertEqual("0", followed.group(1), outcomes)
+            self.assertEqual({"url": url}, self.session_result(session, "get", "url"))
+            self.assertEqual(Counter(succeeded=LABEL_PRESSES), outcomes)
             self.stop_browser()
 
     def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:

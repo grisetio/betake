@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import os
 import tempfile
@@ -13,6 +14,7 @@ from live_web.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxLaunch,
+    CamoufoxProxy,
     PrivateCamoufoxDriver,
     executable_path,
 )
@@ -140,6 +142,20 @@ class PrivateCamoufoxDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(driver.running)
         self.assertEqual(1, transport.shutdowns)
         self.assertNotIn(BROWSER_PID, self.table.records)
+
+    async def test_start_carries_the_test_network_settings_to_launch(self) -> None:
+        proxy = CamoufoxProxy("http://127.0.0.1:4100")
+        self.config = dataclasses.replace(
+            self.config, proxy=proxy, update_media_plugins=False
+        )
+        driver, transport = self.driver()
+
+        await driver.start()
+
+        (launch,) = transport.launches
+        self.assertEqual(proxy, launch.proxy)
+        self.assertIs(False, launch.update_media_plugins)
+        await driver.stop()
 
     async def test_a_launch_that_opens_the_persistent_profile_is_refused(
         self,

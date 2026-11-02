@@ -193,6 +193,18 @@ BROWSER_MODE = BrowserMode.HEADLESS
 STREAM_FRAME_QUALITY: Final = 70
 
 
+MEDIA_PLUGIN_UPDATES_PREF: Final = "media.gmp-manager.updateEnabled"
+
+
+@dataclass(frozen=True)
+class CamoufoxProxy:
+    server: str
+    bypass: tuple[str, ...] = ()
+
+    def playwright_options(self) -> dict[str, str]:
+        return {"server": self.server, "bypass": ",".join(self.bypass)}
+
+
 @dataclass(frozen=True)
 class CamoufoxDriverConfig:
     profile_dir: Path
@@ -203,6 +215,8 @@ class CamoufoxDriverConfig:
     browser_build: str = PINNED_BROWSER_BUILD
     ignore_https_errors: bool = False
     disable_addons: bool = False
+    proxy: CamoufoxProxy | None = None
+    update_media_plugins: bool = True
     shutdown_policy: ShutdownPolicy = dataclasses.field(default_factory=ShutdownPolicy)
 
 
@@ -215,6 +229,8 @@ class CamoufoxLaunch:
     addon_paths: tuple[Path, ...] = ()
     ignore_https_errors: bool = False
     disable_addons: bool = False
+    proxy: CamoufoxProxy | None = None
+    update_media_plugins: bool = True
 
 
 class CamoufoxElement(Protocol):
@@ -561,11 +577,18 @@ class AsyncCamoufoxTransport:
                 "browser.sessionstore.resume_from_crash": False,
                 "widget.macos.native-context-menus": False,
                 **DEVICE_PREFERENCES,
+                **(
+                    {}
+                    if launch.update_media_plugins
+                    else {MEDIA_PLUGIN_UPDATES_PREF: False}
+                ),
             },
             **context_options,
             **_identity_launch_kwargs(launch.identity),
         )
         options["executable_path"] = launch.executable_path
+        if launch.proxy is not None:
+            options["proxy"] = launch.proxy.playwright_options()
         return options
 
     async def _enter(self, options: dict[str, object], *, persistent: bool) -> object:
@@ -3712,6 +3735,8 @@ class CamoufoxDriver:
             addon_paths=self._config.addon_paths,
             ignore_https_errors=self._config.ignore_https_errors,
             disable_addons=self._config.disable_addons,
+            proxy=self._config.proxy,
+            update_media_plugins=self._config.update_media_plugins,
         )
         try:
             context = await self._transport.launch(launch)
@@ -6124,6 +6149,8 @@ class PrivateCamoufoxDriver(CamoufoxDriver):
             addon_paths=self._config.addon_paths,
             ignore_https_errors=self._config.ignore_https_errors,
             disable_addons=self._config.disable_addons,
+            proxy=self._config.proxy,
+            update_media_plugins=self._config.update_media_plugins,
         )
         try:
             browser = await self._private_transport.launch_browser(launch)

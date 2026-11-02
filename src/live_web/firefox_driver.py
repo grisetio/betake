@@ -72,6 +72,7 @@ from .firefox_handoff import (
     FirefoxHandoffOperations,
     StreamState,
 )
+from .firefox_identity import firefox_presentation
 from .firefox_input import InputState
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
@@ -84,6 +85,7 @@ from .firefox_unsupported import UnsupportedPageOperations
 from .firefox_uploads import UPLOAD_EXPERIMENT_FILES, FirefoxUploads
 from .held_dialogs import HeldDialogs
 from .launch_failures import LaunchCheckError, LaunchFailureCause
+from .machine_identity import MachineIdentity
 from .page_activity import PageActivityTracker
 from .profile_lock import ProfileLock
 from .protected_fs import ensure_private_directory
@@ -247,11 +249,14 @@ class FirefoxDriverConfig:
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
     browser_output: Path | None = None
+    machine_identity: MachineIdentity | None = None
 
     def __post_init__(self) -> None:
         for name in self.patch_gates:
             if not name.startswith(PATCH_GATE_PREFIX):
                 raise ValueError(f"{name} is not a {PATCH_GATE_PREFIX}* patch gate")
+        if self.machine_identity is not None and self.build is not FirefoxBuild.PATCHED:
+            raise ValueError("only the patched build presents a machine identity")
 
     @property
     def app(self) -> Path:
@@ -280,10 +285,12 @@ def pref_line(name: str, value: object) -> str:
 
 
 def launch_prefs(config: FirefoxDriverConfig) -> dict[str, object]:
+    identity = config.machine_identity
     return {
         **DRIVER_PREFS,
         "termsofuse.acceptedDate": str(int(time.time() * 1000)),
         **config.extra_prefs,
+        **({} if identity is None else firefox_presentation(identity).prefs),
     }
 
 
@@ -309,6 +316,10 @@ def launch_environment(
     )
     if config.build is FirefoxBuild.PATCHED:
         environment.update(config.patch_gates)
+    if config.machine_identity is not None:
+        presentation = firefox_presentation(config.machine_identity)
+        environment.update(presentation.patch_gates)
+        environment.update(presentation.environment)
     if config.refuse_nonlocal_connections:
         environment[NONLOCAL_CONNECTIONS_ENV] = "1"
     return environment
@@ -795,6 +806,9 @@ class FirefoxDriver(
             if self._running is None
             else json.dumps(self._running.patches, sort_keys=True)
         )
+        identity = self._config.machine_identity
+        if identity is not None:
+            patches += json.dumps(identity.record(), sort_keys=True)
         build = (
             f"firefox-{self._config.build.value}-{release.version}-{release.build_id}"
         )

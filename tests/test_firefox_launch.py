@@ -34,7 +34,9 @@ from live_web.firefox_driver import (
     prepare_profile,
     read_release,
 )
+from live_web.firefox_identity import IDENTITY_PREFS, TIME_ZONE_ENV, WINDOW_ENV
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 RELEASE = FirefoxRelease("153.6.0", "20261022211647")
 PID = 4242
@@ -83,6 +85,9 @@ MEASURED_DRIVER_PREFS: dict[str, object] = {
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",
 }
+MEASURED_IDENTITY_PREFS = frozenset(
+    {"layout.css.devPixelsPerPx", "intl.accept_languages"}
+)
 PATCH_MANIFEST = {"format": 1, "tag": "FIREFOX_159_0", "patches": []}
 
 
@@ -238,6 +243,80 @@ class LaunchPlanTests(unittest.TestCase):
             },
         )
         self.assertNotIn(NONLOCAL_CONNECTIONS_ENV, launch.environment)
+
+    def test_a_machine_identity_adds_only_the_measured_identity_prefs(self) -> None:
+        config = dataclasses.replace(
+            self.config(FirefoxBuild.PATCHED),
+            extra_prefs={},
+            machine_identity=SYNTHETIC_IDENTITY,
+        )
+        prefs = plan_launch(config, self.root / "channel", {}).prefs
+
+        self.assertEqual(MEASURED_IDENTITY_PREFS, IDENTITY_PREFS)
+        self.assertEqual(
+            {
+                **MEASURED_DRIVER_PREFS,
+                "termsofuse.acceptedDate": ANY_DATE,
+                "layout.css.devPixelsPerPx": "2.0",
+                "intl.accept_languages": "en-NZ, mi",
+            },
+            {**prefs, "termsofuse.acceptedDate": ANY_DATE},
+        )
+
+    def test_a_machine_identity_sets_the_display_zone_and_window_at_launch(
+        self,
+    ) -> None:
+        config = dataclasses.replace(
+            self.config(FirefoxBuild.PATCHED), machine_identity=SYNTHETIC_IDENTITY
+        )
+        environment = plan_launch(
+            config, self.root / "c", {TIME_ZONE_ENV: "Europe/Paris"}
+        ).environment
+
+        self.assertLessEqual(
+            {
+                "MOZ_HEADLESS_WIDTH": "3360",
+                "MOZ_HEADLESS_HEIGHT": "2100",
+                "MOZ_HEADLESS_COLOR_DEPTH": "30",
+                "MOZ_HEADLESS_HDR": "1",
+                "MOZ_HEADLESS_REFRESH_RATE": "100",
+                "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
+                TIME_ZONE_ENV: "Pacific/Chatham",
+                WINDOW_ENV: "0,50,3360,1948",
+            }.items(),
+            environment.items(),
+        )
+
+    def test_a_launch_without_a_machine_identity_presents_none(self) -> None:
+        environment = plan_launch(
+            self.config(FirefoxBuild.PATCHED),
+            self.root / "c",
+            {TIME_ZONE_ENV: "Europe/Paris"},
+        ).environment
+
+        self.assertEqual("Europe/Paris", environment[TIME_ZONE_ENV])
+        self.assertNotIn(WINDOW_ENV, environment)
+        self.assertNotIn("MOZ_HEADLESS_WIDTH", environment)
+
+    def test_only_the_patched_build_presents_a_machine_identity(self) -> None:
+        with self.assertRaisesRegex(ValueError, "patched build"):
+            dataclasses.replace(
+                self.config(FirefoxBuild.SIGNED), machine_identity=SYNTHETIC_IDENTITY
+            )
+
+    def test_the_launch_digest_changes_with_the_machine_identity(self) -> None:
+        plain = FirefoxDriver(self.config(FirefoxBuild.PATCHED))
+        presenting = FirefoxDriver(
+            dataclasses.replace(
+                self.config(FirefoxBuild.PATCHED), machine_identity=SYNTHETIC_IDENTITY
+            )
+        )
+
+        before = plain.launch_configuration()
+        after = presenting.launch_configuration()
+
+        assert before is not None and after is not None
+        self.assertNotEqual(before.identity_digest, after.identity_digest)
 
     def test_the_driver_keeps_firefoxs_network_stack_and_lets_no_page_dump(
         self,

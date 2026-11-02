@@ -4,9 +4,6 @@ from contextlib import AbstractAsyncContextManager
 from typing import Final
 
 from .driver import (
-    DriverMedia,
-    DriverMediaBody,
-    DriverPageData,
     DriverPoint,
     DriverScroll,
     ForwardedInput,
@@ -26,18 +23,6 @@ def unsupported_operation() -> ProtocolError:
 
 class UnsupportedPageOperations:
     async def click_challenge_checkbox(self, tab_id: str) -> bool:
-        raise unsupported_operation()
-
-    async def page_data(self, tab_id: str) -> DriverPageData:
-        raise unsupported_operation()
-
-    async def find_media(self, tab_id: str, *, target: object) -> DriverMedia:
-        raise unsupported_operation()
-
-    async def received_media(self, tab_id: str, url: str) -> DriverMediaBody | None:
-        raise unsupported_operation()
-
-    async def request_media(self, tab_id: str, url: str) -> DriverMediaBody:
         raise unsupported_operation()
 
     async def click(

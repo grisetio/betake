@@ -123,6 +123,28 @@ with its license, source repository, pinned version, and local changes.
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
 
+## mozilla-firefox/firefox devtools response capture
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`
+- Pinned version: `FIREFOX_159_0_RELEASE`
+  (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
+  `devtools/shared/network-observer/NetworkObserver.sys.mjs` and
+  `NetworkResponseListener.sys.mjs`
+- Followed, not copied: `src/live_web/firefox_experiment/data_parent.js`
+  reads response bodies with the same interface sequence as the devtools
+  network observer: `nsITraceableChannel.setNewListener` with an
+  `nsIStreamListenerTee` that copies into an unbounded `nsIPipe`, and
+  `nsIStreamConverterService.asyncConvertData` for content codings. No
+  upstream text is copied. Local differences:
+  - it captures only JSON and image responses of the broker's own tabs, and
+    stops at the broker's size bound by failing its own sink, which the tee
+    drops without affecting the page;
+  - it drains the pipe on the main thread and keeps the bytes in memory only
+    until the broker reads them;
+  - it reads an image the page drew from the image memory cache from the HTTP
+    cache with `OPEN_READONLY | OPEN_SECRETLY`, which devtools does not do.
+
 ## mozilla-firefox/firefox headless patches and build configuration
 
 - Source repository: https://github.com/mozilla-firefox/firefox

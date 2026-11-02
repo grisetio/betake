@@ -188,6 +188,23 @@
           ]
         ]
       }
+    },
+    "livewebData": {
+      "schema": "data_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "data_parent.js",
+        "paths": [
+          [
+            "livewebData"
+          ]
+        ]
+      }
     }
   }
 }

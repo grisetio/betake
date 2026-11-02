@@ -47,6 +47,13 @@ from .firefox_channel import (
     ChannelListener,
     FirefoxChannel,
 )
+from .firefox_data import (
+    DATA_EVENTS,
+    DATA_EXPERIMENT_FILES,
+    FirefoxPageData,
+    FirefoxResponseTap,
+    data_watch_request,
+)
 from .firefox_dialogs import (
     DIALOG_CLOSED_EVENT,
     DIALOG_EXPERIMENT_FILES,
@@ -101,6 +108,7 @@ EXPERIMENT_FILES: Final = (
     "pickers_parent.js",
     "outside_schema.json",
     "outside_parent.js",
+    *DATA_EXPERIMENT_FILES,
     "input.js",
     "input_content.js",
 )
@@ -478,6 +486,7 @@ class FirefoxDriver(
     FirefoxUploads,
     FirefoxInputOperations,
     FirefoxPageSignals,
+    FirefoxPageData,
     UnsupportedPageOperations,
 ):
     def __init__(
@@ -501,6 +510,7 @@ class FirefoxDriver(
         self._tabs: dict[str, str] = {}
         self._handles: dict[str, str] = {}
         self._page_loads = FirefoxPageLoads()
+        self._tap = FirefoxResponseTap()
         self._page_opened_handler: PageOpenedHandler | None = None
         self._opened_reports: dict[str, str | None] = {}
         self._report_tasks: set[asyncio.Task[None]] = set()
@@ -614,6 +624,7 @@ class FirefoxDriver(
             {"maxBytes": DOWNLOAD_MAX_BYTES},
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
+        await self._watch_responses(channel)
         self._launch_channel = None
         return _Running(process, channel, patches)
 
@@ -696,6 +707,11 @@ class FirefoxDriver(
                 BROWSER_CRASHED, "the browser failed its liveness probe"
             ) from error
 
+    async def _watch_responses(self, channel: FirefoxChannel) -> None:
+        await channel.call(
+            "data_watch", data_watch_request(), timeout=REQUEST_TIMEOUT_SECONDS
+        )
+
     async def _teardown(
         self, *, shutdown_failure_detail: str | None, require_exit: bool
     ) -> None:
@@ -708,6 +724,7 @@ class FirefoxDriver(
         self._tabs.clear()
         self._handles.clear()
         self._page_loads.reset()
+        self._tap.reset()
         self._input.pointers.clear()
         self._activity.reset()
         if (
@@ -826,6 +843,7 @@ class FirefoxDriver(
     def _forget(self, tab_id: str) -> None:
         handle = self._tabs.pop(tab_id, None)
         self._page_loads.forget(tab_id)
+        self._tap.forget(tab_id)
         self._input.pointers.pop(tab_id, None)
         self._activity.forget(handle, tab_id)
         self._dialogs.forget(tab_id)
@@ -844,7 +862,9 @@ class FirefoxDriver(
         tab_id = self._handles.get(handle)
         if tab_id is None:
             return
-        if name == PAGE_LOAD_EVENT:
+        if name in DATA_EVENTS:
+            self._tap.event(tab_id, message)
+        elif name == PAGE_LOAD_EVENT:
             self._page_loads.loaded(tab_id, message)
         elif name == TAB_NAVIGATED_EVENT:
             self._on_tab_navigated(tab_id, message)
@@ -894,6 +914,7 @@ class FirefoxDriver(
         task.add_done_callback(self._report_tasks.discard)
 
     def _on_tab_navigated(self, tab_id: str, message: Mapping[str, object]) -> None:
+        self._tap.navigated(tab_id)
         url = message.get("url")
         if not isinstance(url, str):
             return

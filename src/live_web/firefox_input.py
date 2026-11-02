@@ -76,6 +76,9 @@ MISSING_OPTION_DETAIL: Final = (
 UNTYPABLE_OPTION_DETAIL: Final = (
     "the option's label cannot be typed to choose it from the closed select"
 )
+NO_PAGE_SCROLL_POINT: Final = (
+    "page has no visible point routed to the document scroller"
+)
 UNREACHABLE_DETAIL: Final = "the element cannot be reached by keyboard; click it first"
 POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
 OUTSIDE_VIEW_DETAIL: Final = (
@@ -1118,7 +1121,7 @@ class FirefoxInputOperations:
                 tab_id, 0, "pageScrollPoint", {"horizontal": horizontal}
             )
             if not isinstance(spot, list):
-                raise invalid_target("page has no usable scroll viewport")
+                raise RuntimeError(NO_PAGE_SCROLL_POINT)
             point = Point(*spot)
             mark_visible_input()
             await self._glide_pointer(tab_id, point)
@@ -1241,7 +1244,7 @@ class FirefoxInputOperations:
             )
             if abs(position - before) < SCROLL_ROOM_TOLERANCE_PX:
                 if first and room >= 1 and misrouted is not None:
-                    raise invalid_target(misrouted)
+                    raise RuntimeError(misrouted)
                 break
         moved = max(0, round(sign * (position - start)))
         if moved >= pixels - SCROLL_ROOM_TOLERANCE_PX:

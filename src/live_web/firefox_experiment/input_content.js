@@ -299,7 +299,7 @@ if (typeof liveWebInputContent === "undefined") {
       const [width, height] = viewportBox().map(Math.floor);
       const inset = 2;
       if (!documentScroller || width <= inset * 2 || height <= inset * 2) {
-        throw new Error("page has no usable scroll viewport");
+        return null;
       }
       const toInner = found => {
         for (let node = found; node; node = parentOf(node)) {
@@ -359,7 +359,7 @@ if (typeof liveWebInputContent === "undefined") {
           return [screenX + x, screenY + y];
         }
       }
-      throw new Error("page has no visible point routed to the document scroller");
+      return null;
     }
 
     function scrollerOf(found, horizontal, area) {

@@ -98,6 +98,9 @@ FOCUS_MISSED_DETAIL: Final = (
 BROWSER_CHORD_DETAIL: Final = (
     "{key} is not an editing or caret key; the browser would handle it, not the page"
 )
+SHIFTED_CHORD_DETAIL: Final = (
+    "{key} needs Shift on a US keyboard; add Shift to the chord, as in Meta+Shift+z"
+)
 POINT_OUTSIDE_DETAIL: Final = "the point is outside the ref"
 OUTSIDE_VIEW_DETAIL: Final = (
     "the click point is outside the viewport even with the ref scrolled into view; "
@@ -212,6 +215,12 @@ PUNCTUATION: Final[Mapping[str, tuple[str, str, int]]] = {
     "`": ("~", "Backquote", 192),
 }
 SHIFTED_DIGITS: Final = ")!@#$%^&*("
+SHIFTED: Final[Mapping[str, str]] = {
+    **{letter: letter.upper() for letter in "abcdefghijklmnopqrstuvwxyz"},
+    **{str(digit): SHIFTED_DIGITS[digit] for digit in range(10)},
+    **{plain: shifted for plain, (shifted, _, _) in PUNCTUATION.items()},
+}
+SHIFT_REQUIRED_WITH: Final = frozenset({"Meta", "Alt"})
 
 
 def _printable_keys() -> dict[str, Key]:
@@ -275,7 +284,15 @@ def chord_named(combination: str) -> tuple[Key, ...]:
         parts = [*combination[:-2].split("+"), "+"]
     if any(not part for part in parts):
         raise invalid_target(f"unknown key: {combination}")
-    return tuple(key_named(part) for part in parts)
+    *held, last = (key_named(part) for part in parts)
+    modifiers = frozenset(key.key for key in held)
+    if last.shift and "Shift" not in modifiers:
+        if modifiers & SHIFT_REQUIRED_WITH:
+            raise invalid_target(SHIFTED_CHORD_DETAIL.format(key=combination))
+        held.append(NAMED_KEYS["Shift"])
+    elif "Shift" in modifiers and last.key in SHIFTED:
+        last = PRINTABLE_KEYS[SHIFTED[last.key]]
+    return (*held, last)
 
 
 @dataclass(frozen=True)

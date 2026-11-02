@@ -153,6 +153,7 @@ from .page_media import (
     revalidated_media,
     unloaded_media,
 )
+from .page_scripts import CLICKABLE_SCRIPT
 from .profile_lock import ProfileLock
 from .protected_fs import (
     ProtectedPathError,
@@ -1366,11 +1367,10 @@ _CLICKABLES_SCRIPT = (
 ({ marks, limit, budget, root }) => {
 """
     + _COMPOSED_TREE_HELPERS
+    + CLICKABLE_SCRIPT
     + r"""
   const pointerCursors = new Set(['pointer', 'grab', 'move']);
-  const native = 'a[href], button, input, select, textarea, summary, '
-    + '[role=button], [role=link], [role=checkbox], [role=radio], [role=tab], '
-    + '[role=menuitem], [role=option], [role=switch]';
+  const native = liveWebClickable.controls;
   const pointer = (element) =>
     element !== null && pointerCursors.has(getComputedStyle(element).cursor);
   const blocking = new Set(marks.filter((mark) => !mark.disabled
@@ -1417,8 +1417,7 @@ _CLICKABLES_SCRIPT = (
       || element === document.documentElement) continue;
     const style = getComputedStyle(element);
     const clickable = (pointer(element) && !pointer(parentOf(element)))
-      || element.hasAttribute('onclick')
-      || (element.hasAttribute('tabindex') && element.tabIndex >= 0)
+      || liveWebClickable.handles(element)
       || labelsHiddenChoice(element);
     if (!clickable) continue;
     if (element.matches(native) && !element.disabled) continue;

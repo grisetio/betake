@@ -4,6 +4,7 @@ var liveWebInput = (() => {
   const { setTimeout: inputSetTimeout, clearTimeout: inputClearTimeout } =
     ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
   const CONTENT_FILE = "input_content.js";
+  const CLICKABLE_FILE = "clickable.js";
   const NATIVE_MOUSE = { move: 3, down: 1, up: 2 };
   const SPIN_LEAD_MS = 3;
   const DISPATCH_WAIT_MS = 1000;
@@ -319,6 +320,7 @@ var liveWebInput = (() => {
     const closeChoosersOnPress = new WeakMap();
     const heldInput = new WeakMap();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
+    const clickableUrl = extension.baseURI.resolve(CLICKABLE_FILE);
     let busy = Promise.resolve();
 
     const exclusive = run => {
@@ -330,7 +332,7 @@ var liveWebInput = (() => {
     async function inContent(entry, frameId, code, allFrames = false) {
       const wrapper = extension.tabManager.getWrapper(entry.tab);
       const options = {
-        jsExecuteScriptSources: [{ file: contentUrl }, { code }],
+        jsExecuteScriptSources: [{ file: clickableUrl }, { file: contentUrl }, { code }],
         cssPaths: [],
         removeCSS: false,
         extensionId: extension.id,

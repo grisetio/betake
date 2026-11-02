@@ -120,6 +120,7 @@ EXPERIMENT_FILES: Final = (
     *DATA_EXPERIMENT_FILES,
     *STREAM_EXPERIMENT_FILES,
     "input.js",
+    "clickable.js",
     "input_content.js",
 )
 EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"

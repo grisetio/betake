@@ -5,6 +5,9 @@ from pathlib import Path
 from typing import Final
 
 READABILITY_PATH: Final[Path] = Path(__file__).with_name("readability.js")
+CLICKABLE_SCRIPT: Final[str] = (
+    Path(__file__).with_name("firefox_experiment") / "clickable.js"
+).read_text(encoding="utf-8")
 
 SEARCH_RESULTS_SCRIPT: Final[str] = r"""
 async ({

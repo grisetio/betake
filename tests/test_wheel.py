@@ -104,6 +104,7 @@ class WheelContractTests(unittest.TestCase):
             {
                 "live-web": "live_web.cli:main",
                 "live-web-broker": "live_web.installation:serve_installation_from_environment",
+                "live-web-security-watch": "live_web.security_watch:entry",
             },
             dict(entry_points["console_scripts"]),
         )

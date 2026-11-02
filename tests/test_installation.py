@@ -17,6 +17,10 @@ from live_web.camoufox_driver import (
     CamoufoxTransport,
 )
 from live_web.installation import (
+    ADDON_PATHS_ENV,
+    CAMOUFOX_ADDON_PATH_ENV,
+    CAMOUFOX_DISABLE_ADDONS_ENV,
+    DISABLE_ADDONS_ENV,
     LEFTOVER_CREDENTIAL_FILES,
     InstallationPaths,
     _serve_broker,
@@ -68,29 +72,25 @@ class InstallationTests(unittest.TestCase):
         }
 
     def test_from_environment_parses_addon_disable_setting(self) -> None:
-        for value, expected in ((None, False), ("0", False), ("1", True)):
-            with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
-                if value is not None:
-                    environment["LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"] = value
-                with mock.patch.dict(os.environ, environment, clear=True):
+        for name in (DISABLE_ADDONS_ENV, CAMOUFOX_DISABLE_ADDONS_ENV):
+            for value, expected in ((None, False), ("0", False), ("1", True)):
+                with self.subTest(name=name, value=value):
+                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    if value is not None:
+                        environment[name] = value
                     self.assertIs(
                         expected,
-                        InstallationPaths.from_environment().disable_addons,
+                        InstallationPaths.from_environment(environment).disable_addons,
                     )
 
-        for value in ("", "true", "2"):
-            with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
-                environment["LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"] = value
-                with (
-                    mock.patch.dict(os.environ, environment, clear=True),
-                    self.assertRaisesRegex(
-                        RuntimeError,
-                        "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS must be unset, '0', or '1'",
-                    ),
-                ):
-                    InstallationPaths.from_environment()
+            for value in ("", "true", "2"):
+                with self.subTest(name=name, value=value):
+                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment[name] = value
+                    with self.assertRaisesRegex(
+                        RuntimeError, f"{name} must be unset, '0', or '1'"
+                    ):
+                        InstallationPaths.from_environment(environment)
 
     def test_from_environment_orders_addon_paths_and_accepts_a_single_path(
         self,
@@ -108,14 +108,15 @@ class InstallationTests(unittest.TestCase):
                 (Path("/addons/consent"), Path("/addons/ubo")),
             ),
         )
-        for value, expected in cases:
-            with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
-                if value is not None:
-                    environment["LIVE_WEB_CAMOUFOX_ADDON_PATH"] = value
-                with mock.patch.dict(os.environ, environment, clear=True):
+        for name in (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV):
+            for value, expected in cases:
+                with self.subTest(name=name, value=value):
+                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    if value is not None:
+                        environment[name] = value
                     self.assertEqual(
-                        expected, InstallationPaths.from_environment().addon_paths
+                        expected,
+                        InstallationPaths.from_environment(environment).addon_paths,
                     )
 
     def test_from_environment_rejects_invalid_addon_path_lists(self) -> None:
@@ -126,15 +127,57 @@ class InstallationTests(unittest.TestCase):
             (os.pathsep, "empty entries"),
             (os.pathsep.join(("/addons/ubo", "/addons/ubo")), "repeat"),
         )
-        for value, message in cases:
-            with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
-                environment["LIVE_WEB_CAMOUFOX_ADDON_PATH"] = value
-                with (
-                    mock.patch.dict(os.environ, environment, clear=True),
-                    self.assertRaisesRegex(RuntimeError, message),
+        for name in (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV):
+            for value, message in cases:
+                with self.subTest(name=name, value=value):
+                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment[name] = value
+                    with self.assertRaisesRegex(RuntimeError, f"{name} .*{message}"):
+                        InstallationPaths.from_environment(environment)
+
+    def test_the_camoufox_addon_names_may_repeat_the_engine_neutral_ones(
+        self,
+    ) -> None:
+        listed = os.pathsep.join(("/addons/ubo", "/addons/consent"))
+        environment = {
+            **self.environment(Path("/tmp/live-web-installation")),
+            ADDON_PATHS_ENV: listed,
+            CAMOUFOX_ADDON_PATH_ENV: listed,
+            DISABLE_ADDONS_ENV: "1",
+            CAMOUFOX_DISABLE_ADDONS_ENV: "1",
+        }
+
+        paths = InstallationPaths.from_environment(environment)
+
+        self.assertEqual(
+            (Path("/addons/ubo"), Path("/addons/consent")), paths.addon_paths
+        )
+        self.assertIs(True, paths.disable_addons)
+
+    def test_the_camoufox_addon_names_must_agree_with_the_engine_neutral_ones(
+        self,
+    ) -> None:
+        cases = (
+            (ADDON_PATHS_ENV, "/addons/ubo", CAMOUFOX_ADDON_PATH_ENV, ""),
+            (
+                ADDON_PATHS_ENV,
+                os.pathsep.join(("/addons/ubo", "/addons/consent")),
+                CAMOUFOX_ADDON_PATH_ENV,
+                os.pathsep.join(("/addons/consent", "/addons/ubo")),
+            ),
+            (DISABLE_ADDONS_ENV, "0", CAMOUFOX_DISABLE_ADDONS_ENV, "1"),
+        )
+        for name, value, legacy, legacy_value in cases:
+            with self.subTest(name=name, value=value, legacy_value=legacy_value):
+                environment = {
+                    **self.environment(Path("/tmp/live-web-installation")),
+                    name: value,
+                    legacy: legacy_value,
+                }
+                with self.assertRaisesRegex(
+                    RuntimeError, f"{name} and {legacy} disagree; set only {name}"
                 ):
-                    InstallationPaths.from_environment()
+                    InstallationPaths.from_environment(environment)
 
     def test_from_environment_extends_the_account_tier_with_registrable_domains(
         self,
@@ -150,20 +193,19 @@ class InstallationTests(unittest.TestCase):
                 environment = self.environment(Path("/tmp/live-web-installation"))
                 if value is not None:
                     environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
-                with mock.patch.dict(os.environ, environment, clear=True):
-                    self.assertEqual(
-                        expected, InstallationPaths.from_environment().account_sites
-                    )
+                self.assertEqual(
+                    expected,
+                    InstallationPaths.from_environment(environment).account_sites,
+                )
 
         for value in ("www.bank.example,", ",", "https://bank.example", "com", "a b"):
             with self.subTest(value=value):
                 environment = self.environment(Path("/tmp/live-web-installation"))
                 environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
-                with (
-                    mock.patch.dict(os.environ, environment, clear=True),
-                    self.assertRaisesRegex(RuntimeError, "LIVE_WEB_ACCOUNT_TIER_SITES"),
+                with self.assertRaisesRegex(
+                    RuntimeError, "LIVE_WEB_ACCOUNT_TIER_SITES"
                 ):
-                    InstallationPaths.from_environment()
+                    InstallationPaths.from_environment(environment)
 
     def test_production_broker_paces_configured_account_sites_strictly(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

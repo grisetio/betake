@@ -5,8 +5,10 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from .broker import Broker
 from .camoufox_driver import (
@@ -31,21 +33,41 @@ _REQUIRED_ENVIRONMENT = (
     "LIVE_WEB_RUNTIME_DIR",
     "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
 )
+ADDON_PATHS_ENV: Final = "LIVE_WEB_ADDON_PATHS"
+DISABLE_ADDONS_ENV: Final = "LIVE_WEB_DISABLE_ADDONS"
+CAMOUFOX_ADDON_PATH_ENV: Final = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
+CAMOUFOX_DISABLE_ADDONS_ENV: Final = "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 
 
-def _parse_addon_paths(value: str | None) -> tuple[Path, ...]:
+def _parse_addon_paths(name: str, value: str) -> tuple[Path, ...]:
     if not value:
         return ()
     entries = value.split(os.pathsep)
     if not all(entries):
-        raise RuntimeError(
-            "LIVE_WEB_CAMOUFOX_ADDON_PATH must not contain empty entries"
-        )
+        raise RuntimeError(f"{name} must not contain empty entries")
     paths = tuple(Path(entry) for entry in entries)
     if len(set(paths)) != len(paths):
-        raise RuntimeError("LIVE_WEB_CAMOUFOX_ADDON_PATH must not repeat an add-on")
+        raise RuntimeError(f"{name} must not repeat an add-on")
     return paths
+
+
+def _parse_disable_addons(name: str, value: str) -> bool:
+    if value not in ("0", "1"):
+        raise RuntimeError(f"{name} must be unset, '0', or '1'")
+    return value == "1"
+
+
+def _agreed[Value](
+    environ: Mapping[str, str],
+    names: tuple[str, str],
+    parse: Callable[[str, str], Value],
+    unset: Value,
+) -> Value:
+    parsed = {name: parse(name, environ[name]) for name in names if name in environ}
+    if len(set(parsed.values())) > 1:
+        raise RuntimeError(f"{names[0]} and {names[1]} disagree; set only {names[0]}")
+    return next(iter(parsed.values()), unset)
 
 
 def _parse_account_sites(value: str | None) -> tuple[str, ...]:
@@ -71,27 +93,32 @@ class InstallationPaths:
     account_sites: tuple[str, ...] = ()
 
     @classmethod
-    def from_environment(cls) -> InstallationPaths:
-        missing = [name for name in _REQUIRED_ENVIRONMENT if not os.environ.get(name)]
+    def from_environment(
+        cls, environ: Mapping[str, str] = os.environ
+    ) -> InstallationPaths:
+        missing = [name for name in _REQUIRED_ENVIRONMENT if not environ.get(name)]
         if missing:
             raise RuntimeError(
                 "installation paths are not configured: " + ", ".join(missing)
             )
-        disable_addons_value = os.environ.get("LIVE_WEB_CAMOUFOX_DISABLE_ADDONS")
-        if disable_addons_value not in (None, "0", "1"):
-            raise RuntimeError(
-                "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS must be unset, '0', or '1'"
-            )
         return cls(
-            data_dir=Path(os.environ["LIVE_WEB_DATA_DIR"]),
-            runtime_dir=Path(os.environ["LIVE_WEB_RUNTIME_DIR"]),
-            browser_dir=Path(os.environ["LIVE_WEB_CAMOUFOX_BROWSER_DIR"]),
-            addon_paths=_parse_addon_paths(
-                os.environ.get("LIVE_WEB_CAMOUFOX_ADDON_PATH")
+            data_dir=Path(environ["LIVE_WEB_DATA_DIR"]),
+            runtime_dir=Path(environ["LIVE_WEB_RUNTIME_DIR"]),
+            browser_dir=Path(environ["LIVE_WEB_CAMOUFOX_BROWSER_DIR"]),
+            addon_paths=_agreed(
+                environ,
+                (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV),
+                _parse_addon_paths,
+                (),
             ),
-            disable_addons=disable_addons_value == "1",
+            disable_addons=_agreed(
+                environ,
+                (DISABLE_ADDONS_ENV, CAMOUFOX_DISABLE_ADDONS_ENV),
+                _parse_disable_addons,
+                False,
+            ),
             account_sites=_parse_account_sites(
-                os.environ.get("LIVE_WEB_ACCOUNT_TIER_SITES")
+                environ.get("LIVE_WEB_ACCOUNT_TIER_SITES")
             ),
         )
 

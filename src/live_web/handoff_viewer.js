@@ -11,12 +11,11 @@ const wheelLinePixels = 16;
 const heldKeys = new Set();
 const heldButtons = new Set();
 let namedKeys = new Set();
+let pathPoints = 1;
 let frameWidth = 0;
 let frameHeight = 0;
 let pendingFrame = null;
 let painting = false;
-let pendingMove = null;
-let moveScheduled = false;
 let open = false;
 
 const address = new URL("ws", location.href);
@@ -70,6 +69,7 @@ socket.addEventListener("message", (event) => {
       document.getElementById("reason").textContent = message.reason;
       document.title = `live-web: ${message.site}`;
       namedKeys = new Set(message.named_keys);
+      pathPoints = message.path_points;
     } else if (message.type === "ended") {
       const endings = {
         done: "Handed back. You can close this tab.",
@@ -114,23 +114,20 @@ function pagePoint(event) {
   };
 }
 
-function flushMove() {
-  moveScheduled = false;
-  if (pendingMove !== null) {
-    send({ type: "move", ...pendingMove });
-    pendingMove = null;
-  }
-}
-
-canvas.addEventListener("mousemove", (event) => {
-  const point = pagePoint(event);
-  if (point === null) {
+canvas.addEventListener("pointermove", (event) => {
+  if (event.pointerType === "touch") {
     return;
   }
-  pendingMove = point;
-  if (!moveScheduled) {
-    moveScheduled = true;
-    requestAnimationFrame(flushMove);
+  const samples = event.getCoalescedEvents();
+  const points = [];
+  for (const sample of samples.length ? samples : [event]) {
+    const point = pagePoint(sample);
+    if (point !== null) {
+      points.push({ ...point, t: sample.timeStamp });
+    }
+  }
+  for (let start = 0; start < points.length; start += pathPoints) {
+    send({ type: "moves", points: points.slice(start, start + pathPoints) });
   }
 });
 
@@ -146,7 +143,6 @@ function press(kind, event) {
     return;
   }
   event.preventDefault();
-  flushMove();
   send({
     type: kind,
     ...point,
@@ -175,7 +171,6 @@ canvas.addEventListener(
         : event.deltaMode === 2
           ? frameHeight
           : 1;
-    flushMove();
     send({ type: "wheel", ...point, dx: event.deltaX * unit, dy: event.deltaY * unit });
   },
   { passive: false },

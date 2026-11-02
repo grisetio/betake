@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from live_web.firefox_driver import PATCH_MANIFEST_IN_APP
 from tests.firefox_build_support import ENGINE_DIR, REPOSITORY, load_patchset
 
 patchset = load_patchset()
@@ -235,6 +237,87 @@ class ManifestTests(unittest.TestCase):
 
         with self.assertRaisesRegex(patchset.PatchSetError, "uncommitted"):
             self.write()
+
+
+class TreeManifestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.source = SyntheticSource(self.root)
+        self.first = self.source.add_patch(1, "a.cpp", 5, "MOZ_HEADLESS_ONE")
+        self.second = self.source.add_patch(2, "b.cpp", 5, "MOZ_HEADLESS_TWO")
+        self.tree = self.root / "unpacked"
+        self.app_dir = self.root / "Applications"
+        (self.app_dir / "Nightly.app" / "Contents" / "Resources").mkdir(parents=True)
+
+    def unpack_with(self, *names: str) -> None:
+        shutil.copytree(
+            self.source.repository, self.tree, ignore=shutil.ignore_patterns(".git")
+        )
+        for name in names:
+            subprocess.run(
+                ["patch", "-s", "-p1", "--fuzz=0", "-i", str(self.patch(name))],
+                cwd=self.tree,
+                check=True,
+            )
+
+    def patch(self, name: str) -> Path:
+        return self.source.engine / "patches" / name
+
+    def write(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(ENGINE_DIR / "patchset.py"),
+                "--engine-dir",
+                str(self.source.engine),
+                "tree-manifest",
+                "--source",
+                str(self.tree),
+                "--app-dir",
+                str(self.app_dir),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_a_tree_patched_without_git_gets_the_series_manifest(self) -> None:
+        self.unpack_with(self.second, self.first)
+
+        result = self.write()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        patch_set = patchset.PatchSet.load(self.source.engine)
+        self.assertEqual(
+            patchset.read_manifest(self.app_dir / "Nightly.app"),
+            patchset.manifest_document(*patch_set.pinned(), patch_set.patches),
+        )
+        self.assertEqual(
+            result.stdout.strip(),
+            str(patchset.manifest_path(self.app_dir / "Nightly.app")),
+        )
+
+    def test_a_tree_missing_a_patch_gets_no_manifest(self) -> None:
+        self.unpack_with(self.first)
+
+        result = self.write()
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(f"does not carry {Path(self.second).stem}", result.stderr)
+        self.assertFalse(patchset.manifest_path(self.app_dir / "Nightly.app").exists())
+
+    def test_the_driver_reads_the_manifest_the_build_writes(self) -> None:
+        experiment = (
+            REPOSITORY / "src" / "live_web" / "firefox_experiment" / "parent.js"
+        ).read_text()
+
+        self.assertEqual(
+            PATCH_MANIFEST_IN_APP,
+            patchset.manifest_path(Path()),
+        )
+        self.assertIn(f'"{patchset.MANIFEST_NAME}"', experiment)
 
 
 class CanaryTests(unittest.TestCase):

@@ -4,6 +4,7 @@ import itertools
 import socket
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -17,13 +18,15 @@ from live_web.driver import (
     DriverPoint,
     DriverSnapshotDocument,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     TextEntry,
     WheelTurn,
 )
-from live_web.handoff import TOKEN_BYTES
+from live_web.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from live_web.journal import SQLiteJournal
 from live_web.reference import format_recovery
 from tests.broker_test_support import (
@@ -247,6 +250,49 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
+
+    def test_moves_queued_behind_a_slow_forward_go_together_in_order(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "move", "x": 1, "y": 5})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        path = [{"x": 7, "y": 5, "t": 100.0}, {"x": 8, "y": 5, "t": 104.0}]
+        for message in (
+            {"type": "move", "x": 2, "y": 5},
+            {"type": "moves", "points": [{"x": 3, "y": 5, "t": 0}]},
+            {"type": "move", "x": 4, "y": 5},
+            {"type": "down", "x": 4, "y": 5, "button": "left", "clicks": 1},
+            {"type": "move", "x": 5, "y": 5},
+            {"type": "up", "x": 5, "y": 5, "button": "left", "clicks": 1},
+            {"type": "keydown", "key": "a"},
+            {"type": "moves", "points": path},
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+        def at(x: float, at_ms: float) -> PathPoint:
+            return PathPoint(DriverPoint(x, 5), at_ms)
+
+        gap = FAST_POINTER_GAP_MS
+
+        self.assertEqual(
+            [
+                PointerMove(DriverPoint(1, 5)),
+                PointerPath((at(2, 0.0), at(3, gap), at(4, 2 * gap))),
+                PointerPress(DriverPoint(4, 5), PointerButton.LEFT, True),
+                PointerMove(DriverPoint(5, 5)),
+                PointerPress(DriverPoint(5, 5), PointerButton.LEFT, False),
+                KeyPress("a", True),
+                PointerPath((at(7, 0.0), at(8, 4.0))),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
 
     def test_done_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

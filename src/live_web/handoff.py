@@ -5,11 +5,13 @@ import base64
 import contextlib
 import hashlib
 import hmac
+import itertools
 import json
 import math
 import re
 import secrets
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
@@ -20,8 +22,10 @@ from .driver import (
     DriverPoint,
     ForwardedInput,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     SemanticDriver,
     TextEntry,
@@ -60,6 +64,10 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
 )
 MAX_TEXT_CHARS: Final = 2_048
 MAX_CLICKS: Final = 3
+MAX_PATH_POINTS: Final = 128
+MAX_PATH_SPAN_MS: Final = 1000 / 30
+FAST_POINTER_GAP_MS: Final = 1000 / 1000
+_TIMESTAMP_LIMIT_MS: Final = 1e12
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
@@ -134,6 +142,61 @@ def _point(message: dict[str, object]) -> DriverPoint | None:
     return DriverPoint(x, y)
 
 
+def _path(message: dict[str, object]) -> PointerPath | None:
+    entries = message.get("points")
+    if not isinstance(entries, list) or not 0 < len(entries) <= MAX_PATH_POINTS:
+        return None
+    samples: list[PathPoint] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        point = _point(entry)
+        stamp = _finite(entry.get("t"), _TIMESTAMP_LIMIT_MS)
+        if point is None or stamp is None:
+            return None
+        samples.append(PathPoint(point, stamp))
+    return PointerPath(tuple(samples))
+
+
+def _timed(event: PointerMove | PointerPath) -> list[tuple[DriverPoint, float | None]]:
+    if isinstance(event, PointerMove):
+        return [(event.point, None)]
+    return [(sample.point, sample.at_ms) for sample in event.points]
+
+
+def _gaps(timed: Sequence[tuple[DriverPoint, float | None]]) -> list[float]:
+    gaps: list[float] = []
+    latest = timed[0][1]
+    for _, stamp in timed[1:]:
+        if latest is None or stamp is None:
+            gaps.append(FAST_POINTER_GAP_MS)
+            latest = stamp
+        else:
+            gaps.append(max(0.0, stamp - latest))
+            latest = max(latest, stamp)
+    return gaps
+
+
+def motion_run(motion: Sequence[PointerMove | PointerPath]) -> ForwardedInput:
+    if len(motion) == 1 and isinstance(motion[0], PointerMove):
+        return motion[0]
+    timed = [sample for event in motion for sample in _timed(event)]
+    gaps = _gaps(timed)
+    if (span := sum(gaps)) > MAX_PATH_SPAN_MS:
+        gaps = [
+            max(gap * MAX_PATH_SPAN_MS / span, min(gap, FAST_POINTER_GAP_MS))
+            for gap in gaps
+        ]
+    return PointerPath(
+        tuple(
+            PathPoint(point, round(offset, 3))
+            for (point, _), offset in zip(
+                timed, itertools.accumulate(gaps, initial=0.0), strict=True
+            )
+        )
+    )
+
+
 def forwardable_key(key: object) -> str | None:
     if not isinstance(key, str):
         return None
@@ -167,6 +230,8 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
+    if kind == "moves":
+        return _path(message)
     if kind in {"keydown", "keyup"}:
         key = forwardable_key(message.get("key"))
         return None if key is None else KeyPress(key, kind == "keydown")
@@ -492,6 +557,8 @@ class HandoffServer:
                     return
                 if parsed is None:
                     continue
+                if isinstance(parsed, PointerPath):
+                    parsed = motion_run([parsed])
                 with contextlib.suppress(Exception):
                     await self._driver.forward_input(handoff.tab_id, parsed)
 
@@ -501,6 +568,7 @@ class HandoffServer:
                 "site": handoff.site,
                 "reason": handoff.reason,
                 "named_keys": sorted(NAMED_KEYS),
+                "path_points": MAX_PATH_POINTS,
             }
         )
         async with self._driver.stream_tab(handoff.tab_id, on_frame):

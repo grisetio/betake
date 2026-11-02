@@ -1,17 +1,47 @@
 from __future__ import annotations
 
+import json
 import unittest
 
 from live_web.driver import (
     DriverPoint,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     TextEntry,
     WheelTurn,
 )
-from live_web.handoff import HandoffOutcome, parse_viewer_message
+from live_web.handoff import (
+    MAX_PATH_POINTS,
+    MAX_PATH_SPAN_MS,
+    HandoffOutcome,
+    motion_run,
+    parse_viewer_message,
+)
+
+
+def moves(*points: tuple[float, float, float]) -> str:
+    return json.dumps(
+        {"type": "moves", "points": [{"x": x, "y": y, "t": t} for x, y, t in points]}
+    )
+
+
+def offsets(*motion: PointerMove | PointerPath) -> tuple[float, ...]:
+    run = motion_run(motion)
+    assert isinstance(run, PointerPath), run
+    return tuple(sample.at_ms for sample in run.points)
+
+
+def path(*stamps: float) -> PointerPath:
+    return PointerPath(
+        tuple(
+            PathPoint(DriverPoint(index, 1), stamp)
+            for index, stamp in enumerate(stamps)
+        )
+    )
 
 
 class ViewerMessageTests(unittest.TestCase):
@@ -53,6 +83,41 @@ class ViewerMessageTests(unittest.TestCase):
             HandoffOutcome.CANCELLED, parse_viewer_message('{"type": "cancel"}')
         )
 
+    def test_coalesced_points_keep_the_viewers_timestamps(self) -> None:
+        self.assertEqual(
+            PointerPath(
+                (
+                    PathPoint(DriverPoint(1, 2), 1000.0),
+                    PathPoint(DriverPoint(3, 4), 1004.25),
+                    PathPoint(DriverPoint(5, 6), 1008.0),
+                )
+            ),
+            parse_viewer_message(moves((1, 2, 1000), (3, 4, 1004.25), (5, 6, 1008))),
+        )
+
+    def test_one_frame_of_points_keeps_the_persons_gaps_from_the_first_point(
+        self,
+    ) -> None:
+        self.assertEqual((0.0, 4.25, 8.0), offsets(path(1000, 1004.25, 1008)))
+        self.assertEqual((0.0, 6.0, 6.0, 9.0), offsets(path(50, 56, 52, 59)))
+        self.assertEqual(
+            (0.0, round(MAX_PATH_SPAN_MS, 3)), offsets(path(0, MAX_PATH_SPAN_MS))
+        )
+
+    def test_a_stalled_frame_is_squeezed_but_not_below_a_fast_pointers_gap(
+        self,
+    ) -> None:
+        scale = MAX_PATH_SPAN_MS / 200
+        self.assertEqual(
+            (
+                0.0,
+                0.5,
+                round(0.5 + 99.5 * scale, 3),
+                round(0.5 + 99.5 * scale + 100 * scale, 3),
+            ),
+            offsets(path(0, 0.5, 100, 200)),
+        )
+
     def test_malformed_or_unbounded_messages_are_dropped(self) -> None:
         for payload in (
             "not json",
@@ -72,6 +137,14 @@ class ViewerMessageTests(unittest.TestCase):
             '{"type": "text", "text": "line\\nbreak"}',
             '{"type": "text", "text": "' + "x" * 2049 + '"}',
             '{"type": "evaluate", "script": "1"}',
+            '{"type": "moves", "points": []}',
+            '{"type": "moves", "points": {"x": 1, "y": 2, "t": 0}}',
+            '{"type": "moves", "points": [[1, 2, 0]]}',
+            '{"type": "moves", "points": [{"x": 1, "y": 2}]}',
+            '{"type": "moves", "points": [{"x": 1, "y": 2, "t": "0"}]}',
+            '{"type": "moves", "points": [{"x": 1, "y": 2, "t": 1e309}]}',
+            '{"type": "moves", "points": [{"x": -1, "y": 2, "t": 0}]}',
+            moves(*[(1, 1, index) for index in range(MAX_PATH_POINTS + 1)]),
         ):
             with self.subTest(payload=payload[:60]):
                 self.assertIsNone(parse_viewer_message(payload))

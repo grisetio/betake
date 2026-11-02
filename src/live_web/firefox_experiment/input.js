@@ -15,6 +15,11 @@ var liveWebInput = (() => {
   const ACTIVATION_CHECKS = 200;
   const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
   const ACTIVATION_CHECK_MS = 10;
+  const FILE_PICKER_CONTRACT = "@mozilla.org/filepicker;1";
+  const FILE_PICKER_CID = Components.ID(
+    "{7340433f-48c3-47a7-96ad-c3e9ed44418f}"
+  );
+  const FILE_PICKER_CANCEL_MS = [1500, 4000];
   const PLAN_STEP_KINDS = new Set([
     "move",
     "down",
@@ -35,6 +40,10 @@ var liveWebInput = (() => {
     if (!graphics.isHeadless) {
       throw new DriverError("not_headless");
     }
+  }
+
+  function between([low, high]) {
+    return low + Math.random() * (high - low);
   }
 
   function devicePoint(scale, x, y) {
@@ -113,6 +122,85 @@ var liveWebInput = (() => {
       previous = step.at;
     }
     return true;
+  }
+
+  class CancellingFilePicker {
+    constructor() {
+      this.QueryInterface = ChromeUtils.generateQI(["nsIFilePicker"]);
+      this.defaultString = "";
+      this.defaultExtension = "";
+      this.filterIndex = 0;
+      this.displayDirectory = null;
+      this.displaySpecialDirectory = "";
+      this.okButtonLabel = "";
+      this.addToRecentDocs = false;
+      this.capture = Ci.nsIFilePicker.captureNone;
+      this.mode = Ci.nsIFilePicker.modeOpen;
+    }
+
+    init(_browsingContext, _title, mode) {
+      this.mode = mode;
+    }
+
+    appendFilter() {}
+
+    appendFilters() {}
+
+    appendRawFilter() {}
+
+    isModeSupported() {
+      return true;
+    }
+
+    get file() {
+      return null;
+    }
+
+    get fileURL() {
+      return null;
+    }
+
+    get domFileOrDirectory() {
+      return null;
+    }
+
+    get files() {
+      return [].values();
+    }
+
+    get domFileOrDirectoryEnumerator() {
+      return [].values();
+    }
+
+    open(callback) {
+      inputSetTimeout(
+        () => callback?.done(Ci.nsIFilePicker.returnCancel),
+        between(FILE_PICKER_CANCEL_MS)
+      );
+    }
+
+    close() {}
+  }
+
+  function blockFilePickers() {
+    const registrar = Components.manager.QueryInterface(Ci.nsIComponentRegistrar);
+    const original = registrar.contractIDToCID(FILE_PICKER_CONTRACT);
+    const factory = {
+      QueryInterface: ChromeUtils.generateQI(["nsIFactory"]),
+      createInstance(iid) {
+        return new CancellingFilePicker().QueryInterface(iid);
+      },
+    };
+    registrar.registerFactory(
+      FILE_PICKER_CID,
+      "live-web file picker",
+      FILE_PICKER_CONTRACT,
+      factory
+    );
+    return () => {
+      registrar.unregisterFactory(FILE_PICKER_CID, factory);
+      registrar.registerFactory(original, "", FILE_PICKER_CONTRACT, null);
+    };
   }
 
   function anchor(step, previous, gap) {
@@ -340,5 +428,5 @@ var liveWebInput = (() => {
     };
   }
 
-  return { commands };
+  return { commands, blockFilePickers };
 })();

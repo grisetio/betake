@@ -3,7 +3,6 @@
 const livewebStreamModule = (() => {
   const FRAME_TYPE = "image/jpeg";
   const BACKGROUND = "white";
-  const PAINT_EVENT = "MozAfterPaint";
   const QUEUED_FRAMES = 1;
 
   const lazy = {};
@@ -56,8 +55,6 @@ const livewebStreamModule = (() => {
       this.frames = 0;
       this.stopped = false;
       this.wake = null;
-      this.painted = true;
-      this.listening = null;
       this.done = this.run();
     }
 
@@ -75,84 +72,34 @@ const livewebStreamModule = (() => {
       });
     }
 
-    awaitPaint() {
-      if (this.painted || this.stopped) {
-        return Promise.resolve();
-      }
-      return new Promise(resolve => {
-        this.wake = () => {
-          this.wake = null;
-          resolve();
-        };
-      });
-    }
-
-    listen(win) {
-      if (!this.options.paint || this.listening === win) {
-        return;
-      }
-      this.unlisten();
-      this.onPaint = () => {
-        this.painted = true;
-        if (this.wake && this.waitingForPaint) {
-          this.wake();
-        }
-      };
-      win.addEventListener(PAINT_EVENT, this.onPaint, { mozSystemGroup: true });
-      this.listening = win;
-    }
-
-    unlisten() {
-      if (this.listening) {
-        this.listening.removeEventListener(PAINT_EVENT, this.onPaint, {
-          mozSystemGroup: true,
-        });
-        this.listening = null;
-      }
-    }
-
     async run() {
-      try {
-        while (!this.stopped) {
-          const started = ChromeUtils.now();
-          let entry;
-          try {
-            entry = this.tabs.get(this.tab);
-          } catch (error) {
-            return;
-          }
-          this.listen(entry.win);
-          if (this.options.paint) {
-            this.waitingForPaint = true;
-            await this.awaitPaint();
-            this.waitingForPaint = false;
-            this.painted = false;
-          }
-          if (this.stopped) {
-            return;
-          }
-          if (this.channel.queue.length < QUEUED_FRAMES) {
-            let frame = null;
-            try {
-              frame = await snapshot(entry, this.options);
-            } catch (error) {}
-            if (frame && !this.stopped) {
-              this.channel.sendBinary(
-                {
-                  type: "frame",
-                  stream: this.id,
-                  width: frame.width,
-                  height: frame.height,
-                },
-                frame.jpeg
-              );
-              this.frames += 1;
-            }
-          }
-          await this.sleep(started + this.options.intervalMs - ChromeUtils.now());
+      while (!this.stopped) {
+        const started = ChromeUtils.now();
+        let entry;
+        try {
+          entry = this.tabs.get(this.tab);
+        } catch (error) {
+          return;
         }
-      } finally {
-        this.unlisten();
+        if (this.channel.queue.length < QUEUED_FRAMES) {
+          let frame = null;
+          try {
+            frame = await snapshot(entry, this.options);
+          } catch (error) {}
+          if (frame && !this.stopped) {
+            this.channel.sendBinary(
+              {
+                type: "frame",
+                stream: this.id,
+                width: frame.width,
+                height: frame.height,
+              },
+              frame.jpeg
+            );
+            this.frames += 1;
+          }
+        }
+        await this.sleep(started + this.options.intervalMs - ChromeUtils.now());
       }
     }
 
@@ -167,7 +114,7 @@ const livewebStreamModule = (() => {
   }
 
   const commandsFor = (tabs, DriverError, channel) => ({
-    async stream_start({ stream, tab, width, height, quality, intervalMs, paint }) {
+    async stream_start({ stream, tab, width, height, quality, intervalMs }) {
       if (!Number.isInteger(stream) || streams.has(stream)) {
         throw new DriverError("invalid_stream");
       }
@@ -177,7 +124,6 @@ const livewebStreamModule = (() => {
         height: requirePositive(DriverError, height),
         quality: requirePositive(DriverError, quality),
         intervalMs: requirePositive(DriverError, intervalMs),
-        paint: Boolean(paint),
       };
       streams.set(stream, new Stream(stream, tabs, tab, channel, options));
       return {};

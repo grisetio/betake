@@ -66,6 +66,29 @@ def invalid_target(detail: str) -> DriverFailureError:
     )
 
 
+def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:
+    dx, dy = round(after.x - before.x), round(after.y - before.y)
+    return " and ".join(
+        f"{direction} {abs(distance)} px"
+        for distance, direction in (
+            (dy, "down" if dy > 0 else "up"),
+            (dx, "right" if dx > 0 else "left"),
+        )
+        if distance
+    )
+
+
+def drop_outside_after_scroll(before: DriverPoint, after: DriverPoint) -> str:
+    steps = _scroll_steps(before, after)
+    if not steps:
+        return "the drop point is outside the viewport; scroll so both ends are visible"
+    return (
+        f"the drop point is outside the viewport after the page scrolled {steps} "
+        "to bring the ref into view; points from the previous page image no longer "
+        "apply; run look again and scroll so both ends are visible"
+    )
+
+
 class BrowserMode(StrEnum):
     HEADED = "headed"
     HEADLESS = "headless"

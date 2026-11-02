@@ -108,6 +108,7 @@ from .driver import (
     TextEntry,
     VisibleInputMarker,
     WheelTurn,
+    drop_outside_after_scroll,
     invalid_target,
     navigation_failure,
     parse_observation_lookup_kind,
@@ -3298,29 +3299,6 @@ async def _require_click_in_viewport(page: CamoufoxPage, point: Point) -> None:
         )
 
 
-def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:
-    dx, dy = round(after.x - before.x), round(after.y - before.y)
-    return " and ".join(
-        f"{direction} {abs(distance)} px"
-        for distance, direction in (
-            (dy, "down" if dy > 0 else "up"),
-            (dx, "right" if dx > 0 else "left"),
-        )
-        if distance
-    )
-
-
-def _drop_outside_after_scroll(before: DriverPoint, after: DriverPoint) -> str:
-    steps = _scroll_steps(before, after)
-    if not steps:
-        return "the drop point is outside the viewport; scroll so both ends are visible"
-    return (
-        f"the drop point is outside the viewport after the page scrolled {steps} "
-        "to bring the ref into view; points from the previous page image no longer "
-        "apply; run look again and scroll so both ends are visible"
-    )
-
-
 async def _require_page_look_view(
     page: CamoufoxPage, scroll: DriverPoint, points: Sequence[DriverPoint]
 ) -> None:
@@ -5191,7 +5169,7 @@ class CamoufoxDriver:
                 start, end = await ends(element)
                 if not _in_viewport(viewport, end):
                     after = _scroll_point(await page.evaluate(_SCROLL_SCRIPT))
-                    raise invalid_target(_drop_outside_after_scroll(before, after))
+                    raise invalid_target(drop_outside_after_scroll(before, after))
             planned.append((start, end))
 
         async def drag_along(_element: CamoufoxElement) -> None:

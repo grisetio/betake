@@ -9,6 +9,7 @@ import io
 import itertools
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -99,6 +100,8 @@ EXPERIMENT_FILES: Final = (
     *DOWNLOAD_EXPERIMENT_FILES,
     "pickers_schema.json",
     "pickers_parent.js",
+    "outside_schema.json",
+    "outside_parent.js",
     "input.js",
     "input_content.js",
 )
@@ -124,6 +127,9 @@ TAB_OPENED_EVENT: Final = "tab_opened"
 TAB_NAVIGATED_EVENT: Final = "tab_navigated"
 TAB_CLOSED_EVENT: Final = "tab_closed"
 FILE_CHOOSER_OPENED_EVENT: Final = "file_chooser_opened"
+EXTERNAL_APP_REQUESTED_EVENT: Final = "external_app_requested"
+PRINT_REQUESTED_EVENT: Final = "print_requested"
+URL_SCHEME: Final = re.compile(r"[a-z][a-z0-9+.-]{0,31}")
 
 DRIVER_PREFS: Final[Mapping[str, object]] = {
     "xpinstall.signatures.required": False,
@@ -153,6 +159,8 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "widget.macos.native-context-menus": False,
     "browser.download.alwaysOpenPanel": False,
     "browser.download.enable_spam_prevention": False,
+    "print.always_print_silent": False,
+    "print.prefer_system_dialog": False,
     DOWNLOAD_MAX_BYTES_PREF: DOWNLOAD_MAX_BYTES,
 }
 POLICY_ARGUMENTS: Final = (
@@ -845,6 +853,12 @@ class FirefoxDriver(
             self._on_download_finished(message)
         elif name == FILE_CHOOSER_OPENED_EVENT:
             self._activity.file_chooser_opened(tab_id)
+        elif name == EXTERNAL_APP_REQUESTED_EVENT:
+            scheme = message.get("scheme")
+            if isinstance(scheme, str) and URL_SCHEME.fullmatch(scheme):
+                self._activity.external_app_requested(tab_id, scheme)
+        elif name == PRINT_REQUESTED_EVENT:
+            self._activity.print_requested(tab_id)
         elif name == TAB_CLOSED_EVENT:
             self._forget(tab_id)
             if self._page_closed_handler is not None:
@@ -985,3 +999,9 @@ class FirefoxDriver(
 
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
         return self._activity.take_unanswered_file_chooser(tab_id)
+
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]:
+        return self._activity.take_external_app_requests(tab_id)
+
+    def take_print_request(self, tab_id: str) -> bool:
+        return self._activity.take_print_request(tab_id)

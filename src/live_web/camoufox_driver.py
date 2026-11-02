@@ -3823,6 +3823,12 @@ class CamoufoxDriver:
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
         return self._activity.take_unanswered_file_chooser(tab_id)
 
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]:
+        return self._activity.take_external_app_requests(tab_id)
+
+    def take_print_request(self, tab_id: str) -> bool:
+        return self._activity.take_print_request(tab_id)
+
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._dialogs.holding(tab_id)
 

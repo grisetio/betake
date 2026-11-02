@@ -171,6 +171,23 @@
           ]
         ]
       }
+    },
+    "livewebOutside": {
+      "schema": "outside_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "outside_parent.js",
+        "paths": [
+          [
+            "livewebOutside"
+          ]
+        ]
+      }
     }
   }
 }

@@ -197,6 +197,15 @@ class PrivateBrowsing:
         main = self._main.take_unanswered_file_chooser(tab_id)
         return self._private.take_unanswered_file_chooser(tab_id) or main
 
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]:
+        main = self._main.take_external_app_requests(tab_id)
+        private = self._private.take_external_app_requests(tab_id)
+        return tuple(dict.fromkeys((*main, *private)))
+
+    def take_print_request(self, tab_id: str) -> bool:
+        main = self._main.take_print_request(tab_id)
+        return self._private.take_print_request(tab_id) or main
+
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._driver(tab_id).holding_dialogs(tab_id)
 

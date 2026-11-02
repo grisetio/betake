@@ -1,0 +1,42 @@
+[
+  {
+    "namespace": "person",
+    "functions": [
+      { "name": "server", "type": "function", "async": true, "parameters": [] },
+      {
+        "name": "openTabAndType",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "url", "type": "string" }]
+      },
+      {
+        "name": "type",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "url", "type": "string" }
+        ]
+      },
+      {
+        "name": "command",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "name", "type": "string" },
+          { "name": "url", "type": "string" }
+        ]
+      },
+      {
+        "name": "awaitLoad",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "url", "type": "string" }
+        ]
+      }
+    ]
+  }
+]

@@ -13,6 +13,7 @@ var liveWebInput = (() => {
   const RELEASES = new Set(["up", "keyup"]);
   const ACTIVATION_CHECKS = 200;
   const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
+  const PRESS_DROPDOWN_IDS = [...DROPDOWN_IDS, "DateTimePickerPanel"];
   const ACTIVATION_CHECK_MS = 10;
   const PASTE_SETTLE_MS = 2000;
   const PASTE_CHECK_MS = 10;
@@ -501,14 +502,14 @@ var liveWebInput = (() => {
       }
     }
 
-    function openDropdowns(win) {
-      return DROPDOWN_IDS.map(id => win.document.getElementById(id)).filter(
+    function openDropdowns(win, ids = DROPDOWN_IDS) {
+      return ids.map(id => win.document.getElementById(id)).filter(
         popup => popup && popup.state !== "closed"
       );
     }
 
-    function dismissDropdowns(win) {
-      const open = openDropdowns(win);
+    function dismissDropdowns(win, ids = DROPDOWN_IDS) {
+      const open = openDropdowns(win, ids);
       for (const popup of open) {
         popup.hidePopup();
       }
@@ -612,7 +613,12 @@ var liveWebInput = (() => {
             dropdownChecked = true;
             await untilDue(begun + step.at);
             checkDeadline(deadline);
-            if (dismissDropdowns(win)) {
+            if (
+              dismissDropdowns(
+                win,
+                step.kind === "down" ? PRESS_DROPDOWN_IDS : DROPDOWN_IDS
+              )
+            ) {
               const pause = between(DROPDOWN_DISMISS_MS);
               await sleep(pause);
               begun += pause;
@@ -769,7 +775,9 @@ var liveWebInput = (() => {
           admit(
             steps,
             deadline,
-            openDropdowns(entry.win).length ? DROPDOWN_DISMISS_MS[1] : 0
+            openDropdowns(entry.win, PRESS_DROPDOWN_IDS).length
+              ? DROPDOWN_DISMISS_MS[1]
+              : 0
           );
           const ran = await run(entry, steps, deadline, scale, check);
           await barrier(entry, targets);

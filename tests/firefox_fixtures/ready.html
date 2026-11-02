@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>ready</title></head>
+<body>
+<p><button type="button">Ready</button></p>
+<script>
+addEventListener("load", () => {
+  fetch("/report/ready", { method: "POST", body: JSON.stringify({ at: performance.now() }) });
+});
+</script>
+</body>
+</html>

@@ -11,7 +11,7 @@ import sys
 import unittest
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
@@ -69,6 +69,7 @@ class BrowsingSettings:
     ignore_https_errors: bool
     disable_addons: bool
     idle_stop_seconds: float
+    firefox_prefs: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,10 @@ def _prepare_camoufox_profile(profile_dir: Path) -> None:
 
 
 def _camoufox_browsing(browser_dir: Path, settings: BrowsingSettings) -> SemanticDriver:
+    if settings.firefox_prefs:
+        raise LiveEngineSetupError(
+            "Camoufox takes no Firefox prefs from the live suite"
+        )
     return camoufox_browsing(
         CamoufoxDriverConfig(
             profile_dir=settings.profile_dir,
@@ -134,7 +139,7 @@ def firefox_config(
         build=build,
         release=read_release(find_app(browser_dir)),
         profile_authority_path=settings.profile_authority_path,
-        extra_prefs=QUIET_SERVICE_PREFS,
+        extra_prefs={**QUIET_SERVICE_PREFS, **settings.firefox_prefs},
     )
 
 

@@ -590,6 +590,7 @@ function commandsFor(tabs) {
       return {
         tabs: tabs.entries.size,
         windows: [...Services.wm.getEnumerator(BROWSER_WINDOW_TYPE)].length,
+        file_choosers: liveWebInput.countOpenFileChoosers(),
       };
     },
     async open_tab() {
@@ -700,6 +701,12 @@ function connect(extension) {
   tabs.onClosed = id => channel.send({ type: "event", name: "tab_closed", tab: id });
   tabs.onOpened = described => emit({ name: "tab_opened", ...described });
   tabs.onNavigated = described => emit({ name: "tab_navigated", ...described });
+  liveWebInput.watchFileChoosers(browserId => {
+    const tab = tabs.idOf(browserId);
+    if (tab !== null) {
+      emit({ name: "file_chooser_opened", tab });
+    }
+  });
   tabs.watch();
   return channel;
 }

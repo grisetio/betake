@@ -52,6 +52,7 @@ from .firefox_signals import (
 )
 from .firefox_unsupported import UnsupportedPageOperations
 from .launch_failures import LaunchCheckError, LaunchFailureCause
+from .page_activity import PageActivityTracker
 from .profile_lock import ProfileLock
 from .protected_fs import ensure_private_directory
 from .protocol import ProtocolError
@@ -93,6 +94,7 @@ PATCH_GATES: Final[Mapping[str, str]] = {
 TAB_OPENED_EVENT: Final = "tab_opened"
 TAB_NAVIGATED_EVENT: Final = "tab_navigated"
 TAB_CLOSED_EVENT: Final = "tab_closed"
+FILE_CHOOSER_OPENED_EVENT: Final = "file_chooser_opened"
 
 DRIVER_PREFS: Final[Mapping[str, object]] = {
     "xpinstall.signatures.required": False,
@@ -435,6 +437,7 @@ class FirefoxDriver(
         self._navigation_handler: NavigationHandler | None = None
         self._page_closed_handler: PageClosedHandler | None = None
         self._input = InputState()
+        self._activity = PageActivityTracker()
 
     def set_page_opened_handler(self, handler: PageOpenedHandler) -> None:
         self._page_opened_handler = handler
@@ -614,6 +617,7 @@ class FirefoxDriver(
         self._handles.clear()
         self._page_loads.reset()
         self._input.pointers.clear()
+        self._activity.reset()
         if (
             running is None
             and self._profile_lock is None
@@ -731,6 +735,7 @@ class FirefoxDriver(
         handle = self._tabs.pop(tab_id, None)
         self._page_loads.forget(tab_id)
         self._input.pointers.pop(tab_id, None)
+        self._activity.forget(handle, tab_id)
         if handle is not None:
             self._handles.pop(handle, None)
 
@@ -749,6 +754,8 @@ class FirefoxDriver(
             self._page_loads.loaded(tab_id, message)
         elif name == TAB_NAVIGATED_EVENT:
             self._on_tab_navigated(tab_id, message)
+        elif name == FILE_CHOOSER_OPENED_EVENT:
+            self._activity.file_chooser_opened(tab_id)
         elif name == TAB_CLOSED_EVENT:
             self._forget(tab_id)
             if self._page_closed_handler is not None:
@@ -875,7 +882,7 @@ class FirefoxDriver(
         return ()
 
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
-        return False
+        return self._activity.take_unanswered_file_chooser(tab_id)
 
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return contextlib.nullcontext()

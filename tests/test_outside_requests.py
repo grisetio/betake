@@ -5,12 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from live_web.camoufox_driver import CamoufoxProxy
 from live_web.firefox_driver import EXECUTABLE_IN_APP, FirefoxBuild
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.live_engines import (
     PROXY_PORT_PREFS,
     BrowsingSettings,
     assert_no_outside_requests,
+    camoufox_config,
     firefox_config,
 )
 from tests.outside_requests import (
@@ -19,6 +21,7 @@ from tests.outside_requests import (
     outside_requests,
     parse_request_line,
 )
+from tests.test_camoufox_driver import make_browser_dir
 
 SERVICE_PREFS_OFF = {
     "services.settings.server": "http://127.0.0.1:9/",
@@ -136,7 +139,7 @@ class LiveProfileTests(unittest.TestCase):
                     self.assertEqual(LOOPBACK, prefs[f"network.proxy.{name}"])
                 for name in PROXY_PORT_PREFS:
                     self.assertEqual(outside_requests().port, prefs[name])
-                self.assertEqual("", prefs["network.proxy.no_proxies_on"])
+                self.assertEqual(".invalid", prefs["network.proxy.no_proxies_on"])
                 self.assertIs(False, prefs["network.proxy.allow_hijacking_localhost"])
                 self.assertIs(False, prefs["network.proxy.failover_direct"])
                 self.assertLessEqual(SERVICE_PREFS_OFF.items(), prefs.items())
@@ -154,6 +157,28 @@ class LiveProfileTests(unittest.TestCase):
             [name for name in config.extra_prefs if name.startswith("network.proxy.")],
         )
         self.assertLessEqual(SERVICE_PREFS_OFF.items(), config.extra_prefs.items())
+
+    def test_a_live_camoufox_proxies_everything_off_loopback_to_the_recorder(
+        self,
+    ) -> None:
+        config = camoufox_config(make_browser_dir(self.root), self.settings())
+
+        self.assertEqual(
+            CamoufoxProxy(
+                f"http://{LOOPBACK}:{outside_requests().port}",
+                (LOOPBACK, "::1", "localhost", ".invalid"),
+            ),
+            config.proxy,
+        )
+        self.assertFalse(config.update_media_plugins)
+
+    def test_a_public_target_launches_camoufox_as_production_does(self) -> None:
+        config = camoufox_config(
+            make_browser_dir(self.root), self.settings(outside_network=True)
+        )
+
+        self.assertIsNone(config.proxy)
+        self.assertTrue(config.update_media_plugins)
 
     def test_the_patched_build_probes_keep_the_same_services_off(self) -> None:
         self.assertLessEqual(SERVICE_PREFS_OFF.items(), LOOPBACK_ONLY_PREFS.items())

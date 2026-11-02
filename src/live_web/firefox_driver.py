@@ -204,6 +204,7 @@ class FirefoxDriverConfig:
     refuse_nonlocal_connections: bool = False
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
+    browser_output: Path | None = None
 
     def __post_init__(self) -> None:
         for name in self.patch_gates:
@@ -297,6 +298,18 @@ def plan_launch(
         environment=launch_environment(config, channel, environ),
         prefs=launch_prefs(config),
     )
+
+
+@contextlib.contextmanager
+def browser_output_target(path: Path | None) -> Iterator[int]:
+    if path is None:
+        yield asyncio.subprocess.DEVNULL
+        return
+    descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        yield descriptor
+    finally:
+        os.close(descriptor)
 
 
 def experiment_archive() -> bytes:
@@ -537,13 +550,14 @@ class FirefoxDriver(
         try:
             launch = self.plan_launch(listener.path)
             prepare_profile(self._config, launch)
-            process = await asyncio.create_subprocess_exec(
-                *launch.arguments,
-                env=dict(launch.environment),
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
+            with browser_output_target(self._config.browser_output) as output:
+                process = await asyncio.create_subprocess_exec(
+                    *launch.arguments,
+                    env=dict(launch.environment),
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=output,
+                    stderr=output,
+                )
             self._process = process
             connection = await self._await_connection(listener, process)
             channel = await asyncio.wait_for(

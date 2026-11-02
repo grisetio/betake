@@ -43,6 +43,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 LIVE_PATTERN = "test_camoufox_*.py"
 SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
 ENGINE_ENV = "LIVE_WEB_ENGINE"
+BROWSER_OUTPUT_ENV = "LIVE_WEB_TEST_BROWSER_OUTPUT_DIR"
 
 
 class Engine(StrEnum):
@@ -72,6 +73,7 @@ class BrowsingSettings:
     idle_stop_seconds: float
     firefox_prefs: Mapping[str, object] = field(default_factory=dict)
     outside_network: bool = False
+    browser_output: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +186,7 @@ def firefox_config(
         },
         refuse_nonlocal_connections=loopback_only,
         disable_addons=settings.disable_addons,
+        browser_output=settings.browser_output,
     )
 
 
@@ -243,6 +246,16 @@ def known_engine(name: str) -> Engine | None:
         return Engine(name)
     except ValueError:
         return None
+
+
+def browser_output_dir(environ: Mapping[str, str] = os.environ) -> Path | None:
+    value = environ.get(BROWSER_OUTPUT_ENV)
+    if not value:
+        return None
+    directory = Path(value)
+    if not directory.is_dir():
+        raise LiveEngineSetupError(f"{BROWSER_OUTPUT_ENV}={value} is not a directory")
+    return directory
 
 
 def live_engine(

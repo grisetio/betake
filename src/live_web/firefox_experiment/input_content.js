@@ -12,6 +12,9 @@ if (typeof liveWebInputContent === "undefined") {
     const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
     const LOCKED = new Set(["hidden", "clip"]);
     const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
+    const WHEEL_SEARCH_STEP_PX = 24;
+    const WHEEL_AIM_MARGIN = 0.15;
+    const WHEEL_AIM_DEPTH_PX = [6, 40];
     const TEXT_TYPES = new Set([
       "text",
       "search",
@@ -25,6 +28,7 @@ if (typeof liveWebInputContent === "undefined") {
     const LEAD_EM = 0.9;
     const scrollers = new Map();
     let nextScroller = 1;
+    let wheeled = null;
     let allowedDocument = null;
     let restoredAt = null;
     let paste = null;
@@ -483,11 +487,9 @@ if (typeof liveWebInputContent === "undefined") {
       return true;
     }
 
-    function pageScrollPoint({ horizontal }) {
+    function pageScrollPoint({ horizontal, pointer, aim }) {
       const documentScroller = document.scrollingElement;
-      const [width, height] = viewportBox().map(Math.floor);
-      const inset = 2;
-      if (!documentScroller || width <= inset * 2 || height <= inset * 2) {
+      if (!documentScroller) {
         return null;
       }
       const toInner = found => {
@@ -516,39 +518,8 @@ if (typeof liveWebInputContent === "undefined") {
         }
         return true;
       };
-      const maxX = width - inset - 1;
-      const maxY = height - inset - 1;
-      const candidates = [];
-      const seen = new Set();
-      const add = (x, y) => {
-        const point = [
-          Math.max(inset, Math.min(maxX, Math.floor(x))),
-          Math.max(inset, Math.min(maxY, Math.floor(y))),
-        ];
-        const key = point.join(",");
-        if (!seen.has(key)) {
-          seen.add(key);
-          candidates.push(point);
-        }
-      };
-      add(width / 2, height / 2);
-      add(inset, inset);
-      add(maxX, inset);
-      add(inset, maxY);
-      add(maxX, maxY);
-      for (let y = inset; y <= maxY; y += 24) {
-        for (let x = inset; x <= maxX; x += 24) {
-          add(x, y);
-        }
-      }
-      const [screenX, screenY] = screenOrigin();
-      for (const [x, y] of candidates) {
-        const found = deepestAt(x, y);
-        if (found && !toInner(found)) {
-          return [screenX + x, screenY + y];
-        }
-      }
-      return null;
+      const routes = found => !toInner(found);
+      return wheelPoint(documentScroller, viewArea(), routes, { pointer, aim });
     }
 
     function scrollerOf(found, horizontal, area) {
@@ -624,7 +595,90 @@ if (typeof liveWebInputContent === "undefined") {
       return scroller === root ? area : clip(area, scroller.getBoundingClientRect());
     }
 
-    function routedPoint(scroller, area, horizontal, sign) {
+    function inArea(area, [x, y]) {
+      return (
+        x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
+      );
+    }
+
+    function wheelAnchor(area, pointer, aim) {
+      const [low, high] = WHEEL_AIM_DEPTH_PX;
+      const aimed = (from, to, share) =>
+        from +
+        (to - from) * (WHEEL_AIM_MARGIN + (1 - 2 * WHEEL_AIM_MARGIN) * share);
+      const into = (value, from, to, share) => {
+        if (value >= from && value <= to) {
+          return value;
+        }
+        const inset = Math.min((to - from) / 2, low + (high - low) * share);
+        return value < from ? from + inset : to - inset;
+      };
+      if (!pointer) {
+        return [
+          aimed(area.left, area.right, aim[0]),
+          aimed(area.top, area.bottom, aim[1]),
+        ];
+      }
+      return [
+        into(pointer[0], area.left, area.right, aim[0]),
+        into(pointer[1], area.top, area.bottom, aim[1]),
+      ];
+    }
+
+    function wheelPoint(scroller, area, routes, { pointer, aim }) {
+      if (area.right < area.left || area.bottom < area.top) {
+        return null;
+      }
+      const [screenX, screenY] = screenOrigin();
+      const resting = pointer && [pointer[0] - screenX, pointer[1] - screenY];
+      const routesAt = ([x, y]) => {
+        const hit = deepestAt(x, y);
+        return Boolean(hit && routes(hit));
+      };
+      const found = (point, still) => {
+        const same = Boolean(wheeled && wheeled.deref() === scroller);
+        wheeled = new WeakRef(scroller);
+        return { point, still, same };
+      };
+      if (resting && inArea(area, resting) && routesAt(resting)) {
+        return found(pointer, true);
+      }
+      const [x, y] = wheelAnchor(area, resting, aim);
+      const step = WHEEL_SEARCH_STEP_PX;
+      const candidates = [];
+      for (
+        let row = Math.ceil((area.top - y) / step);
+        y + row * step <= area.bottom;
+        row++
+      ) {
+        for (
+          let column = Math.ceil((area.left - x) / step);
+          x + column * step <= area.right;
+          column++
+        ) {
+          candidates.push([x + column * step, y + row * step]);
+        }
+      }
+      const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
+      candidates.sort((first, second) => distance(first) - distance(second));
+      const routed = candidates.find(routesAt);
+      if (!routed) {
+        return null;
+      }
+      const reach = distance(routed);
+      const [low, high] = WHEEL_AIM_DEPTH_PX;
+      const depth = low + (high - low) * aim[2];
+      const beyond = [depth, depth / 2]
+        .map(extra => [
+          routed[0] + ((routed[0] - x) / reach) * extra,
+          routed[1] + ((routed[1] - y) / reach) * extra,
+        ])
+        .find(point => reach > 0 && inArea(area, point) && routesAt(point));
+      const [px, py] = beyond || routed;
+      return found([screenX + px, screenY + py], false);
+    }
+
+    function routedPoint(scroller, area, horizontal, sign, aiming) {
       const { root, room, position, scrolls } = scrolling(horizontal);
       const canMove = node =>
         sign < 0 ? position(node) > 0 : position(node) < room(node) - 0.5;
@@ -645,25 +699,7 @@ if (typeof liveWebInputContent === "undefined") {
         }
         return scroller === root;
       };
-      if (area.right < area.left || area.bottom < area.top) {
-        return null;
-      }
-      const candidates = [
-        [(area.left + area.right) / 2, (area.top + area.bottom) / 2],
-      ];
-      for (let y = area.top; y <= area.bottom; y += 24) {
-        for (let x = area.left; x <= area.right; x += 24) {
-          candidates.push([x, y]);
-        }
-      }
-      const [screenX, screenY] = screenOrigin();
-      for (const [x, y] of candidates) {
-        const hit = deepestAt(Math.floor(x), Math.floor(y));
-        if (hit && routes(hit)) {
-          return [screenX + Math.floor(x), screenY + Math.floor(y)];
-        }
-      }
-      return null;
+      return wheelPoint(scroller, area, routes, aiming);
     }
 
     function keep(scroller) {
@@ -672,7 +708,7 @@ if (typeof liveWebInputContent === "undefined") {
       return token;
     }
 
-    function scrollRoute({ target, horizontal, sign }) {
+    function scrollRoute({ target, horizontal, sign, pointer, aim }) {
       const found = element(target);
       const scroller = scrollerOf(found, horizontal, visibleArea);
       if (!scroller) {
@@ -685,7 +721,7 @@ if (typeof liveWebInputContent === "undefined") {
       }
       return {
         token: keep(scroller),
-        point: routedPoint(scroller, area, horizontal, sign),
+        wheel: routedPoint(scroller, area, horizontal, sign, { pointer, aim }),
       };
     }
 
@@ -702,7 +738,7 @@ if (typeof liveWebInputContent === "undefined") {
       return root;
     }
 
-    function revealAxis(found, horizontal) {
+    function revealAxis(found, horizontal, aiming) {
       const { root, room, position } = scrolling(horizontal);
       let current = found;
       let scroller = ancestorScroller(current, horizontal);
@@ -739,13 +775,14 @@ if (typeof liveWebInputContent === "undefined") {
         sign,
         distance: Math.abs(delta),
         token: keep(scroller),
-        point: routedPoint(scroller, area, horizontal, sign),
+        wheel: routedPoint(scroller, area, horizontal, sign, aiming),
       };
     }
 
-    function revealRoute({ target }) {
+    function revealRoute({ target, pointer, aim }) {
       const found = element(target);
-      return revealAxis(found, false) || revealAxis(found, true);
+      const aiming = { pointer, aim };
+      return revealAxis(found, false, aiming) || revealAxis(found, true, aiming);
     }
 
     function choice({ target }) {

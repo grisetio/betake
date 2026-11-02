@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from live_web.firefox_driver import (
     EXECUTABLE_IN_APP,
     EXPERIMENT_FILES,
     EXTENSION_ID,
+    NONLOCAL_CONNECTIONS_ENV,
     PATCH_GATES,
     TERMS_OF_USE_VERSION,
     FirefoxBuild,
@@ -155,6 +157,23 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertFalse(
             [name for name in signed.environment if name.startswith("MOZ_HEADLESS_")]
         )
+
+    def test_only_a_launch_that_asks_refuses_nonlocal_connections(self) -> None:
+        default = plan_launch(self.config(), self.root / "c", {})
+        refusing = plan_launch(
+            dataclasses.replace(self.config(), refuse_nonlocal_connections=True),
+            self.root / "c",
+            {NONLOCAL_CONNECTIONS_ENV: "0"},
+        )
+
+        self.assertNotIn(NONLOCAL_CONNECTIONS_ENV, default.environment)
+        self.assertNotIn(
+            NONLOCAL_CONNECTIONS_ENV,
+            plan_launch(
+                self.config(), self.root / "c", {NONLOCAL_CONNECTIONS_ENV: "1"}
+            ).environment,
+        )
+        self.assertEqual("1", refusing.environment[NONLOCAL_CONNECTIONS_ENV])
 
     def test_patch_gates_outside_the_headless_namespace_are_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "MOZ_MARIONETTE"):

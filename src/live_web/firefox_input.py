@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import itertools
 import math
 import random
 import time
@@ -117,6 +118,12 @@ OUTSIDE_VIEW_DETAIL: Final = (
 SCROLLED_SINCE_LOOK_DETAIL: Final = "the page scrolled since look; run look again"
 OUTSIDE_LOOK_DETAIL: Final = "the point is outside the look image"
 PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
+CROWDED_LABEL_DETAIL: Final = (
+    "the control's label is covered by links or other controls inside it, "
+    "so pressing the label would press one of them instead"
+)
+CHOICE_AVOID_MARGIN_PX: Final = 2.0
+CHOICE_MIN_SIDE_PX: Final = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,6 +427,60 @@ def aim_inside(box: Box, rng: random.Random) -> Point:
         box.x + box.width * rng.uniform(TARGET_MARGIN, 1 - TARGET_MARGIN),
         box.y + box.height * rng.uniform(TARGET_MARGIN, 1 - TARGET_MARGIN),
     )
+
+
+def _cuts(low: float, high: float, edges: Sequence[float]) -> list[float]:
+    return sorted({low, high, *(min(max(edge, low), high) for edge in edges)})
+
+
+def clear_areas(
+    box: Box, avoid: Sequence[Box], margin: float = CHOICE_AVOID_MARGIN_PX
+) -> list[Box]:
+    grown = [
+        Box(
+            item.x - margin,
+            item.y - margin,
+            item.width + 2 * margin,
+            item.height + 2 * margin,
+        )
+        for item in avoid
+    ]
+    xs = _cuts(
+        box.x,
+        box.x + box.width,
+        [edge for item in grown for edge in (item.x, item.x + item.width)],
+    )
+    ys = _cuts(
+        box.y,
+        box.y + box.height,
+        [edge for item in grown for edge in (item.y, item.y + item.height)],
+    )
+    cells = (
+        Box(left, top, right - left, bottom - top)
+        for left, right in itertools.pairwise(xs)
+        for top, bottom in itertools.pairwise(ys)
+    )
+    return [
+        cell
+        for cell in cells
+        if min(cell.width, cell.height) >= CHOICE_MIN_SIDE_PX
+        and all(cell.clip(item) is None for item in grown)
+    ]
+
+
+def aim_clear(areas: Sequence[Box], rng: random.Random) -> Point:
+    pick = rng.uniform(0, sum(area.width * area.height for area in areas))
+    for area in areas:
+        pick -= area.width * area.height
+        if pick <= 0:
+            return aim_inside(area, rng)
+    return aim_inside(areas[-1], rng)
+
+
+def choice_area(value: object) -> tuple[Box, tuple[Box, ...]]:
+    if not isinstance(value, Mapping) or not isinstance(value.get("avoid"), list):
+        raise ProtocolError(STALE_REF, "element is detached")
+    return Box.of(value["box"]), tuple(Box.of(item) for item in value["avoid"])
 
 
 def approach_from(target: Point, view: Box, rng: random.Random) -> Point:
@@ -888,15 +949,23 @@ class FirefoxInputOperations:
     async def _press_choice_point(
         self, tab_id: str, target: FirefoxTarget, mark_visible_input: VisibleInputMarker
     ) -> bool:
-        boxes = await self._read(
+        listed = await self._read(
             tab_id, target.frame, "choiceTargets", {"target": target.marker()}
         )
+        areas = (
+            [choice_area(value) for value in listed] if isinstance(listed, list) else []
+        )
         top = await self._view(tab_id)
-        for value in boxes if isinstance(boxes, list) else ():
-            shown = Box.of(value).clip(top.box)
-            if shown is None:
+        crowded = 0
+        for box, avoid in areas:
+            if not clear_areas(box, avoid):
+                crowded += 1
                 continue
-            spot = aim_inside(shown, self._input.rng)
+            shown = box.clip(top.box)
+            clear = [] if shown is None else clear_areas(shown, avoid)
+            if shown is None or not clear:
+                continue
+            spot = aim_clear(clear, self._input.rng)
             if not await self._uncovered(tab_id, target, spot):
                 continue
             plan = Plan(self._input.rng)
@@ -909,6 +978,8 @@ class FirefoxInputOperations:
                 target_check(target, spot, None, uncovered=True),
             )
             return True
+        if areas and crowded == len(areas):
+            raise invalid_target(CROWDED_LABEL_DETAIL)
         return False
 
     async def click(

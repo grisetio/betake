@@ -46,8 +46,10 @@ RECORDED_EVENTS = (
     "cut",
     "paste",
 )
+DOCTYPE = "<!doctype html>"
+QUIRKS_PATH = "/quirks"
 PAGE = (
-    "<!doctype html><title>input</title><style>"
+    f"{DOCTYPE}<title>input</title><style>"
     "body{margin:0;height:3000px}.at{position:absolute}"
     "</style>"
     '<button id="click" class="at" style="left:60px;top:60px;width:160px;height:60px">'
@@ -118,7 +120,8 @@ class RecordingServer:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                body = PAGE.encode("utf-8")
+                page = PAGE.removeprefix(DOCTYPE) if self.path == QUIRKS_PATH else PAGE
+                body = page.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -269,7 +272,7 @@ class FirefoxInputFixture(_FixtureBase):
         self.addCleanup(self.server.__exit__)
 
     async def opened(
-        self, prefs: dict[str, object] | None = None
+        self, prefs: dict[str, object] | None = None, path: str = "/"
     ) -> tuple[FirefoxDriver, str]:
         config = self.config()
         driver = await self.started(
@@ -279,7 +282,7 @@ class FirefoxInputFixture(_FixtureBase):
                 )
             )
         )
-        tab = await driver.create_tab(self.server.url)
+        tab = await driver.create_tab(self.server.url + path.removeprefix("/"))
         await self.server.take()
         return driver, tab.tab_id
 
@@ -461,6 +464,30 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
             {"document", "pane"}, {e["scroller"] for e in of(events, "scroll")}
         )
         self.assertEqual([], scrolls_ahead_of_their_wheels(events))
+
+    async def test_a_quirks_mode_page_is_clicked_in_place_and_revealed_by_wheel(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path=QUIRKS_PATH)
+        self.assertEqual(
+            "BackCompat", await driver.run_page_script(tab, "() => document.compatMode")
+        )
+        await driver.click(
+            tab, target=await at(driver, tab, "#click"), mark_visible_input=unmarked
+        )
+        near = await self.server.take()
+        await driver.click(
+            tab, target=await at(driver, tab, "#far"), mark_visible_input=unmarked
+        )
+        far = await self.server.take()
+        self.assert_real([*near, *far])
+        self.assertEqual([], of(near, "scroll"))
+        self.assertEqual(
+            1, len([e for e in of(near, "click") if e["target"] == "click"])
+        )
+        self.assertEqual(1, len([e for e in of(far, "click") if e["target"] == "far"]))
+        self.assertTrue(of(far, "wheel"))
+        self.assertEqual([], scrolls_ahead_of_their_wheels(far))
 
     async def test_pointer_positions_keep_half_pixels_at_two_device_pixels(
         self,

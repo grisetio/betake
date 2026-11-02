@@ -25,6 +25,7 @@ from live_web.driver import (
     navigation_failure,
 )
 from live_web.journal import SQLiteJournal
+from live_web.security_hold import SecurityHold
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
@@ -211,6 +212,7 @@ class _SupervisionTestCase(unittest.TestCase):
         clock: _ManualClock | None = None,
         journal_directory: Path | None = None,
         wall_clock: Callable[[], datetime] | None = None,
+        security_hold: SecurityHold | None = None,
     ) -> Broker:
         self.built = Broker(
             root / "broker.sock",
@@ -218,6 +220,7 @@ class _SupervisionTestCase(unittest.TestCase):
             supervision=supervision,
             clock=clock,
             wall_clock=wall_clock,
+            security_hold=security_hold,
             journal_factory=(
                 None
                 if journal_directory is None

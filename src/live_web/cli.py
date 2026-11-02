@@ -35,6 +35,19 @@ from .uploads import read_upload
 HELP_COMMAND: Final = "help"
 HELP_FLAGS: Final = frozenset({"-h", "--help"})
 HELP_SYNTAX: Final = f"live-web {HELP_COMMAND} [COMMAND...]"
+SECURITY_STATUS_FIELDS: Final = (
+    "line",
+    "running_version",
+    "newest_version",
+    "behind_since",
+    "hours_behind",
+    "tolerance_hours_left",
+    "paused",
+    "pause_reason",
+    "exploited",
+    "unknown",
+    "checked_at",
+)
 
 
 class OperationError(Exception):
@@ -1010,6 +1023,23 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
         _render_downloads(page, out)
 
 
+def _render_security_status(result: Mapping[str, object], out: TextIO) -> None:
+    if result.get("applies") is False:
+        out.write("the security pause applies only to the patched Firefox engine\n")
+        return
+    for field in SECURITY_STATUS_FIELDS:
+        if field not in result:
+            raise RuntimeError("broker returned an invalid security status")
+        value = result[field]
+        if isinstance(value, list):
+            shown = ", ".join(str(item) for item in value) or "-"
+        elif isinstance(value, bool):
+            shown = "yes" if value else "no"
+        else:
+            shown = "unknown" if value is None else str(value)
+        out.write(f"{field}: {shown}\n")
+
+
 def _render_success(
     parsed: ParsedCommand, response: ClientResult, out: TextIO, err: TextIO
 ) -> None:
@@ -1191,6 +1221,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
         _render_detection_report(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.SECURITY_STATUS:
+        _render_security_status(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.CAPTURE_STATUS:
         active = response.result.get("active")

@@ -66,6 +66,8 @@ PAGE = (
     '<div id="pane" class="at" style="left:420px;top:260px;width:200px;height:120px;'
     'overflow:auto"><div style="height:1200px">pane</div></div>'
     '<button id="far" class="at" style="left:60px;top:2200px">Far</button>'
+    '<button id="peek" class="at" style="left:700px;top:-12px;height:40px">'
+    "Peek</button>"
     "<script>(()=>{"
     "const name=node=>node&&node.id?node.id:node&&node.nodeName?"
     "node.nodeName.toLowerCase():'window';"
@@ -488,6 +490,20 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertEqual(1, len([e for e in of(far, "click") if e["target"] == "far"]))
         self.assertTrue(of(far, "wheel"))
         self.assertEqual([], scrolls_ahead_of_their_wheels(far))
+
+    async def test_a_target_cut_off_by_the_document_edge_is_clicked_where_seen(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        await driver.click(
+            tab, target=await at(driver, tab, "#peek"), mark_visible_input=unmarked
+        )
+        events = await self.server.take()
+        self.assert_real(events)
+        self.assertEqual([], of(events, "wheel"))
+        self.assertEqual(
+            1, len([e for e in of(events, "click") if e["target"] == "peek"])
+        )
 
     async def test_pointer_positions_keep_half_pixels_at_two_device_pixels(
         self,

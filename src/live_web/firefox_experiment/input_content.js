@@ -22,10 +22,13 @@ if (typeof liveWebInputContent === "undefined") {
     const scrollers = new Map();
     let nextScroller = 1;
     let allowedDocument = null;
+    let restoredAt = null;
+    let paste = null;
 
     window.addEventListener("pageshow", event => {
       if (event.persisted) {
         allowedDocument = null;
+        restoredAt = event.timeStamp;
       }
     });
 
@@ -177,6 +180,32 @@ if (typeof liveWebInputContent === "undefined") {
       if (control && holds(control, hit)) {
         return null;
       }
+      for (const label of found.labels || []) {
+        if (holds(label, hit)) {
+          return null;
+        }
+      }
+      return hit.localName;
+    }
+
+    function frameCovering({ point, frame }) {
+      const [screenX, screenY] = screenOrigin();
+      const hit = deepestAt(point[0] - screenX, point[1] - screenY);
+      if (hit === null) {
+        return "nothing";
+      }
+      if (FRAME_NAMES.includes(hit.localName)) {
+        const [x, y, width, height] = box(hit);
+        const [left, top, frameWidth, frameHeight] = frame;
+        if (
+          x <= left + 1 &&
+          y <= top + 1 &&
+          x + width >= left + frameWidth - 1 &&
+          y + height >= top + frameHeight - 1
+        ) {
+          return null;
+        }
+      }
       return hit.localName;
     }
 
@@ -213,16 +242,83 @@ if (typeof liveWebInputContent === "undefined") {
       return document.hasFocus();
     }
 
+    function scale() {
+      return window.devicePixelRatio;
+    }
+
+    function watchPaste() {
+      if (paste) {
+        paste.stop();
+      }
+      const listeners = [];
+      const state = {
+        settled: false,
+        stop() {
+          for (const [type, listener] of listeners) {
+            window.removeEventListener(type, listener, true);
+          }
+        },
+      };
+      const settle = () => {
+        state.settled = true;
+        state.stop();
+      };
+      const settleIfCancelled = event =>
+        setTimeout(() => {
+          if (event.defaultPrevented) {
+            settle();
+          }
+        }, 0);
+      const on = (type, listener) => {
+        window.addEventListener(type, listener, true);
+        listeners.push([type, listener]);
+      };
+      on("keydown", event => {
+        if (event.key === "v" && event.metaKey) {
+          settleIfCancelled(event);
+        }
+      });
+      on("paste", settleIfCancelled);
+      on("beforeinput", event => {
+        if (event.inputType === "insertFromPaste") {
+          settleIfCancelled(event);
+        }
+      });
+      on("input", event => {
+        if (event.inputType === "insertFromPaste") {
+          settle();
+        }
+      });
+      paste = state;
+      return true;
+    }
+
+    function pasteSettled() {
+      return Boolean(paste && paste.settled);
+    }
+
+    function guardStart() {
+      const timing = performance.timing;
+      const loading = Math.max(0, timing.domLoading - timing.navigationStart);
+      if (restoredAt !== null) {
+        return Math.max(loading, restoredAt);
+      }
+      const [navigation] = performance.getEntriesByType("navigation");
+      if (allowedDocument === null && navigation?.type === "back_forward") {
+        return performance.now();
+      }
+      return loading;
+    }
+
     async function inputAllowed() {
       if (allowedDocument === document) {
         return true;
       }
-      const timing = performance.timing;
-      const loading = Math.max(0, timing.domLoading - timing.navigationStart);
+      const start = guardStart();
       for (let tick = 0; tick < GUARD_TICKS; tick++) {
         await frame();
       }
-      const remaining = loading + GUARD_MS + GUARD_MARGIN_MS - performance.now();
+      const remaining = start + GUARD_MS + GUARD_MARGIN_MS - performance.now();
       if (remaining > 0) {
         await new Promise(done => setTimeout(done, remaining));
       }
@@ -606,6 +702,7 @@ if (typeof liveWebInputContent === "undefined") {
         select: html && name === "select",
         multiple: Boolean(found.multiple),
         focused: holds(found, document.activeElement),
+        documentFocused: document.hasFocus(),
         value: "value" in found ? String(found.value) : null,
         text: found.isContentEditable ? found.textContent : null,
       };
@@ -710,6 +807,20 @@ if (typeof liveWebInputContent === "undefined") {
       return current < 0 ? goal + 1 : goal - current;
     }
 
+    function choiceTargets({ target }) {
+      const control = labelledControl(element(target));
+      if (!enabled(control)) {
+        return [];
+      }
+      const boxes = Array.from(control.labels || [])
+        .filter(visible)
+        .map(box);
+      if (visible(control)) {
+        boxes.push(box(control));
+      }
+      return boxes;
+    }
+
     function radioSteps({ target }) {
       const control = labelledControl(element(target));
       const group = radioGroup(control);
@@ -750,6 +861,11 @@ if (typeof liveWebInputContent === "undefined") {
       viewport,
       actionable,
       focused,
+      scale,
+      watchPaste,
+      pasteSettled,
+      frameCovering,
+      choiceTargets,
       inputAllowed,
       pageScrollState,
       pageScrollPoint,

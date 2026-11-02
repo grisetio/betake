@@ -15,20 +15,23 @@ var liveWebInput = (() => {
   const ACTIVATION_CHECKS = 200;
   const DROPDOWN_IDS = ["ContentSelectDropdownPopup"];
   const ACTIVATION_CHECK_MS = 10;
+  const PASTE_SETTLE_MS = 2000;
+  const PASTE_CHECK_MS = 10;
+  const MOVED_TOLERANCE_PX = 1;
   const FILE_PICKER_CONTRACT = "@mozilla.org/filepicker;1";
   const FILE_PICKER_CID = Components.ID(
     "{7340433f-48c3-47a7-96ad-c3e9ed44418f}"
   );
   const FILE_PICKER_CANCEL_MS = [1500, 4000];
+  const DROPDOWN_DISMISS_MS = [600, 900];
+  const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
+  const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
-    "move",
-    "down",
-    "up",
-    "wheel",
+    ...POINTER_STEPS,
+    ...FRAME_STEPS,
     "keydown",
     "keyup",
     "compose",
-    "copy",
   ]);
 
   const sleep = ms => new Promise(resolve => inputSetTimeout(resolve, ms));
@@ -108,6 +111,10 @@ var liveWebInput = (() => {
     );
   }
 
+  function clearClipboard() {
+    Services.clipboard.emptyClipboard(Ci.nsIClipboard.kGlobalClipboard);
+  }
+
   function validPlan(steps) {
     let previous = 0;
     for (const step of steps) {
@@ -115,7 +122,9 @@ var liveWebInput = (() => {
         !step ||
         !PLAN_STEP_KINDS.has(step.kind) ||
         !Number.isFinite(step.at) ||
-        step.at < previous
+        step.at < previous ||
+        (FRAME_STEPS.has(step.kind) && !Number.isInteger(step.frame)) ||
+        (step.kind === "copy" && typeof step.text !== "string")
       ) {
         return false;
       }
@@ -223,8 +232,16 @@ var liveWebInput = (() => {
     while (ChromeUtils.now() < due) {}
   }
 
+  function checkDeadline(deadline) {
+    if (Date.now() >= deadline) {
+      throw new DriverError("timeout");
+    }
+  }
+
   function commands(tabs, extension) {
     const keys = new Keys();
+    const pointers = new WeakMap();
+    const devicePointers = new WeakMap();
     const contentUrl = extension.baseURI.resolve(CONTENT_FILE);
     let busy = Promise.resolve();
 
@@ -270,27 +287,126 @@ var liveWebInput = (() => {
 
     async function contentValue(entry, frameId, name, args) {
       const reply = await inContent(entry, frameId, call(name, args));
+      if (reply && reply.stale) {
+        throw new DriverError("stale");
+      }
       if (!reply || !("value" in reply)) {
         throw new DriverError("content_unavailable", {
-          detail: reply && reply.stale ? "stale" : String(reply && reply.thrown),
+          detail: String(reply && reply.thrown),
         });
       }
       return reply.value;
     }
 
-    function dismissDropdowns(win) {
-      for (const id of DROPDOWN_IDS) {
-        const popup = win.document.getElementById(id);
-        if (popup && popup.state !== "closed") {
-          popup.hidePopup();
+    async function recheck(entry, check) {
+      if (!check) {
+        return;
+      }
+      const state = await contentValue(entry, check.frame, "actionable", {
+        target: check.target,
+        states: [],
+        point: check.point,
+      });
+      if (
+        check.box &&
+        state.box.some(
+          (value, index) => Math.abs(value - check.box[index]) > MOVED_TOLERANCE_PX
+        )
+      ) {
+        throw new DriverError("target_moved");
+      }
+      if (!check.uncovered) {
+        return;
+      }
+      if (state.covered !== null) {
+        throw new DriverError("target_covered", { by: state.covered });
+      }
+      if (check.frame !== 0) {
+        const { screenX, screenY, clientWidth, clientHeight } = state.view;
+        const hit = await contentValue(entry, 0, "frameCovering", {
+          point: check.point,
+          frame: [screenX, screenY, clientWidth, clientHeight],
+        });
+        if (hit !== null) {
+          throw new DriverError("target_covered", { by: hit });
         }
       }
     }
 
+    async function settlePaste(entry, frame) {
+      const until = ChromeUtils.now() + PASTE_SETTLE_MS;
+      while (ChromeUtils.now() < until) {
+        let settled;
+        try {
+          settled = await contentValue(entry, frame, "pasteSettled");
+        } catch {
+          return;
+        }
+        if (settled) {
+          return;
+        }
+        await sleep(PASTE_CHECK_MS);
+      }
+    }
+
+    function nativeMouse(utils, [deviceX, deviceY], kind, button) {
+      return new Promise(resolve =>
+        utils.sendNativeMouseEvent(
+          deviceX,
+          deviceY,
+          NATIVE_MOUSE[kind],
+          button || 0,
+          0,
+          null,
+          { onCompleteDispatch: resolve }
+        )
+      );
+    }
+
+    async function release(entry, scale, held, buttons) {
+      const { win } = entry;
+      for (const step of [...held.values()].reverse()) {
+        try {
+          keys.send(win, { ...step, kind: "keyup" });
+        } catch {}
+      }
+      const point = pointers.get(entry.tab);
+      for (const button of buttons) {
+        if (!point) {
+          break;
+        }
+        try {
+          await Promise.race([
+            nativeMouse(
+              win.windowUtils,
+              devicePoint(scale, point[0], point[1]),
+              "up",
+              button
+            ),
+            sleep(DISPATCH_WAIT_MS),
+          ]);
+        } catch {}
+      }
+    }
+
+    function openDropdowns(win) {
+      return DROPDOWN_IDS.map(id => win.document.getElementById(id)).filter(
+        popup => popup && popup.state !== "closed"
+      );
+    }
+
+    function dismissDropdowns(win) {
+      const open = openDropdowns(win);
+      for (const popup of open) {
+        popup.hidePopup();
+      }
+      return open.length > 0;
+    }
+
     async function activate(entry) {
       const { win, tab } = entry;
-      dismissDropdowns(win);
       if (win.gBrowser.selectedTab !== tab) {
+        dismissDropdowns(win);
         win.gBrowser.selectedTab = tab;
       }
       if (Services.focus.activeWindow !== win) {
@@ -331,66 +447,111 @@ var liveWebInput = (() => {
       };
     }
 
-    async function run(entry, steps) {
+    async function run(entry, steps, deadline, scale) {
       const { win } = entry;
       const utils = win.windowUtils;
-      const scale = win.devicePixelRatio;
       const late = [];
       const dispatched = [];
-      const begun = ChromeUtils.now();
+      const held = new Map();
+      const buttons = new Set();
+      let copied = false;
+      let begun = ChromeUtils.now();
       let previous = null;
-      for (const step of steps) {
-        const gap = previous ? step.at - previous.at : 0;
-        const due = previous
-          ? Math.max(
-              begun + step.at,
-              anchor(step, previous, gap) + kept(step, gap)
-            )
-          : begun + step.at;
-        await untilDue(due);
-        const started = ChromeUtils.now();
-        late.push(started - due);
-        let sent;
-        if (step.kind in NATIVE_MOUSE) {
-          const [x, y] = devicePoint(scale, step.x, step.y);
-          sent = new Promise(resolve =>
-            utils.sendNativeMouseEvent(
-              x,
-              y,
-              NATIVE_MOUSE[step.kind],
-              step.button || 0,
-              0,
-              null,
-              { onCompleteDispatch: resolve }
-            )
-          );
-        } else if (step.kind === "wheel") {
-          const [x, y] = devicePoint(scale, step.x, step.y);
-          sent = new Promise(resolve =>
-            utils.sendNativeMouseScrollEvent(
-              x,
-              y,
-              0,
-              -(step.dx || 0),
-              -(step.dy || 0),
-              0,
-              0,
-              0,
-              null,
-              { onCompleteDispatch: resolve }
-            )
-          );
-        } else if (step.kind === "copy") {
-          copy(win, step.text);
-        } else {
-          keys.send(win, step);
+      let dropdownChecked = false;
+      try {
+        for (const step of steps) {
+          if (!dropdownChecked && step.kind !== "move") {
+            dropdownChecked = true;
+            await untilDue(begun + step.at);
+            if (dismissDropdowns(win)) {
+              const pause = between(DROPDOWN_DISMISS_MS);
+              await sleep(pause);
+              begun += pause;
+              if (previous) {
+                previous = {
+                  ...previous,
+                  sent: previous.sent + pause,
+                  done: previous.done + pause,
+                };
+              }
+            }
+          }
+          const gap = previous ? step.at - previous.at : 0;
+          const due = previous
+            ? Math.max(
+                begun + step.at,
+                anchor(step, previous, gap) + kept(step, gap)
+              )
+            : begun + step.at;
+          await untilDue(due);
+          checkDeadline(deadline);
+          const started = ChromeUtils.now();
+          late.push(started - due);
+          let sent;
+          if (step.kind in NATIVE_MOUSE) {
+            const device = devicePoint(scale, step.x, step.y);
+            const last = devicePointers.get(entry.tab);
+            if (
+              step.kind !== "move" ||
+              !last ||
+              last[0] !== device[0] ||
+              last[1] !== device[1]
+            ) {
+              sent = nativeMouse(utils, device, step.kind, step.button);
+            }
+            devicePointers.set(entry.tab, device);
+          } else if (step.kind === "wheel") {
+            const [x, y] = devicePoint(scale, step.x, step.y);
+            devicePointers.set(entry.tab, [x, y]);
+            sent = new Promise(resolve =>
+              utils.sendNativeMouseScrollEvent(
+                x,
+                y,
+                0,
+                -(step.dx || 0),
+                -(step.dy || 0),
+                0,
+                0,
+                0,
+                null,
+                { onCompleteDispatch: resolve }
+              )
+            );
+          } else if (step.kind === "copy") {
+            copy(win, step.text);
+            copied = true;
+            await contentValue(entry, step.frame, "watchPaste");
+          } else if (step.kind === "clear") {
+            await settlePaste(entry, step.frame);
+            clearClipboard();
+            copied = false;
+          } else {
+            keys.send(win, step);
+          }
+          if (step.kind === "keydown") {
+            held.set(step.code, step);
+          } else if (step.kind === "keyup") {
+            held.delete(step.code);
+          } else if (step.kind === "down") {
+            buttons.add(step.button || 0);
+          } else if (step.kind === "up") {
+            buttons.delete(step.button || 0);
+          }
+          if (POINTER_STEPS.has(step.kind)) {
+            pointers.set(entry.tab, [step.x, step.y]);
+          }
+          if (sent) {
+            await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
+          }
+          const done = ChromeUtils.now();
+          dispatched.push(done - due);
+          previous = { at: step.at, sent: started, done };
         }
-        if (sent) {
-          await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
+      } finally {
+        if (copied) {
+          clearClipboard();
         }
-        const done = ChromeUtils.now();
-        dispatched.push(done - due);
-        previous = { at: step.at, sent: started, done };
+        await release(entry, scale, held, buttons);
       }
       return {
         late,
@@ -407,20 +568,41 @@ var liveWebInput = (() => {
       async input_frames({ tab, name, args }) {
         return inContent(tabs.get(tab), 0, call(name, args), true);
       },
-      async input_run({ tab, frames, steps, timeoutMs }) {
+      async input_pointer({ tab }) {
+        return pointers.get(tabs.get(tab).tab) || null;
+      },
+      async input_run({ tab, frames, steps, deadline, check, timeoutMs }) {
         requireHeadless();
-        if (!Array.isArray(steps) || !validPlan(steps)) {
+        if (
+          !Array.isArray(steps) ||
+          !validPlan(steps) ||
+          !Number.isFinite(deadline)
+        ) {
           throw new DriverError("invalid_plan");
         }
-        const entry = tabs.get(tab);
+        tabs.get(tab);
+        checkDeadline(deadline);
         return exclusive(async () => {
+          checkDeadline(deadline);
+          const entry = tabs.get(tab);
+          const targets = new Set([0, ...(frames || [])]);
           await activate(entry);
-          for (const frame of new Set([0, ...(frames || [])])) {
+          for (const frame of targets) {
             await contentValue(entry, frame, "inputAllowed", { timeoutMs });
           }
-          const ran = await run(entry, steps);
-          for (const frame of new Set([0, ...(frames || [])])) {
-            await contentValue(entry, frame, "focused");
+          await recheck(entry, check);
+          const scale = await contentValue(entry, 0, "scale");
+          const length =
+            (steps.length ? steps[steps.length - 1].at : 0) +
+            (openDropdowns(entry.win).length ? DROPDOWN_DISMISS_MS[1] : 0);
+          if (Date.now() + length >= deadline) {
+            throw new DriverError("timeout");
+          }
+          const ran = await run(entry, steps, deadline, scale);
+          for (const frame of targets) {
+            try {
+              await contentValue(entry, frame, "focused");
+            } catch {}
           }
           return ran;
         });

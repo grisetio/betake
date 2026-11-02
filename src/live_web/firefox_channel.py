@@ -28,6 +28,7 @@ from .launch_failures import LaunchCheckError, LaunchFailureCause
 from .protocol.errors import (
     BROWSER_CRASHED,
     NOT_FOUND,
+    STALE_REF,
     UNSUPPORTED_OPERATION,
     ProtocolError,
 )
@@ -39,6 +40,9 @@ CHANNEL_NAME: Final = "channel"
 FRAME_HEADER: Final = struct.Struct("!IB")
 BINARY_HEADER: Final = struct.Struct("!I")
 MAX_FRAME_BYTES: Final = 64 * 1024 * 1024
+STALE_DETAIL: Final = "element is detached"
+MOVED_DETAIL: Final = "the element moved before the input started; run look again"
+COVERED_DETAIL: Final = "the input point is covered by another element: {by}"
 SOL_LOCAL: Final = 0
 LOCAL_PEERPID: Final = 0x002
 UNIX_PATH_LIMIT: Final = 104
@@ -454,6 +458,13 @@ def driver_error(payload: object) -> Exception:
         return ProtocolError(NOT_FOUND, "tab was not found")
     if error_class == "timeout":
         return DeadlineExpired()
+    if error_class == "stale":
+        return ProtocolError(STALE_REF, STALE_DETAIL)
+    if error_class == "target_moved":
+        return ProtocolError(STALE_REF, MOVED_DETAIL)
+    if error_class == "target_covered":
+        assert isinstance(payload, dict)
+        return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))
     if error_class == "unsupported":
         return ProtocolError(
             UNSUPPORTED_OPERATION, "the browser's driver does not support this request"

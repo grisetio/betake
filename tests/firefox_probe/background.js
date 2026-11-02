@@ -24,6 +24,9 @@ async function run() {
     const tab = await browser.tabs.create({ url: config.url, active: true });
     await waitFor(`${config.server}/await/ready`);
     const sent = await browser.probe.mouse(tab.id, config.steps || []);
+    if (config.capture) {
+      await post(config.server, "capture", await browser.probe.capture(tab.id));
+    }
     await post(config.server, "driver", { sent });
   } catch (error) {
     await post(config.server, "driver", { error: String(error && error.message || error) });

@@ -88,6 +88,31 @@ with its license, source repository, pinned version, and local changes.
     Playwright's cookie records and WHATWG `URL`.
   - Filters for one URL rather than a list.
 
+## mozilla/foundation-security-advisories advisory records
+
+- Source repository: https://github.com/mozilla/foundation-security-advisories
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`. It is
+  not included in the wheel, because the records are test data only.
+- Pinned version: branch `main`, commit
+  `dc82650a7cac9a46e72cbac90ab2a3b07ed7ec8e`, fetched 2026-11-02.
+- Copied: `announce/<year>/<name>.yml` for MFSA 2016-92, 2019-18, 2020-50,
+  2021-32, 2022-09, 2022-24, 2023-40, 2024-51, 2025-19, 2026-67, 2026-118 and
+  2026-120 as `fixtures/mozilla-security-advisories/<name>.yml`.
+- Local changes: each file keeps its header lines verbatim and only the
+  advisory blocks the tests use, also verbatim; `##` comment lines are
+  dropped and a final newline is added.
+
+## mozilla-releng/product-details Firefox release list
+
+- Source: https://product-details.mozilla.org/1.0/firefox.json, published
+  from https://github.com/mozilla-releng/product-details, which declares no
+  license. The copied entries are factual release records.
+- Fetched: 2026-11-02.
+- Copied: ten entries of `releases` as
+  `fixtures/mozilla-product-details/firefox.json`, test data only.
+- Local changes: all other entries are dropped; the kept entries are
+  unchanged.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability

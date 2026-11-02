@@ -1,0 +1,23 @@
+announced: November 17, 2020
+impact: high
+fixed_in:
+- Firefox 83
+title: Security Vulnerabilities fixed in Firefox 83
+advisories:
+  CVE-2020-26951:
+    title: Parsing mismatches could confuse and bypass security sanitizer for chrome privileged code
+    impact: high
+    reporter: Irvan Kurniawan (@sourc7)
+    description: |
+      A parsing and event loading mismatch in Firefox's SVG code could have allowed load events to fire, even after sanitization. An attacker already capable of exploiting an XSS vulnerability in privileged internal pages could have used this attack to bypass our built-in sanitizer.
+    bugs:
+      - url: 1667113
+  CVE-2020-15999:
+    title: Heap buffer overflow in freetype
+    impact: moderate
+    feed: false
+    reporter: Sergei Glazunov of Google Project Zero
+    description: |
+      In Freetype, if PNG images were embedded into fonts, the <code>Load_SBit_Png</code> function contained an integer overflow that led to a heap buffer overflow, memory corruption, and an exploitable crash.<br>*Note: While Project Zero did discover instances of this vulnerability being exploited in the wild against Chrome, in Firefox this vulnerability is only triggerable if a rarely-used, hidden preference is toggled, and only affected Linux and Android operating systems. Other operating systems are unaffected; and Linux and Android are unaffected in the default configuration.*
+    bugs:
+      - url: 1672223

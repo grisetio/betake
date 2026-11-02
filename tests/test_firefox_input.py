@@ -1,17 +1,29 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 import math
 import random
+import time
 import unittest
+from collections.abc import Mapping
+from typing import cast
 
 from live_web.challenge_input import PRESS_DELAY_SECONDS, TARGET_MARGIN, Point
+from live_web.deadlines import (
+    Deadline,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline,
+)
 from live_web.driver import DriverPoint
 from live_web.firefox_input import (
+    DOUBLE_CLICK_SECONDS,
     GLIDE_LIMITS_SECONDS,
     NAMED_KEYS,
     POINTER_SPACING_MS,
     PRINTABLE_KEYS,
+    SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
     WHEEL_LEAD_SECONDS,
     Box,
@@ -38,7 +50,33 @@ class Planner(FirefoxInputOperations):
         self._input = InputState(random.Random(seed))
 
 
-def number(step: dict[str, object], key: str) -> float:
+class Sender(Planner):
+    def __init__(self, seed: int, *, fails: bool = False) -> None:
+        super().__init__(seed)
+        self.calls: list[tuple[str, Mapping[str, object]]] = []
+        self.fails = fails
+
+    def _handle(self, tab_id: str) -> str:
+        return tab_id
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        self.calls.append((method, dict(params or {})))
+        if method == "input_pointer":
+            return [7.0, 9.0]
+        if self.fails:
+            raise RuntimeError("engine failed")
+        return {}
+
+
+def pressed_at(x: float, y: float) -> Plan:
+    plan = Plan(random.Random(5))
+    plan.press(Point(x, y))
+    return plan
+
+
+def number(step: Mapping[str, object], key: str) -> float:
     value = step[key]
     assert isinstance(value, (int, float))
     return float(value)
@@ -144,11 +182,23 @@ class GlideTests(unittest.TestCase):
             plan.glide(start, end)
             moves = plan.steps
             self.assertEqual(Point(number(moves[-1], "x"), number(moves[-1], "y")), end)
-            gaps = {
-                round(number(b, "at") - number(a, "at"), 3)
-                for a, b in itertools.pairwise(moves)
-            }
-            self.assertEqual(gaps, {POINTER_SPACING_MS})
+            gaps = [
+                number(b, "at") - number(a, "at") for a, b in itertools.pairwise(moves)
+            ]
+            self.assertGreaterEqual(min(gaps), POINTER_SPACING_MS - 1e-6)
+            self.assertLessEqual(max(gaps), 2 * POINTER_SPACING_MS + 1e-6)
+            self.assertEqual(
+                [],
+                [
+                    (a, b)
+                    for a, b in itertools.pairwise(moves)
+                    if math.dist(
+                        (number(a, "x"), number(a, "y")),
+                        (number(b, "x"), number(b, "y")),
+                    )
+                    < SAME_POINT_PX
+                ],
+            )
             jumps = [
                 math.dist(
                     (number(a, "x"), number(a, "y")), (number(b, "x"), number(b, "y"))
@@ -199,7 +249,8 @@ class PlanTests(unittest.TestCase):
         self,
     ) -> None:
         plan = Plan(random.Random(2))
-        plan.paste("secret")
+        plan.copy("secret", 0)
+        plan.paste(0)
         self.assertEqual(
             [(step["kind"], step.get("key", step.get("text"))) for step in plan.steps],
             [
@@ -208,9 +259,131 @@ class PlanTests(unittest.TestCase):
                 ("keydown", "v"),
                 ("keyup", "v"),
                 ("keyup", "Meta"),
+                ("clear", None),
             ],
         )
-        self.assertEqual(plan.steps[0]["at"], plan.steps[1]["at"])
+        self.assertEqual({0}, {plan.steps[0]["frame"], plan.steps[-1]["frame"]})
+        self.assertEqual(plan.steps[-2]["at"], plan.steps[-1]["at"])
+
+
+class SendTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_plan_longer_than_the_budget_is_refused_before_sending(
+        self,
+    ) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.wait(2)
+        plan.key("keydown", NAMED_KEYS["Enter"])
+        with (
+            engine_deadline(Deadline(EventLoopClock(), 1000)),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await sender._send("tab", plan)
+        self.assertEqual([], sender.calls)
+
+    async def test_the_plan_carries_an_absolute_deadline_within_the_budget(
+        self,
+    ) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.key("keydown", NAMED_KEYS["Enter"])
+        with engine_deadline(Deadline(EventLoopClock(), 5000)):
+            await sender._send("tab", plan)
+        ((method, params),) = sender.calls
+        self.assertEqual("input_run", method)
+        self.assertLessEqual(number(params, "deadline") / 1000 - time.time(), 5)
+
+    async def test_no_other_plan_runs_inside_a_press_check_and_keys_sequence(
+        self,
+    ) -> None:
+        sender = Sender(1)
+        order: list[str] = []
+
+        def enter() -> Plan:
+            plan = Plan(random.Random(1))
+            plan.key("keydown", NAMED_KEYS["Enter"])
+            return plan
+
+        async def sequence() -> None:
+            async with sender._exclusive():
+                await sender._send("first", enter())
+                await asyncio.sleep(0.05)
+                await sender._send("first", enter())
+                order.append("sequence")
+
+        async def other() -> None:
+            await asyncio.sleep(0.01)
+            await sender._send("second", enter())
+            order.append("other")
+
+        await asyncio.gather(sequence(), other())
+        self.assertEqual(["sequence", "other"], order)
+        self.assertEqual(
+            ["first", "first", "second"], [params["tab"] for _, params in sender.calls]
+        )
+
+    async def test_the_pointer_moves_only_once_the_plan_was_sent(self) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.move(Point(40, 50))
+        self.assertNotIn("tab", sender._input.pointers)
+        await sender._send("tab", plan)
+        self.assertEqual(Point(40, 50), sender._input.pointers["tab"])
+
+    async def test_a_failed_plan_keeps_the_last_dispatched_pointer(self) -> None:
+        sender = Sender(1, fails=True)
+        plan = Plan(random.Random(1))
+        plan.move(Point(40, 50))
+        with self.assertRaises(RuntimeError):
+            await sender._send("tab", plan)
+        self.assertEqual(Point(7, 9), sender._input.pointers["tab"])
+
+    async def test_a_press_near_the_last_press_waits_out_the_double_click_interval(
+        self,
+    ) -> None:
+        for seed in SEEDS:
+            sender = Sender(seed)
+            await sender._send("tab", pressed_at(100, 100))
+            following = pressed_at(104, 103)
+            await sender._send("tab", following)
+            ((_, _first), (_, second)) = sender.calls
+            steps = cast("list[Mapping[str, object]]", second["steps"])
+            self.assertGreaterEqual(
+                number(steps[0], "at") / 1000, DOUBLE_CLICK_SECONDS - 0.01
+            )
+
+    async def test_a_press_elsewhere_is_not_delayed(self) -> None:
+        sender = Sender(1)
+        await sender._send("tab", pressed_at(100, 100))
+        await sender._send("tab", pressed_at(300, 100))
+        (_, second) = sender.calls[1]
+        steps = cast("list[Mapping[str, object]]", second["steps"])
+        self.assertEqual(0, number(steps[0], "at"))
+
+
+class InPlaceTests(unittest.TestCase):
+    def test_a_glide_to_the_current_point_moves_nothing(self) -> None:
+        plan = Plan(random.Random(1))
+        plan.glide(Point(10, 10), Point(10, 10))
+        plan.move(Point(10, 10))
+        self.assertEqual([], plan.steps)
+
+    def test_a_settle_move_onto_the_glide_end_adds_no_event(self) -> None:
+        plan = Plan(random.Random(1))
+        plan.glide(Point(10, 10), Point(200, 90))
+        count = len(plan.steps)
+        plan.wait(0.1)
+        plan.move(Point(200, 90))
+        self.assertEqual(count, len(plan.steps))
+        self.assertGreaterEqual(
+            min(
+                math.dist(
+                    (number(a, "x"), number(a, "y")), (number(b, "x"), number(b, "y"))
+                )
+                for a, b in itertools.pairwise(plan.steps)
+            ),
+            SAME_POINT_PX,
+        )
 
 
 class WheelBurstTests(unittest.TestCase):
@@ -240,8 +413,10 @@ class WheelBurstTests(unittest.TestCase):
             led = Planner(seed)._wheel_burst(
                 Point(1, 1), False, 1, 50, 500.0, lead=True
             )
+            move, first = led.steps[:2]
+            self.assertEqual(("move", 1, 1), (move["kind"], move["x"], move["y"]))
             self.assertGreaterEqual(
-                number(led.steps[0], "at") / 1000,
+                (number(first, "at") - number(move, "at")) / 1000,
                 WHEEL_LEAD_SECONDS[0] - 1e-6,
             )
             unled = Planner(seed)._wheel_burst(Point(1, 1), False, 1, 50, 500.0)

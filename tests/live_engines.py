@@ -9,7 +9,7 @@ import signal
 import subprocess
 import sys
 import unittest
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -34,6 +34,7 @@ from live_web.firefox_driver import (
 from live_web.firefox_driver import executable_path as firefox_executable_path
 from live_web.private_browsing import camoufox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
+from tests.outside_requests import outside_requests
 
 if TYPE_CHECKING:
     from live_web.driver import SemanticDriver
@@ -70,6 +71,7 @@ class BrowsingSettings:
     disable_addons: bool
     idle_stop_seconds: float
     firefox_prefs: Mapping[str, object] = field(default_factory=dict)
+    outside_network: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,7 @@ QUIET_SERVICE_PREFS: Mapping[str, object] = {
     "browser.newtabpage.activity-stream.feeds.section.topstories": False,
     "browser.newtabpage.activity-stream.feeds.topsites": False,
     "browser.newtabpage.activity-stream.feeds.weatherfeed": False,
+    "browser.newtabpage.activity-stream.newtabWallpapers.enabled": False,
     "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
     "browser.topsites.contile.enabled": False,
     "browser.safebrowsing.provider.mozilla.updateURL": "",
@@ -130,16 +133,37 @@ QUIET_SERVICE_PREFS: Mapping[str, object] = {
 }
 
 
+PROXY_PORT_PREFS = (
+    "network.proxy.http_port",
+    "network.proxy.ssl_port",
+    "network.proxy.socks_port",
+)
+
+
+def loopback_only_prefs() -> dict[str, object]:
+    port = outside_requests().port
+    return {
+        **LOOPBACK_ONLY_PREFS,
+        **dict.fromkeys(PROXY_PORT_PREFS, port),
+    }
+
+
 def firefox_config(
     build: FirefoxBuild, browser_dir: Path, settings: BrowsingSettings
 ) -> FirefoxDriverConfig:
+    loopback_only = not settings.outside_network
     return FirefoxDriverConfig(
         profile_dir=settings.profile_dir,
         browser_dir=browser_dir,
         build=build,
         release=read_release(find_app(browser_dir)),
         profile_authority_path=settings.profile_authority_path,
-        extra_prefs={**QUIET_SERVICE_PREFS, **settings.firefox_prefs},
+        extra_prefs={
+            **QUIET_SERVICE_PREFS,
+            **(loopback_only_prefs() if loopback_only else {}),
+            **settings.firefox_prefs,
+        },
+        refuse_nonlocal_connections=loopback_only,
     )
 
 
@@ -340,6 +364,17 @@ else:
     _CaseBase = object
 
 
+def assert_no_outside_requests(case: type) -> None:
+    counted = Counter(
+        f"{request.method} {request.host}" for request in outside_requests().take()
+    )
+    if counted:
+        sent = ", ".join(
+            f"{target} x{count}" for target, count in sorted(counted.items())
+        )
+        raise AssertionError(f"{case.__name__} sent requests off loopback: {sent}")
+
+
 class LiveEngineCase(_CaseBase):
     engine: ClassVar[LiveEngine]
 
@@ -351,3 +386,5 @@ class LiveEngineCase(_CaseBase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         cls.engine = live_engine()
+        outside_requests().take()
+        cls.addClassCleanup(assert_no_outside_requests, cls)

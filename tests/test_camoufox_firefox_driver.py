@@ -189,7 +189,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
         tree: list[int] = []
         unix: list[OpenFile] = []
         with FixtureServer() as server:
-            driver = await self.started(FirefoxDriver(self.config(extra_prefs={})))
+            driver = await self.started()
             tab = await driver.create_tab(server.url)
             self.assertEqual(server.url, tab.url)
             pid = driver.browser_pid
@@ -216,8 +216,7 @@ class FirefoxChannelLiveTests(FirefoxCase):
         self.assertEqual(
             {},
             listeners,
-            "with Firefox's default network prefs the browser may hold connected "
-            "sockets and unconnected UDP sockets on a wildcard port the kernel "
+            "the browser may hold connected sockets and unconnected UDP sockets on a wildcard port the kernel "
             f"assigned from {ephemeral.start}-{ephemeral.stop - 1}, as HTTP/3 opens; "
             "no local process can reach those by a known address, so they are not "
             "listeners. A listening TCP socket, a UDP socket on a chosen address "

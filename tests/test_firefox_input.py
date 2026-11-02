@@ -26,22 +26,21 @@ from live_web.firefox_input import (
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
     WHEEL_LEAD_SECONDS,
-    WHEEL_NUDGE_PX,
+    WHEEL_TRANSACTION_SECONDS,
     Box,
     FirefoxInputOperations,
     InputState,
     LeadingSegment,
     Plan,
     View,
+    WheelSpot,
     aim_inside,
     approach_from,
     chord_named,
-    device_pixel,
     glide_path,
     glide_seconds,
     key_named,
     minimum_jerk,
-    nudged,
     page_safe,
 )
 from live_web.firefox_page import FirefoxTarget
@@ -718,30 +717,6 @@ class LeadingSegmentTests(unittest.TestCase):
         )
 
 
-class WheelNudgeTests(unittest.TestCase):
-    def test_the_move_before_a_scroll_lands_on_another_device_pixel(self) -> None:
-        for scale in (0.5, 0.9, 1.0, 1.1, 2.0):
-            for seed in SEEDS:
-                rng = random.Random(seed)
-                point = Point(rng.uniform(0, 800), rng.uniform(0, 600))
-                moved = nudged(point, scale, rng)
-                with self.subTest(scale=scale, seed=seed):
-                    self.assertNotEqual(
-                        device_pixel(point, scale), device_pixel(moved, scale)
-                    )
-                    self.assertLessEqual(
-                        math.hypot(moved.x - point.x, moved.y - point.y),
-                        max(WHEEL_NUDGE_PX[1], 1.5 / scale),
-                    )
-
-    def test_the_move_takes_any_direction(self) -> None:
-        rng = random.Random(3)
-        moves = [nudged(Point(400.25, 300.25), 2.0, rng) for _ in range(40)]
-        self.assertTrue(any(move.y != 300.25 for move in moves))
-        self.assertTrue(any(move.x < 400.25 for move in moves))
-        self.assertTrue(any(move.x > 400.25 for move in moves))
-
-
 class InPlaceTests(unittest.TestCase):
     def test_a_glide_to_the_current_point_moves_nothing(self) -> None:
         plan = Plan(random.Random(1))
@@ -786,22 +761,62 @@ class WheelBurstTests(unittest.TestCase):
         plan = Planner(3)._wheel_burst(Point(10, 10), True, 1, 300, 500.0)
         self.assertEqual({step["dy"] for step in plan.steps}, {0})
 
-    def test_first_wheel_outlasts_the_wheel_transaction_move_delay(self) -> None:
+    def test_a_burst_waits_its_lead_then_wheels_where_it_was_planned(self) -> None:
+        led = Planner(3)._wheel_burst(Point(1.25, 2.5), False, 1, 50, 500.0, lead=0.2)
+        self.assertEqual(200, led.steps[0]["at"])
+        self.assertEqual({"wheel"}, {step["kind"] for step in led.steps})
+        self.assertEqual({(1.25, 2.5)}, {(s["x"], s["y"]) for s in led.steps})
+        unled = Planner(3)._wheel_burst(Point(1, 1), False, 1, 50, 500.0)
+        self.assertEqual(0, unled.steps[0]["at"])
+
+
+class WheelLeadTests(unittest.IsolatedAsyncioTestCase):
+    def planner(self, wheeled_ago: float | None) -> Planner:
+        planner = Planner(5)
+        if wheeled_ago is not None:
+            now = asyncio.get_running_loop().time()
+            planner._input.wheeled["tab"] = now - wheeled_ago
+        return planner
+
+    async def test_a_wheel_after_a_glide_outlasts_the_transaction_move_delay(
+        self,
+    ) -> None:
         self.assertGreater(
             WHEEL_LEAD_SECONDS[0], GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS
         )
-        for seed in SEEDS:
-            led = Planner(seed)._wheel_burst(
-                Point(1, 1), False, 1, 50, 500.0, lead=True
-            )
-            move, first = led.steps[:2]
-            self.assertEqual(("move", 1, 1), (move["kind"], move["x"], move["y"]))
-            self.assertGreaterEqual(
-                (number(first, "at") - number(move, "at")) / 1000,
-                WHEEL_LEAD_SECONDS[0] - 1e-6,
-            )
-            unled = Planner(seed)._wheel_burst(Point(1, 1), False, 1, 50, 500.0)
-            self.assertEqual(unled.steps[0]["at"], 0)
+        lead = self.planner(0.0)._wheel_lead(
+            "tab", WheelSpot(Point(1, 1), still=False, same=False)
+        )
+        self.assertGreaterEqual(lead, WHEEL_LEAD_SECONDS[0])
+        self.assertLessEqual(lead, WHEEL_LEAD_SECONDS[1])
+
+    async def test_a_wheel_in_place_on_the_same_scroller_keeps_its_transaction(
+        self,
+    ) -> None:
+        lead = self.planner(0.0)._wheel_lead(
+            "tab", WheelSpot(Point(1, 1), still=True, same=True)
+        )
+        self.assertLessEqual(lead, WHEEL_LEAD_SECONDS[1])
+
+    async def test_a_wheel_in_place_on_another_scroller_outlasts_the_transaction(
+        self,
+    ) -> None:
+        spot = WheelSpot(Point(1, 1), still=True, same=False)
+        recent = self.planner(0.4)._wheel_lead("tab", spot)
+        self.assertGreaterEqual(recent, WHEEL_TRANSACTION_SECONDS - 0.4)
+        stale = self.planner(WHEEL_TRANSACTION_SECONDS + 1)._wheel_lead("tab", spot)
+        self.assertLessEqual(stale, WHEEL_LEAD_SECONDS[1])
+        fresh = self.planner(None)._wheel_lead("tab", spot)
+        self.assertLessEqual(fresh, WHEEL_LEAD_SECONDS[1])
+
+
+class WheelSpotTests(unittest.TestCase):
+    def test_a_spot_keeps_the_pointer_precision(self) -> None:
+        spot = WheelSpot.of({"point": [10.25, 7.5], "still": True, "same": False})
+        self.assertEqual(WheelSpot(Point(10.25, 7.5), True, False), spot)
+        self.assertIsNone(WheelSpot.of(None))
+        with self.assertRaises(ProtocolError):
+            WheelSpot.of([1, 2])
 
 
 if __name__ == "__main__":

@@ -736,6 +736,7 @@ class FirefoxDriver(
         self._tap.reset()
         self._input.pointers.clear()
         self._streams.reset()
+        self._input.wheeled.clear()
         self._activity.reset()
         if (
             running is None
@@ -855,6 +856,7 @@ class FirefoxDriver(
         self._page_loads.forget(tab_id)
         self._tap.forget(tab_id)
         self._input.pointers.pop(tab_id, None)
+        self._input.wheeled.pop(tab_id, None)
         self._activity.forget(handle, tab_id)
         self._dialogs.forget(tab_id)
         self._forget_downloads(tab_id)

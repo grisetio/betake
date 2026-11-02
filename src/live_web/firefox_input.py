@@ -69,8 +69,7 @@ SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
 SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
 SCROLL_TOLERANCE_PX: Final = 1.0
 WHEEL_LEAD_SECONDS: Final = (0.12, 0.25)
-WHEEL_NUDGE_PX: Final = (0.7, 2.0)
-WHEEL_NUDGE_TRIES: Final = 32
+WHEEL_TRANSACTION_SECONDS: Final = 1.5
 PLAN_ADMIT_FACTOR: Final = 1.1
 PLAN_ADMIT_MARGIN_MS: Final = 250.0
 PASTE_SETTLE_MS: Final = 2000.0
@@ -531,11 +530,31 @@ class Plan:
         )
 
 
+@dataclass(frozen=True)
+class WheelSpot:
+    point: Point
+    still: bool
+    same: bool
+
+    @classmethod
+    def of(cls, value: object) -> WheelSpot | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ProtocolError(STALE_REF, "element is detached")
+        return cls(
+            Point(*(float(item) for item in value["point"])),
+            bool(value["still"]),
+            bool(value["same"]),
+        )
+
+
 @dataclass
 class InputState:
     rng: random.Random = field(default_factory=random.Random)
     pointers: dict[str, Point] = field(default_factory=dict)
     keyed: dict[str, float] = field(default_factory=dict)
+    wheeled: dict[str, float] = field(default_factory=dict)
     pressed: tuple[float, Point] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: asyncio.Task[object] | None = None
@@ -735,7 +754,10 @@ class FirefoxInputOperations:
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):
             route = await self._read(
-                tab_id, target.frame, "revealRoute", {"target": target.marker()}
+                tab_id,
+                target.frame,
+                "revealRoute",
+                {"target": target.marker(), **self._wheel_aim(tab_id)},
             )
             if route is None:
                 return
@@ -743,12 +765,11 @@ class FirefoxInputOperations:
                 raise invalid_target("the element cannot be scrolled into view")
             token = route.get("token")
             try:
-                if route.get("point") is None:
+                spot = WheelSpot.of(route.get("wheel"))
+                if spot is None:
                     raise invalid_target("the element cannot be scrolled into view")
                 horizontal = bool(route["horizontal"])
                 sign = int(route["sign"])
-                point = Point(*route["point"])
-                await self._glide_pointer(tab_id, point, frames=(target.frame,))
                 await self._wheel_scroll(
                     tab_id,
                     target.frame,
@@ -759,7 +780,7 @@ class FirefoxInputOperations:
                         "scrollerState",
                         {"token": token, "horizontal": horizontal},
                     ),
-                    point,
+                    spot,
                     horizontal,
                     sign,
                     max(1, math.ceil(float(route["distance"]))),
@@ -770,6 +791,14 @@ class FirefoxInputOperations:
                         tab_id, target.frame, "forgetScroller", {"token": token}
                     )
         raise invalid_target("the element cannot be scrolled into view")
+
+    def _wheel_aim(self, tab_id: str) -> dict[str, object]:
+        pointer = self._input.pointers.get(tab_id)
+        rng = self._input.rng
+        return {
+            "pointer": None if pointer is None else [pointer.x, pointer.y],
+            "aim": [rng.random(), rng.random(), rng.random()],
+        }
 
     async def _glide_pointer(
         self,
@@ -1421,21 +1450,24 @@ class FirefoxInputOperations:
         horizontal = direction in (ScrollDirection.LEFT, ScrollDirection.RIGHT)
         sign = 1 if direction in (ScrollDirection.DOWN, ScrollDirection.RIGHT) else -1
         if target is None:
-            spot = await self._read(
-                tab_id, 0, "pageScrollPoint", {"horizontal": horizontal}
+            spot = WheelSpot.of(
+                await self._read(
+                    tab_id,
+                    0,
+                    "pageScrollPoint",
+                    {"horizontal": horizontal, **self._wheel_aim(tab_id)},
+                )
             )
-            if not isinstance(spot, list):
+            if spot is None:
                 raise RuntimeError(NO_PAGE_SCROLL_POINT)
-            point = Point(*spot)
             mark_visible_input()
-            await self._glide_pointer(tab_id, point)
             return await self._wheel_scroll(
                 tab_id,
                 0,
                 lambda: self._read(
                     tab_id, 0, "pageScrollState", {"horizontal": horizontal}
                 ),
-                point,
+                spot,
                 horizontal,
                 sign,
                 pixels,
@@ -1448,18 +1480,22 @@ class FirefoxInputOperations:
             tab_id,
             scoped.frame,
             "scrollRoute",
-            {"target": scoped.marker(), "horizontal": horizontal, "sign": sign},
+            {
+                "target": scoped.marker(),
+                "horizontal": horizontal,
+                "sign": sign,
+                **self._wheel_aim(tab_id),
+            },
         )
         if route is None:
             return DriverScroll(0, ScrollStop.UNSCROLLABLE)
         assert isinstance(route, Mapping)
         token = route["token"]
         try:
-            if route.get("point") is None:
+            spot = WheelSpot.of(route.get("wheel"))
+            if spot is None:
                 return DriverScroll(0, ScrollStop.UNSCROLLABLE)
-            point = Point(*route["point"])
             mark_visible_input()
-            await self._glide_pointer(tab_id, point, frames=(scoped.frame,))
             return await self._wheel_scroll(
                 tab_id,
                 scoped.frame,
@@ -1469,7 +1505,7 @@ class FirefoxInputOperations:
                     "scrollerState",
                     {"token": token, "horizontal": horizontal},
                 ),
-                point,
+                spot,
                 horizontal,
                 sign,
                 pixels,
@@ -1504,7 +1540,7 @@ class FirefoxInputOperations:
         tab_id: str,
         frame: int,
         read: Callable[[], Awaitable[object]],
-        point: Point,
+        spot: WheelSpot,
         horizontal: bool,
         sign: int,
         pixels: int,
@@ -1512,9 +1548,9 @@ class FirefoxInputOperations:
         misrouted: str | None = None,
     ) -> DriverScroll:
         loop = asyncio.get_running_loop()
+        if not spot.still:
+            await self._glide_pointer(tab_id, spot.point, frames=(frame,))
         deadline = loop.time() + min(SCROLL_BUDGET_SECONDS, engine_timeout_ms() / 2000)
-        scale = float(cast("float", await self._read(tab_id, 0, "scale")))
-        point = nudged(point, scale, self._input.rng)
         position, limit, size = _scroll_state(await read())
         start = position
         sent = 0
@@ -1538,10 +1574,16 @@ class FirefoxInputOperations:
             await self._send(
                 tab_id,
                 self._wheel_burst(
-                    point, horizontal, sign, distance, size, lead=sent == 0
+                    spot.point,
+                    horizontal,
+                    sign,
+                    distance,
+                    size,
+                    lead=self._wheel_lead(tab_id, spot) if sent == 0 else 0.0,
                 ),
                 (frame,),
             )
+            self._input.wheeled[tab_id] = loop.time()
             first = sent == 0
             sent += distance
             before = position
@@ -1562,6 +1604,14 @@ class FirefoxInputOperations:
         )
         return DriverScroll(moved, ScrollStop.EDGE if at_edge else ScrollStop.STALLED)
 
+    def _wheel_lead(self, tab_id: str, spot: WheelSpot) -> float:
+        lead = self._input.rng.uniform(*WHEEL_LEAD_SECONDS)
+        wheeled = self._input.wheeled.get(tab_id)
+        if not spot.still or spot.same or wheeled is None:
+            return lead
+        ends = wheeled + WHEEL_TRANSACTION_SECONDS
+        return lead + max(0.0, ends - asyncio.get_running_loop().time())
+
     def _wheel_burst(
         self,
         point: Point,
@@ -1570,13 +1620,11 @@ class FirefoxInputOperations:
         distance: int,
         view_size: float,
         *,
-        lead: bool = False,
+        lead: float = 0.0,
     ) -> Plan:
         plan = Plan(self._input.rng)
         rng = plan.rng
-        if lead:
-            plan.move(point)
-            plan.wait(rng.uniform(*WHEEL_LEAD_SECONDS))
+        plan.wait(lead)
         cap = max(1.0, view_size * SCROLL_STEP_VIEW_SHARE)
         mean = min(cap, max(SCROLL_STEP_PX, distance / SCROLL_EVENTS_PER_BURST))
         flick = rng.randint(*SCROLL_FLICK_EVENTS)
@@ -1694,23 +1742,6 @@ def admitted_ms(plan: Plan) -> float:
         PASTE_SETTLE_MS if any(step["kind"] == "clear" for step in plan.steps) else 0.0
     )
     return plan.elapsed_ms * PLAN_ADMIT_FACTOR + PLAN_ADMIT_MARGIN_MS + paste
-
-
-def device_pixel(point: Point, scale: float) -> tuple[int, int]:
-    return math.floor(point.x * scale + 0.5), math.floor(point.y * scale + 0.5)
-
-
-def nudged(point: Point, scale: float, rng: random.Random) -> Point:
-    resting = device_pixel(point, scale)
-    for _ in range(WHEEL_NUDGE_TRIES):
-        angle = rng.uniform(0, math.tau)
-        length = rng.uniform(*WHEEL_NUDGE_PX)
-        moved = Point(
-            point.x + length * math.cos(angle), point.y + length * math.sin(angle)
-        )
-        if device_pixel(moved, scale) != resting:
-            return moved
-    return Point((resting[0] + rng.choice((-1, 1))) / scale, point.y)
 
 
 def target_check(

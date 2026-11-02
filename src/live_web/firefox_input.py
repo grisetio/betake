@@ -32,7 +32,7 @@ from .driver import (
 )
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
-from .protocol.errors import STALE_REF
+from .protocol.errors import BROWSER_CRASHED, STALE_REF
 
 POINTER_SPACING_MS: Final = 8.0
 GLIDE_BASE_SECONDS: Final = 0.1
@@ -675,8 +675,13 @@ class FirefoxInputOperations:
                         "check": dict(check) if check is not None else None,
                     },
                 )
-            except Exception:
+            except Exception as error:
                 await self._recover_pointer(tab_id)
+                if (
+                    not isinstance(error, ProtocolError)
+                    or error.code == BROWSER_CRASHED
+                ):
+                    self._record_press(plan)
                 raise
             finally:
                 if any(step["kind"] in KEY_STEPS for step in plan.steps):
@@ -1130,16 +1135,17 @@ class FirefoxInputOperations:
             return
         if not isinstance(distance, int) or abs(distance) > TAB_LIMIT:
             raise invalid_target(UNREACHABLE_DETAIL)
-        keys = (
-            (NAMED_KEYS["Tab"],)
-            if distance > 0
-            else (NAMED_KEYS["Shift"], NAMED_KEYS["Tab"])
-        )
+        forward = distance > 0
+        turned = False
         mark_visible_input()
         for _ in range(TAB_LIMIT):
             plan = Plan(self._input.rng)
             plan.wait(KEY_GAP.sample(plan.rng))
-            plan.chord(keys)
+            plan.chord(
+                (NAMED_KEYS["Tab"],)
+                if forward
+                else (NAMED_KEYS["Shift"], NAMED_KEYS["Tab"])
+            )
             await self._send(tab_id, plan, (target.frame,))
             reached = await self._read(
                 tab_id, target.frame, "tabDistance", {"target": target.marker()}
@@ -1148,6 +1154,11 @@ class FirefoxInputOperations:
                 return
             if not await self._read(tab_id, 0, "focused"):
                 raise invalid_target(FOCUS_LEFT_PAGE_DETAIL)
+            if isinstance(reached, int) and (reached > 0) != forward:
+                if turned:
+                    raise invalid_target(UNREACHABLE_DETAIL)
+                turned = True
+                forward = not forward
         raise invalid_target(UNREACHABLE_DETAIL)
 
     async def _focus_editable(
@@ -1244,7 +1255,7 @@ class FirefoxInputOperations:
         scoped = self._target(target)
         await self._ready(tab_id, scoped, ENABLED_STATES)
         control = await self._control(tab_id, scoped)
-        if control.get("focused"):
+        if control.get("focused") and control.get("documentFocused"):
             plan = Plan(self._input.rng)
             plan.chord(keys)
             mark_visible_input()

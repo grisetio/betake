@@ -2205,8 +2205,58 @@ async def _append_text(element: CamoufoxElement, text: str) -> None:
     await element.type(text, timeout=engine_timeout_ms())
 
 
-_PAGE_SCROLL_POINT_SCRIPT = r"""
-([deltaX, deltaY]) => {
+_WHEEL_POINT_HELPERS = r"""
+  const wheelSearchStep = 24;
+  const wheelAimMargin = 0.15;
+  const [wheelDepthLow, wheelDepthHigh] = [6, 40];
+  const wheelPoint = (area, routes, pointer, aim) => {
+    if (area.right < area.left || area.bottom < area.top) return null;
+    const inArea = ([x, y]) => x >= area.left && x <= area.right
+      && y >= area.top && y <= area.bottom;
+    const routesAt = ([x, y]) => {
+      const target = deepestElementFromPoint(x, y);
+      return Boolean(target && routes(target));
+    };
+    if (pointer && inArea(pointer) && routesAt(pointer)) {
+      return { point: pointer, still: true };
+    }
+    const depth = (share) => wheelDepthLow + (wheelDepthHigh - wheelDepthLow) * share;
+    const aimed = (from, to, share) => from
+      + (to - from) * (wheelAimMargin + (1 - 2 * wheelAimMargin) * share);
+    const into = (value, from, to, share) => {
+      if (value >= from && value <= to) return value;
+      const inset = Math.min((to - from) / 2, depth(share));
+      return value < from ? from + inset : to - inset;
+    };
+    const [x, y] = pointer
+      ? [into(pointer[0], area.left, area.right, aim[0]),
+         into(pointer[1], area.top, area.bottom, aim[1])]
+      : [aimed(area.left, area.right, aim[0]), aimed(area.top, area.bottom, aim[1])];
+    const candidates = [];
+    for (let row = Math.ceil((area.top - y) / wheelSearchStep);
+         y + row * wheelSearchStep <= area.bottom; row++) {
+      for (let column = Math.ceil((area.left - x) / wheelSearchStep);
+           x + column * wheelSearchStep <= area.right; column++) {
+        candidates.push([x + column * wheelSearchStep, y + row * wheelSearchStep]);
+      }
+    }
+    const distance = ([cx, cy]) => Math.hypot(cx - x, cy - y);
+    candidates.sort((first, second) => distance(first) - distance(second));
+    const whole = ([cx, cy]) => [Math.floor(cx), Math.floor(cy)];
+    const routed = candidates.map(whole).find((point) => inArea(point) && routesAt(point));
+    if (!routed) return null;
+    const reach = distance(routed);
+    const beyond = reach > 0 && [depth(aim[2]), depth(aim[2]) / 2]
+      .map((extra) => whole([routed[0] + (routed[0] - x) / reach * extra,
+                             routed[1] + (routed[1] - y) / reach * extra]))
+      .find((point) => inArea(point) && routesAt(point));
+    return { point: beyond || routed, still: false };
+  };
+"""
+
+_PAGE_SCROLL_POINT_SCRIPT = (
+    r"""
+({ horizontal, pointer, aim }) => {
   const documentScroller = document.scrollingElement;
   const root = document.documentElement;
   const width = Math.floor(root.clientWidth);
@@ -2216,8 +2266,6 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
     throw new Error('page has no usable scroll viewport');
   }
 
-  const horizontal = deltaX !== 0;
-  const vertical = deltaY !== 0;
   const scrollableOverflow = new Set(['auto', 'scroll', 'overlay']);
   const deepestElementFromPoint = (x, y) => {
     let target = document.elementFromPoint(x, y);
@@ -2244,59 +2292,66 @@ _PAGE_SCROLL_POINT_SCRIPT = r"""
           && element.scrollWidth > element.clientWidth) {
         return true;
       }
-      if (vertical && scrollableOverflow.has(style.overflowY)
+      if (!horizontal && scrollableOverflow.has(style.overflowY)
           && element.scrollHeight > element.clientHeight) {
         return true;
       }
     }
     return true;
   };
-
-  const maxX = width - inset - 1;
-  const maxY = height - inset - 1;
-  const candidates = [];
-  const seen = new Set();
-  const add = (x, y) => {
-    const point = [Math.max(inset, Math.min(maxX, Math.floor(x))),
-                   Math.max(inset, Math.min(maxY, Math.floor(y)))];
-    const key = `${point[0]},${point[1]}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      candidates.push(point);
-    }
+"""
+    + _WHEEL_POINT_HELPERS
+    + r"""
+  const area = {
+    left: inset, top: inset, right: width - inset - 1, bottom: height - inset - 1,
   };
-
-  add(width / 2, height / 2);
-  add(inset, inset);
-  add(maxX, inset);
-  add(inset, maxY);
-  add(maxX, maxY);
-  for (let y = inset; y <= maxY; y += 24) {
-    for (let x = inset; x <= maxX; x += 24) add(x, y);
+  const found = wheelPoint(
+    area, (target) => !routesToInnerScroller(target), pointer, aim);
+  if (!found) {
+    throw new Error('page has no visible point routed to the document scroller');
   }
-
-  for (const [x, y] of candidates) {
-    const target = deepestElementFromPoint(x, y);
-    if (target && !routesToInnerScroller(target)) return [x, y];
-  }
-  throw new Error('page has no visible point routed to the document scroller');
+  return found;
 }
 """
+)
 
 
-async def _page_scroll_point(page: CamoufoxPage, horizontal: bool, sign: int) -> Point:
-    point = await page.evaluate(
-        _PAGE_SCROLL_POINT_SCRIPT,
-        [sign if horizontal else 0, 0 if horizontal else sign],
-    )
+@dataclass(frozen=True)
+class _WheelSpot:
+    point: Point
+    still: bool
+
+
+def _wheel_spot(value: object) -> _WheelSpot:
+    point = value.get("point") if isinstance(value, Mapping) else None
+    still = value.get("still") if isinstance(value, Mapping) else None
     if (
         not isinstance(point, Sequence)
         or isinstance(point, (str, bytes))
         or len(point) != 2
-        or not all(type(value) in (int, float) for value in point)
+        or not all(type(item) in (int, float) for item in point)
+        or not isinstance(still, bool)
     ):
-        raise RuntimeError("page scroll point probe returned an invalid plan")
-    return Point(float(point[0]), float(point[1]))
+        raise RuntimeError("the browser returned an invalid wheel point")
+    return _WheelSpot(Point(float(point[0]), float(point[1])), still)
+
+
+def _wheel_aim(pointer: Point | None, rng: random.Random) -> dict[str, object]:
+    return {
+        "pointer": (
+            None if pointer is None else [math.floor(pointer.x), math.floor(pointer.y)]
+        ),
+        "aim": [rng.random(), rng.random(), rng.random()],
+    }
+
+
+async def _page_scroll_point(
+    page: CamoufoxPage, horizontal: bool, aiming: Mapping[str, object]
+) -> _WheelSpot:
+    found = await page.evaluate(
+        _PAGE_SCROLL_POINT_SCRIPT, {"horizontal": horizontal, **aiming}
+    )
+    return _wheel_spot(found)
 
 
 _SCROLL_BUDGET_SECONDS: Final = 4.0
@@ -2312,6 +2367,8 @@ _SCROLL_QUIET_SECONDS: Final = 0.12
 _SCROLL_PATIENCE_SECONDS: Final = 1.0
 _SCROLL_SETTLE_MAX_SECONDS: Final = 2.0
 _SCROLL_ROOM_TOLERANCE_PX: Final = 1.0
+_WHEEL_TRANSACTION_SECONDS: Final = 1.5
+_PAGE_WHEEL: Final = "page"
 _SCROLLER_SCAN_LIMIT: Final = 5000
 _PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
 _UNROUTED_SCROLL_DETAIL: Final = (
@@ -2399,7 +2456,7 @@ _SCROLLER_SCRIPT = (
 
 _SCROLL_ROUTE_SCRIPT = (
     r"""
-(scroller, { ref, horizontal, sign }) => {
+(scroller, { ref, horizontal, sign, box, pointer, aim }) => {
 """
     + _SCROLLER_HELPERS
     + r"""
@@ -2437,6 +2494,9 @@ _SCROLL_ROUTE_SCRIPT = (
     right: Math.min(area.right, rect.right),
     bottom: Math.min(area.bottom, rect.bottom),
   });
+"""
+    + _WHEEL_POINT_HELPERS
+    + r"""
   const inset = 2;
   let area = {
     left: inset,
@@ -2447,18 +2507,14 @@ _SCROLL_ROUTE_SCRIPT = (
   if (scroller !== root) area = clip(area, scroller.getBoundingClientRect());
   const refRect = ref.getBoundingClientRect();
   if (holds(scroller, ref)) area = clip(area, refRect);
-  if (area.right < area.left || area.bottom < area.top) return null;
-  const candidates = [[(area.left + area.right) / 2, (area.top + area.bottom) / 2]];
-  for (let y = area.top; y <= area.bottom; y += 24) {
-    for (let x = area.left; x <= area.right; x += 24) candidates.push([x, y]);
-  }
-  for (const [x, y] of candidates) {
-    const target = deepestElementFromPoint(Math.floor(x), Math.floor(y));
-    if (target && routes(target)) {
-      return [Math.floor(x), Math.floor(y), refRect.left, refRect.top];
-    }
-  }
-  return null;
+  const [dx, dy] = [box.x - refRect.left, box.y - refRect.top];
+  const local = pointer && [pointer[0] - dx, pointer[1] - dy];
+  const found = wheelPoint(area, routes, local, aim);
+  if (!found) return null;
+  return {
+    point: found.still ? pointer : [found.point[0] + dx, found.point[1] + dy],
+    still: found.still,
+  };
 }
 """
 )
@@ -2490,7 +2546,7 @@ class _ScrollState:
 class _ScrollRoute:
     handle: CamoufoxHandle
     scroller: CamoufoxElement
-    point: Point
+    spot: _WheelSpot
 
 
 def _scroll_state(value: object) -> _ScrollState:
@@ -2504,8 +2560,14 @@ def _scroll_state(value: object) -> _ScrollState:
 
 
 async def _scroll_route(
-    element: CamoufoxElement, horizontal: bool, sign: int
+    element: CamoufoxElement,
+    horizontal: bool,
+    sign: int,
+    aiming: Mapping[str, object],
 ) -> _ScrollRoute | None:
+    box = _driver_box(await element.bounding_box())
+    if box is None:
+        raise invalid_target("the element has no visible box")
     handle = await element.evaluate_handle(
         _SCROLLER_SCRIPT, [horizontal, _SCROLLER_SCAN_LIMIT]
     )
@@ -2516,24 +2578,21 @@ async def _scroll_route(
     try:
         found = await scroller.evaluate(
             _SCROLL_ROUTE_SCRIPT,
-            {"ref": element, "horizontal": horizontal, "sign": sign},
+            {
+                "ref": element,
+                "horizontal": horizontal,
+                "sign": sign,
+                "box": {"x": box.x, "y": box.y},
+                **aiming,
+            },
         )
         if found is None:
             raise invalid_target(_UNROUTED_SCROLL_DETAIL)
-        if (
-            not isinstance(found, list)
-            or len(found) != 4
-            or not all(type(item) in (int, float) for item in found)
-        ):
-            raise RuntimeError("the browser returned an invalid scroll point")
-        box = _driver_box(await element.bounding_box())
-        if box is None:
-            raise invalid_target("the element has no visible box")
+        spot = _wheel_spot(found)
     except BaseException:
         await handle.dispose()
         raise
-    x, y, left, top = (float(item) for item in found)
-    return _ScrollRoute(handle, scroller, Point(box.x - left + x, box.y - top + y))
+    return _ScrollRoute(handle, scroller, spot)
 
 
 async def _settled_scroll(
@@ -3712,6 +3771,7 @@ class CamoufoxDriver:
         self._context_lost = False
         self._pages: dict[str, CamoufoxPage] = {}
         self._pointers: dict[str, Point] = {}
+        self._wheeled: dict[str, tuple[float, str | None]] = {}
         self._pointer_rng = random.Random()
         self._tab_ids: dict[CamoufoxPage, str] = {}
         self._startup_pages: list[CamoufoxPage] = []
@@ -5467,9 +5527,9 @@ class CamoufoxDriver:
         horizontal, sign = _scroll_horizontal(direction), _scroll_sign(direction)
         interrupted: list[bool] = []
         if target is None:
-            point = await _page_scroll_point(page, horizontal, sign)
+            spot = await _page_scroll_point(page, horizontal, self._wheel_aim(tab_id))
             mark_visible_input()
-            await page.mouse.move(point.x, point.y)
+            await self._reach_wheel_spot(tab_id, page, spot, _PAGE_WHEEL)
             scrolled = await self._dialogs.until_dialog(
                 tab_id,
                 self._wheel_scroll(
@@ -5482,6 +5542,7 @@ class CamoufoxDriver:
                     misrouted=_PAGE_WHEEL_MISROUTED,
                 ),
             )
+            self._wheeled[tab_id] = (asyncio.get_running_loop().time(), _PAGE_WHEEL)
             if scrolled is None:
                 interrupted.append(True)
             return scrolled
@@ -5491,14 +5552,16 @@ class CamoufoxDriver:
         async def plan(element: CamoufoxElement) -> None:
             await _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES)
             await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
-            routes.append(await _scroll_route(element, horizontal, sign))
+            routes.append(
+                await _scroll_route(element, horizontal, sign, self._wheel_aim(tab_id))
+            )
 
         async def wheel(_element: CamoufoxElement) -> None:
             route = routes[-1]
             if route is None:
                 results.append(DriverScroll(0, ScrollStop.UNSCROLLABLE))
                 return
-            await page.mouse.move(route.point.x, route.point.y)
+            await self._reach_wheel_spot(tab_id, page, route.spot, None)
             results.append(
                 await self._wheel_scroll(
                     page,
@@ -5509,6 +5572,7 @@ class CamoufoxDriver:
                     stopped=lambda: bool(interrupted),
                 )
             )
+            self._wheeled[tab_id] = (asyncio.get_running_loop().time(), None)
 
         try:
             await self._run_element_input(
@@ -5522,6 +5586,21 @@ class CamoufoxDriver:
                     with contextlib.suppress(Exception):
                         await route.handle.dispose()
         return results[-1] if results else None
+
+    def _wheel_aim(self, tab_id: str) -> dict[str, object]:
+        return _wheel_aim(self._pointers.get(tab_id), self._pointer_rng)
+
+    async def _reach_wheel_spot(
+        self, tab_id: str, page: CamoufoxPage, spot: _WheelSpot, scroller: str | None
+    ) -> None:
+        if not spot.still:
+            await self._glide_to(tab_id, page, spot.point)
+            return
+        wheeled = self._wheeled.get(tab_id)
+        if wheeled is None or (scroller is not None and wheeled[1] == scroller):
+            return
+        ends = wheeled[0] + _WHEEL_TRANSACTION_SECONDS
+        await asyncio.sleep(max(0.0, ends - asyncio.get_running_loop().time()))
 
     async def _wheel_scroll(
         self,
@@ -5840,6 +5919,7 @@ class CamoufoxDriver:
         self._dialogs.forget(tab_id)
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
+        self._wheeled.pop(tab_id, None)
         if (
             page not in self._expected_page_closes
             and self._page_closed_handler is not None
@@ -6031,6 +6111,7 @@ class CamoufoxDriver:
             return
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
+        self._wheeled.pop(tab_id, None)
         self._tab_ids.pop(page, None)
         self._bodies.forget(page)
         self._media.forget(page)

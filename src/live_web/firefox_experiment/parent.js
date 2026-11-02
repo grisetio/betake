@@ -26,6 +26,7 @@ const ERROR_PAGE_STATUSES = {
   proxyResolveFailure: "NS_ERROR_UNKNOWN_PROXY_HOST",
   proxyConnectFailure: "NS_ERROR_PROXY_CONNECTION_REFUSED",
   netOffline: "NS_ERROR_OFFLINE",
+  deniedPortAccess: "NS_ERROR_PORT_ACCESS_NOT_ALLOWED",
   blockedByPolicy: "NS_ERROR_BLOCKED_BY_POLICY",
 };
 
@@ -511,6 +512,7 @@ function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
       finish(reject, new DriverError("navigation_failed", { status }));
     };
     listen("onBeforeNavigate", onStart);
+    listen("onCommitted", onStart);
     for (const name of DOCUMENT_EVENTS) {
       listen(name, onDocument);
     }

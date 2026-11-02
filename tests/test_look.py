@@ -134,6 +134,26 @@ class ScaleViewTests(unittest.TestCase):
         self.assertEqual((400, 160), (capped.width, capped.height))
         self.assertEqual((800, 300), (kept.width, kept.height))
 
+    def test_a_denser_capture_of_the_same_page_gives_the_same_image(self) -> None:
+        boxes = (DriverBox(10, 10, 20, 20),)
+        sparse = DriverView(blank_png(100, 40), 100, 40, boxes)
+        dense = DriverView(blank_png(200, 80), 100, 40, boxes)
+        page = DriverView(blank_png(2880, 1478), 1440, 739, boxes)
+
+        for options in ({}, {"max_zoom": 4.0, "zoom_edge": 640}):
+            with self.subTest(**options):
+                expected = scale_view(sparse, max_edge=1280, **options)
+                image = scale_view(dense, max_edge=1280, **options)
+                self.assertEqual(
+                    (expected.width, expected.height, expected.boxes),
+                    (image.width, image.height, image.boxes),
+                )
+                self.assertEqual(
+                    expected.page_pixels_per_pixel, image.page_pixels_per_pixel
+                )
+        shrunk = scale_view(page, max_edge=1280)
+        self.assertEqual((1280, 657), (shrunk.width, shrunk.height))
+
 
 class LookContractTests(unittest.TestCase):
     def scripted_driver(self) -> tuple[FakeDriver, object, object]:

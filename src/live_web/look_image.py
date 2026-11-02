@@ -39,8 +39,9 @@ def scale_view(
 
     image = Image.open(BytesIO(view.png)).convert("RGB")
     long_edge = max(image.width, image.height)
-    enlarged = min(max_zoom, (max_edge if zoom_edge is None else zoom_edge) / long_edge)
-    scale = min(max_edge / long_edge, max(1.0, enlarged))
+    page_edge = max(view.width, view.height)
+    enlarged = min(max_zoom, (max_edge if zoom_edge is None else zoom_edge) / page_edge)
+    scale = min(max_edge / page_edge, max(1.0, enlarged)) * (page_edge / long_edge)
     if scale != 1.0:
         image = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),

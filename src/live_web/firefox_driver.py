@@ -97,6 +97,8 @@ EXPERIMENT_FILES: Final = (
     *DIALOG_EXPERIMENT_FILES,
     *UPLOAD_EXPERIMENT_FILES,
     *DOWNLOAD_EXPERIMENT_FILES,
+    "pickers_schema.json",
+    "pickers_parent.js",
     "input.js",
     "input_content.js",
 )

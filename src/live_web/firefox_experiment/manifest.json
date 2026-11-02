@@ -154,6 +154,23 @@
           ]
         ]
       }
+    },
+    "livewebPickers": {
+      "schema": "pickers_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "pickers_parent.js",
+        "paths": [
+          [
+            "livewebPickers"
+          ]
+        ]
+      }
     }
   }
 }

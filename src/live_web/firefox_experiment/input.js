@@ -23,6 +23,7 @@ var liveWebInput = (() => {
   );
   const DROPDOWN_DISMISS_MS = [600, 900];
   const BARRIER_MS = 250;
+  const PRESS_CHECK_LEAD_MS = 20;
   const POINTER_STEPS = new Set(["move", "down", "up", "wheel"]);
   const FRAME_STEPS = new Set(["copy", "clear"]);
   const PLAN_STEP_KINDS = new Set([
@@ -274,6 +275,10 @@ var liveWebInput = (() => {
     return Promise.race([pending, expired]).finally(() => inputClearTimeout(timer));
   }
 
+  function inside([x, y, width, height], [px, py]) {
+    return x <= px && px <= x + width - 1 && y <= py && py <= y + height - 1;
+  }
+
   function commands(tabs, extension) {
     const keys = new Keys();
     const pointers = new WeakMap();
@@ -335,17 +340,66 @@ var liveWebInput = (() => {
       return reply.value;
     }
 
+    function frameChain(entry, frameId) {
+      const top = entry.tab.linkedBrowser.browsingContext;
+      if (!frameId || !top) {
+        return [0];
+      }
+      let context = top
+        .getAllBrowsingContextsInSubtree()
+        .find(candidate => candidate.id === frameId);
+      if (!context) {
+        throw new DriverError("stale");
+      }
+      const chain = [];
+      while (context && context !== top) {
+        chain.push(context.id);
+        context = context.parent;
+      }
+      chain.push(0);
+      return chain;
+    }
+
+    async function framesCovering(entry, frameId, point, deadline) {
+      const chain = frameChain(entry, frameId);
+      for (let index = 1; index < chain.length; index++) {
+        const view = await contentValue(entry, chain[index - 1], "viewport", {}, deadline);
+        const hit = await contentValue(
+          entry,
+          chain[index],
+          "frameCovering",
+          {
+            point,
+            frame: [view.screenX, view.screenY, view.clientWidth, view.clientHeight],
+          },
+          deadline
+        );
+        if (hit !== null) {
+          return hit;
+        }
+      }
+      return null;
+    }
+
+    async function covered(entry, { frame, target }, point, deadline) {
+      const state = await contentValue(
+        entry,
+        frame,
+        "actionable",
+        { target, states: [], point },
+        deadline
+      );
+      return {
+        state,
+        by: state.covered ?? (await framesCovering(entry, frame, point, deadline)),
+      };
+    }
+
     async function recheck(entry, check, deadline) {
       if (!check) {
         return;
       }
-      const state = await contentValue(
-        entry,
-        check.frame,
-        "actionable",
-        { target: check.target, states: [], point: check.point },
-        deadline
-      );
+      const { state, by } = await covered(entry, check, check.point, deadline);
       if (
         check.box &&
         state.box.some(
@@ -354,27 +408,15 @@ var liveWebInput = (() => {
       ) {
         throw new DriverError("target_moved");
       }
-      if (!check.uncovered) {
-        return;
+      if (check.uncovered && by !== null) {
+        throw new DriverError("target_covered", { by });
       }
-      if (state.covered !== null) {
-        throw new DriverError("target_covered", { by: state.covered });
-      }
-      if (check.frame !== 0) {
-        const { screenX, screenY, clientWidth, clientHeight } = state.view;
-        const hit = await contentValue(
-          entry,
-          0,
-          "frameCovering",
-          {
-            point: check.point,
-            frame: [screenX, screenY, clientWidth, clientHeight],
-          },
-          deadline
-        );
-        if (hit !== null) {
-          throw new DriverError("target_covered", { by: hit });
-        }
+    }
+
+    async function pressable(entry, check, point, deadline) {
+      const { state, by } = await covered(entry, check, point, deadline);
+      if (check.uncovered ? by !== null : !inside(state.box, point)) {
+        throw new DriverError("target_moved");
       }
     }
 
@@ -509,7 +551,7 @@ var liveWebInput = (() => {
       }
     }
 
-    async function run(entry, steps, deadline, scale) {
+    async function run(entry, steps, deadline, scale, check) {
       const { win } = entry;
       const utils = win.windowUtils;
       const late = [];
@@ -522,6 +564,7 @@ var liveWebInput = (() => {
       let dropdownChecked = false;
       try {
         for (const step of steps) {
+          const free = held.size === 0 && buttons.size === 0;
           if (!dropdownChecked && step.kind !== "move") {
             dropdownChecked = true;
             await untilDue(begun + step.at);
@@ -546,6 +589,10 @@ var liveWebInput = (() => {
                 anchor(step, previous, gap) + kept(step, gap)
               )
             : begun + step.at;
+          if (step.kind === "down" && check && free) {
+            await untilDue(due - PRESS_CHECK_LEAD_MS);
+            await pressable(entry, check, [step.x, step.y], deadline);
+          }
           await untilDue(due);
           checkDeadline(deadline);
           const sentAt = ChromeUtils.now();
@@ -644,6 +691,9 @@ var liveWebInput = (() => {
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;
       },
+      async input_covered({ tab, frame, target, point }) {
+        return (await covered(tabs.get(tab), { frame, target }, point, Infinity)).by;
+      },
       async input_run({ tab, frames, steps, deadline, check }) {
         requireHeadless();
         if (
@@ -671,7 +721,7 @@ var liveWebInput = (() => {
           if (Date.now() + length >= deadline) {
             throw new DriverError("timeout");
           }
-          const ran = await run(entry, steps, deadline, scale);
+          const ran = await run(entry, steps, deadline, scale, check);
           await barrier(entry, targets);
           return ran;
         });

@@ -694,27 +694,16 @@ class FirefoxInputOperations:
     async def _uncovered(
         self, tab_id: str, target: FirefoxTarget, point: Point
     ) -> bool:
-        covered = await self._read(
-            tab_id,
-            target.frame,
-            "actionable",
-            {"target": target.marker(), "states": [], "point": [point.x, point.y]},
-        )
-        if not isinstance(covered, Mapping) or covered.get("covered") is not None:
-            return False
-        if target.frame == 0:
-            return True
-        view = View.of(covered["view"])
-        hit = await self._read(
-            tab_id,
-            0,
-            "frameCovering",
+        covered = await self._call(
+            "input_covered",
             {
+                "tab": self._handle(tab_id),
+                "frame": target.frame,
+                "target": target.marker(),
                 "point": [point.x, point.y],
-                "frame": [view.screen.x, view.screen.y, view.width, view.height],
             },
         )
-        return hit is None
+        return covered is None
 
     async def _reveal(self, tab_id: str, target: FirefoxTarget) -> None:
         for _ in range(REVEAL_ROUNDS):

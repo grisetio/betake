@@ -12,6 +12,8 @@ const ERROR_PAGE_GRACE_MS = 2000;
 const BLANK_PAGE = "about:blank";
 const BROWSER_WINDOW_TYPE = "navigator:browser";
 const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
+const USER_CONTEXT_ARGUMENT = 5;
+const DEFAULT_USER_CONTEXT = Ci.nsIScriptSecurityManager.DEFAULT_USER_CONTEXT_ID;
 const IGNORED_STATUSES = ["NS_BINDING_ABORTED", "NS_BINDING_RETARGETED"];
 const ERROR_PAGES = ["about:neterror", "about:certerror", "about:blocked"];
 const ERROR_PAGE_STATUSES = {
@@ -270,8 +272,17 @@ class Tabs {
     this.preparing = new WeakSet();
   }
 
-  openWindow(options = {}) {
-    const win = lazy.BrowserWindowTracker.openWindow(options);
+  openWindow({ userContextId = DEFAULT_USER_CONTEXT } = {}) {
+    const args = Cc["@mozilla.org/array;1"].createInstance(Ci.nsIMutableArray);
+    const context = Cc["@mozilla.org/supports-PRUint32;1"].createInstance(
+      Ci.nsISupportsPRUint32
+    );
+    context.data = userContextId;
+    for (let index = 0; index < USER_CONTEXT_ARGUMENT; index++) {
+      args.appendElement(null);
+    }
+    args.appendElement(context);
+    const win = lazy.BrowserWindowTracker.openWindow({ args });
     this.ownWindows.add(win);
     return new Promise(resolve => {
       const ready = subject => {

@@ -25,6 +25,7 @@ from live_web.firefox_driver import (
     experiment_path,
 )
 from live_web.launch_failures import LaunchFailureCause
+from live_web.private_browsing import firefox_browsing
 from live_web.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
@@ -33,6 +34,8 @@ from tests.live_engines import engine_specific
 
 CAMOUFOX_LAUNCH_TESTS = "tests.test_camoufox_driver.CamoufoxLifecycleTests"
 CAMOUFOX_RECOVERY_TESTS = "tests.test_camoufox_recovery.CamoufoxRecoveryTests"
+FRESH_TAB_OBSERVATIONS = "tests.test_camoufox_observations"
+PRIVATE_JAR = "fresh-tab"
 SOCKET_SAMPLES = 3
 ACCEPTED_EXPERIMENT_WATCH_SECONDS = 2.0
 SOCKET_SAMPLE_SECONDS = 2.5
@@ -403,6 +406,29 @@ class FirefoxChannelLiveTests(FirefoxCase):
                 self.assertEqual([], surviving(driver.tree))
                 self.assertEqual([], list(channels.iterdir()))
                 self.assertEqual([], list((config.browser_home / "tmp").iterdir()))
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=FRESH_TAB_OBSERVATIONS)
+class FirefoxFreshTabTests(FirefoxCase):
+    async def test_a_fresh_tab_loads_only_what_the_driver_asks_for(self) -> None:
+        server = self.enterContext(FixtureServer())
+        navigated: list[tuple[str, str]] = []
+        browsing = firefox_browsing(self.config())
+        browsing.set_navigation_handler(
+            lambda tab_id, url: navigated.append((tab_id, url))
+        )
+        await browsing.start()
+        self.addAsyncCleanup(browsing.stop)
+
+        for jar in (None, PRIVATE_JAR):
+            with self.subTest(jar=jar):
+                navigated.clear()
+                await browsing.create_tab(jar=jar)
+                page = (await browsing.create_tab(server.url, jar=jar)).tab_id
+                await browsing.create_tab(jar=jar)
+
+                self.assertEqual([(page, server.url)], navigated)
+                self.assertEqual(server.url, await browsing.get_url(page))
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_RECOVERY_TESTS)

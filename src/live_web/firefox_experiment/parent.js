@@ -3,6 +3,7 @@
 const PROTOCOL = "live-web-firefox";
 const VERSIONS = [1];
 const CHANNEL_ENV = "LIVE_WEB_FIREFOX_CHANNEL";
+const WINDOW_ENV = "LIVE_WEB_FIREFOX_WINDOW";
 const PATCH_MANIFEST = "live-web-patches.json";
 const MESSAGE_FRAME = 1;
 const BINARY_FRAME = 2;
@@ -261,7 +262,8 @@ class Channel {
 }
 
 class Tabs {
-  constructor() {
+  constructor(placement = null) {
+    this.placement = placement;
     this.next = 1;
     this.entries = new Map();
     this.closing = new Set();
@@ -290,11 +292,21 @@ class Tabs {
       const ready = subject => {
         if (subject === win) {
           Services.obs.removeObserver(ready, WINDOW_READY_TOPIC);
+          this.place(win);
           resolve(win);
         }
       };
       Services.obs.addObserver(ready, WINDOW_READY_TOPIC);
     });
+  }
+
+  place(win) {
+    if (this.placement) {
+      const [x, y, width, height] = this.placement;
+      win.docShell.treeOwner
+        .QueryInterface(Ci.nsIBaseWindow)
+        .setPositionAndSize(x, y, width, height, Ci.nsIBaseWindow.eRepaint);
+    }
   }
 
   add(win, tab = win.gBrowser.selectedTab) {
@@ -702,13 +714,22 @@ function describeError(error) {
   return { class: "internal" };
 }
 
+function takeWindowPlacement() {
+  const value = Services.env.get(WINDOW_ENV);
+  Services.env.set(WINDOW_ENV, "");
+  const placement = value.split(",").map(Number);
+  return placement.length === 4 && placement.every(Number.isSafeInteger)
+    ? placement
+    : null;
+}
+
 function connect(extension) {
   const path = Services.env.get(CHANNEL_ENV);
   if (!path) {
     return null;
   }
   Services.env.set(CHANNEL_ENV, "");
-  const tabs = new Tabs();
+  const tabs = new Tabs(takeWindowPlacement());
   const commands = {
     ...commandsFor(tabs),
     ...liveWebInput.commands(tabs, extension),

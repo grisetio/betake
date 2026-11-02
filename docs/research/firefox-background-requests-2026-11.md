@@ -35,6 +35,13 @@ PR #348 later added three more:
 
 None of the three is read by any code that makes a request, so they do not change these results either.
 
+PR for #260 adds two more, set only when a machine identity is configured:
+
+- `layout.css.devPixelsPerPx`. Layout and widget scaling read it, and the telemetry environment records it.
+- `intl.accept_languages`. It sets `navigator.languages` and the `Accept-Language` header of requests that are made anyway. Translations, resist-fingerprinting and the user-characteristics Glean ping read it too.
+
+Neither decides whether a request is made. The telemetry environment and the Glean ping only carry the values, and the driver keeps data submission and health-report upload off.
+
 Both signed builds were downloaded into a scratch directory. Each `SHA256SUMS` file was verified with GPG against Mozilla's release key, each dmg was checked against its `SHA256SUMS` entry, and each app passed `codesign --verify --deep --strict`. They were deleted afterwards.
 
 ## Method

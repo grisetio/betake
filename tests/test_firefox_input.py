@@ -26,6 +26,7 @@ from live_web.firefox_input import (
     SAME_POINT_PX,
     SCROLL_STEP_VIEW_SHARE,
     WHEEL_LEAD_SECONDS,
+    WHEEL_NUDGE_PX,
     Box,
     FirefoxInputOperations,
     InputState,
@@ -34,13 +35,17 @@ from live_web.firefox_input import (
     aim_inside,
     approach_from,
     chord_named,
+    device_pixel,
     glide_path,
     glide_seconds,
     key_named,
     minimum_jerk,
+    nudged,
     page_safe,
 )
+from live_web.firefox_page import FirefoxTarget
 from live_web.protocol import ProtocolError
+from live_web.protocol.errors import STALE_REF
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -52,10 +57,17 @@ class Planner(FirefoxInputOperations):
 
 
 class Sender(Planner):
-    def __init__(self, seed: int, *, fails: bool = False) -> None:
+    def __init__(
+        self,
+        seed: int,
+        *,
+        fails: bool | Exception = False,
+        reads: Mapping[str, list[object]] | None = None,
+    ) -> None:
         super().__init__(seed)
         self.calls: list[tuple[str, Mapping[str, object]]] = []
         self.fails = fails
+        self.reads = {name: list(values) for name, values in (reads or {}).items()}
 
     def _handle(self, tab_id: str) -> str:
         return tab_id
@@ -66,9 +78,29 @@ class Sender(Planner):
         self.calls.append((method, dict(params or {})))
         if method == "input_pointer":
             return [7.0, 9.0]
+        if method == "input_read":
+            name = str((params or {})["name"])
+            return {"value": self.reads[name].pop(0)}
+        if isinstance(self.fails, Exception):
+            raise self.fails
         if self.fails:
             raise RuntimeError("engine failed")
         return {}
+
+    def sent(self) -> list[list[Mapping[str, object]]]:
+        return [
+            cast("list[Mapping[str, object]]", params["steps"])
+            for method, params in self.calls
+            if method == "input_run"
+        ]
+
+
+def unmarked() -> None:
+    return None
+
+
+def keys_of(steps: list[Mapping[str, object]]) -> list[tuple[object, object]]:
+    return [(step["kind"], step["key"]) for step in steps if "key" in step]
 
 
 def pressed_at(x: float, y: float) -> Plan:
@@ -112,7 +144,7 @@ class KeyTableTests(unittest.TestCase):
         self.assertEqual(
             chord_named("Shift++"), (NAMED_KEYS["Shift"], PRINTABLE_KEYS["+"])
         )
-        self.assertEqual(chord_named("+"), (PRINTABLE_KEYS["+"],))
+        self.assertEqual(chord_named("+"), (NAMED_KEYS["Shift"], PRINTABLE_KEYS["+"]))
 
     def test_unknown_or_empty_keys_are_invalid_targets(self) -> None:
         for name in ("", "Hyper", "Meta++a", "a+"):
@@ -267,6 +299,69 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.steps[-2]["at"], plan.steps[-1]["at"])
 
 
+class PressChordTests(unittest.IsolatedAsyncioTestCase):
+    async def pressed(self, combination: str) -> list[tuple[object, object]]:
+        sender = Sender(1)
+        await sender.press("tab", combination, target=None, mark_visible_input=unmarked)
+        (steps,) = sender.sent()
+        return keys_of(steps)
+
+    async def test_a_shifted_printable_is_pressed_with_shift(self) -> None:
+        for combination, key in (("A", "A"), ("?", "?"), ("!", "!")):
+            with self.subTest(combination=combination):
+                self.assertEqual(
+                    [
+                        ("keydown", "Shift"),
+                        ("keydown", key),
+                        ("keyup", key),
+                        ("keyup", "Shift"),
+                    ],
+                    await self.pressed(combination),
+                )
+
+    async def test_shift_with_a_base_key_presses_the_shifted_key(self) -> None:
+        for combination, key in (("Shift+a", "A"), ("Shift+/", "?"), ("Shift+1", "!")):
+            with self.subTest(combination=combination):
+                self.assertEqual(
+                    [
+                        ("keydown", "Shift"),
+                        ("keydown", key),
+                        ("keyup", key),
+                        ("keyup", "Shift"),
+                    ],
+                    await self.pressed(combination),
+                )
+        self.assertEqual(
+            [
+                ("keydown", "Meta"),
+                ("keydown", "Shift"),
+                ("keydown", "Z"),
+                ("keyup", "Z"),
+                ("keyup", "Shift"),
+                ("keyup", "Meta"),
+            ],
+            await self.pressed("Meta+Shift+z"),
+        )
+
+    async def test_a_plain_letter_is_pressed_without_shift(self) -> None:
+        self.assertEqual(
+            [("keydown", "Meta"), ("keydown", "a"), ("keyup", "a"), ("keyup", "Meta")],
+            await self.pressed("Meta+a"),
+        )
+
+    async def test_a_shifted_key_with_command_or_option_needs_shift_named(
+        self,
+    ) -> None:
+        for combination in ("Meta+A", "Alt+A", "Meta+?", "Meta+Z"):
+            with self.subTest(combination=combination):
+                sender = Sender(1)
+                with self.assertRaises(ProtocolError):
+                    await sender.press(
+                        "tab", combination, target=None, mark_visible_input=unmarked
+                    )
+                self.assertEqual([], sender.calls)
+
+
 class ChordTests(unittest.TestCase):
     def test_page_safe_chords_are_editing_and_caret_keys(self) -> None:
         for combination in (
@@ -334,14 +429,46 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         sender = Sender(1)
         plan = Plan(random.Random(1))
-        plan.wait(2)
+        plan.wait(1)
         plan.key("keydown", NAMED_KEYS["Enter"])
         with (
-            engine_deadline(Deadline(EventLoopClock(), 1000)),
+            engine_deadline(Deadline(EventLoopClock(), 1300)),
             self.assertRaises(DeadlineExpired),
         ):
             await sender._send("tab", plan)
         self.assertEqual([], sender.calls)
+        with engine_deadline(Deadline(EventLoopClock(), 1400)):
+            await sender._send("tab", plan)
+        self.assertEqual(1, len(sender.sent()))
+
+    async def test_a_paste_needs_room_for_the_page_to_take_it(self) -> None:
+        sender = Sender(1)
+        plan = Plan(random.Random(1))
+        plan.copy("secret", 0)
+        plan.wait(0.2)
+        plan.paste(0)
+        needed = plan.elapsed_ms * 1.1 + 250 + 2000
+        with (
+            engine_deadline(Deadline(EventLoopClock(), round(needed - 50))),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await sender._send("tab", plan)
+        self.assertEqual([], sender.calls)
+        with engine_deadline(Deadline(EventLoopClock(), round(needed + 100))):
+            await sender._send("tab", plan)
+        self.assertEqual(1, len(sender.sent()))
+
+    async def test_a_press_with_an_unknown_outcome_spaces_the_next_one(self) -> None:
+        for failure, recorded in (
+            (DeadlineExpired(), True),
+            (RuntimeError("channel closed"), True),
+            (ProtocolError(STALE_REF, "moved"), False),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                sender = Sender(1, fails=failure)
+                with self.assertRaises(type(failure)):
+                    await sender._send("tab", pressed_at(100, 100))
+                self.assertEqual(recorded, sender._input.pressed is not None)
 
     async def test_the_plan_carries_an_absolute_deadline_within_the_budget(
         self,
@@ -421,6 +548,64 @@ class SendTests(unittest.IsolatedAsyncioTestCase):
         (_, second) = sender.calls[1]
         steps = cast("list[Mapping[str, object]]", second["steps"])
         self.assertEqual(0, number(steps[0], "at"))
+
+
+class TabTests(unittest.IsolatedAsyncioTestCase):
+    async def tabbed(
+        self, distances: list[object]
+    ) -> list[list[tuple[object, object]]]:
+        sender = Sender(
+            1,
+            reads={
+                "tabDistance": [2, *distances],
+                "focused": [True] * len(distances),
+            },
+        )
+        target = FirefoxTarget(frame=0, document="d1", handle="h1")
+        try:
+            await sender._focus_by_keyboard("tab", target, unmarked)
+        finally:
+            self.chords = [keys_of(steps) for steps in sender.sent()]
+        return self.chords
+
+    async def test_an_overshoot_turns_back_once(self) -> None:
+        tab = [("keydown", "Tab"), ("keyup", "Tab")]
+        back = [
+            ("keydown", "Shift"),
+            ("keydown", "Tab"),
+            ("keyup", "Tab"),
+            ("keyup", "Shift"),
+        ]
+        self.assertEqual([tab, tab, back], await self.tabbed([1, -1, 0]))
+
+    async def test_a_second_overshoot_gives_up(self) -> None:
+        with self.assertRaises(ProtocolError):
+            await self.tabbed([-1, 1, 0])
+        self.assertEqual(2, len(self.chords))
+
+
+class WheelNudgeTests(unittest.TestCase):
+    def test_the_move_before_a_scroll_lands_on_another_device_pixel(self) -> None:
+        for scale in (0.5, 0.9, 1.0, 1.1, 2.0):
+            for seed in SEEDS:
+                rng = random.Random(seed)
+                point = Point(rng.uniform(0, 800), rng.uniform(0, 600))
+                moved = nudged(point, scale, rng)
+                with self.subTest(scale=scale, seed=seed):
+                    self.assertNotEqual(
+                        device_pixel(point, scale), device_pixel(moved, scale)
+                    )
+                    self.assertLessEqual(
+                        math.hypot(moved.x - point.x, moved.y - point.y),
+                        max(WHEEL_NUDGE_PX[1], 1.5 / scale),
+                    )
+
+    def test_the_move_takes_any_direction(self) -> None:
+        rng = random.Random(3)
+        moves = [nudged(Point(400.25, 300.25), 2.0, rng) for _ in range(40)]
+        self.assertTrue(any(move.y != 300.25 for move in moves))
+        self.assertTrue(any(move.x < 400.25 for move in moves))
+        self.assertTrue(any(move.x > 400.25 for move in moves))
 
 
 class InPlaceTests(unittest.TestCase):

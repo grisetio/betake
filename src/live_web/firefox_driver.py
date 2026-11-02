@@ -56,7 +56,6 @@ from .firefox_dialogs import (
 from .firefox_downloads import (
     DOWNLOAD_EXPERIMENT_FILES,
     DOWNLOAD_FINISHED_EVENT,
-    DOWNLOAD_FOLDER,
     DOWNLOAD_LIMIT_COMMAND,
     DOWNLOAD_STARTED_EVENT,
     FirefoxDownloads,
@@ -512,7 +511,6 @@ class FirefoxDriver(
         self._activity = PageActivityTracker()
         self._dialogs = HeldDialogs()
         self._dismissals: set[asyncio.Task[None]] = set()
-        self._download_folder = config.profile_dir / DOWNLOAD_FOLDER
         self._downloads = {}
         self._awaited = {}
         self._discards = set()
@@ -531,6 +529,10 @@ class FirefoxDriver(
 
     def plan_launch(self, channel: Path) -> FirefoxLaunch:
         return plan_launch(self._config, channel)
+
+    @property
+    def _profile_dir(self) -> Path:
+        return self._config.profile_dir
 
     @property
     def browser_pid(self) -> int | None:

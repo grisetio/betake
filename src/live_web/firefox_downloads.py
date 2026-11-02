@@ -43,7 +43,9 @@ class FirefoxDownloads:
             self, method: str, params: Mapping[str, object] | None = None
         ) -> object: ...
 
-    _download_folder: Path
+        @property
+        def _profile_dir(self) -> Path: ...
+
     _downloads: dict[str, dict[str, _Pending]]
     _awaited: dict[str, _Pending]
     _discards: set[asyncio.Task[None]]
@@ -120,7 +122,8 @@ class FirefoxDownloads:
         if not isinstance(reported, str):
             raise FileNotFoundError(reported)
         path = Path(reported)
-        if os.path.realpath(path.parent) != os.path.realpath(self._download_folder):
+        folder = self._profile_dir / DOWNLOAD_FOLDER
+        if os.path.realpath(path.parent) != os.path.realpath(folder):
             raise PermissionError(reported)
         return await asyncio.to_thread(read_bounded, path, DOWNLOAD_MAX_BYTES)
 

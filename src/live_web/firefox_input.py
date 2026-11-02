@@ -1455,7 +1455,12 @@ class FirefoxInputOperations:
                     tab_id,
                     0,
                     "pageScrollPoint",
-                    {"horizontal": horizontal, **self._wheel_aim(tab_id)},
+                    {
+                        "horizontal": horizontal,
+                        "sign": sign,
+                        "distance": pixels,
+                        **self._wheel_aim(tab_id),
+                    },
                 )
             )
             if spot is None:
@@ -1484,6 +1489,7 @@ class FirefoxInputOperations:
                 "target": scoped.marker(),
                 "horizontal": horizontal,
                 "sign": sign,
+                "distance": pixels,
                 **self._wheel_aim(tab_id),
             },
         )

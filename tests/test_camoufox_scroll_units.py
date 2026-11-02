@@ -11,7 +11,13 @@ from unittest import mock
 from live_web import camoufox_driver, challenge_input
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
 from live_web.challenge_input import Point
-from live_web.driver import DriverScroll, ScrollDirection, ScrollStop
+from live_web.driver import (
+    FIXED_OUT_OF_VIEW_DETAIL,
+    UNROUTED_SCROLL_DETAIL,
+    DriverScroll,
+    ScrollDirection,
+    ScrollStop,
+)
 from live_web.protocol import ProtocolError
 from tests.camoufox_fakes import ElementStub, HandleStub, MouseStub, PageStub
 
@@ -145,10 +151,19 @@ class FakeHandle(HandleStub):
 
 class FakeElement(ElementStub):
     def __init__(
-        self, events: list[tuple[object, ...]], scroller: Scroller | None
+        self,
+        events: list[tuple[object, ...]],
+        scroller: Scroller | None,
+        *,
+        stranded: bool = False,
     ) -> None:
         self.events = events
         self.scroller = scroller
+        self.stranded = stranded
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        assert expression == camoufox_driver._STRANDED_SCRIPT
+        return self.stranded
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -375,9 +390,10 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(DriverScroll(264, ScrollStop.EDGE), result)
         self.assertEqual(
-            [("wait", "visible"), ("wait", "stable"), ("into-view",), ("mark",)],
-            events[:4],
+            [("wait", "visible"), ("wait", "stable"), ("mark",)],
+            events[:3],
         )
+        self.assertNotIn(("into-view",), events)
         self.assertTrue(moved_to(events, [130, 240]), events)
         self.assertEqual(264, sum(dy for _dx, dy in self.wheels(events)))
         self.assertEqual(("dispose",), events[-1])
@@ -394,7 +410,9 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(DriverScroll(0, ScrollStop.EDGE), result)
         self.assertEqual([], self.wheels(events))
 
-    async def test_an_unrouted_scroll_area_is_an_invalid_target(self) -> None:
+    async def unrouted_scroll(
+        self, *, stranded: bool
+    ) -> tuple[ProtocolError, list[tuple[object, ...]]]:
         class Unrouted(FakeScrollerElement):
             async def evaluate(
                 self, expression: str, arg: object | None = None
@@ -404,7 +422,7 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
                 return await super().evaluate(expression, arg)
 
         events: list[tuple[object, ...]] = []
-        element = FakeElement(events, Scroller())
+        element = FakeElement(events, Scroller(), stranded=stranded)
 
         async def unrouted_handle(
             expression: str, arg: object | None = None
@@ -425,9 +443,29 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
                 mark_visible_input=lambda: events.append(("mark",)),
             )
 
-        self.assertEqual("invalid_target", raised.exception.code)
+        return raised.exception, events
+
+    async def test_an_unrouted_scroll_area_is_revealed_then_refused(self) -> None:
+        refused, events = await self.unrouted_scroll(stranded=False)
+
+        self.assertEqual("invalid_target", refused.code)
+        self.assertEqual(UNROUTED_SCROLL_DETAIL, refused.detail)
         self.assertNotIn(("mark",), events)
-        self.assertIn(("dispose",), events)
+        self.assertEqual(
+            [("dispose",), ("into-view",), ("dispose",)],
+            [event for event in events if event[0] in {"dispose", "into-view"}],
+        )
+
+    async def test_a_ref_fixed_outside_the_viewport_is_refused_unrevealed(
+        self,
+    ) -> None:
+        refused, events = await self.unrouted_scroll(stranded=True)
+
+        self.assertEqual("invalid_target", refused.code)
+        self.assertEqual(FIXED_OUT_OF_VIEW_DETAIL, refused.detail)
+        self.assertNotIn(("mark",), events)
+        self.assertNotIn(("into-view",), events)
+        self.assertEqual([("dispose",)], [e for e in events if e[0] == "dispose"])
 
 
 if __name__ == "__main__":

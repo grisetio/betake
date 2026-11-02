@@ -12,6 +12,8 @@ if (typeof liveWebInputContent === "undefined") {
     const SCROLLABLE = new Set(["auto", "scroll", "overlay"]);
     const LOCKED = new Set(["hidden", "clip"]);
     const FRAME_NAMES = ["iframe", "frame", "object", "embed"];
+    const FIXED_CONTAINMENT = /\b(layout|paint|strict|content)\b/;
+    const FIXED_WILL_CHANGE = /\b(transform|perspective|filter|translate|rotate|scale)\b/;
     const WHEEL_SEARCH_STEP_PX = 24;
     const WHEEL_AIM_MARGIN = 0.15;
     const WHEEL_AIM_DEPTH_PX = [6, 40];
@@ -575,6 +577,39 @@ if (typeof liveWebInputContent === "undefined") {
       return width > 0 && height > 0 ? width * height : 0;
     }
 
+    function holdsFixed(style) {
+      return (
+        style.transform !== "none" ||
+        style.translate !== "none" ||
+        style.rotate !== "none" ||
+        style.scale !== "none" ||
+        style.perspective !== "none" ||
+        style.filter !== "none" ||
+        style.backdropFilter !== "none" ||
+        style.containerType !== "normal" ||
+        FIXED_CONTAINMENT.test(style.contain) ||
+        FIXED_WILL_CHANGE.test(style.willChange)
+      );
+    }
+
+    function viewportFixed(node) {
+      let fixed = null;
+      for (
+        let up = node;
+        up && up !== document.documentElement;
+        up = parentOf(up)
+      ) {
+        const style = getComputedStyle(up);
+        if (fixed && holdsFixed(style)) {
+          fixed = null;
+        }
+        if (!fixed && style.position === "fixed") {
+          fixed = up;
+        }
+      }
+      return fixed;
+    }
+
     function clip(area, rect) {
       return {
         left: Math.max(area.left, rect.left),
@@ -786,16 +821,23 @@ if (typeof liveWebInputContent === "undefined") {
 
     function revealAxis(found, horizontal, aiming) {
       const { root, room, position } = scrolling(horizontal);
+      const anchor = viewportFixed(found);
+      const moves = scroller =>
+        !anchor || scroller === anchor || !holds(scroller, anchor);
       let current = found;
       let scroller = ancestorScroller(current, horizontal);
       let area = scrollerArea(scroller, root);
       while (
         scroller !== root &&
+        moves(scroller) &&
         (area.right <= area.left || area.bottom <= area.top)
       ) {
         current = scroller;
         scroller = ancestorScroller(current, horizontal);
         area = scrollerArea(scroller, root);
+      }
+      if (!moves(scroller)) {
+        return null;
       }
       const rect = current.getBoundingClientRect();
       const [low, high] = horizontal
@@ -834,6 +876,10 @@ if (typeof liveWebInputContent === "undefined") {
 
     function revealRoute({ target, pointer, aim }) {
       const found = element(target);
+      const anchor = viewportFixed(found);
+      if (anchor && !visibleArea(anchor)) {
+        return { stranded: true };
+      }
       const aiming = { pointer, aim };
       return revealAxis(found, false, aiming) || revealAxis(found, true, aiming);
     }

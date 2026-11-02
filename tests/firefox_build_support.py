@@ -281,6 +281,48 @@ class BrowserRun:
     reports: dict[str, Any]
     origin: str
     log_text: str = field(repr=False)
+    ready_seconds: float = 0.0
+    observed: object = None
+
+
+@dataclass(frozen=True)
+class RunningBrowser:
+    app: Path
+    process: subprocess.Popen[bytes]
+    profile: Path
+    server: FixtureServer
+
+
+def launch_prefs(
+    base_url: str,
+    url: str,
+    steps: Sequence[Mapping[str, object]] | None,
+    capture: bool,
+    probe: Mapping[str, object],
+    overrides: Mapping[str, object | None],
+) -> dict[str, object]:
+    prefs: dict[str, object] = {
+        **LOOPBACK_ONLY_PREFS,
+        **QUIET_STARTUP_PREFS,
+        "termsofuse.acceptedDate": str(int(time.time() * 1000)),
+    }
+    if steps is not None:
+        prefs.update(PROBE_PREFS)
+        prefs["liveweb.probe.config"] = json.dumps(
+            {
+                **probe,
+                "server": base_url,
+                "url": url,
+                "steps": list(steps),
+                "capture": capture,
+            }
+        )
+    for name, value in overrides.items():
+        if value is None:
+            prefs.pop(name, None)
+        else:
+            prefs[name] = value
+    return prefs
 
 
 def run_browser(
@@ -291,10 +333,26 @@ def run_browser(
     wait_for: str,
     steps: Sequence[Mapping[str, object]] | None,
     capture: bool = False,
+    prefs: Mapping[str, object | None] | None = None,
+    probe: Mapping[str, object] | None = None,
+    profile: Path | None = None,
+    during: Callable[[RunningBrowser], object] | None = None,
 ) -> BrowserRun:
     scratch = Path(tempfile.mkdtemp(prefix="live-web-firefox-"))
     try:
-        return _run_browser(scratch, app, variables, page, wait_for, steps, capture)
+        return _run_browser(
+            scratch,
+            app,
+            variables,
+            page,
+            wait_for,
+            steps,
+            capture,
+            prefs or {},
+            probe or {},
+            profile,
+            during,
+        )
     finally:
         subprocess.run(["/bin/chmod", "-RN", str(scratch)], check=False)
         shutil.rmtree(scratch)
@@ -308,16 +366,16 @@ def _run_browser(
     wait_for: str,
     steps: Sequence[Mapping[str, object]] | None,
     capture: bool,
+    overrides: Mapping[str, object | None],
+    probe: Mapping[str, object],
+    kept_profile: Path | None,
+    during: Callable[[RunningBrowser], object] | None,
 ) -> BrowserRun:
     with FixtureServer() as server:
-        profile = scratch / "profile"
-        profile.mkdir()
-        prefs = {
-            **LOOPBACK_ONLY_PREFS,
-            **QUIET_STARTUP_PREFS,
-            "termsofuse.acceptedDate": str(int(time.time() * 1000)),
-        }
+        profile = kept_profile or scratch / "profile"
+        profile.mkdir(exist_ok=True)
         url = f"{server.base_url}/{page}"
+        prefs = launch_prefs(server.base_url, url, steps, capture, probe, overrides)
         arguments = [
             str(app / "Contents" / "MacOS" / "firefox"),
             "-headless",
@@ -328,21 +386,14 @@ def _run_browser(
         if steps is None:
             arguments.append(url)
         else:
-            prefs.update(PROBE_PREFS)
-            prefs["liveweb.probe.config"] = json.dumps(
-                {
-                    "server": server.base_url,
-                    "url": url,
-                    "steps": list(steps),
-                    "capture": capture,
-                }
-            )
             write_probe_xpi(profile / "extensions" / f"{PROBE_ID}.xpi")
         (profile / "user.js").write_text(
             "\n".join(pref_line(name, value) for name, value in prefs.items()) + "\n"
         )
         log_path = scratch / "browser.log"
+        observed: object = None
         with log_path.open("wb") as log:
+            started = time.monotonic()
             process = subprocess.Popen(
                 arguments,
                 env=launch_environment(scratch, variables),
@@ -353,6 +404,9 @@ def _run_browser(
             )
             try:
                 server.wait_for(wait_for, LAUNCH_TIMEOUT_SECONDS)
+                ready_seconds = time.monotonic() - started
+                if during is not None:
+                    observed = during(RunningBrowser(app, process, profile, server))
             except TimeoutError as timeout:
                 with server.condition:
                     received = sorted(n for n, v in server.reports.items() if v)
@@ -368,7 +422,11 @@ def _run_browser(
                 name: values[0] for name, values in server.reports.items() if values
             }
         return BrowserRun(
-            reports, server.base_url, log_path.read_text(errors="replace")
+            reports,
+            server.base_url,
+            log_path.read_text(errors="replace"),
+            ready_seconds,
+            observed,
         )
 
 

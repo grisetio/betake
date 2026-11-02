@@ -13,6 +13,13 @@ const CAPTURE_CONTRACT = "@mozilla.org/widget/headless-frame-capture;1";
 const CAPTURE_WAIT_MS = 5000;
 const CAPTURE_POINTS = { source: [100, 70], accept: [400, 100], page: [250, 300] };
 
+const PREF_READERS = {
+  [Ci.nsIPrefBranch.PREF_STRING]: name => Services.prefs.getStringPref(name),
+  [Ci.nsIPrefBranch.PREF_INT]: name => Services.prefs.getIntPref(name),
+  [Ci.nsIPrefBranch.PREF_BOOL]: name => Services.prefs.getBoolPref(name),
+};
+const REPORTED_PREF_BRANCHES = ["termsofuse.", "datareporting.policy."];
+
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 this.probe = class extends ExtensionAPI {
@@ -29,6 +36,31 @@ this.probe = class extends ExtensionAPI {
             return null;
           }
           return IOUtils.readUTF8(file.path);
+        },
+        async dialogs() {
+          const windows = [];
+          for (const win of Services.wm.getEnumerator(null)) {
+            const doc = win.document;
+            const modal = doc.getElementById("window-modal-dialog");
+            windows.push({
+              href: doc.location.href,
+              modalOpen: Boolean(modal && modal.open),
+              frames: Array.from(
+                doc.querySelectorAll("#window-modal-dialog browser, browser.dialogFrame"),
+                frame => (frame.currentURI && frame.currentURI.spec) || frame.getAttribute("src")
+              ),
+            });
+          }
+          const prefs = {};
+          for (const branch of REPORTED_PREF_BRANCHES) {
+            for (const name of Services.prefs.getChildList(branch)) {
+              const read = PREF_READERS[Services.prefs.getPrefType(name)];
+              if (read) {
+                prefs[name] = read(name);
+              }
+            }
+          }
+          return { version: Services.appinfo.version, windows, prefs };
         },
         async mouse(tabId, steps) {
           const headless = Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo).isHeadless;

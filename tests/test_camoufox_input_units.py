@@ -67,6 +67,7 @@ class FakeElement:
         self.checked = False
         self.toggles = True
         self.hits: list[bool] = []
+        self.segments: dict[str, object] | None = None
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
@@ -74,6 +75,8 @@ class FakeElement:
             return self.choice
         if expression == "e => e.checked":
             return self.checked
+        if expression == camoufox_driver._SEGMENTS_SCRIPT:
+            return self.segments
         if expression == camoufox_driver._UNCOVERED_SCRIPT:
             self.events.append(("hit",))
             return self.hits.pop(0) if self.hits else True
@@ -407,6 +410,66 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             ],
             events,
         )
+
+    async def test_type_keys_each_date_segment_in_the_page_locale_order(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        order = ["day", "literal", "month", "literal", "year"]
+        element.segments = {
+            "type": "date",
+            "value": "",
+            "min": None,
+            "defaultValue": None,
+            "step": None,
+            "minutes": order,
+            "seconds": order,
+        }
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.type_text(
+            tab_id,
+            "2026-11-02",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("wait", "editable"),
+                ("mark",),
+                ("type", "02112026"),
+            ],
+            events,
+        )
+
+    async def test_type_refuses_text_a_date_input_cannot_take_before_input(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.segments = {
+            "type": "date",
+            "value": "",
+            "min": None,
+            "defaultValue": None,
+            "step": None,
+            "minutes": ["month", "day", "year"],
+            "seconds": ["month", "day", "year"],
+        }
+        driver, tab_id, target = self.driver_with_target(element)
+
+        with self.assertRaises(DriverFailureError):
+            await driver.type_text(
+                tab_id,
+                "11/02/2026",
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+        self.assertEqual([], events)
 
     async def test_press_waits_until_enabled_before_sending_the_key(self) -> None:
         events: list[tuple[object, ...]] = []

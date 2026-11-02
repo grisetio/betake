@@ -43,6 +43,7 @@ from .challenge_input import (
     click_checkbox_with_pointer,
     glide,
 )
+from .date_keys import SegmentFacts, segment_keys
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import (
     DEVICE_OS,
@@ -2162,6 +2163,39 @@ async def _prepare_select(element: CamoufoxElement) -> None:
     if await element.evaluate(_NATIVE_SELECT_SCRIPT) is not True:
         raise invalid_target(_INVALID_SELECT_TARGET_DETAIL)
     await _wait_for_element_states(element, *_ENABLED_INPUT_STATES)
+
+
+_SEGMENTS_SCRIPT = r"""
+(element) => {
+  if (element.localName !== 'input'
+    || !['date', 'time', 'datetime-local'].includes(element.type)) return null;
+  const order = options => new Intl.DateTimeFormat(undefined, options)
+    .formatToParts(Date.now()).map(part => part.type);
+  const options = {};
+  if (element.type !== 'date') {
+    options.hour = options.minute = 'numeric';
+    options.hour12 = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
+      .resolvedOptions().hour12;
+  }
+  if (element.type !== 'time') options.year = options.month = options.day = 'numeric';
+  return {
+    type: element.type,
+    value: element.value,
+    min: element.getAttribute('min'),
+    defaultValue: element.getAttribute('value'),
+    step: element.getAttribute('step'),
+    minutes: order(options),
+    seconds: order(element.type === 'date' ? options : { ...options, second: 'numeric' }),
+  };
+}
+"""
+
+
+async def _segment_keys(element: CamoufoxElement, text: str) -> str | None:
+    facts = SegmentFacts.of(await element.evaluate(_SEGMENTS_SCRIPT))
+    if facts is None:
+        return None
+    return segment_keys(facts.kind, text, facts.segments())
 
 
 async def _append_text(element: CamoufoxElement, text: str) -> None:
@@ -5326,13 +5360,20 @@ class CamoufoxDriver:
         target: object,
         mark_visible_input: VisibleInputMarker,
     ) -> None:
-        await self._run_element_input(
-            tab_id,
-            target,
-            mark_visible_input,
-            lambda element: _wait_for_element_states(element, *_EDITABLE_INPUT_STATES),
-            lambda element: _append_text(element, text),
-        )
+        keys: str | None = None
+
+        async def prepare(element: CamoufoxElement) -> None:
+            nonlocal keys
+            keys = await _segment_keys(element, text)
+            await _wait_for_element_states(element, *_EDITABLE_INPUT_STATES)
+
+        async def send(element: CamoufoxElement) -> None:
+            if keys is None:
+                await _append_text(element, text)
+            else:
+                await element.type(keys, timeout=engine_timeout_ms())
+
+        await self._run_element_input(tab_id, target, mark_visible_input, prepare, send)
 
     async def press(
         self,

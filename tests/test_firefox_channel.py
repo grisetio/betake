@@ -32,7 +32,7 @@ from live_web.launch_failures import (
     classify_launch_failure,
 )
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import NOT_FOUND, UNSUPPORTED_OPERATION
+from live_web.protocol.errors import NOT_FOUND, STALE_REF, UNSUPPORTED_OPERATION
 
 HELLO = {"type": "hello", "protocol": PROTOCOL_NAME, "versions": [1]}
 CHECK_CAUSES = (
@@ -150,6 +150,15 @@ class DriverErrorMappingTests(unittest.TestCase):
         assert isinstance(unsupported, ProtocolError)
         self.assertEqual(UNSUPPORTED_OPERATION, unsupported.code)
         self.assertIsInstance(driver_error({"class": "timeout"}), DeadlineExpired)
+
+    def test_keys_stopped_by_a_new_page_or_focus_keep_stable_codes(self) -> None:
+        page = driver_error({"class": "focus_changed", "document": True})
+        focus = driver_error({"class": "focus_changed", "document": False})
+
+        assert isinstance(page, ProtocolError)
+        self.assertEqual(STALE_REF, page.code)
+        assert isinstance(focus, DriverFailureError)
+        self.assertEqual(SanitizedCause.INVALID_TARGET, focus.cause)
 
     def test_unknown_errors_are_page_failures(self) -> None:
         for payload in ({"class": "internal"}, "boom", None):

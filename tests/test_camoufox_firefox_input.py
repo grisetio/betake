@@ -16,13 +16,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, cast
 
-from live_web.deadlines import DeadlineExpired
+from live_web.challenge_input import Point
+from live_web.deadlines import (
+    Deadline,
+    DeadlineExpired,
+    EventLoopClock,
+    engine_deadline,
+)
 from live_web.driver import DriverPoint, LoadState, ScrollDirection
 from live_web.firefox_driver import FirefoxDriver
 from live_web.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
 from live_web.firefox_page import FirefoxTarget
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET
+from live_web.protocol.errors import INVALID_TARGET, STALE_REF
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import Engine, engine_specific
 from tests.macos_windows import OnScreenWindow, on_screen_windows
@@ -62,6 +68,7 @@ RECORDED_EVENTS = (
     "cancel",
 )
 DOCTYPE = "<!doctype html>"
+BUSY_MS = 30_000
 QUIRKS_PATH = "/quirks"
 PAGE = (
     f"{DOCTYPE}<title>input</title><style>"
@@ -90,6 +97,13 @@ PAGE = (
     '<input id="file" type="file" class="at" style="left:60px;top:480px">'
     '<input id="file-two" type="file" class="at" style="left:60px;top:540px">'
     '<p id="words" class="at" style="left:300px;top:600px">quick brown</p>'
+    '<button id="confirm" class="at" style="left:700px;top:120px" '
+    "onclick=\"confirm('sure?')\">Confirm</button>"
+    '<form class="at" style="left:700px;top:200px" action="/">'
+    '<input id="submit-field" name="landed"></form>'
+    '<input id="date" type="date" class="at" style="left:700px;top:300px">'
+    '<button id="below-date" class="at" '
+    'style="left:700px;top:340px;width:200px;height:40px">Below</button>'
     '<button id="zoomed" class="at" '
     'style="left:600px;top:500px;width:40px;height:30px">Z</button>'
     "<script>(()=>{"
@@ -100,6 +114,13 @@ PAGE = (
     "||'').split(':');"
     "if(cancel)window.addEventListener(cancel,event=>{"
     "if(!cancelKey||event.key===cancelKey)event.preventDefault();},true);"
+    "const params=new URLSearchParams(location.search);"
+    "if(params.get('busy'))window.addEventListener(params.get('busy'),()=>{"
+    f"const begun=performance.now();while(performance.now()-begun<{BUSY_MS}){{}}"
+    "},true);"
+    "if(params.get('shift'))window.addEventListener('mousemove',()=>setTimeout(()=>{"
+    "const moved=document.getElementById(params.get('shift'));"
+    "moved.style.left='700px';moved.style.top='400px';},30),{once:true});"
     "const flush=()=>{const batch=pending;pending=[];"
     "fetch('/events',{method:'POST',body:JSON.stringify(batch)});};"
     "setInterval(()=>{if(pending.length)flush();},50);"
@@ -119,7 +140,7 @@ PAGE = (
     "inputType:event.inputType??null,data:event.data??null,time:event.timeStamp,"
     "clip:event.clipboardData?event.clipboardData.getData('text/plain'):null,"
     "clipTypes:event.clipboardData?[...event.clipboardData.types]:null,"
-    "meta:event.metaKey??null,"
+    "meta:event.metaKey??null,href:location.search,"
     "x:event.clientX??null,y:event.clientY??null,detail:event.detail??null,"
     "value:'value' in event.target?String(event.target.value):null,"
     "box:box&&[box.left,box.top,box.width,box.height],"
@@ -143,6 +164,10 @@ QUIET_SECONDS = 0.5
 RECORD_TIMEOUT_SECONDS = 20.0
 WINDOW_POLL_SECONDS = 0.05
 UNANSWERED_CHOOSER_SECONDS = 6.0
+MISSING_FRAME = 424242
+WEDGED_BUDGET_MS = 8_000
+WEDGED_SLACK_SECONDS = 1.0
+DIALOG_BUDGET_MS = 8_000
 QUICK_FIND_KEYS = ("b", "Escape", "/", "q", "u", "Escape", "b")
 PAGE_FOCUS_AND_SELECTION = "() => [document.hasFocus(), String(getSelection())]"
 PRESSED = ["keydown", "keypress", "keyup"]
@@ -167,7 +192,10 @@ STALE_PLAN_SECONDS = 2.5
 SITE_ZOOMS = (1.1, 0.9)
 FULL_ZOOM_SETTING = "browser.content.full-zoom"
 FIXTURE_HOST = "127.0.0.1"
+OTHER_SITE_HOST = "localhost"
 OPEN_SELECT = "() => document.querySelector('#choose').matches(':open')"
+OPEN_DATE = "() => document.querySelector('#date').matches(':open')"
+DATE_ICON_INSET_PX = 10
 REFUSED_CHORDS = (
     "Meta+t",
     "Meta+w",
@@ -495,6 +523,18 @@ class FirefoxInputFixture(_FixtureBase):
                 )
             await asyncio.sleep(CHOOSER_POLL_SECONDS)
 
+    async def elsewhere(self, driver: FirefoxDriver) -> str:
+        url = self.server.url.replace(FIXTURE_HOST, OTHER_SITE_HOST)
+        tab = (await driver.create_tab(url)).tab_id
+        await self.server.take()
+        return tab
+
+    async def pasted_into(self, driver: FirefoxDriver, tab: str) -> list[Event]:
+        await self.press(driver, tab, "#fill")
+        await self.server.take()
+        await self.raw_chord(driver, tab, "Meta", "v")
+        return of(await self.server.take(), "paste")
+
     async def press(self, driver: FirefoxDriver, tab: str, selector: str) -> None:
         await driver.click(
             tab, target=await at(driver, tab, selector), mark_visible_input=unmarked
@@ -639,6 +679,8 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                         tab, "() => document.querySelector('#type').value"
                     ),
                 )
+                (paste,) = await self.pasted_into(driver, await self.elsewhere(driver))
+                self.assertEqual("", paste["clip"])
                 await driver.stop()
 
     async def test_type_presses_the_field_then_keys_each_character_at_a_human_pace(
@@ -781,9 +823,21 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         positions = [cast("float", e["x"]) for e in of(events, "pointerrawupdate")]
         self.assertTrue(any(position % 1 == 0.5 for position in positions), positions)
 
-    async def test_a_plan_past_its_deadline_stops_and_lets_go_of_what_it_held(
-        self,
-    ) -> None:
+    async def run_plan(
+        self, driver: FirefoxDriver, tab: str, plan: Plan, budget_ms: float
+    ) -> object:
+        return await driver._call(
+            "input_run",
+            {
+                "tab": driver._handle(tab),
+                "frames": [0],
+                "steps": plan.steps,
+                "deadline": time.time() * 1000 + budget_ms,
+                "check": None,
+            },
+        )
+
+    async def test_an_error_during_a_drag_presses_escape_then_lets_go(self) -> None:
         driver, tab = await self.opened()
         x, y = await self.screen_point(driver, tab, 100, 90)
         plan = Plan(driver._input.rng)
@@ -791,30 +845,43 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         plan.wait(0.05)
         plan.add("down", x=x, y=y)
         plan.wait(0.05)
-        plan.add("clear", frame=0)
+        plan.add("move", x=x + 20, y=y)
+        plan.wait(0.05)
+        plan.copy("held", MISSING_FRAME)
         plan.wait(0.05)
         plan.key("keydown", key_named("q"))
-        plan.wait(0.05)
-        plan.key("keyup", key_named("q"))
-        with self.assertRaises(DeadlineExpired):
-            await driver._call(
-                "input_run",
-                {
-                    "tab": driver._handle(tab),
-                    "frames": [0],
-                    "steps": plan.steps,
-                    "deadline": time.time() * 1000 + 1000,
-                    "check": None,
-                },
-            )
+        with self.assertRaises(ProtocolError):
+            await self.run_plan(driver, tab, plan, 5000)
         events = await self.server.take()
         self.assertEqual([], keyed(events, "q") + keyed(events, "Q"))
-        self.assertEqual(1, len(of(events, "pointerdown")))
-        self.assertEqual(1, len(of(events, "pointerup")))
         self.assertEqual(
             ["keydown", "keyup"],
             [e["type"] for e in events if e["key"] == "Shift"],
         )
+        (up,) = of(events, "pointerup")
+        escapes = [e for e in events if e["key"] == "Escape"]
+        self.assertEqual(["keydown", "keyup"], [e["type"] for e in escapes])
+        self.assertLess(seq(escapes[-1]), seq(up))
+        self.assertEqual(1, len(of(events, "pointerdown")))
+        (paste,) = await self.pasted_into(driver, tab)
+        self.assertEqual("", paste["clip"])
+
+    async def test_a_drag_that_cannot_finish_in_its_budget_never_starts(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        start = Point(*await self.screen_point(driver, tab, 460, 450))
+        end = Point(*await self.screen_point(driver, tab, 660, 465))
+        plan = Plan(driver._input.rng)
+        driver._plan_drag(tab, plan, start, end, await driver._view(tab))
+        with self.assertRaises(DeadlineExpired):
+            await self.run_plan(driver, tab, plan, plan.elapsed_ms * 0.6)
+        self.assertEqual([], await self.server.take())
+        await self.run_plan(driver, tab, plan, plan.elapsed_ms * 1.1 + 750)
+        events = await self.server.take()
+        self.assertEqual(1, len(of(events, "pointerdown")))
+        (up,) = of(events, "pointerup")
+        self.assertEqual([660, 465], [up["x"], up["y"]])
 
     async def test_a_queued_plan_past_its_deadline_never_starts(self) -> None:
         driver, tab = await self.opened()
@@ -844,6 +911,74 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         events = await self.server.take()
         self.assertEqual([], keyed(events, "q"))
         self.assertEqual(1, len(keyed(events, "Shift")))
+
+    async def test_a_page_that_stops_answering_frees_input_and_the_clipboard(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path="/?busy=input")
+        other = await self.elsewhere(driver)
+        field = await at(driver, tab, "#fill")
+        loop = asyncio.get_running_loop()
+        begun = loop.time()
+        with (
+            engine_deadline(Deadline(EventLoopClock(), WEDGED_BUDGET_MS)),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await driver.fill(tab, "secret", target=field, mark_visible_input=unmarked)
+        self.assertLess(
+            loop.time() - begun, WEDGED_BUDGET_MS / 1000 + WEDGED_SLACK_SECONDS
+        )
+        await self.press(driver, other, "#click")
+        self.assertEqual(1, len(clicked(await self.server.take(), "click")))
+        (paste,) = await self.pasted_into(driver, other)
+        self.assertEqual("", paste["clip"])
+
+    async def test_a_click_that_opens_confirm_frees_input_for_the_next_session(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        other = await self.elsewhere(driver)
+        loop = asyncio.get_running_loop()
+        begun = loop.time()
+        with engine_deadline(Deadline(EventLoopClock(), DIALOG_BUDGET_MS)):
+            await self.press(driver, tab, "#confirm")
+        self.assertLess(loop.time() - begun, DIALOG_BUDGET_MS / 1000)
+        await self.press(driver, other, "#click")
+        self.assertEqual(1, len(clicked(await self.server.take(), "click")))
+
+    async def test_a_target_that_moves_during_the_glide_is_not_pressed(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path="/?shift=click")
+        with self.assertRaises(ProtocolError) as caught:
+            await self.press(driver, tab, "#click")
+        self.assertEqual(STALE_REF, caught.exception.code)
+        events = await self.server.take()
+        self.assertTrue(of(events, "mousemove"))
+        self.assertEqual([], of(events, "pointerdown") + of(events, "mousedown"))
+
+    async def test_a_return_that_submits_stops_the_rest_of_the_text(self) -> None:
+        driver, tab = await self.opened()
+        field = await at(driver, tab, "#submit-field")
+        with self.assertRaises(ProtocolError) as caught:
+            await driver.type_text(
+                tab,
+                "ab\ncdefghijklmnop",
+                target=field,
+                mark_visible_input=unmarked,
+            )
+        self.assertEqual(STALE_REF, caught.exception.code)
+        events = await self.server.take()
+        landed = [e for e in events if "landed" in str(e["href"])]
+        self.assertTrue(landed, "the form submitted and the next page loaded")
+        self.assertEqual(
+            [],
+            [
+                (e["type"], e["key"])
+                for e in landed
+                if e["key"] and (e["type"], e["key"]) != ("keyup", "Enter")
+            ],
+        )
 
     async def test_a_press_that_does_not_focus_the_field_sends_no_keys(
         self,
@@ -988,6 +1123,8 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assert_real(events)
         (down,) = of(events, "pointerdown")
         self.assertEqual("click", down["target"])
+        self.assertEqual(1, len(of(events, "pointerup")))
+        self.assertEqual(1, len(of(events, "mouseup")))
         self.assertEqual([], of(events[: events.index(down)], "pointerrawupdate"))
         self.assertEqual([1], [e["detail"] for e in clicked(events, "click")])
         self.assertEqual(
@@ -998,6 +1135,35 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 "document.querySelector('#choose').value]",
             ),
         )
+
+    async def test_an_open_date_panel_closes_before_a_press_beneath_it(
+        self,
+    ) -> None:
+        driver, tab = await self.opened()
+        width, height = cast(
+            "list[float]",
+            await driver.run_page_script(
+                tab,
+                "() => { const box = document.querySelector('#date')"
+                ".getBoundingClientRect(); return [box.width, box.height]; }",
+            ),
+        )
+        await driver.click(
+            tab,
+            target=await at(driver, tab, "#date"),
+            point=DriverPoint(width - DATE_ICON_INSET_PX, height / 2),
+            mark_visible_input=unmarked,
+        )
+        self.assertTrue(await driver.run_page_script(tab, OPEN_DATE))
+        await self.server.take()
+        await driver.click(
+            tab,
+            target=await at(driver, tab, "#below-date"),
+            mark_visible_input=unmarked,
+        )
+        events = await self.server.take()
+        self.assertEqual(1, len(clicked(events, "below-date")))
+        self.assertFalse(await driver.run_page_script(tab, OPEN_DATE))
 
     async def test_a_slash_opens_quick_find_which_then_takes_each_letter(
         self,

@@ -263,6 +263,21 @@ class Tabs {
     this.onOpened = null;
     this.onNavigated = null;
     this.watched = new WeakSet();
+    this.ownWindows = new WeakSet();
+  }
+
+  openWindow() {
+    const win = lazy.BrowserWindowTracker.openWindow();
+    this.ownWindows.add(win);
+    return new Promise(resolve => {
+      const ready = subject => {
+        if (subject === win) {
+          Services.obs.removeObserver(ready, WINDOW_READY_TOPIC);
+          resolve(win);
+        }
+      };
+      Services.obs.addObserver(ready, WINDOW_READY_TOPIC);
+    });
   }
 
   add(win, tab = win.gBrowser.selectedTab) {
@@ -290,8 +305,8 @@ class Tabs {
     return null;
   }
 
-  openerOf(tab) {
-    const opener = tab.linkedBrowser.browsingContext?.opener?.top;
+  openerOf(tab, requester = null) {
+    const opener = tab.linkedBrowser.browsingContext?.opener?.top ?? requester;
     if (opener) {
       return this.idOf(opener.browserId);
     }
@@ -299,11 +314,11 @@ class Tabs {
     return openerTab ? this.idOf(openerTab.linkedBrowser.browserId) : null;
   }
 
-  adopt(win, tab) {
+  adopt(win, tab, requester = null) {
     if (this.idOf(tab.linkedBrowser.browserId) !== null) {
       return;
     }
-    const opener = this.openerOf(tab);
+    const opener = this.openerOf(tab, requester);
     const id = this.add(win, tab);
     if (this.onOpened) {
       this.onOpened({ opener, ...this.describe(id) });
@@ -318,11 +333,31 @@ class Tabs {
     win.addEventListener("TabOpen", event => this.adopt(win, event.target));
   }
 
+  adoptWindow(win) {
+    const tab = win.gBrowser.tabs[0];
+    const requester = win.docShell.treeOwner
+      .QueryInterface(Ci.nsIInterfaceRequestor)
+      .getInterface(Ci.nsIAppWindow).initialOpenWindowInfo?.parent?.top;
+    if (tab && (requester || tab.linkedBrowser.browsingContext?.opener)) {
+      this.adopt(win, tab, requester ?? null);
+    }
+  }
+
+  windowReady(win) {
+    if (win.closed) {
+      return;
+    }
+    this.watchWindow(win);
+    if (!this.ownWindows.has(win)) {
+      this.adoptWindow(win);
+    }
+  }
+
   watch() {
     for (const win of Services.wm.getEnumerator(BROWSER_WINDOW_TYPE)) {
       this.watchWindow(win);
     }
-    Services.obs.addObserver(win => this.watchWindow(win), WINDOW_READY_TOPIC);
+    Services.obs.addObserver(win => this.windowReady(win), WINDOW_READY_TOPIC);
     for (const name of NAVIGATION_EVENTS) {
       lazy.WebNavigation[name].addListener(details => this.navigated(details));
     }
@@ -521,10 +556,13 @@ function commandsFor(tabs) {
   return {
     startup_report: startupReport,
     async ping() {
-      return { tabs: tabs.entries.size };
+      return {
+        tabs: tabs.entries.size,
+        windows: [...Services.wm.getEnumerator(BROWSER_WINDOW_TYPE)].length,
+      };
     },
     async open_tab() {
-      const win = await lazy.BrowserWindowTracker.promiseOpenWindow();
+      const win = await tabs.openWindow();
       return tabs.describe(tabs.add(win));
     },
     async navigate({ tab, url, timeoutMs }) {

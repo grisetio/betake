@@ -23,6 +23,8 @@ from .challenge_input import (
 from .date_keys import SegmentFacts, segment_keys
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
+    FIXED_OUT_OF_VIEW_DETAIL,
+    UNROUTED_SCROLL_DETAIL,
     DriverPoint,
     DriverScroll,
     ScrollDirection,
@@ -763,6 +765,8 @@ class FirefoxInputOperations:
                 return
             if not isinstance(route, Mapping):
                 raise invalid_target("the element cannot be scrolled into view")
+            if route.get("stranded"):
+                raise invalid_target(FIXED_OUT_OF_VIEW_DETAIL)
             token = route.get("token")
             try:
                 spot = WheelSpot.of(route.get("wheel"))
@@ -1480,27 +1484,20 @@ class FirefoxInputOperations:
             )
         scoped = self._target(target)
         await self._ready(tab_id, scoped, HOVER_STATES)
-        await self._reveal(tab_id, scoped)
-        route = await self._read(
-            tab_id,
-            scoped.frame,
-            "scrollRoute",
-            {
-                "target": scoped.marker(),
-                "horizontal": horizontal,
-                "sign": sign,
-                "distance": pixels,
-                **self._wheel_aim(tab_id),
-            },
-        )
+        route = await self._scroll_route(tab_id, scoped, horizontal, sign, pixels)
+        if route is not None and route.get("wheel") is None:
+            await self._read(
+                tab_id, scoped.frame, "forgetScroller", {"token": route["token"]}
+            )
+            await self._reveal(tab_id, scoped)
+            route = await self._scroll_route(tab_id, scoped, horizontal, sign, pixels)
         if route is None:
             return DriverScroll(0, ScrollStop.UNSCROLLABLE)
-        assert isinstance(route, Mapping)
         token = route["token"]
         try:
             spot = WheelSpot.of(route.get("wheel"))
             if spot is None:
-                return DriverScroll(0, ScrollStop.UNSCROLLABLE)
+                raise invalid_target(UNROUTED_SCROLL_DETAIL)
             mark_visible_input()
             return await self._wheel_scroll(
                 tab_id,
@@ -1518,6 +1515,31 @@ class FirefoxInputOperations:
             )
         finally:
             await self._read(tab_id, scoped.frame, "forgetScroller", {"token": token})
+
+    async def _scroll_route(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        horizontal: bool,
+        sign: int,
+        pixels: int,
+    ) -> Mapping[str, object] | None:
+        route = await self._read(
+            tab_id,
+            target.frame,
+            "scrollRoute",
+            {
+                "target": target.marker(),
+                "horizontal": horizontal,
+                "sign": sign,
+                "distance": pixels,
+                **self._wheel_aim(tab_id),
+            },
+        )
+        if route is None:
+            return None
+        assert isinstance(route, Mapping)
+        return cast("Mapping[str, object]", route)
 
     async def _settled_scroll(
         self, read: Callable[[], Awaitable[object]], origin: float, *, patient: bool

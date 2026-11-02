@@ -57,6 +57,14 @@ def navigation_failure(reason: NavigationFailureReason) -> DriverFailureError:
     )
 
 
+UNROUTED_SCROLL_DETAIL: Final = (
+    "the wheel reaches no visible point of the ref's scroll area"
+)
+FIXED_OUT_OF_VIEW_DETAIL: Final = (
+    "the ref is fixed outside the viewport, so no scroll can bring it into view"
+)
+
+
 def invalid_target(detail: str) -> DriverFailureError:
     return DriverFailureError(
         DiagnosticStage.TARGET_VALIDATION,

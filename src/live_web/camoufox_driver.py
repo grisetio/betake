@@ -55,7 +55,9 @@ from .device_identity import (
 )
 from .downloads import DownloadedFile
 from .driver import (
+    FIXED_OUT_OF_VIEW_DETAIL,
     PAGE_ORIGIN,
+    UNROUTED_SCROLL_DETAIL,
     BrowserMode,
     DiagnosticStage,
     DocumentChangedHandler,
@@ -2405,9 +2407,6 @@ _WHEEL_TRANSACTION_SECONDS: Final = 1.5
 _PAGE_WHEEL: Final = "page"
 _SCROLLER_SCAN_LIMIT: Final = 5000
 _PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
-_UNROUTED_SCROLL_DETAIL: Final = (
-    "the wheel reaches no visible point of the ref's scroll area"
-)
 
 
 def _scroll_sign(direction: ScrollDirection) -> int:
@@ -2554,6 +2553,35 @@ _SCROLL_ROUTE_SCRIPT = (
 """
 )
 
+_STRANDED_SCRIPT = r"""
+(element) => {
+  const containment = /\b(layout|paint|strict|content)\b/;
+  const willChange = /\b(transform|perspective|filter|translate|rotate|scale)\b/;
+  const holdsFixed = (style) => style.transform !== 'none'
+    || style.translate !== 'none' || style.rotate !== 'none' || style.scale !== 'none'
+    || style.perspective !== 'none' || style.filter !== 'none'
+    || style.backdropFilter !== 'none' || style.containerType !== 'normal'
+    || containment.test(style.contain) || willChange.test(style.willChange);
+  const parentOf = (node) => {
+    if (node.assignedSlot) return node.assignedSlot;
+    if (node.parentElement) return node.parentElement;
+    const parent = node.parentNode;
+    return parent instanceof ShadowRoot ? parent.host : null;
+  };
+  let fixed = null;
+  for (let up = element; up && up !== document.documentElement; up = parentOf(up)) {
+    const style = getComputedStyle(up);
+    if (fixed && holdsFixed(style)) fixed = null;
+    if (!fixed && style.position === 'fixed') fixed = up;
+  }
+  if (!fixed) return false;
+  const rect = fixed.getBoundingClientRect();
+  const width = Math.min(rect.right, innerWidth) - Math.max(rect.left, 0);
+  const height = Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0);
+  return width <= 0 || height <= 0;
+}
+"""
+
 _SCROLL_STATE_BODY = r"""
   if (!scroller || !scroller.isConnected) throw new Error('the scroller is gone');
   return horizontal
@@ -2581,7 +2609,7 @@ class _ScrollState:
 class _ScrollRoute:
     handle: CamoufoxHandle
     scroller: CamoufoxElement
-    spot: _WheelSpot
+    spot: _WheelSpot | None
 
 
 def _scroll_state(value: object) -> _ScrollState:
@@ -2623,13 +2651,32 @@ async def _scroll_route(
                 **aiming,
             },
         )
-        if found is None:
-            raise invalid_target(_UNROUTED_SCROLL_DETAIL)
-        spot = _wheel_spot(found)
+        spot = None if found is None else _wheel_spot(found)
     except BaseException:
         await handle.dispose()
         raise
     return _ScrollRoute(handle, scroller, spot)
+
+
+async def _visible_scroll_route(
+    element: CamoufoxElement,
+    horizontal: bool,
+    sign: int,
+    distance: int,
+    aiming: Callable[[], Mapping[str, object]],
+) -> _ScrollRoute | None:
+    route = await _scroll_route(element, horizontal, sign, distance, aiming())
+    if route is None or route.spot is not None:
+        return route
+    await route.handle.dispose()
+    if await element.evaluate(_STRANDED_SCRIPT) is True:
+        raise invalid_target(FIXED_OUT_OF_VIEW_DETAIL)
+    await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
+    route = await _scroll_route(element, horizontal, sign, distance, aiming())
+    if route is None or route.spot is not None:
+        return route
+    await route.handle.dispose()
+    raise invalid_target(UNROUTED_SCROLL_DETAIL)
 
 
 async def _settled_scroll(
@@ -5619,10 +5666,13 @@ class CamoufoxDriver:
 
         async def plan(element: CamoufoxElement) -> None:
             await _wait_for_element_states(element, *_ELEMENT_SCROLL_STATES)
-            await element.scroll_into_view_if_needed(timeout=engine_timeout_ms())
             routes.append(
-                await _scroll_route(
-                    element, horizontal, sign, pixels, self._wheel_aim(tab_id)
+                await _visible_scroll_route(
+                    element,
+                    horizontal,
+                    sign,
+                    pixels,
+                    functools.partial(self._wheel_aim, tab_id),
                 )
             )
 
@@ -5631,6 +5681,7 @@ class CamoufoxDriver:
             if route is None:
                 results.append(DriverScroll(0, ScrollStop.UNSCROLLABLE))
                 return
+            assert route.spot is not None
             await self._reach_wheel_spot(tab_id, page, route.spot, None)
             results.append(
                 await self._wheel_scroll(

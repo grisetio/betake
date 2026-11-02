@@ -16,7 +16,13 @@ from live_web.deadlines import (
     EventLoopClock,
     engine_deadline,
 )
-from live_web.driver import DriverPoint
+from live_web.driver import (
+    FIXED_OUT_OF_VIEW_DETAIL,
+    UNROUTED_SCROLL_DETAIL,
+    DriverPoint,
+    ScrollDirection,
+    ScrollStop,
+)
 from live_web.firefox_input import (
     DOUBLE_CLICK_SECONDS,
     GLIDE_LIMITS_SECONDS,
@@ -808,6 +814,91 @@ class WheelLeadTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(stale, WHEEL_LEAD_SECONDS[1])
         fresh = self.planner(None)._wheel_lead("tab", spot)
         self.assertLessEqual(fresh, WHEEL_LEAD_SECONDS[1])
+
+
+SCROLLER_READY = {"ready": True, "box": [10.0, 500.0, 300.0, 200.0], "view": VIEW}
+
+
+class TargetScrollTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    def scroller(self, **reads: list[object]) -> Sender:
+        return Sender(3, reads={"actionable": [SCROLLER_READY], **reads})
+
+    def read_names(self, sender: Sender) -> list[object]:
+        return [
+            params["name"] for method, params in sender.calls if method == "input_read"
+        ]
+
+    async def test_a_visible_part_routed_to_the_scroller_is_wheeled_unrevealed(
+        self,
+    ) -> None:
+        sender = self.scroller(
+            scrollRoute=[
+                {"token": 1, "wheel": {"point": [80, 590], "still": True, "same": True}}
+            ],
+            scrollerState=[[0, 0, 100]],
+            forgetScroller=[True],
+        )
+        scrolled = await sender.scroll(
+            "tab",
+            ScrollDirection.DOWN,
+            300,
+            target=self.target,
+            mark_visible_input=unmarked,
+        )
+        self.assertEqual(ScrollStop.EDGE, scrolled.stop if scrolled else None)
+        self.assertEqual(
+            ["actionable", "scrollRoute", "scrollerState", "forgetScroller"],
+            self.read_names(sender),
+        )
+
+    async def test_a_ref_fixed_outside_the_viewport_is_refused_without_input(
+        self,
+    ) -> None:
+        sender = self.scroller(
+            scrollRoute=[{"token": 1, "wheel": None}],
+            forgetScroller=[True],
+            revealRoute=[{"stranded": True}],
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.scroll(
+                "tab",
+                ScrollDirection.DOWN,
+                300,
+                target=self.target,
+                mark_visible_input=unmarked,
+            )
+        self.assertEqual(INVALID_TARGET, refused.exception.code)
+        self.assertEqual(FIXED_OUT_OF_VIEW_DETAIL, refused.exception.detail)
+        self.assertEqual([], sender.sent())
+
+    async def test_a_scroller_still_unrouted_after_its_reveal_is_refused(
+        self,
+    ) -> None:
+        sender = self.scroller(
+            scrollRoute=[{"token": 1, "wheel": None}, {"token": 2, "wheel": None}],
+            forgetScroller=[True, True],
+            revealRoute=[None],
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.scroll(
+                "tab",
+                ScrollDirection.DOWN,
+                300,
+                target=self.target,
+                mark_visible_input=unmarked,
+            )
+        self.assertEqual(UNROUTED_SCROLL_DETAIL, refused.exception.detail)
+        self.assertEqual([], sender.sent())
+        self.assertEqual(
+            [1, 2],
+            [
+                cast("Mapping[str, object]", params["args"])["token"]
+                for method, params in sender.calls
+                if method == "input_read" and params["name"] == "forgetScroller"
+            ],
+        )
 
 
 class WheelSpotTests(unittest.TestCase):

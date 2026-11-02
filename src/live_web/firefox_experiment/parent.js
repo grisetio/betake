@@ -261,6 +261,7 @@ class Tabs {
     this.closing = new Set();
     this.onClosed = null;
     this.onOpened = null;
+    this.onNavigated = null;
     this.watched = new WeakSet();
   }
 
@@ -322,6 +323,19 @@ class Tabs {
       this.watchWindow(win);
     }
     Services.obs.addObserver(win => this.watchWindow(win), WINDOW_READY_TOPIC);
+    for (const name of NAVIGATION_EVENTS) {
+      lazy.WebNavigation[name].addListener(details => this.navigated(details));
+    }
+  }
+
+  navigated({ browser, frameId, url }) {
+    if (frameId !== 0 || !browser || isErrorPage(url) || !this.onNavigated) {
+      return;
+    }
+    const id = this.idOf(browser.browserId);
+    if (id !== null) {
+      this.onNavigated({ tab: id, url });
+    }
   }
 
   get(id) {
@@ -358,6 +372,7 @@ const LOCATION_CHECKS = 100;
 const LOCATION_CHECK_MS = 10;
 const DOCUMENT_EVENTS = ["onDOMContentLoaded", "onCompleted"];
 const SAME_DOCUMENT_EVENTS = ["onReferenceFragmentUpdated", "onHistoryStateUpdated"];
+const NAVIGATION_EVENTS = ["onCommitted", ...SAME_DOCUMENT_EVENTS];
 
 function awaitLocation(browser, url) {
   return new Promise(resolve => {
@@ -609,6 +624,7 @@ function connect() {
   channel = new Channel(path, onRequest, quit);
   tabs.onClosed = id => channel.send({ type: "event", name: "tab_closed", tab: id });
   tabs.onOpened = described => emit({ name: "tab_opened", ...described });
+  tabs.onNavigated = described => emit({ name: "tab_navigated", ...described });
   tabs.watch();
   return channel;
 }

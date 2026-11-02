@@ -88,6 +88,7 @@ PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_REFRESH_RATE": "60",
 }
 TAB_OPENED_EVENT: Final = "tab_opened"
+TAB_NAVIGATED_EVENT: Final = "tab_navigated"
 TAB_CLOSED_EVENT: Final = "tab_closed"
 
 DRIVER_PREFS: Final[Mapping[str, object]] = {
@@ -415,6 +416,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         self._handles: dict[str, str] = {}
         self._page_loads = FirefoxPageLoads()
         self._page_opened_handler: PageOpenedHandler | None = None
+        self._opened_reports: dict[str, str | None] = {}
         self._report_tasks: set[asyncio.Task[None]] = set()
         self._document_changed_handler: DocumentChangedHandler | None = None
         self._navigation_handler: NavigationHandler | None = None
@@ -729,6 +731,8 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             return
         if name == PAGE_LOAD_EVENT:
             self._page_loads.loaded(tab_id, message)
+        elif name == TAB_NAVIGATED_EVENT:
+            self._on_tab_navigated(tab_id, message)
         elif name == TAB_CLOSED_EVENT:
             self._forget(tab_id)
             if self._page_closed_handler is not None:
@@ -753,9 +757,19 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             if isinstance(opener, str)
             else None,
         )
+        self._opened_reports[tab_id] = None
         task = asyncio.get_running_loop().create_task(self._report_opened(opened))
         self._report_tasks.add(task)
         task.add_done_callback(self._report_tasks.discard)
+
+    def _on_tab_navigated(self, tab_id: str, message: Mapping[str, object]) -> None:
+        url = message.get("url")
+        if not isinstance(url, str):
+            return
+        if tab_id in self._opened_reports:
+            self._opened_reports[tab_id] = url
+        if self._navigation_handler is not None:
+            self._navigation_handler(tab_id, url)
 
     async def _report_opened(self, opened: DriverPageOpened) -> None:
         tab_id = opened.tab.tab_id
@@ -763,9 +777,18 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
             if self._page_opened_handler is not None:
                 await self._page_opened_handler(opened)
         except Exception:  # noqa: BLE001
+            self._opened_reports.pop(tab_id, None)
             if tab_id in self._tabs:
                 with contextlib.suppress(Exception):
                     await self.close_tab(tab_id)
+            return
+        url = self._opened_reports.pop(tab_id, None)
+        if (
+            url is not None
+            and tab_id in self._tabs
+            and self._navigation_handler is not None
+        ):
+            self._navigation_handler(tab_id, url)
 
     async def _cancel_opened_reports(self) -> None:
         tasks = tuple(self._report_tasks)
@@ -774,6 +797,7 @@ class FirefoxDriver(FirefoxPageSignals, UnsupportedPageOperations):
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._report_tasks.clear()
+        self._opened_reports.clear()
 
     async def create_tab(
         self,

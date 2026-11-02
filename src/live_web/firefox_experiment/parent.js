@@ -9,6 +9,7 @@ const BINARY_FRAME = 2;
 const HEADER_BYTES = 5;
 const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 const ERROR_PAGE_GRACE_MS = 2000;
+const BLANK_PAGE = "about:blank";
 const BROWSER_WINDOW_TYPE = "navigator:browser";
 const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
 const IGNORED_STATUSES = ["NS_BINDING_ABORTED", "NS_BINDING_RETARGETED"];
@@ -264,6 +265,8 @@ class Tabs {
     this.onNavigated = null;
     this.watched = new WeakSet();
     this.ownWindows = new WeakSet();
+    this.unvisited = new WeakSet();
+    this.preparing = new WeakSet();
   }
 
   openWindow() {
@@ -364,7 +367,13 @@ class Tabs {
   }
 
   navigated({ browser, frameId, url }) {
-    if (frameId !== 0 || !browser || isErrorPage(url) || !this.onNavigated) {
+    if (
+      frameId !== 0 ||
+      !browser ||
+      isErrorPage(url) ||
+      this.preparing.has(browser) ||
+      !this.onNavigated
+    ) {
       return;
     }
     const id = this.idOf(browser.browserId);
@@ -422,6 +431,26 @@ function awaitLocation(browser, url) {
     };
     check();
   });
+}
+
+function loadTrusted(browser, uri) {
+  browser.loadURI(uri, {
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+}
+
+async function openNewTabPage(tabs, win, browser, timeoutMs) {
+  const url = win.BROWSER_NEW_TAB_URL;
+  if (url === BLANK_PAGE) {
+    return;
+  }
+  const uri = Services.io.newURI(url);
+  tabs.preparing.add(browser);
+  try {
+    await awaitDocument(browser, timeoutMs, () => loadTrusted(browser, uri), uri.spec);
+  } finally {
+    tabs.preparing.delete(browser);
+  }
 }
 
 function awaitDocument(browser, timeoutMs, start, expectedUrl = null) {
@@ -563,24 +592,27 @@ function commandsFor(tabs) {
     },
     async open_tab() {
       const win = await tabs.openWindow();
-      return tabs.describe(tabs.add(win));
+      const id = tabs.add(win);
+      tabs.unvisited.add(win.gBrowser.selectedTab);
+      return tabs.describe(id);
     },
     async navigate({ tab, url, timeoutMs }) {
       const deadline = ChromeUtils.now() + timeoutMs;
-      const browser = browserOf(tab);
+      const { win, tab: nativeTab } = tabs.get(tab);
+      const browser = nativeTab.linkedBrowser;
       let uri;
       try {
         uri = Services.io.newURI(url);
       } catch (error) {
         throw new DriverError("invalid_url");
       }
+      if (tabs.unvisited.delete(nativeTab)) {
+        await openNewTabPage(tabs, win, browser, timeoutMs);
+      }
       await awaitDocument(
         browser,
-        timeoutMs,
-        () =>
-          browser.loadURI(uri, {
-            triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
-          }),
+        deadline - ChromeUtils.now(),
+        () => loadTrusted(browser, uri),
         uri.spec
       );
       return describeLoaded(tabs, tab, deadline);

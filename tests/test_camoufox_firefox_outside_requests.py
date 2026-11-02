@@ -60,6 +60,8 @@ OUTSIDE_PAGE: Final = (
     "+Math.round(performance.now()-started)+' ms';});"
     "document.getElementById('ping').addEventListener('click',()=>{"
     "status.textContent='pinged '+Date.now();});"
+    "document.getElementById('accent').addEventListener('input',"
+    "()=>note('accent-input'));"
     "document.getElementById('paste').addEventListener('click',()=>{"
     "navigator.clipboard.readText().then(()=>note('pasted'),"
     "(error)=>note('paste-refused'));});"
@@ -236,6 +238,13 @@ class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
                 for trigger in triggers:
                     self.session_result(session, "click", trigger, "--tab", tab)
 
+            self.session_result(
+                session, "wait", "--text", "print returned after", "--tab", tab
+            )
+            self.assertIn(
+                "events: beforeunload beforeprint afterprint print-returned\n",
+                self.page_text(session, tab),
+            )
             self.assert_page_usable(session, tab)
 
 

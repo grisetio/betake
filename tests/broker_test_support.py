@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 import socket
 import struct
 import subprocess
+import sys
 import threading
 from collections import Counter
 from collections.abc import (
@@ -1028,11 +1028,8 @@ def run_cli(
     environment.pop("LIVE_WEB_SESSION", None)
     if session is not None:
         environment["LIVE_WEB_SESSION"] = session
-    executable = shutil.which("live-web")
-    if executable is None:
-        raise RuntimeError("live-web executable was not found")
     return subprocess.run(
-        [executable, *arguments],
+        [project_cli(), *arguments],
         text=True,
         capture_output=True,
         env=environment,
@@ -1040,6 +1037,13 @@ def run_cli(
         start_new_session=start_new_session,
         timeout=timeout,
     )
+
+
+def project_cli() -> Path:
+    executable = Path(sys.executable).parent / "live-web"
+    if not executable.is_file():
+        raise RuntimeError(f"the project's live-web CLI is not at {executable}")
+    return executable
 
 
 def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:

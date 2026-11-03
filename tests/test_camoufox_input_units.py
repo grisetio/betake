@@ -75,24 +75,36 @@ class SettlingPage(FakePage):
 
 class FakeFrame:
     def __init__(
-        self, events: list[tuple[object, ...]], started: Sequence[object] = ()
+        self, events: list[tuple[object, ...]], navigations: Sequence[object] = ()
     ) -> None:
         self.events = events
         self.url = "https://frame.test/"
         self.parent_frame = object()
-        self.started = list(started)
+        self.page: object = None
+        self.navigations = list(navigations)
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._FRAME_NAVIGATION_WATCH_SCRIPT:
             self.events.append(("watch",))
             return None
-        if expression == camoufox_driver._FRAME_NAVIGATION_STARTED_SCRIPT:
-            self.events.append(("started",))
-            outcome = self.started.pop(0) if self.started else False
+        if expression == camoufox_driver._FRAME_NAVIGATIONS_SCRIPT:
+            self.events.append(("navigations",))
+            outcome = self.navigations.pop(0) if self.navigations else 0
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
         raise AssertionError(expression)
+
+
+class FakeRequest:
+    def __init__(self, frame: FakeFrame, failure: str | None = None) -> None:
+        self.frame = frame
+        self.url = "https://frame.test/next"
+        self.resource_type = "document"
+        self.failure = failure
+
+    def is_navigation_request(self) -> bool:
+        return True
 
 
 class FakeElement:
@@ -687,7 +699,7 @@ class FrameNavigationWatchTests(DriverTargetFixture):
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
         frame = FakeFrame(
-            events, [True, True, PlaywrightError("Execution context was destroyed")]
+            events, [1, 1, PlaywrightError("Execution context was destroyed")]
         )
         driver, tab_id, target = self.driver_with_target(
             element, page=SettlingPage(events), scope=frame
@@ -699,7 +711,7 @@ class FrameNavigationWatchTests(DriverTargetFixture):
         await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
 
         self.assertEqual(
-            [("started",), ("started",), ("started",), ("settle",), ("settle",)],
+            [("navigations",)] * 3 + [("settle",), ("settle",)],
             events,
         )
 
@@ -708,7 +720,7 @@ class FrameNavigationWatchTests(DriverTargetFixture):
     ) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
-        frame = FakeFrame(events, [False])
+        frame = FakeFrame(events, [0])
         driver, tab_id, target = self.driver_with_target(
             element, page=SettlingPage(events), scope=frame
         )
@@ -717,14 +729,14 @@ class FrameNavigationWatchTests(DriverTargetFixture):
 
         await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
 
-        self.assertEqual([("started",), ("settle",)], events)
+        self.assertEqual([("navigations",), ("settle",)], events)
 
     async def test_settle_gives_up_on_a_frame_navigation_at_its_timeout(
         self,
     ) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
-        frame = FakeFrame(events, [True] * 100)
+        frame = FakeFrame(events, [1] * 100)
         driver, tab_id, target = self.driver_with_target(
             element, page=SettlingPage(events), scope=frame
         )
@@ -734,7 +746,81 @@ class FrameNavigationWatchTests(DriverTargetFixture):
         await driver.settle(tab_id, quiet_ms=50, timeout_ms=300)
 
         self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
-        self.assertIn(("started",), events)
+        self.assertIn(("navigations",), events)
+
+    async def test_settle_goes_on_once_the_frame_abandons_its_navigation_request(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame([1] * 100)
+        request = FakeRequest(frame, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",), ("settle",)], events)
+
+    async def test_settle_waits_on_a_failed_navigation_that_shows_an_error_page(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [1, 1, PlaywrightError("Execution context was destroyed")]
+        )
+        request = FakeRequest(frame, "NS_ERROR_CONNECTION_REFUSED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def test_settle_waits_for_a_navigation_that_replaced_an_abandoned_one(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [2, 2, PlaywrightError("Execution context was destroyed")]
+        )
+        request = FakeRequest(frame, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def test_an_abandoned_request_of_another_frame_does_not_end_the_wait(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [1, 1, PlaywrightError("Execution context was destroyed")]
+        )
+        other = FakeFrame(events)
+        other.page = frame.page
+        request = FakeRequest(other, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def clicked_into_frame(
+        self, navigations: Sequence[object]
+    ) -> tuple[list[tuple[object, ...]], CamoufoxDriver, str, FakeFrame]:
+        events: list[tuple[object, ...]] = []
+        page = SettlingPage(events)
+        frame = FakeFrame(events, navigations)
+        frame.page = page
+        driver, tab_id, target = self.driver_with_target(
+            FakeElement(events), page=page, scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+        return events, driver, tab_id, frame
 
 
 class NonSelectElement(FakeElement):

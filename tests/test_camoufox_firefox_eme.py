@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import time
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from live_web.firefox_driver import PATCH_GATES, FirefoxDriver, find_app, read_release
+from live_web.firefox_driver import (
+    PATCH_GATES,
+    FirefoxDriver,
+    FirefoxDriverConfig,
+    find_app,
+    read_release,
+)
+from live_web.firefox_media_plugins import WIDEVINE, read_pref_lines, recorded_version
+from live_web.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     MOZILLA_APP_ENV,
@@ -40,6 +49,9 @@ from tests.outside_requests import OutsideRequestRecorder
 
 CAMOUFOX_REPLACEMENT: Final = "#289"
 GRANTED: Final = "granted"
+PRIVATE_JAR: Final = "eme"
+PREFS_SAVE_SECONDS: Final = 10.0
+PREFS_POLL_SECONDS: Final = 0.2
 
 
 def mozilla_app(patched: Path) -> Path:
@@ -96,11 +108,11 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
 class CdmAtSetupTests(FirefoxCase):
-    async def launched(
+    def media_config(
         self, recorder: OutsideRequestRecorder, setting: Mapping[str, object]
-    ) -> tuple[FirefoxDriver, Path]:
+    ) -> FirefoxDriverConfig:
         config = self.config()
-        config = dataclasses.replace(
+        return dataclasses.replace(
             config,
             extra_prefs={
                 **config.extra_prefs,
@@ -108,7 +120,47 @@ class CdmAtSetupTests(FirefoxCase):
                 **setting,
             },
         )
+
+    async def launched(
+        self, recorder: OutsideRequestRecorder, setting: Mapping[str, object]
+    ) -> tuple[FirefoxDriver, Path]:
+        config = self.media_config(recorder, setting)
         return await self.started(FirefoxDriver(config)), config.profile_dir
+
+    async def recorded_cdm(self, profile: Path) -> str | None:
+        deadline = time.monotonic() + PREFS_SAVE_SECONDS
+        while time.monotonic() < deadline:
+            version = recorded_version(WIDEVINE, read_pref_lines(profile))
+            if version is not None:
+                return version
+            await asyncio.sleep(PREFS_POLL_SECONDS)
+        return None
+
+    async def test_a_private_browser_reuses_the_main_profiles_cdm(self) -> None:
+        with (
+            OutsideRequestRecorder(CDM_HOSTS) as recorder,
+            FixtureServer() as site,
+        ):
+            config = self.media_config(recorder, EME_SETTINGS[WIDEVINE_ON])
+            await self.started(FirefoxDriver(config))
+            self.assertIsNotNone(await self.recorded_cdm(config.profile_dir))
+            recorder.take()
+            private = PrivateFirefoxDriver(config)
+            await self.started(private)
+            assert private.scratch is not None
+            private_profile = private.scratch / PROFILE_NAME
+            before_first_page = cdm_files(private_profile)
+            installed = cdm_installed(private_profile)
+            await private.create_tab(f"{site.base_url}/{EME_PAGE}", jar=PRIVATE_JAR)
+            report = await asyncio.to_thread(
+                site.wait_for, EME_REPORT, LAUNCH_TIMEOUT_SECONDS
+            )
+            await private.stop()
+            requests = recorder.take()
+
+        self.assertTrue(installed, before_first_page)
+        self.assertEqual(GRANTED, basic_widevine_answer(report))
+        self.assertEqual([], [f"{r.method} {r.host}" for r in requests])
 
     async def test_the_cdm_is_in_the_profile_before_the_first_page_loads(
         self,

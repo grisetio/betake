@@ -66,7 +66,9 @@ READY_PAGE = "ready.html"
 READY_REPORT = "ready"
 CONDITION_PATTERN = "Nightly|camoufox|firefox"
 SHARED_APPS = ("T3 Code", "Zen", "/.local/share/live-web/profile")
-BROWSER_COMMAND = re.compile(CONDITION_PATTERN)
+BROWSER_EXECUTABLE = re.compile(
+    r"\.app/Contents/MacOS/(firefox|camoufox|plugin-container)$"
+)
 QUIET_CLEAR_SECONDS = 30.0
 QUIET_POLL_SECONDS = 5.0
 QUIET_LIMIT_SECONDS = 1800.0
@@ -176,7 +178,7 @@ def other_browsers(
         f"{record.pid} {record.command}"
         for record in records
         if record.pid not in excluded
-        and BROWSER_COMMAND.search(record.command)
+        and BROWSER_EXECUTABLE.search(record.command.split(" -", 1)[0].strip())
         and not any(marker in record.command for marker in own_markers)
     ]
 

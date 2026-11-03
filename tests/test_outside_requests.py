@@ -17,9 +17,12 @@ from tests.live_engines import (
 )
 from tests.outside_requests import (
     LOOPBACK,
+    OutsideRequest,
     OutsideRequestRecorder,
     outside_requests,
     parse_request_line,
+    splice,
+    tunnel_allowed,
 )
 from tests.test_camoufox_driver import make_browser_dir
 
@@ -100,6 +103,62 @@ class RecorderTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "CONNECT outside.invalid:443 x2"):
             assert_no_outside_requests(RecorderTests)
         assert_no_outside_requests(RecorderTests)
+
+
+class TunnelTests(unittest.TestCase):
+    def test_only_a_tls_tunnel_to_a_listed_host_or_domain_is_allowed(self) -> None:
+        hosts = ("aus5.mozilla.org", ".gvt1.com")
+        cases = {
+            ("CONNECT", "aus5.mozilla.org:443"): True,
+            ("CONNECT", "edgedl.me.gvt1.com:443"): True,
+            ("CONNECT", "aus5.mozilla.org:80"): False,
+            ("CONNECT", "gvt1.com:443"): False,
+            ("CONNECT", "evilgvt1.com:443"): False,
+            ("CONNECT", "aus5.mozilla.org.evil.example:443"): False,
+            ("GET", "aus5.mozilla.org"): False,
+            ("SOCKS", "socks"): False,
+        }
+        for (method, target), allowed in cases.items():
+            with self.subTest(method=method, target=target):
+                self.assertIs(allowed, tunnel_allowed(method, target, hosts))
+
+    def test_a_spliced_tunnel_carries_early_bytes_and_both_directions(self) -> None:
+        browser, client = socket.socketpair()
+        upstream, server = socket.socketpair()
+        with browser, client, upstream, server:
+            browser.sendall(b"hello")
+            browser.shutdown(socket.SHUT_WR)
+            server.sendall(b"answer")
+            server.shutdown(socket.SHUT_WR)
+
+            splice(client, upstream, b"early ")
+
+            self.assertEqual(b"early hello", server.recv(64))
+            self.assertEqual(b"answer", browser.recv(64))
+
+    def test_a_tunnel_to_an_unlisted_host_is_refused_and_recorded(self) -> None:
+        with OutsideRequestRecorder(("listed.invalid",)) as recorder:
+            reply = exchange(
+                recorder.port, b"CONNECT outside.invalid:443 HTTP/1.1\r\n\r\n"
+            )
+
+            taken = recorder.take()
+
+        self.assertTrue(reply.startswith(b"HTTP/1.1 502 "), reply)
+        self.assertEqual((OutsideRequest("outside.invalid:443", "CONNECT"),), taken)
+
+    def test_a_listed_host_that_cannot_be_reached_is_refused(self) -> None:
+        with OutsideRequestRecorder(("listed.invalid",)) as recorder:
+            reply = exchange(
+                recorder.port, b"CONNECT listed.invalid:443 HTTP/1.1\r\n\r\n"
+            )
+
+            taken = recorder.take()
+
+        self.assertTrue(reply.startswith(b"HTTP/1.1 502 "), reply)
+        self.assertEqual(
+            (OutsideRequest("listed.invalid:443", "CONNECT", tunnelled=True),), taken
+        )
 
 
 class LiveProfileTests(unittest.TestCase):

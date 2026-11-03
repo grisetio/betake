@@ -145,7 +145,10 @@ class RunPlanTests(unittest.TestCase):
         )
 
     def test_only_browsers_from_other_agents_hold_a_case_back(self) -> None:
-        container = "/nix/store/x-camoufox-browser/Camoufox.app/plugin-container"
+        container = (
+            "/nix/store/x-camoufox-browser/Camoufox.app/Contents/MacOS/"
+            "plugin-container.app/Contents/MacOS/plugin-container -isForBrowser"
+        )
         records = [
             ProcessRecord(825, 1, "", "/Applications/T3 Code (Nightly).app/T3 Code"),
             ProcessRecord(901, 1, "", "/Applications/Zen.app/Contents/MacOS/zen"),
@@ -158,6 +161,7 @@ class RunPlanTests(unittest.TestCase):
             ProcessRecord(950, 1, "", "/work/mine/Nightly.app/Contents/MacOS/firefox"),
             ProcessRecord(990, 1, "", "/work/other/Nightly.app/Contents/MacOS/firefox"),
             ProcessRecord(991, 990, "", container),
+            ProcessRecord(992, 1, "", "bash -c tail -f x | grep Nightly.app/firefox"),
         ]
 
         self.assertEqual(

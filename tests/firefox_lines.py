@@ -5,6 +5,7 @@ import configparser
 import itertools
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -22,8 +23,10 @@ from benchmark.efficiency.usage import (
     MacUsageReader,
     browser_pids,
     cpu_percent,
+    descendants,
     process_records,
 )
+from live_web.browser_processes import ProcessRecord
 from live_web.firefox_driver import PATCH_GATES
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
@@ -62,7 +65,8 @@ IDLE_WINDOW_SECONDS = 10.0
 READY_PAGE = "ready.html"
 READY_REPORT = "ready"
 CONDITION_PATTERN = "Nightly|camoufox|firefox"
-SHARED_APPS = ("T3 Code", "Zen")
+SHARED_APPS = ("T3 Code", "Zen", "/.local/share/live-web/profile")
+BROWSER_COMMAND = re.compile(CONDITION_PATTERN)
 QUIET_CLEAR_SECONDS = 30.0
 QUIET_POLL_SECONDS = 5.0
 QUIET_LIMIT_SECONDS = 1800.0
@@ -161,12 +165,19 @@ def interleaved(names: Sequence[str], rounds: int) -> Iterator[tuple[int, str]]:
             yield round_index, name
 
 
-def other_browsers(listing: Sequence[str], own_markers: Sequence[str]) -> list[str]:
+def other_browsers(
+    records: Sequence[ProcessRecord], own_pid: int, own_markers: Sequence[str]
+) -> list[str]:
+    excluded = {own_pid} | descendants(records, own_pid)
+    for record in records:
+        if any(marker in record.command for marker in SHARED_APPS):
+            excluded |= {record.pid} | descendants(records, record.pid)
     return [
-        line
-        for line in listing
-        if line.strip()
-        and not any(marker in line for marker in (*SHARED_APPS, *own_markers))
+        f"{record.pid} {record.command}"
+        for record in records
+        if record.pid not in excluded
+        and BROWSER_COMMAND.search(record.command)
+        and not any(marker in record.command for marker in own_markers)
     ]
 
 
@@ -176,12 +187,11 @@ def output(*command: str) -> str:
 
 
 def wait_for_quiet(limit: float) -> float:
-    own = (str(Path.cwd()), f"{os.getpid()} ")
+    own = (str(Path.cwd()),)
     started = time.monotonic()
     clear_since: float | None = None
     while time.monotonic() - started < limit:
-        listing = output("/usr/bin/pgrep", "-fl", CONDITION_PATTERN).splitlines()
-        if other_browsers(listing, own):
+        if other_browsers(process_records(), os.getpid(), own):
             clear_since = None
         elif clear_since is None:
             clear_since = time.monotonic()
@@ -503,7 +513,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         profile_check(arguments.app, arguments.template, arguments.work, journal)
     else:
         metrics(
-            arguments.app, arguments.rounds, arguments.tabs, arguments.work, journal
+            arguments.app,
+            arguments.rounds,
+            arguments.tabs,
+            arguments.work,
+            journal,
+            arguments.quiet_limit,
         )
     return 0
 

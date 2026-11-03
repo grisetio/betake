@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from live_web.browser_processes import ProcessRecord
 from tests import firefox_lines
 
 
@@ -144,17 +145,27 @@ class RunPlanTests(unittest.TestCase):
         )
 
     def test_only_browsers_from_other_agents_hold_a_case_back(self) -> None:
-        listing = [
-            "825 /Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)",
-            "901 /Applications/Zen.app/Contents/MacOS/zen",
-            "950 /work/mine/.work/294/ff/Nightly.app/Contents/MacOS/firefox",
-            "990 /work/other/.work/firefox/ff/Nightly.app/Contents/MacOS/firefox",
-            "",
+        container = "/nix/store/x-camoufox-browser/Camoufox.app/plugin-container"
+        records = [
+            ProcessRecord(825, 1, "", "/Applications/T3 Code (Nightly).app/T3 Code"),
+            ProcessRecord(901, 1, "", "/Applications/Zen.app/Contents/MacOS/zen"),
+            ProcessRecord(
+                700, 1, "", "camoufox -profile /u/.local/share/live-web/profile"
+            ),
+            ProcessRecord(701, 700, "", container),
+            ProcessRecord(40, 1, "", "python -m tests.firefox_lines"),
+            ProcessRecord(41, 40, "", "/snapshot/Nightly.app/Contents/MacOS/firefox"),
+            ProcessRecord(950, 1, "", "/work/mine/Nightly.app/Contents/MacOS/firefox"),
+            ProcessRecord(990, 1, "", "/work/other/Nightly.app/Contents/MacOS/firefox"),
+            ProcessRecord(991, 990, "", container),
         ]
 
         self.assertEqual(
-            firefox_lines.other_browsers(listing, ["/work/mine"]),
-            ["990 /work/other/.work/firefox/ff/Nightly.app/Contents/MacOS/firefox"],
+            firefox_lines.other_browsers(records, 40, ["/work/mine"]),
+            [
+                "990 /work/other/Nightly.app/Contents/MacOS/firefox",
+                f"991 {container}",
+            ],
         )
 
     def test_apps_are_named_on_the_command_line(self) -> None:

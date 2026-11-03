@@ -2787,6 +2787,29 @@ _SETTLE_SCRIPT = r"""
 })
 """
 
+_FRAME_NAVIGATION_KEY = "liveWebFrameNavigation"
+_FRAME_NAVIGATION_WATCH_SCRIPT = r"""
+(key) => {
+  if (globalThis[key]) {
+    globalThis[key].started = false;
+    return;
+  }
+  const watch = { started: false };
+  globalThis[key] = watch;
+  if (typeof navigation === 'undefined') return;
+  navigation.addEventListener('navigate', (event) => {
+    if (!event.destination.sameDocument && event.downloadRequest === null) {
+      watch.started = true;
+    }
+  });
+}
+"""
+_FRAME_NAVIGATION_STARTED_SCRIPT = r"""
+(key) => new Promise((resolve) => requestAnimationFrame(() => {
+  const watch = globalThis[key];
+  resolve(Boolean(watch && watch.started));
+}))
+"""
 _WAIT_POLL_SECONDS = 0.1
 _PAGE_TEXT_FAILURE_DETAIL = "rendered page text could not be read"
 _DOWNLOAD_START_GRACE_MS = 2_000
@@ -3862,6 +3885,7 @@ class CamoufoxDriver:
         self._explicit_page_creation = False
         self._pending_created_pages: list[CamoufoxPage] = []
         self._event_pages: set[CamoufoxPage] = set()
+        self._navigation_watches: dict[str, CamoufoxFrame] = {}
         self._event_tasks: set[asyncio.Task[None]] = set()
         self._cleanup_tasks: set[asyncio.Task[None]] = set()
         self._expected_page_closes: set[CamoufoxPage] = set()
@@ -4052,6 +4076,7 @@ class CamoufoxDriver:
         def busy() -> bool:
             return bool(self._activity.pending_requests(page) or self._event_pages)
 
+        await self._await_frame_navigation(tab_id, deadline)
         while True:
             remaining_ms = int((deadline - loop.time()) * 1000)
             if remaining_ms <= 0 or page.is_closed():
@@ -4080,6 +4105,44 @@ class CamoufoxDriver:
                 continue
             if not busy():
                 return
+
+    async def _watch_frame_navigation(
+        self, tab_id: str, page: CamoufoxPage, target: _CamoufoxTarget
+    ) -> None:
+        self._navigation_watches.pop(tab_id, None)
+        scope = target.scope
+        if scope is None or scope is page:
+            return
+        frame = cast("CamoufoxFrame", scope)
+        if frame.parent_frame is None:
+            return
+        try:
+            await frame.evaluate(_FRAME_NAVIGATION_WATCH_SCRIPT, _FRAME_NAVIGATION_KEY)
+        except Exception:  # noqa: BLE001
+            return
+        self._navigation_watches[tab_id] = frame
+
+    async def _await_frame_navigation(self, tab_id: str, deadline: float) -> None:
+        frame = self._navigation_watches.pop(tab_id, None)
+        if frame is None:
+            return
+        loop = asyncio.get_running_loop()
+        while (remaining := deadline - loop.time()) > 0:
+            try:
+                started = await self._dialogs.until_dialog(
+                    tab_id,
+                    asyncio.wait_for(
+                        frame.evaluate(
+                            _FRAME_NAVIGATION_STARTED_SCRIPT, _FRAME_NAVIGATION_KEY
+                        ),
+                        remaining,
+                    ),
+                )
+            except Exception:  # noqa: BLE001
+                return
+            if started is not True:
+                return
+            await asyncio.sleep(min(_WAIT_POLL_SECONDS, max(0.0, remaining)))
 
     async def _clear_leftover_browsers(
         self, browser_executable: str, profile_lock: ProfileLock
@@ -5013,7 +5076,7 @@ class CamoufoxDriver:
         *,
         invalid_detail: str = _INVALID_INPUT_TARGET_DETAIL,
     ) -> None:
-        self._page(tab_id)
+        page = self._page(tab_id)
         scoped_target = self._scoped_target(target)
         try:
             await prepare(scoped_target.element)
@@ -5024,6 +5087,7 @@ class CamoufoxDriver:
                 after_boundary=False,
                 invalid_detail=invalid_detail,
             )
+        await self._watch_frame_navigation(tab_id, page, scoped_target)
         mark_visible_input()
         try:
             await self._dialogs.until_dialog(tab_id, send(scoped_target.element))
@@ -6041,6 +6105,7 @@ class CamoufoxDriver:
         if tab_id is None:
             return
         self._dialogs.forget(tab_id)
+        self._navigation_watches.pop(tab_id, None)
         self._pages.pop(tab_id, None)
         self._pointers.pop(tab_id, None)
         self._wheeled.pop(tab_id, None)
@@ -6341,6 +6406,7 @@ class CamoufoxDriver:
         self._startup_pages.clear()
         self._pending_created_pages.clear()
         self._event_pages.clear()
+        self._navigation_watches.clear()
         self._expected_page_closes.clear()
         self._explicit_page_creation = False
 

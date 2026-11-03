@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
@@ -59,6 +61,38 @@ class FakePage:
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         raise AssertionError("an element input must not evaluate on the page")
+
+
+class SettlingPage(FakePage):
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        super().__init__(events)
+        self.events = events
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.events.append(("settle",))
+        return None
+
+
+class FakeFrame:
+    def __init__(
+        self, events: list[tuple[object, ...]], started: Sequence[object] = ()
+    ) -> None:
+        self.events = events
+        self.url = "https://frame.test/"
+        self.parent_frame = object()
+        self.started = list(started)
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if expression == camoufox_driver._FRAME_NAVIGATION_WATCH_SCRIPT:
+            self.events.append(("watch",))
+            return None
+        if expression == camoufox_driver._FRAME_NAVIGATION_STARTED_SCRIPT:
+            self.events.append(("started",))
+            outcome = self.started.pop(0) if self.started else False
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        raise AssertionError(expression)
 
 
 class FakeElement:
@@ -137,7 +171,11 @@ class FakeElement:
 
 class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
     def driver_with_target(
-        self, element: FakeElement
+        self,
+        element: FakeElement,
+        *,
+        page: FakePage | None = None,
+        scope: FakeFrame | None = None,
     ) -> tuple[CamoufoxDriver, str, object]:
         root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
         driver = CamoufoxDriver(
@@ -149,10 +187,15 @@ class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
             )
         )
         tab_id = driver._register(
-            cast("camoufox_driver.CamoufoxPage", FakePage(element.events))
+            cast(
+                "camoufox_driver.CamoufoxPage",
+                FakePage(element.events) if page is None else page,
+            )
         )
         target = camoufox_driver._CamoufoxTarget(
-            cast("camoufox_driver.CamoufoxElement", element), "target"
+            cast("camoufox_driver.CamoufoxElement", element),
+            "target",
+            cast("camoufox_driver.CamoufoxFrame | None", scope),
         )
         return driver, tab_id, target
 
@@ -616,6 +659,82 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             [("choice",), *POINTER_READY, ("mark",), ("click",), ("evaluate",)],
             events,
         )
+
+
+class FrameNavigationWatchTests(DriverTargetFixture):
+    async def test_an_input_into_a_child_frame_first_watches_it_for_a_navigation(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events)
+        driver, tab_id, target = self.driver_with_target(element, scope=frame)
+
+        await driver.click(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [("choice",), *POINTER_READY, ("watch",), ("mark",), ("click",)],
+            events,
+        )
+
+    async def test_settle_waits_until_a_navigation_the_input_started_commits(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(
+            events, [True, True, PlaywrightError("Execution context was destroyed")]
+        )
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual(
+            [("started",), ("started",), ("started",), ("settle",), ("settle",)],
+            events,
+        )
+
+    async def test_settle_goes_on_when_the_input_started_no_frame_navigation(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events, [False])
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("started",), ("settle",)], events)
+
+    async def test_settle_gives_up_on_a_frame_navigation_at_its_timeout(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events, [True] * 100)
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+
+        started = asyncio.get_running_loop().time()
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=300)
+
+        self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
+        self.assertIn(("started",), events)
 
 
 class NonSelectElement(FakeElement):

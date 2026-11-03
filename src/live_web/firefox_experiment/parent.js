@@ -632,6 +632,36 @@ async function startupReport() {
   };
 }
 
+async function installMediaPlugins({ waitMs }) {
+  const { GMPInstallManager } = ChromeUtils.importESModule(
+    "resource://gre/modules/GMPInstallManager.sys.mjs"
+  );
+  const { GMPPrefs, GMPUtils, WIDEVINE_L3_ID } = ChromeUtils.importESModule(
+    "resource://gre/modules/GMPUtils.sys.mjs"
+  );
+  const installed = () =>
+    GMPPrefs.getString(GMPPrefs.KEY_PLUGIN_VERSION, "", WIDEVINE_L3_ID) !== "";
+  const wanted =
+    !GMPUtils.isPluginHidden({ id: WIDEVINE_L3_ID, isEME: true }) &&
+    GMPPrefs.getBool(GMPPrefs.KEY_PLUGIN_ENABLED, true, WIDEVINE_L3_ID) &&
+    GMPPrefs.getBool(GMPPrefs.KEY_UPDATE_ENABLED, true);
+  if (!wanted) {
+    return { widevine: "disabled" };
+  }
+  if (installed()) {
+    return { widevine: "installed" };
+  }
+  GMPPrefs.reset(GMPPrefs.KEY_UPDATE_LAST_CHECK);
+  const check = new GMPInstallManager().simpleCheckAndInstall().catch(() => {});
+  let timer;
+  const waited = new Promise(resolve => {
+    timer = lazy.setTimeout(resolve, waitMs);
+  });
+  await Promise.race([check, waited]);
+  lazy.clearTimeout(timer);
+  return { widevine: installed() ? "installed" : "missing" };
+}
+
 function quit() {
   Services.startup.quit(Ci.nsIAppStartup.eForceQuit);
 }
@@ -640,6 +670,7 @@ function commandsFor(tabs) {
   const browserOf = id => tabs.get(id).tab.linkedBrowser;
   return {
     startup_report: startupReport,
+    media_plugins: installMediaPlugins,
     async ping() {
       return {
         tabs: tabs.entries.size,

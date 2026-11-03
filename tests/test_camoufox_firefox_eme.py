@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from live_web.firefox_driver import PATCH_GATES, find_app, read_release
+from live_web.firefox_driver import PATCH_GATES, FirefoxDriver, find_app, read_release
 from tests.firefox_build_support import (
+    LAUNCH_TIMEOUT_SECONDS,
     MOZILLA_APP_ENV,
+    FixtureServer,
     app_from_environment,
     run_browser,
 )
@@ -18,10 +22,14 @@ from tests.firefox_eme import (
     EME_SETTINGS,
     WIDEVINE_ON,
     basic_widevine_answer,
+    cdm_files,
+    cdm_installed,
     configuration_answers,
     eme_outcome,
     media_plugin_prefs,
+    unexpected_requests,
 )
+from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import (
     Engine,
     LiveEngineCase,
@@ -84,6 +92,57 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
                     configuration_answers(mozilla), configuration_answers(patched)
                 )
                 self.assertEqual(eme_outcome(mozilla), eme_outcome(patched))
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+class CdmAtSetupTests(FirefoxCase):
+    async def launched(
+        self, recorder: OutsideRequestRecorder, setting: Mapping[str, object]
+    ) -> tuple[FirefoxDriver, Path]:
+        config = self.config()
+        config = dataclasses.replace(
+            config,
+            extra_prefs={
+                **config.extra_prefs,
+                **media_plugin_prefs(recorder.port),
+                **setting,
+            },
+        )
+        return await self.started(FirefoxDriver(config)), config.profile_dir
+
+    async def test_the_cdm_is_in_the_profile_before_the_first_page_loads(
+        self,
+    ) -> None:
+        with (
+            OutsideRequestRecorder(CDM_HOSTS) as recorder,
+            FixtureServer() as site,
+        ):
+            driver, profile = await self.launched(recorder, EME_SETTINGS[WIDEVINE_ON])
+            before_first_page = cdm_files(profile)
+            installed = cdm_installed(profile)
+            await driver.create_tab(f"{site.base_url}/{EME_PAGE}")
+            report = await asyncio.to_thread(
+                site.wait_for, EME_REPORT, LAUNCH_TIMEOUT_SECONDS
+            )
+            await driver.stop()
+            requests = recorder.take()
+
+        self.assertTrue(installed, before_first_page)
+        self.assertEqual(GRANTED, basic_widevine_answer(report))
+        self.assertEqual([], unexpected_requests(requests))
+
+    async def test_a_profile_without_widevine_fetches_no_cdm(self) -> None:
+        for name, setting in EME_SETTINGS.items():
+            if name == WIDEVINE_ON:
+                continue
+            with self.subTest(setting=name):
+                with OutsideRequestRecorder(CDM_HOSTS) as recorder:
+                    driver, profile = await self.launched(recorder, setting)
+                    await driver.stop()
+                    requests = recorder.take()
+
+                self.assertEqual([], cdm_files(profile))
+                self.assertEqual([], [r for r in requests if r.tunnelled])
 
 
 if __name__ == "__main__":

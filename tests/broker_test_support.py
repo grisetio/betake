@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import ClassVar, Self, cast
 
 from live_web.broker import Broker
+from live_web.browser_processes import ShutdownPolicy
 from live_web.downloads import DownloadedFile
 from live_web.driver import (
     DriverBox,
@@ -73,6 +74,16 @@ from live_web.uploads import UploadFile
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
+_BROKER_CLOSE_MARGIN_SECONDS = 5.0
+
+
+def _broker_close_timeout(policy: ShutdownPolicy) -> float:
+    return (
+        policy.graceful_timeout
+        + 3 * policy.terminate_timeout
+        + policy.kill_timeout
+        + _BROKER_CLOSE_MARGIN_SECONDS
+    )
 
 
 def workspace_id_for(session: str) -> str:
@@ -916,7 +927,9 @@ class RunningBroker:
 
     def __exit__(self, *args: object) -> None:
         RunningBroker._entered.pop(id(self.broker), None)
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
+        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+            _broker_close_timeout(ShutdownPolicy())
+        )
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(5)
         self.loop.close()

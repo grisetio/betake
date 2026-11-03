@@ -2791,25 +2791,31 @@ _FRAME_NAVIGATION_KEY = "liveWebFrameNavigation"
 _FRAME_NAVIGATION_WATCH_SCRIPT = r"""
 (key) => {
   if (globalThis[key]) {
-    globalThis[key].started = false;
+    globalThis[key].navigations = 0;
     return;
   }
-  const watch = { started: false };
+  const watch = { navigations: 0 };
   globalThis[key] = watch;
   if (typeof navigation === 'undefined') return;
   navigation.addEventListener('navigate', (event) => {
     if (!event.destination.sameDocument && event.downloadRequest === null) {
-      watch.started = true;
+      watch.navigations += 1;
     }
   });
+  const ended = () => {
+    watch.navigations = 0;
+  };
+  navigation.addEventListener('navigateerror', ended);
+  navigation.addEventListener('currententrychange', ended);
 }
 """
-_FRAME_NAVIGATION_STARTED_SCRIPT = r"""
+_FRAME_NAVIGATIONS_SCRIPT = r"""
 (key) => new Promise((resolve) => requestAnimationFrame(() => {
   const watch = globalThis[key];
-  resolve(Boolean(watch && watch.started));
+  resolve(watch ? watch.navigations : 0);
 }))
 """
+_ABANDONED_NAVIGATION_FAILURE = "NS_BINDING_ABORTED"
 _WAIT_POLL_SECONDS = 0.1
 _PAGE_TEXT_FAILURE_DETAIL = "rendered page text could not be read"
 _DOWNLOAD_START_GRACE_MS = 2_000
@@ -2852,6 +2858,31 @@ _ELEMENTS_AT_PATHS_SCRIPT = r"""
   ).singleNodeValue === element;
 })
 """
+
+
+class _FrameNavigationWatch:
+    def __init__(self, frame: CamoufoxFrame) -> None:
+        self.frame = frame
+        self.abandoned = 0
+        self._requested_urls: set[str] = set()
+
+    def request_started(self, frame: object, request: Any) -> None:
+        if self._navigates_frame(frame, request):
+            self._requested_urls.add(request.url)
+
+    def request_failed(self, frame: object, request: Any) -> None:
+        if (
+            self._navigates_frame(frame, request)
+            and request.failure == _ABANDONED_NAVIGATION_FAILURE
+        ):
+            self.abandoned += 1
+
+    def download_started(self, url: str) -> None:
+        if url in self._requested_urls:
+            self.abandoned += 1
+
+    def _navigates_frame(self, frame: object, request: Any) -> bool:
+        return frame == self.frame and bool(request.is_navigation_request())
 
 
 class _ObservationFailure(Exception):
@@ -3885,7 +3916,7 @@ class CamoufoxDriver:
         self._explicit_page_creation = False
         self._pending_created_pages: list[CamoufoxPage] = []
         self._event_pages: set[CamoufoxPage] = set()
-        self._navigation_watches: dict[str, CamoufoxFrame] = {}
+        self._navigation_watches: dict[str, _FrameNavigationWatch] = {}
         self._event_tasks: set[asyncio.Task[None]] = set()
         self._cleanup_tasks: set[asyncio.Task[None]] = set()
         self._expected_page_closes: set[CamoufoxPage] = set()
@@ -3985,6 +4016,7 @@ class CamoufoxDriver:
         context.on("request", lambda request: self._track_request(request, True))
         for event in ("requestfinished", "requestfailed"):
             context.on(event, lambda request: self._track_request(request, False))
+        context.on("requestfailed", self._note_failed_navigation)
         context.on("dialog", self._answer_dialog)
 
     def _context_is_current(self, context: CamoufoxContext) -> bool:
@@ -4116,31 +4148,41 @@ class CamoufoxDriver:
         frame = cast("CamoufoxFrame", scope)
         if frame.parent_frame is None:
             return
+        watch = _FrameNavigationWatch(frame)
+        self._navigation_watches[tab_id] = watch
         try:
             await frame.evaluate(_FRAME_NAVIGATION_WATCH_SCRIPT, _FRAME_NAVIGATION_KEY)
         except Exception:  # noqa: BLE001
-            return
-        self._navigation_watches[tab_id] = frame
+            self._navigation_watches.pop(tab_id, None)
 
     async def _await_frame_navigation(self, tab_id: str, deadline: float) -> None:
-        frame = self._navigation_watches.pop(tab_id, None)
-        if frame is None:
+        watch = self._navigation_watches.get(tab_id)
+        if watch is None:
             return
+        try:
+            await self._until_frame_navigations_end(tab_id, watch, deadline)
+        finally:
+            if self._navigation_watches.get(tab_id) is watch:
+                del self._navigation_watches[tab_id]
+
+    async def _until_frame_navigations_end(
+        self, tab_id: str, watch: _FrameNavigationWatch, deadline: float
+    ) -> None:
         loop = asyncio.get_running_loop()
         while (remaining := deadline - loop.time()) > 0:
             try:
-                started = await self._dialogs.until_dialog(
+                navigations = await self._dialogs.until_dialog(
                     tab_id,
                     asyncio.wait_for(
-                        frame.evaluate(
-                            _FRAME_NAVIGATION_STARTED_SCRIPT, _FRAME_NAVIGATION_KEY
+                        watch.frame.evaluate(
+                            _FRAME_NAVIGATIONS_SCRIPT, _FRAME_NAVIGATION_KEY
                         ),
                         remaining,
                     ),
                 )
             except Exception:  # noqa: BLE001
                 return
-            if started is not True:
+            if not isinstance(navigations, int) or navigations <= watch.abandoned:
                 return
             await asyncio.sleep(min(_WAIT_POLL_SECONDS, max(0.0, remaining)))
 
@@ -6031,17 +6073,35 @@ class CamoufoxDriver:
 
     def _track_request(self, request: Any, started: bool) -> None:
         try:
-            page = request.frame.page
+            frame = request.frame
+            page = frame.page
         except Exception:  # noqa: BLE001
             return
         if started:
             self._activity.request_started(page, request)
             self._bodies.requested(page, request)
             self._media.requested(page, request)
+            watch = self._frame_navigation_watch(page)
+            if watch is not None:
+                watch.request_started(frame, request)
         else:
             self._activity.request_ended(page, request)
             self._bodies.request_ended(page, request)
             self._media.request_ended(page, request)
+
+    def _note_failed_navigation(self, request: Any) -> None:
+        try:
+            frame = request.frame
+            page = frame.page
+        except Exception:  # noqa: BLE001
+            return
+        watch = self._frame_navigation_watch(page)
+        if watch is not None:
+            watch.request_failed(frame, request)
+
+    def _frame_navigation_watch(self, page: object) -> _FrameNavigationWatch | None:
+        tab_id = self._tab_ids.get(cast("CamoufoxPage", page))
+        return None if tab_id is None else self._navigation_watches.get(tab_id)
 
     def _on_page_response(self, page: CamoufoxPage, response: Any) -> None:
         self._bodies.response(page, response)
@@ -6054,6 +6114,9 @@ class CamoufoxDriver:
         if tab_id is None:
             self._downloads.discard(download)
             return
+        watch = self._navigation_watches.get(tab_id)
+        if watch is not None:
+            watch.download_started(download.url)
         self._downloads.started(tab_id, page, download)
 
     def _on_file_chooser(self, page: CamoufoxPage) -> None:

@@ -17,6 +17,7 @@ CDM_HOSTS: Final = (
     "content-signature-2.cdn.mozilla.net",
     "update.googleapis.com",
     "dl.google.com",
+    "www.google.com",
     ".gvt1.com",
 )
 REFUSED_PLUGIN_HOSTS: Final = frozenset({"ciscobinary.openh264.org:443"})

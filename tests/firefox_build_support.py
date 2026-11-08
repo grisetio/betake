@@ -41,6 +41,8 @@ DISPLAY_COPROCESSORS_COMMAND = (
     "-d",
     "1",
 )
+HID_SYSTEM_COMMAND = ("/usr/sbin/ioreg", "-a", "-r", "-c", "IOHIDSystem", "-d", "1")
+NANOSECONDS_PER_SECOND = 1_000_000_000
 DISPLAY_COPROCESSOR_OFF = 0
 
 LOOPBACK_ONLY_PREFS: dict[str, object] = {
@@ -132,6 +134,24 @@ def read_displays_asleep() -> bool:
         DISPLAY_COPROCESSORS_COMMAND, capture_output=True, check=False
     )
     return completed.returncode == 0 and displays_asleep(completed.stdout)
+
+
+def input_idle_seconds(ioreg_plist: bytes) -> float | None:
+    if not ioreg_plist.strip():
+        return None
+    idle = [
+        system["HIDIdleTime"]
+        for system in plistlib.loads(ioreg_plist)
+        if isinstance(system.get("HIDIdleTime"), int)
+    ]
+    return min(idle) / NANOSECONDS_PER_SECOND if idle else None
+
+
+def read_input_idle_seconds() -> float | None:
+    completed = subprocess.run(HID_SYSTEM_COMMAND, capture_output=True, check=False)
+    if completed.returncode != 0:
+        return None
+    return input_idle_seconds(completed.stdout)
 
 
 class FixtureServer:

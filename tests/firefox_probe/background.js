@@ -49,9 +49,34 @@ async function watchDialogs(times) {
   return samples;
 }
 
+async function runPages(server, pages) {
+  const [tab] = await browser.tabs.query({ currentWindow: true, active: true });
+  for (const page of pages) {
+    await browser.tabs.update(tab.id, { url: page.url });
+    if (page.driver) {
+      await waitFor(`${server}/await/${page.ready}`);
+      const sent = page.steps.length ? await browser.probe.mouse(tab.id, page.steps) : 0;
+      await post(server, page.driver, { sent });
+    }
+    for (const name of page.reports) {
+      await waitFor(`${server}/await/${name}`);
+    }
+  }
+  return { pages: pages.length, windows: (await browser.windows.getAll()).length };
+}
+
 async function run() {
   const config = JSON.parse(await browser.probe.config());
   if (!config.server) {
+    return;
+  }
+  if (config.pages) {
+    try {
+      await post(config.server, "identity-fonts", config.identityFonts);
+      await post(config.server, "plan", await runPages(config.server, config.pages));
+    } catch (error) {
+      await post(config.server, "plan", { error: String(error && error.message || error) });
+    }
     return;
   }
   try {

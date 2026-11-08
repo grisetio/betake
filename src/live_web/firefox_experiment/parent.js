@@ -460,10 +460,21 @@ function awaitLocation(browser, url) {
   });
 }
 
-function loadTrusted(browser, uri) {
+function loadTrusted(browser, uri, { pressed }) {
   browser.loadURI(uri, {
     triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    hasValidUserGestureActivation: pressed,
   });
+}
+
+function reloadPressed(browser) {
+  const flags = Ci.nsIWebNavigation.LOAD_FLAGS_USER_ACTIVATION;
+  const { browsingContext } = browser;
+  if (browsingContext.sessionHistory) {
+    browsingContext.sessionHistory.reload(flags);
+  } else {
+    browsingContext.reload(flags);
+  }
 }
 
 async function openNewTabPage(tabs, win, browser, timeoutMs) {
@@ -474,7 +485,12 @@ async function openNewTabPage(tabs, win, browser, timeoutMs) {
   const uri = Services.io.newURI(url);
   tabs.preparing.add(browser);
   try {
-    await awaitDocument(browser, timeoutMs, () => loadTrusted(browser, uri), uri.spec);
+    await awaitDocument(
+      browser,
+      timeoutMs,
+      () => loadTrusted(browser, uri, { pressed: false }),
+      uri.spec
+    );
   } finally {
     tabs.preparing.delete(browser);
   }
@@ -669,7 +685,7 @@ function commandsFor(tabs) {
       await awaitDocument(
         browser,
         deadline - ChromeUtils.now(),
-        () => loadTrusted(browser, uri),
+        () => loadTrusted(browser, uri, { pressed: true }),
         uri.spec
       );
       return describeLoaded(tabs, tab, deadline);
@@ -688,9 +704,7 @@ function commandsFor(tabs) {
     async reload({ tab, timeoutMs }) {
       const deadline = ChromeUtils.now() + timeoutMs;
       const browser = browserOf(tab);
-      await awaitDocument(browser, timeoutMs, () =>
-        browser.reloadWithFlags(Ci.nsIWebNavigation.LOAD_FLAGS_NONE)
-      );
+      await awaitDocument(browser, timeoutMs, () => reloadPressed(browser));
       return describeLoaded(tabs, tab, deadline);
     },
     async describe_tab({ tab }) {

@@ -133,8 +133,6 @@ LAUNCH_TIMEOUT_SECONDS: Final = 90.0
 HANDSHAKE_TIMEOUT_SECONDS: Final = 10.0
 REFUSAL_POLL_SECONDS: Final = 0.1
 REQUEST_TIMEOUT_SECONDS: Final = 30.0
-MEDIA_PLUGINS_COMMAND: Final = "media_plugins"
-MEDIA_PLUGIN_WAIT_SECONDS: Final = 20.0
 STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
 PATCH_GATE_PREFIX: Final = "MOZ_HEADLESS_"
@@ -651,11 +649,6 @@ class FirefoxDriver(
         await channel.call(
             DOWNLOAD_LIMIT_COMMAND,
             {"maxBytes": DOWNLOAD_MAX_BYTES},
-            timeout=REQUEST_TIMEOUT_SECONDS,
-        )
-        await channel.call(
-            MEDIA_PLUGINS_COMMAND,
-            {"waitMs": round(MEDIA_PLUGIN_WAIT_SECONDS * 1000)},
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
         await self._watch_responses(channel)

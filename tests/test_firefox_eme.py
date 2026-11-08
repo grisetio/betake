@@ -5,20 +5,23 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from live_web.firefox_driver import DRIVER_PREFS
 from tests.firefox_build_support import FIXTURE_DIR, environment_differences
 from tests.firefox_eme import (
+    DECIDED_EME,
     EME_PAGE,
     EME_RUN,
-    basic_widevine_answer,
+    WIDEVINE,
+    basic_answer,
     cdm_files,
-    cdm_installed,
+    cdm_prefs,
     configuration_answers,
     eme_outcome,
+    key_system_answers,
     media_plugin_prefs,
-    unexpected_requests,
+    openh264_download_ended,
 )
 from tests.live_engines import PROXY_PORT_PREFS
-from tests.outside_requests import OutsideRequest
 
 
 def report(**changes: object) -> dict[str, Any]:
@@ -93,7 +96,24 @@ class EmeOutcomeTests(unittest.TestCase):
             },
             configuration_answers(report()),
         )
-        self.assertEqual("granted", basic_widevine_answer(report()))
+        self.assertEqual("granted", basic_answer(report(), WIDEVINE))
+
+    def test_a_key_systems_answers_leave_out_its_namesakes(self) -> None:
+        experiment = report()
+        experiment["systems"].append(
+            {
+                "keySystem": "com.widevine.alpha.experiment",
+                "case": "mp4",
+                "ok": False,
+                "name": "NotSupportedError",
+                "message": "Key system is unsupported",
+            }
+        )
+
+        self.assertEqual(
+            ["com.widevine.alpha mp4", "com.widevine.alpha hw-all"],
+            list(key_system_answers(experiment, WIDEVINE)),
+        )
 
     def test_a_spent_budget_is_an_outcome(self) -> None:
         self.assertNotEqual(
@@ -110,42 +130,59 @@ class MediaPluginNetworkTests(unittest.TestCase):
         self.assertIs(True, prefs["media.gmp-manager.updateEnabled"])
         self.assertEqual({4321}, {prefs[name] for name in PROXY_PORT_PREFS})
 
-    def test_only_untunnelled_requests_beyond_openh264_are_unexpected(self) -> None:
+    def test_the_parity_test_runs_the_drivers_own_eme_setting(self) -> None:
+        self.assertEqual({"media.eme.enabled": False}, DECIDED_EME)
         self.assertEqual(
-            ["CONNECT example.com:443"],
-            unexpected_requests(
-                (
-                    OutsideRequest("aus5.mozilla.org:443", "CONNECT", tunnelled=True),
-                    OutsideRequest("ciscobinary.openh264.org:443", "CONNECT"),
-                    OutsideRequest("example.com:443", "CONNECT"),
-                )
-            ),
+            DRIVER_PREFS["media.eme.enabled"], DECIDED_EME["media.eme.enabled"]
         )
 
     def test_the_fixture_page_is_served_from_the_fixture_directory(self) -> None:
         self.assertTrue((FIXTURE_DIR / EME_PAGE.split("?", 1)[0]).is_file())
 
 
-class CdmFileTests(unittest.TestCase):
-    def test_the_cdm_counts_once_its_library_is_in_a_version_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            profile = Path(directory)
-            version = profile / "gmp-widevinecdm" / "4.10.3112.0"
-            version.mkdir(parents=True)
-            (version / "manifest.json").write_text("{}")
+class ProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.profile = Path(directory.name)
 
-            self.assertFalse(cdm_installed(profile))
+    def test_any_file_under_the_widevine_directory_counts_as_a_cdm(self) -> None:
+        self.assertEqual([], cdm_files(self.profile))
 
-            (version / "libwidevinecdm.dylib").write_bytes(b"")
+        version = self.profile / "gmp-widevinecdm" / "4.10.3112.0"
+        version.mkdir(parents=True)
+        (version / "manifest.json").write_text("{}")
+        (self.profile / "gmp-gmpopenh264").mkdir()
 
-            self.assertTrue(cdm_installed(profile))
-            self.assertEqual(
-                [
-                    "gmp-widevinecdm/4.10.3112.0/libwidevinecdm.dylib",
-                    "gmp-widevinecdm/4.10.3112.0/manifest.json",
-                ],
-                cdm_files(profile),
-            )
+        self.assertEqual(
+            ["gmp-widevinecdm/4.10.3112.0/manifest.json"], cdm_files(self.profile)
+        )
+
+    def test_only_saved_widevine_prefs_count_as_a_cdm_install(self) -> None:
+        (self.profile / "prefs.js").write_text(
+            'user_pref("media.gmp-gmpopenh264.lastInstallStart", 1793000000);\n'
+            'user_pref("media.gmp-manager.lastCheck", 1793000000);\n'
+            'user_pref("media.gmp-widevinecdm.lastInstallStart", 1793000001);\n'
+        )
+
+        self.assertEqual(
+            ["media.gmp-widevinecdm.lastInstallStart"], cdm_prefs(self.profile)
+        )
+
+    def test_openh264s_download_ends_in_success_or_a_recorded_failure(self) -> None:
+        prefs = self.profile / "prefs.js"
+        self.assertFalse(openh264_download_ended(self.profile))
+
+        prefs.write_text('user_pref("media.gmp-gmpopenh264.lastInstallStart", 1);\n')
+        self.assertFalse(openh264_download_ended(self.profile))
+
+        for line in (
+            'user_pref("media.gmp-gmpopenh264.lastDownloadFailed", 2);\n',
+            'user_pref("media.gmp-gmpopenh264.lastDownload", 2);\n',
+        ):
+            with self.subTest(line=line):
+                prefs.write_text(line)
+                self.assertTrue(openh264_download_ended(self.profile))
 
 
 if __name__ == "__main__":

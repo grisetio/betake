@@ -1,42 +1,54 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
+from live_web.firefox_driver import DRIVER_PREFS
 from tests.live_engines import PROXY_PORT_PREFS
-from tests.outside_requests import OutsideRequest
 
 GMP_DEFAULT_URL: Final = (
     "https://aus5.mozilla.org/update/3/GMP/%VERSION%/%BUILD_ID%/%BUILD_TARGET%/"
     "%LOCALE%/%CHANNEL%/%OS_VERSION%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/"
     "update.xml"
 )
-CDM_HOSTS: Final = (
+GMP_SERVICE_HOSTS: Final = (
     "aus5.mozilla.org",
     "content-signature-2.cdn.mozilla.net",
     "update.googleapis.com",
-    "dl.google.com",
-    "www.google.com",
-    ".gvt1.com",
 )
-REFUSED_PLUGIN_HOSTS: Final = frozenset({"ciscobinary.openh264.org:443"})
 CDM_DIRECTORY: Final = "gmp-widevinecdm"
-CDM_LIBRARY: Final = "libwidevinecdm.dylib"
+CDM_PREF_PREFIX: Final = f"media.{CDM_DIRECTORY}."
+OPENH264_DOWNLOAD_ENDED: Final = (
+    "media.gmp-gmpopenh264.lastDownload",
+    "media.gmp-gmpopenh264.lastDownloadFailed",
+)
+PREF_LINE: Final = re.compile(r'user_pref\("([^"\\]+)", (.*)\);')
 WIDEVINE: Final = "com.widevine.alpha"
+CLEAR_KEY: Final = "org.w3.clearkey"
 BASIC_CONFIGURATION: Final = "mp4"
+EME_PREF: Final = "media.eme.enabled"
+DECIDED_EME: Final[Mapping[str, object]] = {EME_PREF: DRIVER_PREFS[EME_PREF]}
+EME_OFF_ANSWER: Final = "NotSupportedError: EME has been preffed off"
+GRANTED: Final = "granted"
 EME_RUN: Final = "eme"
-EME_REPORT: Final = f"{EME_RUN}-eme"
 EME_BUDGET_MS: Final = 75000
-EME_PAGE: Final = f"eme.html?run={EME_RUN}&budget={EME_BUDGET_MS}"
 EME_REPORT_FIELDS: Final = ("api", "systems", "session", "capabilities", "notes")
 TIMING_FIELDS: Final = frozenset({"ms"})
-EME_SETTINGS: Final[Mapping[str, Mapping[str, object]]] = {
-    "widevine-on": {},
-    "eme-off": {"media.eme.enabled": False},
-    "widevine-off": {"media.gmp-widevinecdm.enabled": False},
-}
-WIDEVINE_ON: Final = "widevine-on"
+PREFS_FILE: Final = "prefs.js"
+
+
+def eme_page(run: str = EME_RUN) -> str:
+    return f"eme.html?run={run}&budget={EME_BUDGET_MS}"
+
+
+def eme_report_name(run: str = EME_RUN) -> str:
+    return f"{run}-eme"
+
+
+EME_PAGE: Final = eme_page()
+EME_REPORT: Final = eme_report_name()
 
 
 def media_plugin_prefs(proxy_port: int) -> dict[str, object]:
@@ -66,31 +78,49 @@ def eme_outcome(report: Mapping[str, Any]) -> dict[str, Any]:
 def configuration_answers(report: Mapping[str, Any]) -> dict[str, str]:
     return {
         f"{entry['keySystem']} {entry['case']}": (
-            "granted" if entry["ok"] else f"{entry['name']}: {entry['message']}"
+            GRANTED if entry["ok"] else f"{entry['name']}: {entry['message']}"
         )
         for entry in report["systems"]
     }
 
 
-def basic_widevine_answer(report: Mapping[str, Any]) -> str | None:
-    return configuration_answers(report).get(f"{WIDEVINE} {BASIC_CONFIGURATION}")
+def key_system_answers(report: Mapping[str, Any], key_system: str) -> dict[str, str]:
+    return {
+        name: answer
+        for name, answer in configuration_answers(report).items()
+        if name.split(" ", 1)[0] == key_system
+    }
+
+
+def basic_answer(report: Mapping[str, Any], key_system: str) -> str | None:
+    return configuration_answers(report).get(f"{key_system} {BASIC_CONFIGURATION}")
 
 
 def cdm_files(profile: Path) -> list[str]:
     return sorted(
         path.relative_to(profile).as_posix()
-        for path in profile.glob(f"{CDM_DIRECTORY}/*/*")
+        for path in profile.glob(f"{CDM_DIRECTORY}/**/*")
         if path.is_file()
     )
 
 
-def cdm_installed(profile: Path) -> bool:
-    return any(Path(path).name == CDM_LIBRARY for path in cdm_files(profile))
+def saved_prefs(profile: Path) -> dict[str, str]:
+    try:
+        text = (profile / PREFS_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return {}
+    return {
+        match.group(1): match.group(2)
+        for line in text.splitlines()
+        if (match := PREF_LINE.fullmatch(line.strip()))
+    }
 
 
-def unexpected_requests(requests: Iterable[OutsideRequest]) -> list[str]:
+def cdm_prefs(profile: Path) -> list[str]:
     return sorted(
-        f"{request.method} {request.host}"
-        for request in requests
-        if not request.tunnelled and request.host not in REFUSED_PLUGIN_HOSTS
+        name for name in saved_prefs(profile) if name.startswith(CDM_PREF_PREFIX)
     )
+
+
+def openh264_download_ended(profile: Path) -> bool:
+    return any(name in saved_prefs(profile) for name in OPENH264_DOWNLOAD_ENDED)

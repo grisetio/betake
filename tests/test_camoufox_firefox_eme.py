@@ -4,7 +4,6 @@ import asyncio
 import dataclasses
 import time
 import unittest
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -15,7 +14,6 @@ from live_web.firefox_driver import (
     find_app,
     read_release,
 )
-from live_web.firefox_media_plugins import WIDEVINE, read_pref_lines, recorded_version
 from live_web.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
@@ -25,18 +23,24 @@ from tests.firefox_build_support import (
     run_browser,
 )
 from tests.firefox_eme import (
-    CDM_HOSTS,
+    CLEAR_KEY,
+    DECIDED_EME,
+    EME_OFF_ANSWER,
     EME_PAGE,
     EME_REPORT,
-    EME_SETTINGS,
-    WIDEVINE_ON,
-    basic_widevine_answer,
+    GMP_SERVICE_HOSTS,
+    GRANTED,
+    WIDEVINE,
+    basic_answer,
     cdm_files,
-    cdm_installed,
+    cdm_prefs,
     configuration_answers,
     eme_outcome,
+    eme_page,
+    eme_report_name,
+    key_system_answers,
     media_plugin_prefs,
-    unexpected_requests,
+    openh264_download_ended,
 )
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import (
@@ -48,10 +52,11 @@ from tests.live_engines import (
 from tests.outside_requests import OutsideRequestRecorder
 
 CAMOUFOX_REPLACEMENT: Final = "#289"
-GRANTED: Final = "granted"
+PRIVATE_RUN: Final = "private"
 PRIVATE_JAR: Final = "eme"
-PREFS_SAVE_SECONDS: Final = 10.0
-PREFS_POLL_SECONDS: Final = 0.2
+GMP_CHECK_SECONDS: Final = 75.0
+GMP_INSTALL_SETTLE_SECONDS: Final = 3.0
+PREFS_POLL_SECONDS: Final = 0.5
 
 
 def mozilla_app(patched: Path) -> Path:
@@ -78,123 +83,103 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
         cls.patched = find_app(cls.engine.browser_dir)
         cls.mozilla = mozilla_app(cls.patched)
 
-    def eme_report(self, app: Path, setting: Mapping[str, object]) -> dict[str, Any]:
-        with OutsideRequestRecorder(CDM_HOSTS) as recorder:
-            result = run_browser(
-                app,
-                variables=PATCH_GATES,
-                page=EME_PAGE,
-                wait_for=EME_REPORT,
-                steps=None,
-                prefs={**media_plugin_prefs(recorder.port), **setting},
-            )
+    def eme_report(self, app: Path) -> dict[str, Any]:
+        result = run_browser(
+            app,
+            variables=PATCH_GATES,
+            page=EME_PAGE,
+            wait_for=EME_REPORT,
+            steps=None,
+            prefs=DECIDED_EME,
+        )
         return result.reports[EME_REPORT]
 
-    def test_every_key_system_and_configuration_answers_as_on_mozillas_build(
-        self,
-    ) -> None:
-        for name, setting in EME_SETTINGS.items():
-            with self.subTest(setting=name):
-                mozilla = self.eme_report(self.mozilla, setting)
-                patched = self.eme_report(self.patched, setting)
+    def test_eme_answers_as_decided_and_as_on_mozillas_build(self) -> None:
+        mozilla = self.eme_report(self.mozilla)
+        patched = self.eme_report(self.patched)
 
-                if name == WIDEVINE_ON:
-                    self.assertEqual(GRANTED, basic_widevine_answer(mozilla))
+        for build, report in (("mozilla", mozilla), ("patched", patched)):
+            with self.subTest(build=build):
                 self.assertEqual(
-                    configuration_answers(mozilla), configuration_answers(patched)
+                    {EME_OFF_ANSWER}, set(key_system_answers(report, WIDEVINE).values())
                 )
-                self.assertEqual(eme_outcome(mozilla), eme_outcome(patched))
+                self.assertEqual(GRANTED, basic_answer(report, CLEAR_KEY))
+        self.assertEqual(configuration_answers(mozilla), configuration_answers(patched))
+        self.assertEqual(eme_outcome(mozilla), eme_outcome(patched))
 
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
-class CdmAtSetupTests(FirefoxCase):
-    def media_config(
-        self, recorder: OutsideRequestRecorder, setting: Mapping[str, object]
-    ) -> FirefoxDriverConfig:
+class EmeOffTests(FirefoxCase):
+    def media_config(self, recorder: OutsideRequestRecorder) -> FirefoxDriverConfig:
         config = self.config()
         return dataclasses.replace(
             config,
-            extra_prefs={
-                **config.extra_prefs,
-                **media_plugin_prefs(recorder.port),
-                **setting,
-            },
+            extra_prefs={**config.extra_prefs, **media_plugin_prefs(recorder.port)},
         )
 
-    async def launched(
-        self, recorder: OutsideRequestRecorder, setting: Mapping[str, object]
-    ) -> tuple[FirefoxDriver, Path]:
-        config = self.media_config(recorder, setting)
-        return await self.started(FirefoxDriver(config)), config.profile_dir
+    async def eme_answers(
+        self,
+        driver: FirefoxDriver,
+        site: FixtureServer,
+        run: str,
+        jar: str | None = None,
+    ) -> dict[str, Any]:
+        await driver.create_tab(f"{site.base_url}/{eme_page(run)}", jar=jar)
+        return await asyncio.to_thread(
+            site.wait_for, eme_report_name(run), LAUNCH_TIMEOUT_SECONDS
+        )
 
-    async def recorded_cdm(self, profile: Path) -> str | None:
-        deadline = time.monotonic() + PREFS_SAVE_SECONDS
-        while time.monotonic() < deadline:
-            version = recorded_version(WIDEVINE, read_pref_lines(profile))
-            if version is not None:
-                return version
+    async def media_plugins_after_gmp_check(self, profile: Path) -> dict[str, Any]:
+        deadline = time.monotonic() + GMP_CHECK_SECONDS
+        while not openh264_download_ended(profile) and time.monotonic() < deadline:
             await asyncio.sleep(PREFS_POLL_SECONDS)
-        return None
+        ended = openh264_download_ended(profile)
+        await asyncio.sleep(GMP_INSTALL_SETTLE_SECONDS)
+        return {
+            "openh264_fetched": ended,
+            "cdm_prefs": cdm_prefs(profile),
+            "cdm_files": cdm_files(profile),
+        }
 
-    async def test_a_private_browser_reuses_the_main_profiles_cdm(self) -> None:
+    async def test_neither_browser_answers_widevine_or_fetches_a_cdm(self) -> None:
         with (
-            OutsideRequestRecorder(CDM_HOSTS) as recorder,
+            OutsideRequestRecorder(GMP_SERVICE_HOSTS) as recorder,
             FixtureServer() as site,
         ):
-            config = self.media_config(recorder, EME_SETTINGS[WIDEVINE_ON])
-            await self.started(FirefoxDriver(config))
-            self.assertIsNotNone(await self.recorded_cdm(config.profile_dir))
-            recorder.take()
+            config = self.media_config(recorder)
+            main = await self.started(FirefoxDriver(config))
             private = PrivateFirefoxDriver(config)
             await self.started(private)
             assert private.scratch is not None
             private_profile = private.scratch / PROFILE_NAME
-            before_first_page = cdm_files(private_profile)
-            installed = cdm_installed(private_profile)
-            await private.create_tab(f"{site.base_url}/{EME_PAGE}", jar=PRIVATE_JAR)
-            report = await asyncio.to_thread(
-                site.wait_for, EME_REPORT, LAUNCH_TIMEOUT_SECONDS
+            reports = {
+                "main": await self.eme_answers(main, site, "main"),
+                "private": await self.eme_answers(
+                    private, site, PRIVATE_RUN, PRIVATE_JAR
+                ),
+            }
+            plugins = dict(
+                zip(
+                    reports,
+                    await asyncio.gather(
+                        self.media_plugins_after_gmp_check(config.profile_dir),
+                        self.media_plugins_after_gmp_check(private_profile),
+                    ),
+                    strict=True,
+                )
             )
             await private.stop()
-            requests = recorder.take()
+            await main.stop()
 
-        self.assertTrue(installed, before_first_page)
-        self.assertEqual(GRANTED, basic_widevine_answer(report))
-        self.assertEqual([], [f"{r.method} {r.host}" for r in requests])
-
-    async def test_the_cdm_is_in_the_profile_before_the_first_page_loads(
-        self,
-    ) -> None:
-        with (
-            OutsideRequestRecorder(CDM_HOSTS) as recorder,
-            FixtureServer() as site,
-        ):
-            driver, profile = await self.launched(recorder, EME_SETTINGS[WIDEVINE_ON])
-            before_first_page = cdm_files(profile)
-            installed = cdm_installed(profile)
-            await driver.create_tab(f"{site.base_url}/{EME_PAGE}")
-            report = await asyncio.to_thread(
-                site.wait_for, EME_REPORT, LAUNCH_TIMEOUT_SECONDS
-            )
-            await driver.stop()
-            requests = recorder.take()
-
-        self.assertTrue(installed, before_first_page)
-        self.assertEqual(GRANTED, basic_widevine_answer(report))
-        self.assertEqual([], unexpected_requests(requests))
-
-    async def test_a_profile_without_widevine_fetches_no_cdm(self) -> None:
-        for name, setting in EME_SETTINGS.items():
-            if name == WIDEVINE_ON:
-                continue
-            with self.subTest(setting=name):
-                with OutsideRequestRecorder(CDM_HOSTS) as recorder:
-                    driver, profile = await self.launched(recorder, setting)
-                    await driver.stop()
-                    requests = recorder.take()
-
-                self.assertEqual([], cdm_files(profile))
-                self.assertEqual([], [r for r in requests if r.tunnelled])
+        for browser, report in reports.items():
+            with self.subTest(browser=browser):
+                self.assertEqual(
+                    {EME_OFF_ANSWER}, set(key_system_answers(report, WIDEVINE).values())
+                )
+                self.assertEqual(
+                    {"openh264_fetched": True, "cdm_prefs": [], "cdm_files": []},
+                    plugins[browser],
+                )
 
 
 if __name__ == "__main__":

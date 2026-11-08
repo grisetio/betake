@@ -56,6 +56,13 @@ ENGINE_NORMAL_PATHS: Final[Mapping[str, tuple[KeyPath, ...]]] = {
 }
 EME_PATHS: Final[Mapping[str, tuple[KeyPath, ...]]] = {DETECT: (("eme",),)}
 COLD_LAUNCH_PATHS: Final[Mapping[str, tuple[KeyPath, ...]]] = {DETECT: (("voices",),)}
+OPENING_PATHS: Final[Mapping[str, tuple[KeyPath, ...]]] = {
+    TELLS_STATIC: (("historyLength",), ("navigationActivation",)),
+}
+TYPED_INTO_NEW_TAB: Final[Mapping[str, object]] = {
+    "historyLength": 2,
+    "navigationActivation": "push",
+}
 
 
 def intervals(times: Sequence[float]) -> list[float]:
@@ -223,6 +230,7 @@ def excluded_paths(fixture: str, *, engine_normal: bool = True) -> tuple[KeyPath
         *(ENGINE_NORMAL_PATHS.get(fixture, ()) if engine_normal else ()),
         *EME_PATHS.get(fixture, ()),
         *COLD_LAUNCH_PATHS.get(fixture, ()),
+        *OPENING_PATHS.get(fixture, ()),
     )
 
 
@@ -309,6 +317,14 @@ def expectation_failures(
     return failures
 
 
+def opening_failures(static: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        f"navigation.{name}": static.get(name)
+        for name, expected in TYPED_INTO_NEW_TAB.items()
+        if static.get(name) != expected
+    }
+
+
 @dataclass
 class TellRuns:
     static: list[Any] = field(default_factory=list)
@@ -352,7 +368,10 @@ def tells(
         expectation_failures(
             dynamic, reference_dynamic, headers, reference_headers, refresh_rate
         )
-        for dynamic, headers in zip(driven.dynamic, driven.headers, strict=True)
+        | opening_failures(static)
+        for dynamic, headers, static in zip(
+            driven.dynamic, driven.headers, driven.static, strict=True
+        )
     ]
     names = Counter(name for run in runs for name in run)
     intermittent: dict[str, Any] = {}

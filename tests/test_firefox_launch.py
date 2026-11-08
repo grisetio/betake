@@ -145,6 +145,8 @@ class LaunchPlanTests(unittest.TestCase):
                     "true",
                     "-DisableAppUpdate",
                     "true",
+                    "-DefaultSerialGuardSetting",
+                    "<integer>3</integer>",
                     "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
                     "true",
                     "-ASWebAuthSessionBrokerRefreshed",

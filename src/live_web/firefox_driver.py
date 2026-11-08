@@ -184,11 +184,14 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "browser.toolbars.bookmarks.visibility": "never",
     "media.eme.enabled": False,
 }
+SERIAL_GUARD_ASK: Final = "<integer>3</integer>"
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",
     "true",
     "-DisableAppUpdate",
     "true",
+    "-DefaultSerialGuardSetting",
+    SERIAL_GUARD_ASK,
     f"-ExtensionSettings__{EXTENSION_ID}__updates_disabled",
     "true",
 )

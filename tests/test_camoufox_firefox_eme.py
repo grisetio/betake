@@ -12,15 +12,12 @@ from live_web.firefox_driver import (
     FirefoxDriver,
     FirefoxDriverConfig,
     find_app,
-    read_release,
 )
 from live_web.firefox_media_plugins import OPENH264
 from live_web.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
-    MOZILLA_APP_ENV,
     FixtureServer,
-    app_from_environment,
     read_input_idle_seconds,
     run_browser,
 )
@@ -45,11 +42,10 @@ from tests.firefox_eme import (
     openh264_download_ended,
     saved_prefs,
 )
-from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
+from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, mozilla_app
 from tests.live_engines import (
     Engine,
     LiveEngineCase,
-    LiveEngineSetupError,
     engine_specific,
 )
 from tests.outside_requests import OutsideRequestRecorder
@@ -81,19 +77,6 @@ def openh264_files(profile: Path) -> list[str]:
         for path in (profile / OPENH264.plugin_id).rglob("*")
         if path.is_file()
     )
-
-
-def mozilla_app(patched: Path) -> Path:
-    mozilla = app_from_environment(MOZILLA_APP_ENV)
-    if mozilla is None:
-        raise LiveEngineSetupError(
-            f"set {MOZILLA_APP_ENV} to Mozilla's signed build of the patched release"
-        )
-    if read_release(mozilla).version != read_release(patched).version:
-        raise LiveEngineSetupError(
-            f"{MOZILLA_APP_ENV} is not Mozilla's build of the patched release"
-        )
-    return mozilla
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=CAMOUFOX_REPLACEMENT)

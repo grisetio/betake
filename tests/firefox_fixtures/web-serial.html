@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web Serial</title>
+<script>
+const surface = () => ({
+  secure: isSecureContext,
+  navigatorSerial: "serial" in navigator,
+  navigatorPrototypeSerial: Object.getOwnPropertyNames(Object.getPrototypeOf(navigator)).includes("serial"),
+  serialType: typeof self.Serial,
+  serialPortType: typeof self.SerialPort,
+  serialInstance: "serial" in navigator && typeof self.Serial === "function" && navigator.serial instanceof self.Serial,
+});
+const workerSurface = () => new Promise((resolve) => {
+  const source = `const surface = ${surface}; postMessage(surface());`;
+  const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+  worker.onmessage = (event) => { resolve(event.data); worker.terminate(); };
+  worker.onerror = (event) => { resolve({ error: String(event.message) }); worker.terminate(); };
+});
+(async () => {
+  const report = { window: surface(), worker: await workerSurface() };
+  await fetch("/report/web-serial", { method: "POST", body: JSON.stringify(report) });
+})();
+</script>

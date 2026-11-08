@@ -22,6 +22,7 @@ from live_web.firefox_driver import (
     prepare_profile,
 )
 from live_web.protocol import ProtocolError
+from live_web.ublock_policy import ASSETS_IN_ADDON, PHISHING_FILTER_LIST, USER_FILTERS
 
 RELEASE = FirefoxRelease("159.0", "20261027000000")
 UBLOCK_ID = "uBlock0@raymondhill.net"
@@ -47,6 +48,10 @@ class FirefoxAddonTests(unittest.TestCase):
         (app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
         (app / EXECUTABLE_IN_APP).touch()
         self.ublock = write_addon(self.root / "ublock", gecko(UBLOCK_ID))
+        (self.ublock / ASSETS_IN_ADDON).parent.mkdir()
+        (self.ublock / ASSETS_IN_ADDON).write_text(
+            json.dumps({"easylist": {"content": "filters"}}), "utf-8"
+        )
         self.consent = write_addon(
             self.root / "consent", gecko(CONSENT_ID, "applications")
         )
@@ -112,6 +117,16 @@ class FirefoxAddonTests(unittest.TestCase):
             "true",
             f"-ExtensionSettings__{CONSENT_ID}__updates_disabled",
             "true",
+            *(
+                argument
+                for index, filter_list in enumerate(
+                    (USER_FILTERS, "easylist", PHISHING_FILTER_LIST)
+                )
+                for argument in (
+                    f"-3rdparty__Extensions__{UBLOCK_ID}__toOverwrite__filterLists__{index}",
+                    filter_list,
+                )
+            ),
             *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
         )
         if sys.platform == "darwin":

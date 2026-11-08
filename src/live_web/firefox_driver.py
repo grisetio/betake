@@ -98,6 +98,7 @@ from .protocol.errors import (
     BROWSER_STATE_CHANGED,
     PROFILE_IN_USE,
 )
+from .ublock_policy import ublock_policy_arguments
 
 EXTENSION_ID: Final = "driver@live-web.invalid"
 EXPERIMENT_PACKAGE: Final = "live_web.firefox_experiment"
@@ -375,6 +376,7 @@ def plan_launch(
             *POLICY_ARGUMENTS,
             *(SERIAL_POLICY_ARGUMENTS if web_serial else ()),
             *addon_policy_arguments(config.addons),
+            *ublock_policy_arguments(config.addons),
             *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
         )
         if sys.platform == "darwin"

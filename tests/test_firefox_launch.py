@@ -84,6 +84,7 @@ MEASURED_DRIVER_PREFS: dict[str, object] = {
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",
+    "media.eme.enabled": False,
 }
 MEASURED_IDENTITY_PREFS = frozenset(
     {"layout.css.devPixelsPerPx", "intl.accept_languages"}
@@ -357,6 +358,11 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("marionette", user_js)
         self.assertNotIn("remote.", user_js)
         self.assertEqual(0o700, config.profile_dir.stat().st_mode & 0o777)
+
+
+class DrmContentPrefTests(unittest.TestCase):
+    def test_drm_content_stays_off_through_firefoxs_own_setting(self) -> None:
+        self.assertIs(False, DRIVER_PREFS["media.eme.enabled"])
 
 
 class TermsOfUsePrefTests(unittest.TestCase):

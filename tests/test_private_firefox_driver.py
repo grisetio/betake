@@ -18,6 +18,7 @@ from live_web.firefox_driver import (
     FirefoxDriverConfig,
     FirefoxRelease,
     _Running,
+    launch_prefs,
 )
 from live_web.firefox_media_plugins import WIDEVINE
 from live_web.firefox_private import PrivateFirefoxDriver
@@ -177,6 +178,12 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
             await driver._claim_profile()
         self.assertFalse(inside.exists())
         self.assertIsNone(driver.scratch)
+
+    async def test_the_private_browser_keeps_drm_content_off(self) -> None:
+        await self.driver._claim_profile()
+
+        self.assertIs(False, launch_prefs(self.driver._config)["media.eme.enabled"])
+        self.driver._release_profile_lock()
 
     async def test_the_private_browser_reports_no_launch_of_its_own(self) -> None:
         self.assertIsNone(self.driver.launch_configuration())

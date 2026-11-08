@@ -184,6 +184,7 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "print.always_print_silent": False,
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",
+    "media.eme.enabled": False,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",

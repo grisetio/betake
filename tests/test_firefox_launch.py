@@ -22,6 +22,8 @@ from live_web.firefox_driver import (
     EXTENSION_ID,
     NONLOCAL_CONNECTIONS_ENV,
     PATCH_GATES,
+    SERIAL_BLOCKED_GATE,
+    SERIAL_POLICY_ARGUMENTS,
     TERMS_OF_USE_VERSION,
     FirefoxBuild,
     FirefoxDriver,
@@ -145,8 +147,6 @@ class LaunchPlanTests(unittest.TestCase):
                     "true",
                     "-DisableAppUpdate",
                     "true",
-                    "-DefaultSerialGuardSetting",
-                    "<integer>3</integer>",
                     "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
                     "true",
                     "-ASWebAuthSessionBrokerRefreshed",
@@ -202,6 +202,41 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertFalse(
             [name for name in signed.environment if name.startswith("MOZ_HEADLESS_")]
         )
+
+    @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
+    def test_web_serial_is_switched_on_only_where_its_block_gate_applies(
+        self,
+    ) -> None:
+        patched = self.config(FirefoxBuild.PATCHED)
+        cases = {
+            "patched": (patched, True),
+            "patched without gates": (
+                dataclasses.replace(patched, patch_gates={}),
+                False,
+            ),
+            "patched with the serial gate off": (
+                dataclasses.replace(
+                    patched, patch_gates={**PATCH_GATES, SERIAL_BLOCKED_GATE: "0"}
+                ),
+                False,
+            ),
+            "signed": (self.config(FirefoxBuild.SIGNED), False),
+        }
+        for name, (config, exposed) in cases.items():
+            with self.subTest(build=name):
+                launch = plan_launch(config, self.root / "c", {})
+                arguments = launch.arguments
+                width = len(SERIAL_POLICY_ARGUMENTS)
+                policy = any(
+                    arguments[start : start + width] == SERIAL_POLICY_ARGUMENTS
+                    for start in range(len(arguments))
+                )
+
+                self.assertEqual(exposed, policy)
+                self.assertEqual(
+                    exposed, launch.environment.get(SERIAL_BLOCKED_GATE) == "1"
+                )
+                self.assertEqual(exposed, "-DefaultSerialGuardSetting" in arguments)
 
     def test_only_a_launch_that_asks_refuses_nonlocal_connections(self) -> None:
         default = plan_launch(self.config(), self.root / "c", {})

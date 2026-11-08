@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Self
 
-from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
 from tests.addon_support import (
     CONSENT_O_MATIC_PATH_ENV,
@@ -21,11 +21,13 @@ from tests.addon_support import (
     instrumented_consent_addon,
     instrumented_ublock,
 )
+from tests.firefox_build_support import MOZILLA_APP_ENV, app_from_environment
 from tests.live_engines import (
     FIREFOX_BUILDS,
     BrowsingSettings,
     Engine,
     LiveEngineCase,
+    LiveEngineSetupError,
     firefox_config,
     release_tree_acls,
 )
@@ -100,6 +102,19 @@ class FixtureServer:
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(5)
+
+
+def mozilla_app(patched: Path) -> Path:
+    mozilla = app_from_environment(MOZILLA_APP_ENV)
+    if mozilla is None:
+        raise LiveEngineSetupError(
+            f"set {MOZILLA_APP_ENV} to Mozilla's signed build of the patched release"
+        )
+    if read_release(mozilla).version != read_release(patched).version:
+        raise LiveEngineSetupError(
+            f"{MOZILLA_APP_ENV} is not Mozilla's build of the patched release"
+        )
+    return mozilla
 
 
 class FirefoxCase(LiveEngineCase, unittest.IsolatedAsyncioTestCase):

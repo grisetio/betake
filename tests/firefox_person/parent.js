@@ -4,7 +4,7 @@ const SERVER_PREF = "liveweb.person.server";
 const LOAD_TIMEOUT_MS = 20000;
 const NEW_TAB_SETTLE_MS = 5000;
 const POLL_MS = 50;
-const COMMANDS = ["reload", "back", "forward"];
+const COMMANDS = ["back", "forward"];
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -50,10 +50,20 @@ async function settledNewTab(browser) {
   }
 }
 
+function press(win, key, keyCode) {
+  const tip = Cc["@mozilla.org/text-input-processor;1"].createInstance(Ci.nsITextInputProcessor);
+  if (!tip.beginInputTransactionForTests(win)) {
+    throw new ExtensionUtils.ExtensionError(`the window refused ${key}`);
+  }
+  const event = new win.KeyboardEvent("", { key, code: key, keyCode });
+  tip.keydown(event);
+  tip.keyup(event);
+}
+
 function typeInto(win, url) {
   win.gURLBar.focus();
   win.gURLBar.value = url;
-  win.gURLBar.handleCommand();
+  press(win, "Enter", win.KeyEvent.DOM_VK_RETURN);
 }
 
 function reported(api) {
@@ -102,6 +112,13 @@ this.person = class extends ExtensionAPI {
           const { win, browser } = selected(tabId);
           const done = loaded(browser, url);
           typeInto(win, url);
+          await done;
+        },
+        async reload(tabId, url) {
+          const { win, browser } = selected(tabId);
+          const done = loaded(browser, url);
+          browser.focus();
+          press(win, "F5", win.KeyEvent.DOM_VK_F5);
           await done;
         },
         async command(tabId, name, url) {

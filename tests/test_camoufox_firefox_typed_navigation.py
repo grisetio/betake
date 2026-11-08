@@ -32,6 +32,7 @@ LINK_NAME: Final = "next page"
 ALWAYS_SENT_HEADERS: Final = frozenset(
     {
         "sec-fetch-site",
+        "sec-fetch-user",
         "sec-fetch-dest",
         "sec-fetch-mode",
         "upgrade-insecure-requests",
@@ -55,6 +56,7 @@ NAVIGATION_STATE_SCRIPT: Final = """() => {
       entry: described(activation.entry),
     },
     referrer: document.referrer,
+    userActivation: [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive],
     timingType: timing ? timing.type : null,
   };
 }"""

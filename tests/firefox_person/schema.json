@@ -19,6 +19,15 @@
         ]
       },
       {
+        "name": "reload",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          { "name": "url", "type": "string" }
+        ]
+      },
+      {
         "name": "command",
         "type": "function",
         "async": true,

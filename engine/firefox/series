@@ -4,3 +4,4 @@
 0004-Drive-headless-vsync-from-a-strict-timer-at-MOZ_HEAD.patch
 0005-Count-repeated-presses-on-synthesized-headless-mouse.patch
 0006-Capture-composited-headless-frames-for-a-chrome-list.patch
+0007-Refuse-Web-Serial-port-requests-without-touching-por.patch

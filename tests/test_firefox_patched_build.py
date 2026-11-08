@@ -10,6 +10,10 @@ from tests.firefox_build_support import (
     FRAME_CAPTURE_BEHAVIOUR,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
+    SERIAL_BLOCKED_PATCH,
+    SERIAL_HARDWARE_MARKERS,
+    SERIAL_MARKER_MISSING,
+    SERIAL_NOT_REQUESTED,
     STOCK_CADENCE_FOLLOWS_THE_DISPLAY,
     Behaviour,
     app_from_environment,
@@ -19,6 +23,8 @@ from tests.firefox_build_support import (
     load_patchset,
     read_displays_asleep,
     run_browser,
+    serial_blocked_problems,
+    serial_run,
 )
 
 patchset = load_patchset()
@@ -108,6 +114,28 @@ class PatchedBuildTests(unittest.TestCase):
 
         self.assertEqual({"error": "NS_ERROR_NOT_AVAILABLE"}, report["capture"])
 
+    def test_a_gated_serial_request_is_refused_after_the_stock_delay_without_touching_ports(
+        self,
+    ) -> None:
+        manifest_patch(self.app, SERIAL_BLOCKED_PATCH)
+
+        self.assertEqual([], serial_blocked_problems(serial_run(self.app, gated=True)))
+
+    def test_without_the_serial_gate_no_port_is_requested_and_the_marker_is_missing(
+        self,
+    ) -> None:
+        manifest_patch(self.app, SERIAL_BLOCKED_PATCH)
+
+        run = serial_run(self.app, gated=False)
+        problems = serial_blocked_problems(run)
+
+        self.assertTrue(run.present)
+        self.assertIsNone(run.request)
+        self.assertIn(SERIAL_NOT_REQUESTED, problems)
+        self.assertIn(SERIAL_MARKER_MISSING, problems)
+        for marker in SERIAL_HARDWARE_MARKERS:
+            self.assertNotIn(marker, run.log_text)
+
 
 @unittest.skipUnless(
     PATCHED_APP and MOZILLA_APP,
@@ -137,6 +165,17 @@ class MozillaBuildComparisonTests(unittest.TestCase):
                 self.assertNotEqual(
                     stock_problems(self, behaviour, self.mozilla, enabled=True), []
                 )
+
+    def test_mozillas_build_is_never_asked_for_a_port_and_lacks_the_serial_marker(
+        self,
+    ) -> None:
+        run = serial_run(self.mozilla, gated=True)
+        problems = serial_blocked_problems(run)
+
+        self.assertTrue(run.present)
+        self.assertIsNone(run.request)
+        self.assertIn(SERIAL_NOT_REQUESTED, problems)
+        self.assertIn(SERIAL_MARKER_MISSING, problems)
 
 
 if __name__ == "__main__":

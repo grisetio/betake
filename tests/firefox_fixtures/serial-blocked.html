@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web Serial request</title>
+<style>
+body { margin: 0; }
+#request { position: absolute; left: 40px; top: 40px; width: 200px; height: 100px; }
+</style>
+<button id="request">Request a port</button>
+<script>
+request.addEventListener("click", async () => {
+  const started = performance.now();
+  const report = { activated: navigator.userActivation.isActive };
+  try {
+    await navigator.serial.requestPort();
+    report.port = true;
+  } catch (error) {
+    report.name = error.name;
+    report.message = error.message;
+  }
+  report.elapsedMs = performance.now() - started;
+  await fetch("/report/serial", { method: "POST", body: JSON.stringify(report) });
+});
+fetch("/report/ready", { method: "POST", body: JSON.stringify({ present: "serial" in navigator }) });
+</script>

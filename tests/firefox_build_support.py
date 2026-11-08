@@ -748,6 +748,78 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
 )
 
 
+SERIAL_BLOCKED_PATCH = "0007"
+SERIAL_BLOCKED_VARIABLES = {"MOZ_HEADLESS_SERIAL_BLOCKED": "1"}
+SERIAL_LOG_VARIABLES = {"MOZ_LOG": "WebSerial:5"}
+SERIAL_BLOCKED_MARKER = "blocked by MOZ_HEADLESS_SERIAL_BLOCKED"
+SERIAL_HARDWARE_MARKERS = ("InitializeMacOS", "OnDeviceAdded", "EnumeratePorts")
+SERIAL_NOT_REQUESTED = "no port was requested"
+SERIAL_MARKER_MISSING = "the WebSerial log lacks the block marker"
+STOCK_SERIAL_DENIAL_MS = 3000
+
+
+@dataclass(frozen=True)
+class SerialRun:
+    present: bool
+    request: Mapping[str, Any] | None
+    log_text: str = field(repr=False)
+
+
+def carries_patch(app: Path, number: str) -> bool:
+    manifest = load_patchset().manifest_path(app)
+    if not manifest.is_file():
+        return False
+    patches = json.loads(manifest.read_text())["patches"]
+    return any(patch["name"].startswith(f"{number}-") for patch in patches)
+
+
+def serial_run(app: Path, *, gated: bool) -> SerialRun:
+    requests = gated and carries_patch(app, SERIAL_BLOCKED_PATCH)
+    result = run_browser(
+        app,
+        variables={
+            **SERIAL_LOG_VARIABLES,
+            **(SERIAL_BLOCKED_VARIABLES if gated else {}),
+        },
+        page="serial-blocked.html",
+        wait_for="serial" if requests else "ready",
+        steps=press_at(140, 90, 100) if requests else None,
+    )
+    if "error" in result.reports.get("driver", {}):
+        raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
+    return SerialRun(
+        result.reports["ready"]["present"],
+        result.reports.get("serial"),
+        result.log_text,
+    )
+
+
+def serial_blocked_problems(run: SerialRun) -> list[str]:
+    problems: list[str] = []
+    if not run.present:
+        problems.append("navigator.serial is absent")
+    if run.request is None:
+        problems.append(SERIAL_NOT_REQUESTED)
+    else:
+        if not run.request.get("activated"):
+            problems.append("the request had no user activation")
+        if run.request.get("name") != "NotFoundError":
+            problems.append(f"the request settled with {dict(run.request)}")
+        if run.request.get("elapsedMs", 0) < STOCK_SERIAL_DENIAL_MS:
+            problems.append(
+                f"the request settled after {run.request.get('elapsedMs')} ms,"
+                f" before the stock {STOCK_SERIAL_DENIAL_MS} ms denial delay"
+            )
+    if SERIAL_BLOCKED_MARKER not in run.log_text:
+        problems.append(SERIAL_MARKER_MISSING)
+    problems.extend(
+        f"the WebSerial log shows {marker}"
+        for marker in SERIAL_HARDWARE_MARKERS
+        if marker in run.log_text
+    )
+    return problems
+
+
 def detection_report(app: Path) -> dict[str, Any]:
     result = run_browser(
         app, variables={}, page="detect.html", wait_for="detect", steps=None

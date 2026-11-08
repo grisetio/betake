@@ -157,6 +157,7 @@ def read_input_idle_seconds() -> float | None:
 class FixtureServer:
     def __init__(self) -> None:
         self.reports: dict[str, list[Any]] = defaultdict(list)
+        self.requests: list[tuple[str, dict[str, str]]] = []
         self.condition = threading.Condition()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -204,6 +205,8 @@ class FixtureServer:
 
             def do_GET(self) -> None:
                 path = self.path.split("?", 1)[0]
+                with server.condition:
+                    server.requests.append((self.path, dict(self.headers.items())))
                 if path.startswith("/await/"):
                     value = server.latest(path.removeprefix("/await/"))
                     if value is None:

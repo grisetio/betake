@@ -262,13 +262,14 @@ def build_site() -> dict[str, Response]:
 
 
 def _handler(
-    site: Mapping[str, Response],
+    site: Mapping[str, Response], served: list[str]
 ) -> Callable[..., BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             pass
 
         def do_GET(self) -> None:
+            served.append(self.path)
             response = site.get(
                 urlsplit(self.path).path,
                 Response(404, "text/plain; charset=utf-8", b"not found"),
@@ -285,7 +286,10 @@ def _handler(
 
 class LoopbackSite:
     def __init__(self) -> None:
-        self._server = ThreadingHTTPServer((LOOPBACK_HOST, 0), _handler(build_site()))
+        self.served: list[str] = []
+        self._server = ThreadingHTTPServer(
+            (LOOPBACK_HOST, 0), _handler(build_site(), self.served)
+        )
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     @property

@@ -70,14 +70,14 @@ index ae3594f..7f8e8d4 100644
    // thread boundaries. Once the enumeration is done we hop back to the main
    // thread to construct the SerialPermissionRequest (which holds main-
 diff --git a/dom/webserial/SerialPermissionRequest.cpp b/dom/webserial/SerialPermissionRequest.cpp
-index a46df35..c61cd95 100644
+index a46df35..e65b81d 100644
 --- a/dom/webserial/SerialPermissionRequest.cpp
 +++ b/dom/webserial/SerialPermissionRequest.cpp
 @@ -65,11 +65,24 @@ bool SerialPermissionRequest::ShouldShowAddonGate() const {
           !principal->SchemeIs("file");
  }
  
-+static bool HeadlessSerialBlocked() {
++static bool HeadlessSerialRequestsBlocked() {
 +  static const bool sBlocked = [] {
 +    const char* value = getenv("MOZ_HEADLESS_SERIAL_BLOCKED");
 +    return value && atoi(value) != 0;
@@ -90,7 +90,7 @@ index a46df35..c61cd95 100644
  
    RefPtr<SerialChooserPromise> promise = mPromiseHolder.Ensure(__func__);
  
-+  if (HeadlessSerialBlocked()) {
++  if (HeadlessSerialRequestsBlocked()) {
 +    CancelWithRandomizedDelay(RequestPortReason::AddonDenied);
 +    return promise;
 +  }

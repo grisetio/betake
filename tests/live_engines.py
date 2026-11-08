@@ -75,6 +75,7 @@ class BrowsingSettings:
     firefox_prefs: Mapping[str, object] = field(default_factory=dict)
     outside_network: bool = False
     browser_output: Path | None = None
+    addon_paths: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -186,6 +187,7 @@ def firefox_config(
             **settings.firefox_prefs,
         },
         refuse_nonlocal_connections=loopback_only,
+        addon_paths=settings.addon_paths,
         disable_addons=settings.disable_addons,
         browser_output=settings.browser_output,
         machine_identity=(

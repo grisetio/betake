@@ -498,10 +498,15 @@ def tells_static(**changes: Any) -> dict[str, Any]:
         "media": {"(color-gamut: p3)": True, "(hover: hover)": True},
         "timeZone": "Pacific/Chatham",
         "historyLength": 1,
+        "navigationActivation": None,
         "timing": {"ratio": 8.0},
     }
     report.update(changes)
     return report
+
+
+def typed_static(**changes: Any) -> dict[str, Any]:
+    return tells_static(historyLength=2, navigationActivation="push", **changes)
 
 
 def dynamic(**changes: Any) -> dict[str, Any]:
@@ -568,7 +573,7 @@ class TellsTests(unittest.TestCase):
             headers=[TYPED, TYPED],
         )
         driven = TellRuns(
-            static=[tells_static(historyLength=2)] * 2,
+            static=[typed_static(webdriver=True)] * 2,
             dynamic=[dynamic()] * 2,
             detect=[{"voices": 53}] * 2,
             headers=[TYPED, TYPED],
@@ -584,23 +589,40 @@ class TellsTests(unittest.TestCase):
             },
         }
         found = recounted(saved)
-        self.assertEqual(["tells:historyLength"], list(found[CANDIDATE]["probes"]))
+        self.assertEqual(["tells:webdriver"], list(found[CANDIDATE]["probes"]))
         self.assertEqual(2, found[CANDIDATE]["count"])
         self.assertIn("runs", found)
 
     def test_a_stable_difference_is_a_tell(self) -> None:
-        driven = [tells_static(webdriver=True, historyLength=2)] * 3
+        driven = [tells_static(webdriver=True, userAgent="Firefox/158.0")] * 3
         self.assertEqual(
             {
-                "tells:historyLength": [2, 1],
+                "tells:userAgent": ["Firefox/158.0", "Mozilla/5.0 Firefox/159.0"],
                 "tells:webdriver": [True, False],
             },
             static_tells(driven, [tells_static()] * 3, TELLS_STATIC),
         )
 
     def test_a_value_that_varies_between_runs_of_one_build_is_noise(self) -> None:
-        driven = [tells_static(historyLength=2), tells_static(historyLength=1)]
+        driven = [tells_static(webdriver=True), tells_static()]
         self.assertEqual({}, static_tells(driven, [tells_static()] * 2, TELLS_STATIC))
+
+    def test_how_the_reference_was_opened_is_not_a_tell(self) -> None:
+        self.assertEqual(
+            {}, static_tells([typed_static()] * 2, [tells_static()] * 2, TELLS_STATIC)
+        )
+
+    def test_a_page_not_opened_like_a_typed_url_is_a_tell(self) -> None:
+        runs = TellRuns(
+            static=[tells_static()] * 2,
+            dynamic=[dynamic()] * 2,
+            detect=[{"a": 1}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        self.assertEqual(
+            {"navigation.historyLength": 1, "navigation.navigationActivation": None},
+            tells(runs, runs, 120).probes,
+        )
 
     def test_without_drops_nested_paths_only(self) -> None:
         self.assertEqual(
@@ -675,7 +697,7 @@ class TellsTests(unittest.TestCase):
             ]
         )
         driven = TellRuns(
-            static=[tells_static()] * 2,
+            static=[typed_static()] * 2,
             dynamic=[pressed, dynamic(addedGlobals=["x"])],
             detect=[{"a": 1}] * 2,
             headers=[TYPED, TYPED],

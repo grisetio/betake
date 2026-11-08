@@ -19,6 +19,8 @@ async function perform(command) {
       return browser.person.openTabAndType(command.url);
     case "type":
       return browser.person.type(await tabShowing(command.at), command.url);
+    case "reload":
+      return browser.person.reload(await tabShowing(command.at), command.url);
     case "update": {
       const tabId = await tabShowing(command.at);
       const done = browser.person.awaitLoad(tabId, command.url);

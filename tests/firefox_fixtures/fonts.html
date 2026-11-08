@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fonts</title>
+<body>
+<script>
+const families = ["Herculanum", "Party LET", "Academy Engraved LET", "Kefa III", "STIX Two Text"];
+const generics = ["monospace", "serif", "sans-serif"];
+const span = document.createElement("span");
+span.style.fontSize = "72px";
+span.style.whiteSpace = "nowrap";
+span.textContent = "mmmmmmmmmmlli WQ@#0";
+document.body.append(span);
+const width = (family) => {
+  span.style.fontFamily = family;
+  return span.getBoundingClientRect().width;
+};
+const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+(async () => {
+  await document.fonts.ready;
+  await frame();
+  await frame();
+  const fallback = generics.map(width);
+  const rendered = Object.fromEntries(families.map((family) => [
+    family,
+    generics.some((generic, index) => width(`"${family}", ${generic}`) !== fallback[index]),
+  ]));
+  await fetch("/report/fonts", { method: "POST", body: JSON.stringify(rendered) });
+})();
+</script>

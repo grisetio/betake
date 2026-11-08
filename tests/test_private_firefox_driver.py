@@ -20,9 +20,15 @@ from live_web.firefox_driver import (
     _Running,
     launch_prefs,
 )
+from live_web.firefox_media_plugins import OPENH264
 from live_web.firefox_private import PrivateFirefoxDriver
 from live_web.private_browsing import PrivateBrowsing, firefox_browsing
 from live_web.protocol import ProtocolError
+from tests.test_firefox_media_plugins import (
+    OPENH264_DIR,
+    OPENH264_VERSION_LINE,
+    install_openh264,
+)
 
 RELEASE = FirefoxRelease("159.0", "20261027000000")
 
@@ -115,13 +121,43 @@ class PrivateFirefoxProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(scratch.exists())
         self.assertEqual([], list((self.root / "data").glob("*")))
 
+    async def test_the_private_profile_reuses_the_main_profiles_openh264(
+        self,
+    ) -> None:
+        main = self.root / "data" / "profile"
+        install_openh264(main)
+
+        await self.driver._claim_profile()
+
+        private = self.driver._config.profile_dir
+        self.assertEqual(
+            sorted(OPENH264.files),
+            sorted(path.name for path in (private / OPENH264_DIR).iterdir()),
+        )
+        self.assertEqual(
+            sorted(["gmp-gmpopenh264", "prefs.js"]),
+            sorted(path.name for path in private.iterdir()),
+        )
+        self.assertIn(OPENH264_VERSION_LINE, (private / "prefs.js").read_text())
+        self.driver._release_profile_lock()
+        self.assertTrue((main / OPENH264_DIR / "libgmpopenh264.dylib").is_file())
+
+    async def test_a_main_profile_without_openh264_leaves_the_private_one_empty(
+        self,
+    ) -> None:
+        await self.driver._claim_profile()
+
+        private = self.driver._config.profile_dir
+        self.assertTrue(private.is_dir())
+        self.assertEqual([], list(private.iterdir()))
+        self.driver._release_profile_lock()
+
     async def test_an_exited_browser_moves_its_profile_aside_until_removal(
         self,
     ) -> None:
         await self.driver._claim_profile()
         scratch = self.driver.scratch
         assert scratch is not None
-        (scratch / "profile").mkdir()
 
         self.driver._retire_scratch()
         self.driver._retire_scratch()

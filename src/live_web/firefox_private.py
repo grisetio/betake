@@ -14,6 +14,8 @@ from typing import Final, cast
 from .browser_processes import BrowserProcesses
 from .driver import DriverTab, LaunchConfiguration, invalid_target
 from .firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from .firefox_media_plugins import carry_media_plugins
+from .protected_fs import ensure_private_directory
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED
 
@@ -88,6 +90,8 @@ class PrivateFirefoxDriver(FirefoxDriver):
         self._processes = BrowserProcesses(
             profile, policy=self._persistent_config.shutdown_policy
         )
+        ensure_private_directory(profile)
+        carry_media_plugins(persistent, profile)
 
     def _release_profile_lock(self) -> None:
         super()._release_profile_lock()

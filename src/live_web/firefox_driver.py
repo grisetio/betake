@@ -137,12 +137,14 @@ STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
 PATCH_GATE_PREFIX: Final = "MOZ_HEADLESS_"
 NONLOCAL_CONNECTIONS_ENV: Final = "MOZ_DISABLE_NONLOCAL_CONNECTIONS"
+SERIAL_BLOCKED_GATE: Final = "MOZ_HEADLESS_SERIAL_BLOCKED"
 PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
     "MOZ_HEADLESS_DRAG": "1",
     "MOZ_HEADLESS_REFRESH_RATE": "60",
     "MOZ_HEADLESS_CLICK_COUNT": str(round(DOUBLE_CLICK_SECONDS * 1000)),
     FRAME_CAPTURE_GATE: "1",
+    SERIAL_BLOCKED_GATE: "1",
 }
 TAB_OPENED_EVENT: Final = "tab_opened"
 TAB_NAVIGATED_EVENT: Final = "tab_navigated"
@@ -184,16 +186,17 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "browser.toolbars.bookmarks.visibility": "never",
     "media.eme.enabled": False,
 }
-SERIAL_GUARD_ASK: Final = "<integer>3</integer>"
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",
     "true",
     "-DisableAppUpdate",
     "true",
-    "-DefaultSerialGuardSetting",
-    SERIAL_GUARD_ASK,
     f"-ExtensionSettings__{EXTENSION_ID}__updates_disabled",
     "true",
+)
+SERIAL_POLICY_ARGUMENTS: Final = (
+    "-DefaultSerialGuardSetting",
+    "<integer>3</integer>",
 )
 AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS: Final = (
     "-ASWebAuthSessionBrokerRefreshed",
@@ -335,6 +338,14 @@ def launch_environment(
     return environment
 
 
+def serial_blocked(config: FirefoxDriverConfig) -> bool:
+    return (
+        config.build is FirefoxBuild.PATCHED
+        and config.patch_gates.get(SERIAL_BLOCKED_GATE)
+        == PATCH_GATES[SERIAL_BLOCKED_GATE]
+    )
+
+
 def plan_launch(
     config: FirefoxDriverConfig,
     channel: Path,
@@ -343,6 +354,7 @@ def plan_launch(
     macos_arguments = (
         (
             *POLICY_ARGUMENTS,
+            *(SERIAL_POLICY_ARGUMENTS if serial_blocked(config) else ()),
             *addon_policy_arguments(config.addons),
             *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
         )

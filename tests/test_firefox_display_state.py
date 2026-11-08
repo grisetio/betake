@@ -7,8 +7,11 @@ from unittest import mock
 from tests.firefox_build_support import (
     DISPLAY_COPROCESSORS_COMMAND,
     FIXTURE_DIR,
+    HID_SYSTEM_COMMAND,
     displays_asleep,
+    input_idle_seconds,
     read_displays_asleep,
+    read_input_idle_seconds,
 )
 
 IOREG_DIR = FIXTURE_DIR / "ioreg"
@@ -60,6 +63,42 @@ class DisplayStateTests(unittest.TestCase):
         completed = mock.Mock(returncode=1, stdout=captured("dcp-asleep.plist"))
         with mock.patch("subprocess.run", return_value=completed):
             self.assertFalse(read_displays_asleep())
+
+
+def hid_systems(*idle_nanoseconds: object) -> bytes:
+    return plistlib.dumps(
+        [
+            {"CFBundleIdentifier": "com.apple.iokit.IOHIDFamily", "HIDIdleTime": idle}
+            for idle in idle_nanoseconds
+        ]
+    )
+
+
+class InputIdleTests(unittest.TestCase):
+    def test_the_idle_time_is_read_in_seconds(self) -> None:
+        self.assertEqual(25.5, input_idle_seconds(hid_systems(25_500_000_000)))
+
+    def test_the_most_recent_input_of_any_hid_system_counts(self) -> None:
+        self.assertEqual(
+            2.0, input_idle_seconds(hid_systems(90_000_000_000, 2_000_000_000))
+        )
+
+    def test_no_hid_idle_time_reads_as_unknown(self) -> None:
+        self.assertIsNone(input_idle_seconds(b""))
+        self.assertIsNone(input_idle_seconds(hid_systems()))
+        self.assertIsNone(input_idle_seconds(hid_systems("soon")))
+
+    def test_the_reader_asks_ioreg_for_the_hid_system(self) -> None:
+        completed = mock.Mock(returncode=0, stdout=hid_systems(30_000_000_000))
+        with mock.patch("subprocess.run", return_value=completed) as run:
+            self.assertEqual(30.0, read_input_idle_seconds())
+
+        self.assertEqual(run.call_args.args[0], HID_SYSTEM_COMMAND)
+
+    def test_a_failing_ioreg_reads_as_unknown(self) -> None:
+        completed = mock.Mock(returncode=1, stdout=hid_systems(30_000_000_000))
+        with mock.patch("subprocess.run", return_value=completed):
+            self.assertIsNone(read_input_idle_seconds())
 
 
 if __name__ == "__main__":

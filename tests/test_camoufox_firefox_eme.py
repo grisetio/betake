@@ -14,12 +14,14 @@ from live_web.firefox_driver import (
     find_app,
     read_release,
 )
+from live_web.firefox_media_plugins import OPENH264
 from live_web.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     MOZILLA_APP_ENV,
     FixtureServer,
     app_from_environment,
+    read_input_idle_seconds,
     run_browser,
 )
 from tests.firefox_eme import (
@@ -41,6 +43,7 @@ from tests.firefox_eme import (
     key_system_answers,
     media_plugin_prefs,
     openh264_download_ended,
+    saved_prefs,
 )
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import (
@@ -57,6 +60,27 @@ PRIVATE_JAR: Final = "eme"
 GMP_CHECK_SECONDS: Final = 75.0
 GMP_INSTALL_SETTLE_SECONDS: Final = 3.0
 PREFS_POLL_SECONDS: Final = 0.5
+OPENH264_HOST: Final = "ciscobinary.openh264.org"
+OPENH264_VERSION_PREF: Final = OPENH264.pref("version")
+IDLE_FETCH_SECONDS: Final = 30.0
+IDLE_WAIT_SECONDS: Final = 150.0
+
+
+def media_config(
+    config: FirefoxDriverConfig, recorder: OutsideRequestRecorder
+) -> FirefoxDriverConfig:
+    return dataclasses.replace(
+        config,
+        extra_prefs={**config.extra_prefs, **media_plugin_prefs(recorder.port)},
+    )
+
+
+def openh264_files(profile: Path) -> list[str]:
+    return sorted(
+        path.relative_to(profile).as_posix()
+        for path in (profile / OPENH264.plugin_id).rglob("*")
+        if path.is_file()
+    )
 
 
 def mozilla_app(patched: Path) -> Path:
@@ -110,13 +134,6 @@ class MozillaBuildEmeParityTests(LiveEngineCase, unittest.TestCase):
 
 @engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
 class EmeOffTests(FirefoxCase):
-    def media_config(self, recorder: OutsideRequestRecorder) -> FirefoxDriverConfig:
-        config = self.config()
-        return dataclasses.replace(
-            config,
-            extra_prefs={**config.extra_prefs, **media_plugin_prefs(recorder.port)},
-        )
-
     async def eme_answers(
         self,
         driver: FirefoxDriver,
@@ -146,7 +163,7 @@ class EmeOffTests(FirefoxCase):
             OutsideRequestRecorder(GMP_SERVICE_HOSTS) as recorder,
             FixtureServer() as site,
         ):
-            config = self.media_config(recorder)
+            config = media_config(self.config(), recorder)
             main = await self.started(FirefoxDriver(config))
             private = PrivateFirefoxDriver(config)
             await self.started(private)
@@ -180,6 +197,61 @@ class EmeOffTests(FirefoxCase):
                     {"openh264_fetched": True, "cdm_prefs": [], "cdm_files": []},
                     plugins[browser],
                 )
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=CAMOUFOX_REPLACEMENT)
+class PrivateOpenH264Tests(FirefoxCase):
+    async def installed_openh264(self, profile: Path) -> str | None:
+        deadline = time.monotonic() + GMP_CHECK_SECONDS
+        while time.monotonic() < deadline:
+            if OPENH264_VERSION_PREF in saved_prefs(profile):
+                await asyncio.sleep(GMP_INSTALL_SETTLE_SECONDS)
+                return saved_prefs(profile)[OPENH264_VERSION_PREF]
+            await asyncio.sleep(PREFS_POLL_SECONDS)
+        return None
+
+    async def idle_past_the_fetch(self, started: float) -> bool:
+        deadline = started + IDLE_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            idle = await asyncio.to_thread(read_input_idle_seconds)
+            uptime = time.monotonic() - started
+            if idle is not None and min(idle, uptime) >= IDLE_FETCH_SECONDS:
+                return True
+            await asyncio.sleep(PREFS_POLL_SECONDS)
+        return False
+
+    async def test_a_private_browser_reuses_the_main_profiles_openh264(self) -> None:
+        with OutsideRequestRecorder((*GMP_SERVICE_HOSTS, OPENH264_HOST)) as recorder:
+            config = media_config(self.config(), recorder)
+            main = await self.started(FirefoxDriver(config))
+            version = await self.installed_openh264(config.profile_dir)
+            installed = openh264_files(config.profile_dir)
+            recorder.take()
+            private = PrivateFirefoxDriver(config)
+            started = time.monotonic()
+            await self.started(private)
+            assert private.scratch is not None
+            private_profile = private.scratch / PROFILE_NAME
+            idle = await self.idle_past_the_fetch(started)
+            await asyncio.sleep(GMP_INSTALL_SETTLE_SECONDS)
+            requests = recorder.take()
+            carried = openh264_files(private_profile)
+            private_version = saved_prefs(private_profile).get(OPENH264_VERSION_PREF)
+            await private.stop()
+            await main.stop()
+
+        self.assertIsNotNone(version, "the main browser never installed OpenH264")
+        self.assertTrue(idle, "the Mac never sat idle long enough for the fetch")
+        self.assertEqual(
+            [],
+            [
+                request.host
+                for request in requests
+                if request.host.split(":")[0] in (*GMP_SERVICE_HOSTS, OPENH264_HOST)
+            ],
+        )
+        self.assertEqual(installed, carried)
+        self.assertEqual(version, private_version)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from benchmark.pi_stream import PiRun
 from benchmark.switch.broker_filter import LOOPBACK_SITE
 from benchmark.switch.public import Load, off_list
 from benchmark.switch.reaper import kill_group, reap
+from benchmark.switch.sandbox import SandboxMark
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import JOURNAL_FILE, load_moment, read_only_uri
 from live_web.page_classifier import PageClass
@@ -221,8 +222,11 @@ def run_confined(
     watcher: JournalWatcher,
     scratch: Collection[Path],
     broker_pid: Callable[[], int | None] = lambda: None,
+    broker_root: Path | None = None,
+    marks: Collection[SandboxMark] = (),
 ) -> Confined:
     roots: list[int] = []
+    paths = list(scratch)
     started = time.monotonic()
     process = subprocess.Popen(
         list(command),
@@ -251,12 +255,13 @@ def run_confined(
             broker = broker_pid()
             kill_group(broker)
             roots += [] if broker is None else [broker]
-        reaped = reap(roots, scratch)
+            paths += [] if broker_root is None else [broker_root]
+        reaped = reap(roots, paths, marks=marks)
         _drain(stream, chunks, time.monotonic() + DRAIN_SECONDS)
         try:
             process.wait(EXIT_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
-            reaped |= reap(roots, scratch)
+            reaped |= reap(roots, paths, marks=marks)
             process.wait(EXIT_WAIT_SECONDS)
     finally:
         process.stdout.close()

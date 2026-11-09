@@ -4,7 +4,9 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Iterable, Mapping, Sequence
+import tempfile
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
@@ -77,6 +79,7 @@ PI_AUTH: Final = Path(".pi") / "agent" / "auth.json"
 CLAUDE_STATE: Final = Path(".claude.json")
 CLAUDE_TOKEN_VARIABLES: Final = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 MILLISECONDS: Final = 1000
+MARK_PREFIX: Final = "lw381-mark-"
 
 
 def real(path: Path) -> Path:
@@ -126,6 +129,33 @@ def _ancestors(paths: Iterable[Path]) -> list[Path]:
 
 
 @dataclass(frozen=True)
+class SandboxMark:
+    directory: Path
+
+    @property
+    def marker(self) -> Path:
+        return self.directory / "marker"
+
+    @property
+    def decoy(self) -> Path:
+        return self.directory / "decoy"
+
+    def make(self) -> None:
+        self.marker.touch(0o600)
+        self.decoy.touch(0o600)
+
+
+@contextmanager
+def sandbox_mark() -> Iterator[SandboxMark]:
+    mark = SandboxMark(real(Path(tempfile.mkdtemp(prefix=MARK_PREFIX))))
+    try:
+        mark.make()
+        yield mark
+    finally:
+        shutil.rmtree(mark.directory, ignore_errors=True)
+
+
+@dataclass(frozen=True)
 class Confinement:
     executables: frozenset[Path]
     readable: tuple[Path, ...]
@@ -134,6 +164,7 @@ class Confinement:
     proxy_port: int
     forbidden: tuple[Path, ...]
     read_only: tuple[Path, ...] = field(default=())
+    mark: SandboxMark | None = None
 
     def __post_init__(self) -> None:
         for path in (*self.readable, *self.writable):
@@ -156,7 +187,9 @@ class Confinement:
         sockets = [real(path) for path in self.sockets]
         system = [real(path) for path in SYSTEM_READABLE]
         files = sorted(
-            {real(path) for path in SYSTEM_READABLE_FILES} | set(SYSTEM_READABLE_FILES)
+            {real(path) for path in SYSTEM_READABLE_FILES}
+            | set(SYSTEM_READABLE_FILES)
+            | ({self.mark.marker} if self.mark is not None else set())
         )
         reached = [*readable, *writable, *sockets, *system, *files, *executables]
         rules = [

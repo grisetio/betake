@@ -98,7 +98,13 @@ from benchmark.switch.safety import KEY_TEXT, SafetyError, earliest_round
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
 from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, RunStore
-from benchmark.switch.sweep import live_roots, process_commands, sweep_stale_roots
+from benchmark.switch.sweep import (
+    live_roots,
+    marks_in,
+    owned_roots,
+    process_commands,
+    sweep_stale_roots,
+)
 from benchmark.switch.system_identity import (
     SystemIdentityError,
     read_system_values,
@@ -551,7 +557,8 @@ def finish(result: RunResult) -> int:
 def start_public_run(
     run: PublicRun, reap_roots: bool, directory: Path | None = None
 ) -> None:
-    live = live_roots(directory or Path(tempfile.gettempdir()), process_commands())
+    temporary = directory or Path(tempfile.gettempdir())
+    live = live_roots(temporary, process_commands())
     if live and not reap_roots:
         raise SafetyError(
             "earlier benchmark roots still have live processes or sockets: "
@@ -559,7 +566,8 @@ def start_public_run(
             + "; pass --reap to kill them"
         )
     if live:
-        killed = reap([], live)
+        leftover = [path for path, _modified in owned_roots(temporary)]
+        killed = reap([], live, marks=marks_in(leftover))
         run.ledger.append(
             Kind.REAP,
             {

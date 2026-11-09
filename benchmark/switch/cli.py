@@ -17,8 +17,17 @@ from benchmark.runner import DEFAULT_TIMEOUT_SECONDS, skill_revision
 from benchmark.switch.agentic import Harness, done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
 from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
-from benchmark.switch.decision import Explanations
+from benchmark.switch.decision import Explanations, Finding
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
+from benchmark.switch.hard_tasks import (
+    HARD_TASKS,
+    HARD_TASKS_FILE,
+    HARD_TRIALS,
+    hard_task_findings,
+    hard_units,
+    run_attempt,
+    run_hard_tasks,
+)
 from benchmark.switch.measures import measure_findings
 from benchmark.switch.panel import (
     PANEL_ROUNDS,
@@ -36,8 +45,16 @@ from benchmark.switch.plan import (
     pending,
     schedule,
 )
+from benchmark.switch.public import RealWallClock, WallClock
+from benchmark.switch.real_pages import ROUNDS as REAL_PAGE_ROUNDS
+from benchmark.switch.real_pages import (
+    BrowserSession,
+    RealPageRun,
+    efficiency_targets,
+    real_page_findings,
+)
 from benchmark.switch.report import render
-from benchmark.switch.safety import SafetyError
+from benchmark.switch.safety import SafetyError, require_quiet_egress
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
 from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, VISITS_FILE, RunStore
@@ -102,10 +119,17 @@ def build_parser() -> argparse.ArgumentParser:
     handoff.add_argument("--repetitions", type=int, default=REPETITIONS)
     _arms_arguments(handoff)
     _panel_parser(commands)
+    _hard_tasks_command(commands)
+    _real_pages_command(commands)
     report = commands.add_parser("analyse", help="apply the decision rule")
     report.add_argument("--run-dir", type=Path, required=True)
     report.add_argument("--explanations", type=Path)
     return parser
+
+
+def aware_time(text: str) -> datetime:
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo is not None else moment.astimezone()
 
 
 def _panel_parser(
@@ -119,8 +143,9 @@ def _panel_parser(
     panel.add_argument("--rounds", type=int, default=PANEL_ROUNDS)
     panel.add_argument(
         "--quiet-since",
-        type=datetime.fromisoformat,
-        help="when this egress last ran protected-site automation",
+        type=aware_time,
+        required=True,
+        help="ISO 8601 time since which this egress ran no protected-site automation",
     )
     _arms_arguments(panel)
 
@@ -325,6 +350,112 @@ def known_targets() -> tuple[Target, ...]:
     )
 
 
+def _public_targets(keys: Sequence[str]) -> tuple[Target, ...]:
+    try:
+        return approved_targets(keys)
+    except TargetApprovalError as error:
+        raise SystemExit(str(error)) from error
+
+
+def _require_quiet(text: str, clock: WallClock) -> None:
+    quiet_since = aware_time(text)
+    try:
+        require_quiet_egress(quiet_since, clock.now())
+    except SafetyError as error:
+        raise SystemExit(str(error)) from error
+
+
+def _public_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--run-dir", type=Path, required=True)
+    parser.add_argument("--target", action="append", default=[])
+    parser.add_argument(
+        "--quiet-since",
+        required=True,
+        help="ISO 8601 time since which this egress ran no protected-site automation",
+    )
+    _arms_arguments(parser)
+
+
+def _hard_tasks_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    parser = commands.add_parser(
+        "hard-tasks", help="run part C's read-only agentic tasks on approved targets"
+    )
+    _public_arguments(parser)
+    parser.add_argument("--harness", choices=sorted(TRIALS), required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--executable", required=True)
+    parser.add_argument("--trials", type=int, default=HARD_TRIALS)
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
+
+
+def hard_tasks(arguments: argparse.Namespace) -> int:
+    known = {task.target for task in HARD_TASKS}
+    unknown = sorted(set(arguments.target) - known)
+    if unknown:
+        raise SystemExit("no hard task on: " + ", ".join(unknown))
+    wanted = [
+        task
+        for task in HARD_TASKS
+        if not arguments.target or task.target in arguments.target
+    ]
+    targets = _public_targets([task.target for task in wanted])
+    clock = RealWallClock()
+    _require_quiet(arguments.quiet_since, clock)
+    store = RunStore(arguments.run_dir)
+    arms = dict(arms_from(arguments.camoufox, arguments.patched, arguments.addon))
+    units = hard_units(arguments.harness, wanted, store, arguments.trials)
+    with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
+        harness = resolve_harness(arguments, write_generated_skill(Path(generated)))
+        write_manifest(store, arms, harness)
+        run_hard_tasks(
+            units,
+            {task.target: task for task in wanted},
+            {target.key: target for target in targets},
+            arms,
+            store,
+            lambda task, target, arm: run_attempt(task, target, arm, harness),
+            clock,
+            lambda text: print(text, file=sys.stderr),
+        )
+    return 0
+
+
+def _real_pages_command(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    parser = commands.add_parser(
+        "real-pages", help="time real control pages on both engines, counts only"
+    )
+    _public_arguments(parser)
+    parser.add_argument("--rounds", type=int, default=REAL_PAGE_ROUNDS)
+
+
+def real_pages(arguments: argparse.Namespace) -> int:
+    targets = efficiency_targets(_public_targets(arguments.target))
+    if not targets:
+        raise SystemExit("no approved target is marked for real-page efficiency")
+    clock = RealWallClock()
+    _require_quiet(arguments.quiet_since, clock)
+    store = RunStore(arguments.run_dir)
+    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
+    record_arms(store, arms)
+    executable_dir = Path(sys.executable).parent
+    RealPageRun(store, targets, arms, clock, lambda text: print(text, file=sys.stderr))(
+        range(1, arguments.rounds + 1),
+        lambda arm: BrowserSession(arm, executable_dir),
+    )
+    return 0
+
+
+def public_findings(store: RunStore) -> tuple[list[Finding], list[Finding]]:
+    return (
+        hard_task_findings(store.records(HARD_TASKS_FILE)),
+        real_page_findings(store.records(MEASURES_FILE)),
+    )
+
+
 def report(arguments: argparse.Namespace) -> int:
     store = RunStore(arguments.run_dir)
     explanations = Explanations.load(arguments.explanations)
@@ -332,6 +463,7 @@ def report(arguments: argparse.Namespace) -> int:
     measured = measure_findings(store.records(MEASURES_FILE))
     visits = list(store.records(VISITS_FILE))
     targets = known_targets()
+    hard, real = public_findings(store)
     analysis = analyse(
         trials,
         explanations,
@@ -340,7 +472,8 @@ def report(arguments: argparse.Namespace) -> int:
         ),
         hard_sites=hard_site_evidence(visits, targets),
         extra_agentic=measured.agentic,
-        extra_efficiency=measured.efficiency,
+        extra_efficiency=(*measured.efficiency, *real),
+        extra_hard_sites=hard,
     )
     print(render(analysis, store.manifest(), explanations))
     return 0
@@ -354,6 +487,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "soak": soak,
         "handoff": handoff,
         "panel": panel,
+        "hard-tasks": hard_tasks,
+        "real-pages": real_pages,
         "analyse": report,
     }
     try:

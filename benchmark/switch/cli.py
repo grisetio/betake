@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -101,6 +102,8 @@ EGRESS_HELP: Final = (
 TRIALS: Final = {"pi": PI_TRIALS, "claude": CLAUDE_TRIALS}
 EXTENDED_HARNESSES: Final = frozenset({GATED_HARNESS})
 DETECTOR_RUNS: Final = 3
+LOCK_POLL_SECONDS: Final = 20.0
+CHUNK_GAP_SECONDS: Final = LOCK_POLL_SECONDS + 10.0
 DETECTOR_SEED: Final = 381
 
 
@@ -141,6 +144,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _agentic_arguments(run)
     run.add_argument("--chunk", type=int, default=8)
+    run.add_argument(
+        "--chunk-gap",
+        type=float,
+        default=CHUNK_GAP_SECONDS,
+        help="seconds without the lock between chunks, so other waiters can take it",
+    )
     run.add_argument("--lock", default="", help="command prefix that holds the lock")
     soak = commands.add_parser(
         "soak", help="soak both engines side by side, then kill and recover"
@@ -333,7 +342,11 @@ def run(arguments: argparse.Namespace) -> int:
     store = RunStore(arguments.run_dir)
     prefix = arguments.lock.split() if arguments.lock else []
     forwarded = agentic_arguments(arguments, store)
+    chunks = 0
     while planned_units(arguments, store):
+        if chunks:
+            time.sleep(arguments.chunk_gap)
+        chunks += 1
         completed = subprocess.run(
             [
                 *prefix,

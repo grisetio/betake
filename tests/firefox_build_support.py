@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
@@ -15,11 +16,13 @@ import time
 import zipfile
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Self
+
+from live_web.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPOSITORY / "engine" / "firefox"
@@ -32,6 +35,9 @@ LAUNCH_TIMEOUT_SECONDS = 90.0
 LOG_TAIL_CHARS = 4000
 STOP_TIMEOUT_SECONDS = 15.0
 TIMING_KEYS = frozenset({"rafMedianMs"})
+DRIVER_GPU_PROCESS: Mapping[str, object] = {
+    GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF]
+}
 DISPLAY_COPROCESSORS_COMMAND = (
     "/usr/sbin/ioreg",
     "-a",
@@ -551,13 +557,17 @@ def double_clicks(report: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [e for e in report["page"]["log"] if e["type"] == "dblclick"]
 
 
-def frame_capture_problems(report: Mapping[str, Any]) -> list[str]:
+def frame_capture_problems(
+    report: Mapping[str, Any], *, gpu_process: bool = False
+) -> list[str]:
     capture = report.get("capture")
     if capture is None:
         return ["no capture report"]
     if "error" in capture:
         return [f"capture failed: {capture['error']}"]
     problems: list[str] = []
+    if capture["gpuProcess"] != gpu_process:
+        problems.append(f"GPU process running: {capture['gpuProcess']}")
     if capture["frame"] != capture["box"]:
         problems.append(f"frame {capture['frame']} for a {capture['box']} box")
     for name, expected in CAPTURE_COLOURS.items():
@@ -691,6 +701,7 @@ class Behaviour:
     problems: Callable[[Mapping[str, Any]], list[str]]
     stock_follows_the_display: bool = False
     capture: bool = False
+    prefs: Mapping[str, object] = field(default_factory=dict)
 
     def report(self, app: Path, *, enabled: bool) -> dict[str, Any]:
         result = run_browser(
@@ -700,6 +711,7 @@ class Behaviour:
             wait_for="page",
             steps=self.steps(),
             capture=self.capture,
+            prefs=self.prefs,
         )
         if "error" in result.reports.get("driver", {}):
             raise AssertionError(f"probe failed: {result.reports['driver']['error']}")
@@ -721,6 +733,11 @@ FRAME_CAPTURE_BEHAVIOUR = Behaviour(
     list,
     frame_capture_problems,
     capture=True,
+)
+GPU_PROCESS_FRAME_CAPTURE_BEHAVIOUR = replace(
+    FRAME_CAPTURE_BEHAVIOUR,
+    problems=functools.partial(frame_capture_problems, gpu_process=True),
+    prefs=DRIVER_GPU_PROCESS,
 )
 BEHAVIOURS: tuple[Behaviour, ...] = (
     Behaviour(
@@ -745,6 +762,7 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
     ),
     CLICK_COUNT_BEHAVIOUR,
     FRAME_CAPTURE_BEHAVIOUR,
+    GPU_PROCESS_FRAME_CAPTURE_BEHAVIOUR,
 )
 
 
@@ -820,9 +838,16 @@ def serial_blocked_problems(run: SerialRun) -> list[str]:
     return problems
 
 
-def detection_report(app: Path) -> dict[str, Any]:
+def detection_report(
+    app: Path, prefs: Mapping[str, object] | None = None
+) -> dict[str, Any]:
     result = run_browser(
-        app, variables={}, page="detect.html", wait_for="detect", steps=None
+        app,
+        variables={},
+        page="detect.html",
+        wait_for="detect",
+        steps=None,
+        prefs=prefs,
     )
     return json.loads(
         json.dumps(result.reports["detect"]).replace(result.origin, "ORIGIN")

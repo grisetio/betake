@@ -141,10 +141,12 @@ this.probe = class extends ExtensionAPI {
             for (const [name, [x, y]] of Object.entries(CAPTURE_POINTS)) {
               pixels[name] = Array.from(drawing.getImageData(x, y, 1, 1).data.slice(0, 3));
             }
+            const { children } = await ChromeUtils.requestProcInfo();
             return {
               frame: [frame.width, frame.height],
               box: [Math.round(box.width), Math.round(box.height)],
               pixels,
+              gpuProcess: children.some(child => child.type === "gpu"),
             };
           } finally {
             session.stop();

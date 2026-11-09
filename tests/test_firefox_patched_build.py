@@ -7,6 +7,7 @@ from pathlib import Path
 from tests.firefox_build_support import (
     BEHAVIOURS,
     CLICK_COUNT_BEHAVIOUR,
+    DRIVER_GPU_PROCESS,
     FRAME_CAPTURE_BEHAVIOUR,
     MOZILLA_APP_ENV,
     PATCHED_APP_ENV,
@@ -83,14 +84,14 @@ class PatchedBuildTests(unittest.TestCase):
 
     def test_each_behaviour_holds_with_its_variable(self) -> None:
         for behaviour in BEHAVIOURS:
-            with self.subTest(patch=behaviour.patch_number):
+            with self.subTest(patch=behaviour.patch_number, prefs=behaviour.prefs):
                 manifest_patch(self.app, behaviour.patch_number)
 
                 self.assertEqual(behaviour.run(self.app, enabled=True), [])
 
     def test_each_patch_is_inert_without_its_variable(self) -> None:
         for behaviour in BEHAVIOURS:
-            with self.subTest(patch=behaviour.patch_number):
+            with self.subTest(patch=behaviour.patch_number, prefs=behaviour.prefs):
                 manifest_patch(self.app, behaviour.patch_number)
 
                 self.assertNotEqual(
@@ -136,6 +137,15 @@ class PatchedBuildTests(unittest.TestCase):
         for marker in SERIAL_HARDWARE_MARKERS:
             self.assertNotIn(marker, run.log_text)
 
+    def test_the_gpu_process_leaves_the_detection_page_unchanged(self) -> None:
+        self.assertEqual(
+            environment_differences(
+                detection_report(self.app, DRIVER_GPU_PROCESS),
+                detection_report(self.app),
+            ),
+            [],
+        )
+
 
 @unittest.skipUnless(
     PATCHED_APP and MOZILLA_APP,
@@ -161,7 +171,7 @@ class MozillaBuildComparisonTests(unittest.TestCase):
 
     def test_each_behaviour_fails_on_mozillas_build(self) -> None:
         for behaviour in BEHAVIOURS:
-            with self.subTest(patch=behaviour.patch_number):
+            with self.subTest(patch=behaviour.patch_number, prefs=behaviour.prefs):
                 self.assertNotEqual(
                     stock_problems(self, behaviour, self.mozilla, enabled=True), []
                 )

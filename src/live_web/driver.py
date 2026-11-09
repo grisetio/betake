@@ -132,7 +132,7 @@ class DriverTab:
 @dataclass(frozen=True)
 class DriverPageLoad:
     url: str
-    status: int
+    status: int | None
 
 
 @dataclass(frozen=True)

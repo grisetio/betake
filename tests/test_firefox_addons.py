@@ -13,7 +13,6 @@ from live_web.firefox_driver import (
     EXECUTABLE_IN_APP,
     EXTENSION_ID,
     POLICY_ARGUMENTS,
-    SERIAL_POLICY_ARGUMENTS,
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
@@ -109,7 +108,6 @@ class FirefoxAddonTests(unittest.TestCase):
 
         expected_policies = (
             *POLICY_ARGUMENTS,
-            *SERIAL_POLICY_ARGUMENTS,
             f"-ExtensionSettings__{UBLOCK_ID}__updates_disabled",
             "true",
             f"-ExtensionSettings__{CONSENT_ID}__updates_disabled",

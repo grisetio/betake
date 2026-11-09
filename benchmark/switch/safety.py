@@ -35,7 +35,7 @@ class Visit:
     round_index: int
 
 
-def _vendored(vendor: str) -> bool:
+def vendored(vendor: str) -> bool:
     return vendor not in UNVENDORED
 
 
@@ -47,7 +47,7 @@ def earliest_visit(
         earliest = max(earliest, visit.at + AFTER_VISIT_GAP)
         if visit.site == site:
             earliest = max(earliest, visit.at + SAME_SITE_GAP)
-        if _vendored(vendor) and visit.vendor == vendor:
+        if vendored(vendor) and visit.vendor == vendor:
             earliest = max(earliest, visit.at + SAME_VENDOR_GAP)
     while True:
         window = [
@@ -127,6 +127,11 @@ class StopRules:
                 self.day_ended = now
                 return Stop.END_DAY
         return Stop.CONTINUE
+
+    def held(self, now: datetime) -> bool:
+        if self.run_stopped_until is not None and now < self.run_stopped_until:
+            return True
+        return self.day_ended is not None and self.day_ended.date() == now.date()
 
     def sentinel(self, outcome: Outcome, now: datetime) -> timedelta | None:
         if outcome is not Outcome.CHALLENGE and outcome is not Outcome.BLOCKED:

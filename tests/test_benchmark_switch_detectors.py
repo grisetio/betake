@@ -10,7 +10,7 @@ import urllib.request
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from benchmark.switch.cli import build_parser
+from benchmark.switch.cli import build_parser, public_findings
 from benchmark.switch.detector_fixtures import (
     CREEP_PAGE,
     ORDER_PAGE,
@@ -19,6 +19,7 @@ from benchmark.switch.detector_fixtures import (
 )
 from benchmark.switch.detectors import (
     DETECTORS,
+    DETECTORS_FILE,
     FIELD_TEXT,
     MISSING,
     PAGE_DETECTORS,
@@ -30,6 +31,7 @@ from benchmark.switch.detectors import (
     Step,
     Verdict,
     compare,
+    detector_findings,
     esbuild_command,
     parse_report,
     remote_hosts,
@@ -38,6 +40,7 @@ from benchmark.switch.detectors import (
     think_times,
     unit_order,
 )
+from benchmark.switch.store import RunStore
 from live_web.installation import BrokerEngine
 
 A = BrokerEngine.CAMOUFOX
@@ -289,6 +292,51 @@ class CompareTests(unittest.TestCase):
         ]
 
         self.assertEqual([], compare(records))
+
+
+class DetectorFindingTests(unittest.TestCase):
+    def every(self, verdict: Verdict) -> dict[str, DetectorResult]:
+        return {name: reported(verdict) for name in DETECTORS}
+
+    def test_complete_equal_runs_produce_no_finding(self) -> None:
+        records = [
+            record(A, self.every(Verdict.HUMAN)),
+            record(B, self.every(Verdict.HUMAN)),
+        ]
+
+        self.assertEqual([], detector_findings(records))
+
+    def test_a_detector_silent_on_an_engine_is_a_finding(self) -> None:
+        partial = self.every(Verdict.HUMAN) | {"botd": MISSING}
+        records = [record(A, self.every(Verdict.HUMAN)), record(B, partial)]
+
+        findings = detector_findings(records)
+
+        self.assertEqual(["detector:botd:unreported"], [item.key for item in findings])
+        self.assertIn("firefox-patched", findings[0].summary)
+        self.assertEqual(len(DETECTORS), len(detector_findings([])))
+
+    def test_the_hard_site_gate_receives_detector_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            store = RunStore(Path(directory))
+            store.append(DETECTORS_FILE, record(A, self.every(Verdict.HUMAN)))
+
+            hard, _real = public_findings(store)
+
+        self.assertEqual(
+            {f"detector:{name}:unreported" for name in DETECTORS},
+            {finding.key for finding in hard},
+        )
+
+    def test_worse_verdicts_are_kept(self) -> None:
+        records = [
+            record(A, self.every(Verdict.HUMAN)),
+            record(B, self.every(Verdict.HUMAN) | {"botd": reported(Verdict.AGENT)}),
+        ]
+
+        self.assertEqual(
+            ["detector:botd"], [item.key for item in detector_findings(records)]
+        )
 
 
 class ScenarioTests(unittest.TestCase):

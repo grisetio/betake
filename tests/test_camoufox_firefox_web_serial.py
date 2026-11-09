@@ -40,8 +40,6 @@ ABSENT: Final = {
     "serialPortType": "undefined",
     "serialInstance": False,
 }
-BLOCKS_PORT_REQUESTS: Final = "the build carries the Web Serial block patch"
-CANNOT_BLOCK_PORT_REQUESTS: Final = "the build lacks the Web Serial block patch"
 
 
 @engine_specific(Engine.FIREFOX_PATCHED, covered_by=CAMOUFOX_REPLACEMENT)
@@ -83,29 +81,19 @@ class WebSerialParityTests(FirefoxCase):
                 site.wait_for, WEB_SERIAL_REPORT, LAUNCH_TIMEOUT_SECONDS
             )
 
-    async def test_driven_browsers_expose_web_serial_as_mozillas_build_does(
-        self,
-    ) -> None:
-        if not self.blocks_port_requests():
-            self.skipTest(CANNOT_BLOCK_PORT_REQUESTS)
-        stock = await asyncio.to_thread(self.stock_report)
-        driven = await self.driven_reports()
-
-        self.assertEqual({"window": EXPOSED, "worker": EXPOSED}, stock)
-        for browser, report in driven.items():
-            with self.subTest(browser=browser):
-                self.assertEqual(stock, report)
-
-    async def test_a_build_that_cannot_block_port_requests_keeps_web_serial_off(
+    async def test_driven_browsers_expose_web_serial_only_where_port_requests_are_blocked(
         self,
     ) -> None:
         if self.blocks_port_requests():
-            self.skipTest(BLOCKS_PORT_REQUESTS)
+            expected = await asyncio.to_thread(self.stock_report)
+            self.assertEqual({"window": EXPOSED, "worker": EXPOSED}, expected)
+        else:
+            expected = {"window": ABSENT, "worker": ABSENT}
         driven = await self.driven_reports()
 
         for browser, report in driven.items():
             with self.subTest(browser=browser):
-                self.assertEqual({"window": ABSENT, "worker": ABSENT}, report)
+                self.assertEqual(expected, report)
 
 
 if __name__ == "__main__":

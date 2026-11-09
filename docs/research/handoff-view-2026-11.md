@@ -26,7 +26,12 @@ Figures are marked **[M]** when measured here, **[S]** when read from source, an
    - the rate is fixed at 30 fps.
 
    Full resolution at full rate as JPEG needs about 0.5–1 Gbit/s and a CPU core or two. That is possible on loopback and not on a phone. The recommendation is H.264, encoded by VideoToolbox where the frame is captured and decoded with WebCodecs in the viewer. When the page settles, a lossless still of the changed region follows. Frames are sized to what the viewer shows. Quality and rate are presets in the viewer.
-2. **Scrolling.** See [section 2](#2-scrolling-from-the-view) for the root cause on each engine. The design forwards trackpad and touch scrolling as a native trackpad pan, which is the input a Mac trackpad gives Firefox, and a mouse wheel as native wheel ticks.
+2. **Scrolling.** Scrolling works but lags on Camoufox, the engine the installed broker runs:
+   - each forwarded wheel event costs about 60 ms there;
+   - the broker forwards wheel events one at a time;
+   - a 120 Hz trackpad flick of 0.75 s finished scrolling 4.4 s after the fingers stopped.
+
+   On the Firefox engine each event costs 1–2 ms and the page follows within a frame. The viewer forwards no touch input at all, so touch scrolling does nothing. The fix is to merge queued wheel events in the broker. Optionally, Firefox can also receive trackpad and touch scrolling as a native trackpad pan.
 3. **Tailnet.**
    - **Exposure.** Tailscale Serve on HTTPS, in front of a Unix socket that the broker accepts only from tailscaled (uid 0).
    - **Access.** The identity Serve passes in, owner-only. The broker refuses the server node and tagged nodes.
@@ -163,7 +168,69 @@ The work splits by engine:
 
 ## 2. Scrolling from the view
 
-The section is filled in from the live probes below.
+### 2.1 Root cause
+
+**On Camoufox, the engine the installed broker runs, each forwarded wheel event costs about 60 ms, and the events are forwarded one at a time.** A trackpad or Magic Mouse sends 60–120 wheel events a second. The broker clears about 16 a second, so the scroll lags the fingers by roughly seven times the gesture's length. Every click and key behind it waits too. On loopback, a 0.75 s flick finished scrolling 4.4 s after the fingers stopped. Each step is right; the lag is what makes it feel broken. A mouse wheel turned a few notches at a time keeps up, which matches the report covering trackpad scrolling in particular.
+
+**On the Firefox engine, scrolling from the view works.** Each event is forwarded in 1–2 ms, and the page follows the input within a frame.
+
+Measured with the probe in [Reproduction](#reproduction) **[M]**:
+- a scripted viewer on the handoff WebSocket, at the pace shown;
+- then a headless Firefox viewer page sending five 40 px wheel ticks;
+- loopback, no global input.
+
+| Case | Engine | Forward p50 / max | Last scroll after the last input | Page received |
+| --- | --- | --- | --- | --- |
+| One 100 px notch | Firefox | 14.5 ms | 16 ms after sending | 1 trusted wheel, pixel mode, 100 px; scrolled 100 |
+| | Camoufox | 4.2 ms | 133 ms after sending | The same |
+| Three 48 px notches at 20 Hz | Firefox | 2.3 / 8.4 ms | 7 ms | 3 wheels, 144 px; scrolled 144 |
+| | Camoufox | 20.4 / 43.7 ms | 223 ms | The same |
+| A 90-event trackpad flick at 120 Hz, 688 px over 0.75 s | Firefox | 1.2 / 2.7 ms | 20 ms | 90 wheels, 688 px; scrolled 688 |
+| | Camoufox | 61.4 / 88.6 ms | **4.4 s** | The same, spread over 5 s |
+| Forty 0.5 px steps at 60 Hz | Firefox | 1.7 / 10.0 ms | 10 ms | 40 wheels, 20 px; scrolled 20 |
+| | Camoufox | 68.5 / 89.0 ms | **2.0 s** | The same |
+| The flick again | Firefox | 1.3 / 6.7 ms | 10 ms | As before |
+| | Camoufox | 56.0 / 105.6 ms | **4.2 s** | As before |
+| Viewer page, five 40 px ticks | Both | — | — | The viewer sent `dy` 40 five times; scrolled 200 |
+
+What the measurements rule out on both engines:
+- **Delta units.** Every event reached the page trusted, in pixel mode, with the exact delta sent.
+- **Focus.** Wheel events need no focus. The viewer focuses its key field only on a mouse press.
+- **The engine's wheel path.** It scrolled the document, as #336 and #359 left it.
+
+Where Camoufox's 60 ms goes **[S]**:
+- **Move and wheel.** Each `WheelTurn` becomes `page.mouse.move` followed by `page.mouse.wheel` (`camoufox_driver.py:4452-4453`, the same in the installed build).
+- **Playwright.** Its Firefox `wheel` first waits for an animation frame in the page's utility world, then sends `Page.dispatchWheelEvent`.
+- **Juggler.** Juggler handles that command (`juggler/protocol/PageHandler.js:702-763` in the Camoufox omni.ja):
+  - it runs it inside `activateAndRun`, which focuses the window and selects the tab;
+  - it calls `scrollRectIntoViewIfNeeded`;
+  - it asks APZ to flush repaints, and waits up to 5 s for `apz-repaints-flushed`;
+  - only then does it call `windowUtils.sendWheelEvent`.
+- **Under the stream.** With a screencast running, those waits add up to three or four frames per event.
+
+The broker serializes those calls:
+- **The installed broker.** It awaits each forward before it reads the next message, so wheel events pile up in the socket (installed `handoff.py`, `_view.forward_input`).
+- **This tree.** It queues up to 256 messages and merges only pointer moves (`handoff.py:569-590`). A wheel event is never merged, and it stops the merging of moves around it.
+
+Two smaller defects in the viewer:
+- **Line-mode deltas.** It reads `deltaMode` before the deltas (`handoff_viewer.js:167-175`). In a Firefox viewer, that turns off Firefox's conversion of mouse-wheel lines to pixels (`dom.event.wheel-deltaMode-lines.disabled`, `dom/events/WheelEvent.cpp:97-110`) **[S]**. A notch then arrives as 3 lines, which the viewer turns into 48 px rather than Firefox's own line height. The fix is to read the deltas first.
+- **Touch.** The viewer forwards no touch input at all. `pointermove` ignores touch (`handoff_viewer.js:117-120`), and a phone sends no `wheel` for a swipe. Touch scrolling therefore does nothing.
+
+### 2.2 Design
+
+1. **Merge wheel events in the broker,** for both engines. While a forward is in flight, consecutive queued `wheel` messages for the same point become one `WheelTurn` with their deltas summed. A press, key or text message keeps its order, so merging never moves a scroll past a click. Each forward then carries everything that arrived during the last one:
+   - On Camoufox the backlog disappears. Scrolling advances in steps of about 60 ms, and the total stays exact.
+   - On Firefox, where forwards take 1–2 ms, nothing changes.
+   - This is the fix to make first.
+2. **Trackpad and touch as a trackpad pan,** on Firefox.
+   - **What a pan is.** HeadlessWidget implements `SynthesizeNativeTouchpadPan` (`widget/headless/HeadlessWidget.cpp:730-763`), reachable as `nsIDOMWindowUtils.sendNativeTouchpadPan`. It sends begin, update and end phases into APZ as a `PanGestureInput`: the input a Mac trackpad gives Firefox.
+   - **Touch.** The viewer knows a touch swipe is a pan. It sends begin, the moves, then momentum it computes itself, then end. HeadlessWidget's own momentum exists only behind the test pref `apz.test.headless.simulate_momentum` (`HeadlessWidget.cpp:763`), so live-web should not use it.
+   - **Desktop trackpads.** A DOM `wheel` event carries no phase. The viewer can only guess that a run of small fractional pixel deltas with no gap over about 100 ms is one gesture. The broker would then wrap it in begin and end.
+   - **Horizontal pans.** Firefox on macOS may turn them into back and forward swipes. A pan must not navigate the tab, so this needs a test before shipping.
+   - **Camoufox** keeps wheel ticks.
+3. **A mouse wheel stays a wheel,** at the pixel delta the viewer's own browser computed (the line-mode fix above).
+
+The pan path is worth its cost only if the user wants trackpad gestures to arrive as gestures. Merged wheel ticks already scroll correctly on both engines. Decision D8.
 
 ## 3. Tailnet access from a link in chat
 
@@ -380,10 +447,10 @@ The proposed wording below is for the user to approve. Unchanged sentences are n
 | D5 | Viewport on a phone | (a): keep the desktop viewport |
 | D6 | HTTPS certificates | Accept that the machine and tailnet names appear in Certificate Transparency logs, or keep the view loopback-only |
 | D7 | Touch gestures | As in 4.1: drag scrolls, long press drags, pinch zooms the picture |
-| D8 | Scrolling | As in section 2 |
+| D8 | Scrolling | Merge queued wheel events now, on both engines. Add the trackpad pan for touch on Firefox. For desktop trackpads, add it only if the user wants gestures to arrive as gestures |
 
 ## Reproduction
 
 The scratch scripts are under `.work/390/`, which is not tracked.
 - `codec.py` with `fixtures/codec.html` runs the encoder measurements through `tests.firefox_build_support.run_browser`.
-- `scroll_probe.py` runs the live scroll probe, a `HandoffLiveHarness` case run with `LIVE_WEB_ENGINE` set.
+- `scroll_probe.py` runs the live scroll probe. It is a `HandoffLiveHarness` case, run with `LIVE_WEB_ENGINE` set to `firefox-patched` or `camoufox`. It records the wheel messages received, the time each `forward_input` takes, and the page's trusted wheel events and scroll position every 20 ms.

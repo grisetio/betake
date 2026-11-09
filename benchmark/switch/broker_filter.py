@@ -4,19 +4,17 @@ import socket
 import socketserver
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import Final, Self, cast
-from urllib.parse import urlsplit
 
-from live_web.page_classifier import registrable_site
+from benchmark.switch.urls import site_url
+from live_web.page_classifier import LOOPBACK_SITE
 from live_web.protocol import FrameDecoder, ProtocolViolation, Request, encode_frame
 from live_web.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
 from live_web.registry import REGISTRY
 
-LOOPBACK_SITE: Final = "<loopback>"
-WEB_SCHEMES: Final = frozenset({"http", "https"})
 READ_CHUNK: Final = 65536
 EXCHANGE_TIMEOUT_SECONDS: Final = 600.0
 COMMAND_ROLE: Final = "command"
@@ -29,6 +27,9 @@ URL_ARGUMENTS: Final[Mapping[str, str]] = {
     "tab.new": "url",
     "web.fetch": "urls",
 }
+SEARCH_BOX_OPERATIONS: Final = frozenset(
+    {"page.fill", "page.type", "page.press", "page.select"}
+)
 READ_ONLY_OPERATIONS: Final = frozenset(
     {
         "page.open",
@@ -41,10 +42,6 @@ READ_ONLY_OPERATIONS: Final = frozenset(
         "page.find_text",
         "page.scroll",
         "page.click",
-        "page.fill",
-        "page.type",
-        "page.press",
-        "page.select",
         "page.get_url",
         "page.get_title",
         "page.get_text",
@@ -75,14 +72,11 @@ LOOPBACK_OPERATIONS: Final = (
 ) | frozenset({"page.upload"})
 
 
-def site_of(url: str) -> str | None:
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return None
-    if parts.scheme.lower() not in WEB_SCHEMES or not parts.hostname:
-        return None
-    return registrable_site(url)
+class Refused(Exception):
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
 
 
 @dataclass(frozen=True)
@@ -90,6 +84,7 @@ class FilterPolicy:
     operations: frozenset[str]
     sites: frozenset[str]
     navigation_cap: int | None
+    private_tabs: bool = False
 
     def urls(self, operation: str, arguments: Mapping[str, object]) -> list[object]:
         name = URL_ARGUMENTS.get(operation)
@@ -98,21 +93,33 @@ class FilterPolicy:
         value = arguments[name]
         return list(cast("list[object]", value)) if isinstance(value, list) else [value]
 
-    def refusal(
+    def rebuilt(self, url: object) -> str:
+        found = site_url(url, self.sites) if isinstance(url, str) else None
+        if found is None:
+            raise Refused(SITE_BLOCKED, "this task may only load pages on its own site")
+        return found.url
+
+    def admit(
         self, operation: str, arguments: Mapping[str, object], navigations: int
-    ) -> tuple[str, str] | None:
+    ) -> dict[str, object]:
         if operation not in self.operations:
-            return UNSUPPORTED_OPERATION, f"{operation} is not available in this task"
-        for url in self.urls(operation, arguments):
-            if not isinstance(url, str) or site_of(url) not in self.sites:
-                return SITE_BLOCKED, "this task may only load pages on its own site"
+            raise Refused(
+                UNSUPPORTED_OPERATION, f"{operation} is not available in this task"
+            )
+        if arguments.get("private") is True and not self.private_tabs:
+            raise Refused(UNSUPPORTED_OPERATION, "this task may not use private tabs")
+        admitted = dict(arguments)
+        name = URL_ARGUMENTS.get(operation)
+        if name is not None and name in arguments:
+            urls = [self.rebuilt(url) for url in self.urls(operation, arguments)]
+            admitted[name] = urls if isinstance(arguments[name], list) else urls[0]
         if (
             self.navigates(operation, arguments)
             and self.navigation_cap is not None
             and navigations >= self.navigation_cap
         ):
-            return SITE_BLOCKED, "this task has used all of its page loads"
-        return None
+            raise Refused(SITE_BLOCKED, "this task has used all of its page loads")
+        return admitted
 
     def navigates(self, operation: str, arguments: Mapping[str, object]) -> bool:
         return operation in NAVIGATIONS and (
@@ -120,12 +127,19 @@ class FilterPolicy:
         )
 
 
-def site_policy(site: str, navigation_cap: int) -> FilterPolicy:
-    return FilterPolicy(READ_ONLY_OPERATIONS, frozenset({site}), navigation_cap)
+def site_policy(
+    site: str, navigation_cap: int, search_box: bool = False
+) -> FilterPolicy:
+    operations = READ_ONLY_OPERATIONS | (
+        SEARCH_BOX_OPERATIONS if search_box else frozenset()
+    )
+    return FilterPolicy(frozenset(operations), frozenset({site}), navigation_cap)
 
 
 def loopback_policy() -> FilterPolicy:
-    return FilterPolicy(LOOPBACK_OPERATIONS, frozenset({LOOPBACK_SITE}), None)
+    return FilterPolicy(
+        LOOPBACK_OPERATIONS, frozenset({LOOPBACK_SITE}), None, private_tabs=True
+    )
 
 
 def _messages(
@@ -199,18 +213,20 @@ class BrokerFilter:
                     return
                 request = Request.parse(message)
                 with self._turn:
-                    refusal = self.policy.refusal(
-                        request.operation, request.arguments, self.navigations
-                    )
-                    if refusal is not None:
+                    try:
+                        admitted = self.policy.admit(
+                            request.operation, request.arguments, self.navigations
+                        )
+                    except Refused as refusal:
                         self.refused.append(request.operation)
                         self.on_refusal(request.operation)
-                        client.sendall(_error(*refusal))
+                        client.sendall(_error(refusal.code, refusal.detail))
                         return
                     if self.policy.navigates(request.operation, request.arguments):
                         self.navigations += 1
                     self.forwarded.append(request.operation)
-                    broker.sendall(encode_frame(request.to_message()))
+                    forwarded = replace(request, arguments=admitted)
+                    broker.sendall(encode_frame(forwarded.to_message()))
                     for reply in replies:
                         client.sendall(encode_frame(reply))
                         if reply.get("type") in FINAL_MESSAGES:

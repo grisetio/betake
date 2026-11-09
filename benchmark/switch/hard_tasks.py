@@ -81,6 +81,7 @@ class HardTask:
     kind: AnswerKind
     question: str
     needs_account: bool = False
+    search_box: bool = False
 
     def prompt(self, url: str) -> str:
         return (
@@ -363,7 +364,7 @@ def run_attempt(
         harness,
         arm,
         code,
-        site_policy(str(target.site), TASK_LOAD_CAP),
+        site_policy(str(target.site), TASK_LOAD_CAP, task.search_box),
         target_off_list(target),
         TASK_LOAD_CAP,
         strict=True,

@@ -27,6 +27,7 @@ from tests.firefox_build_support import (
     serial_blocked_problems,
     serial_run,
 )
+from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, webgpu_report
 
 patchset = load_patchset()
 PATCHED_APP = app_from_environment(PATCHED_APP_ENV)
@@ -168,6 +169,15 @@ class MozillaBuildComparisonTests(unittest.TestCase):
             ),
             [],
         )
+
+    def test_webgpu_answers_as_stock_windowed_firefox_with_the_gpu_process(
+        self,
+    ) -> None:
+        for build, app in (("mozilla", self.mozilla), ("patched", self.patched)):
+            with self.subTest(build=build):
+                self.assertEqual(
+                    STOCK_WINDOWED_ADAPTER, webgpu_report(app, DRIVER_GPU_PROCESS)
+                )
 
     def test_each_behaviour_fails_on_mozillas_build(self) -> None:
         for behaviour in BEHAVIOURS:

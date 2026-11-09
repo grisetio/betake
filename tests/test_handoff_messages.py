@@ -127,7 +127,7 @@ class ViewerMessageTests(unittest.TestCase):
             offsets(path(0, 0.5, 100, 200)),
         )
 
-    def test_a_backlog_runs_in_order_at_no_more_than_a_fast_pointers_gap(
+    def test_a_backlog_runs_in_order_with_untimed_moves_a_fast_pointers_gap_apart(
         self,
     ) -> None:
         lone = PointerMove(DriverPoint(1, 1))
@@ -140,8 +140,22 @@ class ViewerMessageTests(unittest.TestCase):
             [sample.point.x for sample in run.points],
         )
         self.assertEqual(
-            (0.0, gap, 2 * gap, 3 * gap, 4 * gap, 4 * gap + 0.4),
+            (0.0, gap, gap + 8, 2 * gap + 8, 3 * gap + 8, 3 * gap + 8.4),
             tuple(sample.at_ms for sample in run.points),
+        )
+
+    def test_queued_frames_of_points_keep_the_persons_gaps_across_frames(
+        self,
+    ) -> None:
+        self.assertEqual(
+            (0.0, 2.0, 5.0, 7.0, 9.0), offsets(path(961, 963), path(966, 968, 970))
+        )
+
+    def test_queued_frames_past_the_span_are_squeezed_as_one_stalled_frame(
+        self,
+    ) -> None:
+        self.assertEqual(
+            offsets(path(0, 0.5, 100, 200)), offsets(path(0, 0.5), path(100, 200))
         )
 
     def test_queued_wheel_turns_at_one_point_sum_to_the_exact_total(self) -> None:

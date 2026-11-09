@@ -215,9 +215,7 @@ def motion_run(motion: Sequence[PointerMove | PointerPath]) -> ForwardedInput:
         return motion[0]
     timed = [sample for event in motion for sample in _timed(event)]
     gaps = _gaps(timed)
-    if len(motion) > 1:
-        gaps = [min(gap, FAST_POINTER_GAP_MS) for gap in gaps]
-    elif (span := sum(gaps)) > MAX_PATH_SPAN_MS:
+    if (span := sum(gaps)) > MAX_PATH_SPAN_MS:
         gaps = [
             max(gap * MAX_PATH_SPAN_MS / span, min(gap, FAST_POINTER_GAP_MS))
             for gap in gaps

@@ -145,6 +145,21 @@ with its license, source repository, pinned version, and local changes.
   - it reads an image the page drew from the image memory cache from the HTTP
     cache with `OPEN_READONLY | OPEN_SECRETLY`, which devtools does not do.
 
+## mozilla-firefox/firefox HPACK Huffman code and RFC 7541 static table
+
+- Source repository: https://github.com/mozilla-firefox/firefox and
+  RFC 7541 Appendices A and B
+- License: MPL-2.0 for the Firefox file, the same text as
+  `licenses/firefox-MPL-2.0.txt`; the table contents are the RFC's protocol
+  constants
+- Pinned version: `FIREFOX_159_0_RELEASE`
+  (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
+  `netwerk/protocol/http/http2_huffman_table.txt`
+- Copied as data into `tests/network_fingerprint.py`: the 257 Huffman codes
+  as `HUFFMAN_CODES`, rewritten as `code:length` hexadecimal pairs in symbol
+  order, and the 61 RFC 7541 static-table entries as `STATIC_TABLE`. The
+  decoder and encoder around them are local; no Firefox code is copied.
+
 ## mozilla-firefox/firefox headless patches and build configuration
 
 - Source repository: https://github.com/mozilla-firefox/firefox

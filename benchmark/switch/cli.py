@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import signal
@@ -19,6 +20,9 @@ from benchmark.switch.agentic import Harness, done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
 from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
 from benchmark.switch.decision import Explanations, Finding
+from benchmark.switch.detectors import DETECTORS_FILE, load_bundles, run_detectors
+from benchmark.switch.detectors import build as build_detectors
+from benchmark.switch.detectors import compare as compare_detectors
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
 from benchmark.switch.hard_tasks import (
     HARD_TASKS,
@@ -72,6 +76,8 @@ from live_web.installation import BrokerEngine
 REPOSITORY: Final = Path(__file__).resolve().parents[2]
 TRIALS: Final = {"pi": PI_TRIALS, "claude": CLAUDE_TRIALS}
 EXTENDED_HARNESSES: Final = frozenset({GATED_HARNESS})
+DETECTOR_RUNS: Final = 3
+DETECTOR_SEED: Final = 381
 
 
 def parity_tasks() -> tuple[Task, ...]:
@@ -125,6 +131,20 @@ def build_parser() -> argparse.ArgumentParser:
     report = commands.add_parser("analyse", help="apply the decision rule")
     report.add_argument("--run-dir", type=Path, required=True)
     report.add_argument("--explanations", type=Path)
+    detectors = commands.add_parser(
+        "detectors", help="run part D's offline detectors on loopback"
+    )
+    actions = detectors.add_subparsers(dest="action", required=True)
+    build = actions.add_parser("build", help="clone the pins and bundle them")
+    build.add_argument("--out", type=Path, required=True)
+    scripted = actions.add_parser("run", help="run the scripted scenario")
+    scripted.add_argument("--bundles", type=Path, required=True)
+    scripted.add_argument("--run-dir", type=Path, required=True)
+    scripted.add_argument("--runs", type=int, default=DETECTOR_RUNS)
+    scripted.add_argument("--seed", type=int, default=DETECTOR_SEED)
+    _arms_arguments(scripted)
+    compared = actions.add_parser("compare", help="list engine differences")
+    compared.add_argument("--run-dir", type=Path, required=True)
     return parser
 
 
@@ -480,6 +500,29 @@ def report(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def detectors(arguments: argparse.Namespace) -> int:
+    if arguments.action == "build":
+        manifest = build_detectors(arguments.out)
+        print(json.dumps(manifest, indent=1))
+        return 0
+    store = RunStore(arguments.run_dir)
+    if arguments.action == "compare":
+        for finding in compare_detectors(list(store.records(DETECTORS_FILE))):
+            print(f"{finding.key}: {finding.summary}")
+        return 0
+    arms = dict(arms_from(arguments.camoufox, arguments.patched, arguments.addon))
+    run_detectors(
+        arms,
+        load_bundles(arguments.bundles),
+        store,
+        arguments.runs,
+        arguments.seed,
+        Path(sys.executable).parent,
+        lambda text: print(text, file=sys.stderr),
+    )
+    return 0
+
+
 def exit_on_termination(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
 
@@ -496,6 +539,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "hard-tasks": hard_tasks,
         "real-pages": real_pages,
         "analyse": report,
+        "detectors": detectors,
     }
     try:
         return commands[arguments.command](arguments)

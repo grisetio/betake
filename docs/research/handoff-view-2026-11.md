@@ -14,7 +14,7 @@ Figures are marked **[M]** when measured here, **[S]** when read from source, an
 | Patched build | Frozen 159.0 add-on-devel build with 0001–0006, BuildID 20261102114232, read-only |
 | Mozilla build | Signed 159.0, read-only. Used for the encoder runs, because the patches don't touch media |
 | Camoufox | 158.0.1-beta.41 from the Nix store, read-only |
-| Firefox source | The build's tree at patch 0006 (`85192f84f5`, on `FIREFOX_159_0_RELEASE`) |
+| Firefox source | The shared 159.0 tree with patches 0001–0006 (0006 is `46db4b54d6`), plus one later Web Serial commit that touches none of the files cited here |
 | The installed broker | Read only from its Nix store path. It runs Camoufox, the default engine, because no `LIVE_WEB_BROKER_ENGINE` is set, from a tree older than #374 |
 | Not measured | Any phone, any tailnet path, and any viewer other than a headless Firefox on loopback |
 

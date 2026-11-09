@@ -25,6 +25,12 @@ from live_web.device_identity import (
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
+from live_web.driver import DriverPageLoad
+from live_web.firefox_driver import (
+    TAB_NAVIGATED_EVENT,
+    TAB_OPENED_EVENT,
+    FirefoxDriver,
+)
 from live_web.firefox_signals import FirefoxPageLoads
 from live_web.handoff_notice import HandoffNotice
 from live_web.journal import JournalEvent, PageLoadEvent
@@ -35,7 +41,7 @@ from live_web.machine_identity import (
     load_machine_identity,
 )
 from live_web.page_classifier import registrable_site
-from live_web.page_loads import PageLoadTracker, _document_key
+from live_web.page_loads import PageLoadTracker
 from live_web.protected_fs import replace_private_file
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import SITE_BLOCKED
@@ -45,6 +51,9 @@ LOCALE_PREFIX: Final = "locale:"
 
 
 BLANK_PAGE: Final = "about:blank"
+NO_URL: Final = frozenset({"", BLANK_PAGE})
+NO_SITE: Final = "no site"
+NAVIGATION_EVENTS: Final = frozenset({TAB_OPENED_EVENT, TAB_NAVIGATED_EVENT})
 BROKER_MODULE: Final = "benchmark.switch.broker_main"
 LOAD_FILE_MODE: Final = 0o600
 LOAD_FILE_FLAGS: Final = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
@@ -80,26 +89,51 @@ class LoadFile:
 Commit = Callable[[str], None]
 
 
-def on_commits(stack: ExitStack, commit: Commit) -> None:
-    navigated = PageLoadTracker.navigated
-    loaded = FirefoxPageLoads.loaded
+def on_commits(stack: ExitStack, loaded: Commit, navigated: Commit) -> None:
+    tracker_navigated = PageLoadTracker.navigated
+    tracker_landed = PageLoadTracker.landed
+    register = camoufox_driver.CamoufoxDriver._register
+    firefox_loaded = FirefoxPageLoads.loaded
+    firefox_event = FirefoxDriver._on_event
 
     def tracked(tracker: PageLoadTracker, page: object, tab_id: str, url: str) -> None:
-        staged = tracker._staged.get(page)
-        navigated(tracker, page, tab_id, url)
-        if staged is not None and _document_key(staged[0]) == _document_key(url):
-            commit(url)
+        navigated(url)
+        tracker_navigated(tracker, page, tab_id, url)
+
+    def landed(tracker: PageLoadTracker, tab_id: str, load: DriverPageLoad) -> None:
+        tracker_landed(tracker, tab_id, load)
+        loaded(load.url)
+
+    def registered(
+        driver: camoufox_driver.CamoufoxDriver,
+        page: camoufox_driver.CamoufoxPage,
+        requested_id: str | None = None,
+    ) -> str:
+        tab_id = register(driver, page, requested_id)
+        navigated(page.url)
+        return tab_id
 
     def reported(
         loads: FirefoxPageLoads, tab_id: str, message: Mapping[str, object]
     ) -> None:
-        loaded(loads, tab_id, message)
+        firefox_loaded(loads, tab_id, message)
         url = message.get("url")
         if isinstance(url, str) and type(message.get("status")) is int:
-            commit(url)
+            loaded(url)
+
+    def event(driver: FirefoxDriver, message: Mapping[str, object]) -> None:
+        url = message.get("url")
+        if message.get("name") in NAVIGATION_EVENTS and isinstance(url, str):
+            navigated(url)
+        firefox_event(driver, message)
 
     stack.enter_context(mock.patch.object(PageLoadTracker, "navigated", tracked))
+    stack.enter_context(mock.patch.object(PageLoadTracker, "landed", landed))
+    stack.enter_context(
+        mock.patch.object(camoufox_driver.CamoufoxDriver, "_register", registered)
+    )
     stack.enter_context(mock.patch.object(FirefoxPageLoads, "loaded", reported))
+    stack.enter_context(mock.patch.object(FirefoxDriver, "_on_event", event))
 
 
 def every(commits: Sequence[Commit]) -> Commit:
@@ -142,9 +176,11 @@ class SiteLock:
         return navigation
 
     def committed(self, url: str) -> None:
+        if url in NO_URL:
+            return
         site = registrable_site(url)
-        if site is not None and site not in self.sites:
-            self.tripped = self.tripped or site
+        if site is None or site not in self.sites:
+            self.tripped = self.tripped or site or NO_SITE
 
     def page_loads(self, original: PageLoads) -> PageLoads:
         def record(broker: Broker, event: JournalEvent) -> None:
@@ -179,6 +215,23 @@ def lock_sites(stack: ExitStack, sites: frozenset[str]) -> SiteLock:
     stack.enter_context(
         mock.patch.object(Broker, "_execute", lock.execute(Broker._execute))
     )
+    return lock
+
+
+def watch_loads(
+    stack: ExitStack, sites: frozenset[str], load_file: Path | None
+) -> SiteLock | None:
+    loaded: list[Commit] = []
+    navigated: list[Commit] = []
+    lock = None
+    if load_file is not None:
+        loaded.append(LoadFile(load_file))
+    if sites:
+        lock = lock_sites(stack, sites)
+        loaded.append(lock.committed)
+        navigated.append(lock.committed)
+    if loaded:
+        on_commits(stack, every(loaded), every(navigated))
     return lock
 
 
@@ -283,13 +336,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             identity,
             arguments.handoff_viewer_file,
         )
-        commits: list[Commit] = []
-        if arguments.load_file is not None:
-            commits.append(LoadFile(arguments.load_file))
-        if arguments.site:
-            commits.append(lock_sites(stack, frozenset(arguments.site)).committed)
-        if commits:
-            on_commits(stack, every(commits))
+        watch_loads(stack, frozenset(arguments.site), arguments.load_file)
         return installation.serve_installation_from_environment()
 
 

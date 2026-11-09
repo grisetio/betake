@@ -46,7 +46,7 @@ display:flex;align-items:center;justify-content:center}}
 <label>Full name <input name="name" autocomplete="off"></label>
 <label>Email <input name="email" type="email" autocomplete="off"></label>
 <label>Notes <textarea name="notes" rows="3"></textarea></label>
-<label><input type="checkbox" name="gift"> Gift wrap</label>
+<div><label for="gift">Gift wrap</label><input id="gift" type="checkbox"></div>
 <label>Shipping <select name="shipping"><option>Standard</option>
 <option>Express</option><option>Pickup</option></select></label>
 <p><button type="button" id="help" title="Seats are held for ten minutes">Help</button>

@@ -540,7 +540,7 @@ FIELD_TEXT: Final = {
     "Notes": "Leave the parcel at the door",
 }
 SHIPPING_CHOICE: Final = "Express"
-SCROLL_PIXELS: Final = "700"
+SCROLL_PIXELS: Final = "350"
 
 
 class Scenario:

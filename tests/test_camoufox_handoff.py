@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import socket
 import threading
@@ -185,6 +186,17 @@ def queued_together(
             group.append(next(queued))
         groups.append(group)
     return groups
+
+
+def planned_offsets(
+    runs: list[ForwardedInput],
+) -> dict[DriverPoint, tuple[int, float]]:
+    return {
+        sample.point: (index, sample.at_ms)
+        for index, run in enumerate(runs)
+        if isinstance(run, PointerPath)
+        for sample in run.points
+    }
 
 
 def forwarded_items(run: ForwardedInput) -> list[object]:
@@ -620,6 +632,21 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
                 (len(each.stamps) - 1) * FAST_POINTER_GAP_MS - TIMER_PRECISION_MS,
                 each,
             )
+        planned = planned_offsets(target_runs)
+        stamped = [
+            (*planned[point], stamp)
+            for each in moves
+            for point, stamp in zip(each.points, each.stamps, strict=True)
+        ]
+        for early, late in itertools.pairwise(stamped):
+            run, early_ms, early_stamp = early
+            later_run, late_ms, late_stamp = late
+            if run == later_run:
+                self.assertGreater(
+                    late_stamp - early_stamp,
+                    late_ms - early_ms - 2 * TIMER_PRECISION_MS,
+                    (run, early_ms, late_ms, received),
+                )
         reached_ms = next(
             each.at_ms
             for each in moves

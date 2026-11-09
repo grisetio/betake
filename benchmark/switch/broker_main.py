@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from live_web.device_identity import (
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
+from live_web.firefox_signals import FirefoxPageLoads
 from live_web.handoff_notice import HandoffNotice
 from live_web.journal import JournalEvent, PageLoadEvent
 from live_web.machine_identity import (
@@ -32,6 +34,8 @@ from live_web.machine_identity import (
     identity_path,
     load_machine_identity,
 )
+from live_web.page_classifier import registrable_site
+from live_web.page_loads import PageLoadTracker, _document_key
 from live_web.protected_fs import replace_private_file
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import SITE_BLOCKED
@@ -42,6 +46,8 @@ LOCALE_PREFIX: Final = "locale:"
 
 BLANK_PAGE: Final = "about:blank"
 BROKER_MODULE: Final = "benchmark.switch.broker_main"
+LOAD_FILE_MODE: Final = 0o600
+LOAD_FILE_FLAGS: Final = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
 
 
 class FileNotice:
@@ -56,6 +62,52 @@ class FileNotice:
         replace_private_file(self.path, json.dumps(record).encode())
         if self.viewer is not None:
             replace_private_file(self.viewer, json.dumps({"url": notice.url}).encode())
+
+
+@dataclass(frozen=True)
+class LoadFile:
+    path: Path
+
+    def __call__(self, url: str) -> None:
+        record = {"site": registrable_site(url), "at": time.time_ns() // 1000}
+        descriptor = os.open(self.path, LOAD_FILE_FLAGS, LOAD_FILE_MODE)
+        try:
+            os.write(descriptor, (json.dumps(record) + "\n").encode())
+        finally:
+            os.close(descriptor)
+
+
+Commit = Callable[[str], None]
+
+
+def on_commits(stack: ExitStack, commit: Commit) -> None:
+    navigated = PageLoadTracker.navigated
+    loaded = FirefoxPageLoads.loaded
+
+    def tracked(tracker: PageLoadTracker, page: object, tab_id: str, url: str) -> None:
+        staged = tracker._staged.get(page)
+        navigated(tracker, page, tab_id, url)
+        if staged is not None and _document_key(staged[0]) == _document_key(url):
+            commit(url)
+
+    def reported(
+        loads: FirefoxPageLoads, tab_id: str, message: Mapping[str, object]
+    ) -> None:
+        loaded(loads, tab_id, message)
+        url = message.get("url")
+        if isinstance(url, str) and type(message.get("status")) is int:
+            commit(url)
+
+    stack.enter_context(mock.patch.object(PageLoadTracker, "navigated", tracked))
+    stack.enter_context(mock.patch.object(FirefoxPageLoads, "loaded", reported))
+
+
+def every(commits: Sequence[Commit]) -> Commit:
+    def commit(url: str) -> None:
+        for each in commits:
+            each(url)
+
+    return commit
 
 
 Navigation = Callable[[Broker, "str | None"], AbstractAsyncContextManager[None]]
@@ -88,6 +140,11 @@ class SiteLock:
                 yield
 
         return navigation
+
+    def committed(self, url: str) -> None:
+        site = registrable_site(url)
+        if site is not None and site not in self.sites:
+            self.tripped = self.tripped or site
 
     def page_loads(self, original: PageLoads) -> PageLoads:
         def record(broker: Broker, event: JournalEvent) -> None:
@@ -211,6 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--strict-challenges", action="store_true")
     parser.add_argument("--camoufox-identity", action="store_true")
     parser.add_argument("--site", action="append", default=[])
+    parser.add_argument("--load-file", type=Path)
     arguments = parser.parse_args(argv)
     identity = (
         load_machine_identity(identity_path(Path(os.environ[DATA_DIR_ENV])))
@@ -225,8 +283,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             identity,
             arguments.handoff_viewer_file,
         )
+        commits: list[Commit] = []
+        if arguments.load_file is not None:
+            commits.append(LoadFile(arguments.load_file))
         if arguments.site:
-            lock_sites(stack, frozenset(arguments.site))
+            commits.append(lock_sites(stack, frozenset(arguments.site)).committed)
+        if commits:
+            on_commits(stack, every(commits))
         return installation.serve_installation_from_environment()
 
 
@@ -237,6 +300,7 @@ def broker_command(
     sites: Sequence[str] = (),
     viewer_file: Path | None = None,
     code: Path | None = None,
+    load_file: Path | None = None,
 ) -> list[str]:
     arguments = [
         *(("--handoff-file", str(handoff_file)) if handoff_file else ()),
@@ -244,6 +308,7 @@ def broker_command(
         *(("--strict-challenges",) if strict else ()),
         *(("--camoufox-identity",) if camoufox_identity else ()),
         *(argument for site in sites for argument in ("--site", site)),
+        *(("--load-file", str(load_file)) if load_file else ()),
     ]
     if code is not None:
         return frozen_module(code, BROKER_MODULE, arguments)

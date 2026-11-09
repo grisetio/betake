@@ -62,6 +62,7 @@ class Arm:
         strict: bool = False,
         sites: Sequence[str] = (),
         code: Path | None = None,
+        load_file: Path | None = None,
     ) -> list[str]:
         return broker_command(
             handoff_file,
@@ -69,6 +70,7 @@ class Arm:
             camoufox_identity=self.engine is BASELINE and self.presents_system,
             sites=sites,
             code=code,
+            load_file=load_file,
         )
 
     def identity_record(self) -> object:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -16,6 +17,7 @@ from benchmark.switch.confine import (
     Confined,
     JournalWatcher,
     StopReason,
+    counted_loads,
     loopback_off_list,
     run_confined,
     stop_reason,
@@ -145,6 +147,48 @@ class WatcherTests(unittest.TestCase):
                 ],
                 [load["at"] for load in watcher.loads],
             )
+
+    def test_loads_the_journal_never_got_still_stop_and_count(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir, loads = Path(directory) / "data", Path(directory) / "loads.jsonl"
+            write_journal(data_dir, [journal_load(0)])
+            at = int(NOW.timestamp() * 1_000_000)
+            lines = [{"site": "shop.example", "at": at + n} for n in range(6)]
+            loads.write_text(
+                "".join(json.dumps(line) + "\n" for line in lines[:2]) + '{"site'
+            )
+            watcher = JournalWatcher(
+                data_dir, target_off_list(SHOP), cap=5, load_file=loads
+            )
+            self.assertIsNone(watcher.poll())
+            self.assertEqual(2, len(watcher.counted))
+            self.assertIsNone(watcher.counted[1]["page_class"])
+
+            loads.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            self.assertIs(StopReason.LOAD_CAP, watcher.poll())
+
+            off = JournalWatcher(
+                data_dir, target_off_list(SHOP), load_file=Path(directory) / "off"
+            )
+            (Path(directory) / "off").write_text(
+                json.dumps({"site": "ads.example", "at": at}) + "\n"
+            )
+            self.assertIs(StopReason.OFF_LIST, off.poll())
+
+            torn = JournalWatcher(
+                data_dir, target_off_list(SHOP), load_file=Path(directory) / "torn"
+            )
+            (Path(directory) / "torn").write_text('{"site\n{}\n')
+            self.assertIs(StopReason.JOURNAL, torn.poll())
+
+    def test_unjournaled_loads_follow_the_journal_unclassified(self) -> None:
+        journal = [{"site": "shop.example", "page_class": "ok"}]
+        committed = [
+            {"site": "shop.example", "page_class": None},
+            {"site": "shop.example", "page_class": None},
+        ]
+        self.assertEqual([journal[0], committed[1]], counted_loads(journal, committed))
+        self.assertEqual(journal * 2, counted_loads(journal * 2, committed[:1]))
 
     def test_an_unreadable_journal_is_a_stop(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

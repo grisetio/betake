@@ -488,6 +488,31 @@ class HardTaskRunTests(unittest.TestCase):
         self.assertEqual([], hard_units("pi", [self.tasks()[BESTBUY.key]], records, 1))
         self.assertNotIn("http", json.dumps(records))
 
+    def test_a_load_after_the_last_command_makes_the_visit_unknown_and_late(
+        self,
+    ) -> None:
+        seed_round_zero(self.ledger, CONTROLS)
+        unjournaled = {**load(site=BESTBUY.site or ""), "page_class": None}
+        outcomes = {
+            f"{BESTBUY.key}:{B}": attempt(
+                loads=(load(site=BESTBUY.site or ""), unjournaled)
+            )
+        }
+        fake = FakeAttempts(self.clock, outcomes)
+
+        self.run_units([Unit("pi", 1, BESTBUY.key, CANDIDATE)], fake, (BESTBUY,))
+
+        visit = next(
+            record
+            for record in of_kind(self.ledger.records(), Kind.VISIT)
+            if record["part"] == "C"
+        )
+        self.assertEqual("unknown", visit["outcome"])
+        self.assertEqual(2, visit["loads"])
+        self.assertEqual(
+            moment(fake.calls[0][2] + timedelta(seconds=120)), visit["ended"]
+        )
+
     def test_page_data_in_a_load_never_reaches_the_record(self) -> None:
         seed_round_zero(self.ledger, CONTROLS)
         outcomes = {

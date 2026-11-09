@@ -17,9 +17,16 @@ from benchmark.runner import claude_command, install_project_skill, pi_command
 from benchmark.switch.api_proxy import API_ENDPOINTS, AllowlistProxy
 from benchmark.switch.arms import Arm
 from benchmark.switch.broker_filter import BrokerFilter, FilterPolicy
-from benchmark.switch.confine import Confined, JournalWatcher, OffList, run_confined
+from benchmark.switch.confine import (
+    Confined,
+    JournalWatcher,
+    OffList,
+    committed_loads,
+    run_confined,
+)
 from benchmark.switch.harness import Harness
 from benchmark.switch.ledger import PUBLIC_ROOT
+from benchmark.switch.public import Load
 from benchmark.switch.sandbox import (
     SYSTEM_EXECUTABLES,
     Confinement,
@@ -32,6 +39,7 @@ from benchmark.switch.sandbox import (
 
 FILTER_SOCKET: Final = "filter.sock"
 HANDOFF_FILE: Final = "handoff.json"
+LOAD_FILE: Final = "loads.jsonl"
 SCRATCH_PREFIX: Final = "lw381-agent-"
 AGENT_HOME: Final = "home"
 SYSTEM_SEARCH_PATH: Final = (Path("/usr/bin"), Path("/bin"))
@@ -104,6 +112,7 @@ class ConfinedAgent:
     environment: dict[str, str]
     outside: OffList
     cap: int | None
+    load_file: Path
 
     @property
     def data_dir(self) -> Path:
@@ -114,7 +123,9 @@ class ConfinedAgent:
         return (self.broker.work_dir, Path(self.environment["HOME"]))
 
     def run(self, prompt: str) -> tuple[Confined, JournalWatcher]:
-        watcher = JournalWatcher(self.data_dir, self.outside, self.cap)
+        watcher = JournalWatcher(
+            self.data_dir, self.outside, self.cap, load_file=self.load_file
+        )
         confined = run_confined(
             self.confinement.command(harness_command(self.harness, prompt)),
             self.environment,
@@ -126,6 +137,10 @@ class ConfinedAgent:
             lambda: self.broker.pid,
         )
         return confined, watcher
+
+    def settle(self) -> list[Load]:
+        self.broker.stop()
+        return committed_loads(self.load_file)
 
 
 @contextmanager
@@ -156,6 +171,7 @@ def confined_agent(
                     strict=strict,
                     sites=sorted(policy.sites),
                     code=code,
+                    load_file=scratch / LOAD_FILE,
                 ),
             )
         )
@@ -194,4 +210,5 @@ def confined_agent(
             agent_environment(home, gate.listen, search_path, proxy.port),
             outside,
             cap,
+            scratch / LOAD_FILE,
         )

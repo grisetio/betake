@@ -66,6 +66,7 @@ from live_web.driver import (
 )
 from live_web.firefox_driver import (
     DRIVER_PREFS,
+    GPU_PROCESS_PREF,
     PATCH_GATES,
     PATCH_MANIFEST_IN_APP,
     find_app,
@@ -228,7 +229,11 @@ def launch_identity() -> tuple[dict[str, str], dict[str, object | None]]:
         **presentation.patch_gates,
         **presentation.environment,
     }
-    return variables, {**presentation.prefs, EME_PREF: DRIVER_PREFS[EME_PREF]}
+    return variables, {
+        **presentation.prefs,
+        EME_PREF: DRIVER_PREFS[EME_PREF],
+        GPU_PROCESS_PREF: DRIVER_PREFS[GPU_PROCESS_PREF],
+    }
 
 
 def host_record() -> dict[str, object]:

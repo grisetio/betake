@@ -778,6 +778,10 @@ class IdentityTests(unittest.TestCase):
         _variables, prefs = launch_identity()
         self.assertIs(False, prefs["media.eme.enabled"])
 
+    def test_undriven_launches_run_the_gpu_process_as_the_driver_does(self) -> None:
+        _variables, prefs = launch_identity()
+        self.assertIs(True, prefs["layers.gpu-process.allow-headless"])
+
 
 class CommandTests(unittest.TestCase):
     def test_results_inside_the_repository_are_refused(self) -> None:

@@ -138,6 +138,19 @@ RULES: Final[tuple[Rule, ...]] = (
         " synthesis warps the person's cursor",
     ),
     Rule(
+        ("tells.static.historyFlood.*", "tells.static.href"),
+        Kind.DRIVER,
+        "Firefox counts the plan's own tab loads against its navigation rate"
+        " limit (dom.navigation.navigationRateLimit, 200 a tab in 10 s), so the"
+        " budget left to the page follows how long the earlier pages took",
+    ),
+    Rule(
+        ("tells.static.webgpu", "tells.static.webgpu.*"),
+        Kind.PATCH,
+        "headless disables the GPU process, and WebGPU runs nowhere else on"
+        " macOS (#388)",
+    ),
+    Rule(
         (
             "tells.dynamic.events.*",
             "tells.dynamic.activation",

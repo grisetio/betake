@@ -381,6 +381,10 @@ class ClassificationTests(unittest.TestCase):
         cases = {
             "window.events.counts.pointermove": Kind.DRIVER,
             "input.page.log.pressed": Kind.DRIVER,
+            "tells.static.historyFlood.reached": Kind.DRIVER,
+            "tells.static.href": Kind.DRIVER,
+            "tells.static.webgpu": Kind.PATCH,
+            "tells.static.webgpu.vendor": Kind.PATCH,
             "window.window.screenX": Kind.EXPECTED,
             "tells.dynamic.geometry": Kind.EXPECTED,
             "window.focus.hasFocus": Kind.EXPECTED,
@@ -401,7 +405,8 @@ class ClassificationTests(unittest.TestCase):
 
     def test_an_unexplained_difference_says_so(self) -> None:
         self.assertEqual(
-            classify("tells.static.webgpu"), (Kind.UNEXPLAINED, "no rule explains it")
+            classify("detect.navigator.webdriver"),
+            (Kind.UNEXPLAINED, "no rule explains it"),
         )
 
 

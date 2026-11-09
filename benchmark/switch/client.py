@@ -18,6 +18,7 @@ class Reply:
     result: Mapping[str, object] = field(default_factory=dict)
     code: str | None = None
     seconds: float = 0.0
+    warnings: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -54,6 +55,12 @@ def parse_reply(arguments: Sequence[str], stdout: str, seconds: float) -> Reply:
     except json.JSONDecodeError:
         document = {}
     status = str(document.get("status", "unreadable"))
+    listed = document.get("warnings")
+    warnings = tuple(
+        str(warning.get("code"))
+        for warning in (listed if isinstance(listed, list) else [])
+        if isinstance(warning, dict)
+    )
     result = document.get("result")
     error = document.get("error")
     return Reply(
@@ -62,6 +69,7 @@ def parse_reply(arguments: Sequence[str], stdout: str, seconds: float) -> Reply:
         result if isinstance(result, dict) else {},
         str(error.get("code")) if isinstance(error, dict) else None,
         seconds,
+        warnings,
     )
 
 

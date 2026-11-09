@@ -72,6 +72,7 @@ class FakeBroker:
         self.killed_at: float | None = None
         self.reclaim_after = 30 * 60.0
         self.last_used: dict[str, float] = {}
+        self.reclaimed: set[str] = set()
 
     def runner(self, session: str):
         def run(
@@ -91,7 +92,7 @@ class FakeBroker:
                 )
             for name, used in list(self.last_used.items()):
                 if name != session and self.clock.time - used > self.reclaim_after:
-                    self.tabs.pop(name, None)
+                    self.reclaimed.add(name)
             self.last_used[session] = self.clock.time
             result: dict[str, object] = {}
             if arguments[:2] == ("tab", "new"):
@@ -100,6 +101,15 @@ class FakeBroker:
                 result = {"tab_id": tab}
             elif arguments[:2] == ("tab", "list"):
                 result = {"tabs": self.tabs.get(session, [])}
+                if session in self.reclaimed:
+                    self.reclaimed.discard(session)
+                    return 0, json.dumps(
+                        {
+                            "status": "succeeded",
+                            "result": result,
+                            "warnings": [{"code": "tabs_reclaimed"}],
+                        }
+                    )
             elif arguments[0] == "find":
                 result = {"matches": [{"ref": "@e3", "name": "next"}]}
             return 0, json.dumps({"status": "succeeded", "result": result})
@@ -142,7 +152,8 @@ class SoakScheduleTests(unittest.TestCase):
         sessions = {session for session, _arguments in broker.calls}
         self.assertEqual({f"soak-{index}" for index in range(4)}, sessions)
         self.assertEqual(2, run.tabs_before_reclaim)
-        self.assertEqual(0, run.tabs_after_reclaim)
+        self.assertEqual(2, run.tabs_after_reclaim)
+        self.assertTrue(run.reclaim_warned)
 
     def test_samples_on_schedule_and_records_idle_and_recovery(self) -> None:
         run, _broker, kills = self.run_soak()
@@ -191,7 +202,7 @@ class SoakFindingTests(unittest.TestCase):
                 leaked_processes=2,
                 p95_drift=1.6,
                 growth_mb_per_hour=120.0,
-                errors={"timeout": 3},
+                errors={"active:read:timeout": 3, "recovery:tab:browser_crashed": 9},
             ),
         )
 
@@ -205,6 +216,13 @@ class SoakFindingTests(unittest.TestCase):
             ],
             [finding.key for finding in found],
         )
+
+    def test_errors_after_the_deliberate_kill_are_expected(self) -> None:
+        found = soak_findings(
+            self.healthy(),
+            self.healthy(errors={"recovery:tab:browser_crashed": 4}),
+        )
+        self.assertEqual([], found)
 
     def test_growth_below_the_floor_is_not_flagged(self) -> None:
         found = soak_findings(
@@ -245,6 +263,12 @@ class ClientTests(unittest.TestCase):
         )
 
         self.assertEqual(("failed", "timeout", 1.5), (reply.status, reply.code, 1.5))
+        warned = parse_reply(
+            ("tab", "list"),
+            '{"status":"succeeded","result":{},"warnings":[{"code":"tabs_reclaimed"}]}',
+            0.1,
+        )
+        self.assertEqual(("tabs_reclaimed",), warned.warnings)
         self.assertFalse(reply.ok)
         self.assertEqual("unreadable", parse_reply(("x",), "", 0).status)
 

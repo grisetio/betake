@@ -47,8 +47,8 @@ RUN = "0123456789abcdef"
 READ_CONTENT = (
     "Order seats\nSize S [@e1] Size M [@e2] Size L [@e3]\n"
     "Full name [@e4 textbox empty]\nEmail [@e5 textbox empty]\n"
-    "Notes [@e6 textbox empty]\nGift wrap [@e7 checkbox]\n"
-    "Shipping [@e8 combobox Standard]\nHelp [@e9] Place order [@e10]\n"
+    "Notes [@e6 textbox empty]\nGift wrap\n[@e7 checkbox]\n"
+    'Shipping [@e8 combobox value "Standard"]\nHelp [@e9] Place order [@e10]\n'
 )
 LOOK_REFS = [
     {"ref": "@e11", "name": "Tile A", "box": [20, 100, 120, 80]},
@@ -326,6 +326,7 @@ class ScenarioTests(unittest.TestCase):
         )
         self.assertTrue(all(call[-1] == "--json" for call in cli.calls))
         self.assertIn(["click", "@e2", "--json"], cli.calls)
+        self.assertIn(["check", "@e7", "--json"], cli.calls)
         self.assertIn(["fill", "@e4", FIELD_TEXT["Full name"], "--json"], cli.calls)
         self.assertIn(["select", "@e8", "Express", "--json"], cli.calls)
         self.assertIn(["click", "--at", "180,320", "--json"], cli.calls)

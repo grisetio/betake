@@ -61,6 +61,7 @@ class IsolatedBroker:
         engine: BrokerEngine = BrokerEngine.CAMOUFOX,
         machine_identity: MachineIdentity | None = None,
         broker_command: Sequence[str] | None = None,
+        phishing_list: Path | None = None,
     ) -> None:
         self.engine = engine
         self._broker_command = None if broker_command is None else tuple(broker_command)
@@ -69,7 +70,9 @@ class IsolatedBroker:
         self._executable_dir = executable_dir
         self._inherited = dict(os.environ if inherited is None else inherited)
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX)).resolve()
-        self.variables = isolated_variables(self.root, browser_dir, addon_path, engine)
+        self.variables = isolated_variables(
+            self.root, browser_dir, addon_path, engine, phishing_list
+        )
         self._process: subprocess.Popen[bytes] | None = None
         try:
             refuse_managed_paths(

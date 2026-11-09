@@ -94,6 +94,7 @@ def run_units(
                 addon_path=arm.addon_value,
                 engine=arm.engine,
                 machine_identity=arm.machine_identity,
+                phishing_list=arm.phishing_list,
             )
             progress(
                 f"{unit.harness} trial {unit.trial} {unit.task} {unit.engine.value}"

@@ -24,6 +24,7 @@ from live_web.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
+    PHISHING_LIST_ENV,
     BrokerEngine,
     InstallationPaths,
 )
@@ -117,6 +118,25 @@ class PatchedEngineVariableTests(unittest.TestCase):
         paths = guarded_paths(variables)
         self.assertNotIn(BROKER_ENGINE_ENV, paths)
         self.assertEqual(Path("/c"), paths[f"{ADDON_PATHS_ENV}[1]"])
+
+    def test_a_given_phishing_list_reaches_the_installation(self) -> None:
+        variables = isolated_variables(
+            Path("/tmp/x"),
+            Path("/b"),
+            None,
+            BrokerEngine.FIREFOX_PATCHED,
+            Path("/lists/phishing-filter.txt"),
+        )
+
+        paths = InstallationPaths.from_environment(variables)
+
+        self.assertEqual(Path("/lists/phishing-filter.txt"), paths.phishing_list)
+        self.assertNotIn(
+            PHISHING_LIST_ENV,
+            isolated_variables(
+                Path("/tmp/x"), Path("/b"), None, BrokerEngine.FIREFOX_PATCHED
+            ),
+        )
 
     def test_the_resolved_installation_matches_the_chosen_engine(self) -> None:
         for engine in BrokerEngine:

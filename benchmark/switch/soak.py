@@ -460,6 +460,7 @@ def soak_arm(
         executable_dir=executable_dir,
         engine=arm.engine,
         machine_identity=arm.machine_identity,
+        phishing_list=arm.phishing_list,
     )
     try:
         broker.start()

@@ -12,9 +12,12 @@ from benchmark.switch.broker_main import broker_command
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.system_identity import identity_summary, is_synthetic
 from live_web.camoufox_driver import read_browser_build
+from live_web.firefox_addons import addon_id
 from live_web.firefox_driver import PATCH_MANIFEST_IN_APP, find_app, read_release
 from live_web.installation import BrokerEngine
 from live_web.machine_identity import MachineIdentity
+from live_web.protocol.errors import ProtocolError
+from live_web.ublock_policy import UBLOCK_ID
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 BASELINE: Final = BrokerEngine.CAMOUFOX
@@ -33,6 +36,7 @@ class Arm:
     browser_dir: Path
     addon_paths: tuple[Path, ...] = ()
     identity: MachineIdentity = PRESENTED_IDENTITY
+    phishing_list: Path | None = None
 
     @property
     def addon_value(self) -> str | None:
@@ -83,12 +87,25 @@ class Arm:
             "patches": [patch.get("name") for patch in manifest.get("patches", [])],
             "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         }
+        if self.phishing_list is not None:
+            content = self.phishing_list.read_bytes()
+            record["phishing_list"] = {
+                "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+            }
         return record
 
 
 def addon_record(path: Path) -> dict[str, object]:
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     return {"name": manifest.get("name"), "version": manifest.get("version")}
+
+
+def is_ublock(path: Path) -> bool:
+    try:
+        return addon_id(path) == UBLOCK_ID
+    except ProtocolError:
+        return False
 
 
 def detect_engine(browser_dir: Path) -> BrokerEngine:
@@ -104,14 +121,27 @@ def arms_from(
     patched: Path,
     addons: Sequence[Path],
     identity: MachineIdentity = PRESENTED_IDENTITY,
+    phishing_list: Path | None = None,
 ) -> Mapping[BrokerEngine, Arm]:
+    resolved_addons = tuple(path.resolve() for path in addons)
+    if phishing_list is None and any(is_ublock(path) for path in resolved_addons):
+        raise ArmError(
+            "the patched build's uBlock Origin needs a local phishing list"
+            " (--phishing-list), or its first tabs stall on a fresh profile"
+        )
     found = {}
     for expected, directory in ((BASELINE, camoufox), (CANDIDATE, patched)):
         resolved = directory.expanduser().resolve()
         if detect_engine(resolved) is not expected:
             raise ArmError(f"{directory} is not a {expected.value} build")
         found[expected] = Arm(
-            expected, resolved, tuple(path.resolve() for path in addons), identity
+            expected,
+            resolved,
+            resolved_addons,
+            identity,
+            phishing_list.resolve()
+            if phishing_list is not None and expected is CANDIDATE
+            else None,
         )
     return found
 

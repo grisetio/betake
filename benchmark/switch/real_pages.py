@@ -74,6 +74,7 @@ class BrowserSession:
             executable_dir=executable_dir,
             engine=arm.engine,
             machine_identity=arm.machine_identity,
+            phishing_list=arm.phishing_list,
             broker_command=arm.broker_command(
                 Path(self._scratch.name) / "handoff.json", strict=True
             ),

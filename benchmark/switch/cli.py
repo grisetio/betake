@@ -20,7 +20,12 @@ from benchmark.switch.agentic import Harness, done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
 from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
 from benchmark.switch.decision import Explanations, Finding
-from benchmark.switch.detectors import DETECTORS_FILE, load_bundles, run_detectors
+from benchmark.switch.detectors import (
+    DETECTORS_FILE,
+    detector_findings,
+    load_bundles,
+    run_detectors,
+)
 from benchmark.switch.detectors import build as build_detectors
 from benchmark.switch.detectors import compare as compare_detectors
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
@@ -472,7 +477,10 @@ def real_pages(arguments: argparse.Namespace) -> int:
 
 def public_findings(store: RunStore) -> tuple[list[Finding], list[Finding]]:
     return (
-        hard_task_findings(store.records(HARD_TASKS_FILE)),
+        [
+            *hard_task_findings(store.records(HARD_TASKS_FILE)),
+            *detector_findings(store.records(DETECTORS_FILE)),
+        ],
         real_page_findings(store.records(MEASURES_FILE)),
     )
 

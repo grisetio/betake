@@ -516,6 +516,28 @@ def compare(
     return findings
 
 
+def detector_findings(
+    records: Iterable[Mapping[str, object]],
+    baseline: BrokerEngine = BASELINE,
+    candidate: BrokerEngine = CANDIDATE,
+) -> list[Finding]:
+    listed = list(records)
+    found = tallies(listed)
+    engines = (baseline.value, candidate.value)
+    unreported = [
+        Finding(
+            f"detector:{name}:unreported",
+            f"{name} reported on neither engine"
+            if name not in found
+            else f"{name} never reported on "
+            + " or ".join(engine for engine in engines if engine not in found[name]),
+        )
+        for name in DETECTORS
+        if not set(engines) <= set(found.get(name, {}))
+    ]
+    return [*unreported, *compare(listed, baseline, candidate)]
+
+
 def think_times(seed: int, count: int) -> tuple[float, ...]:
     draw = random.Random(seed)
     low, high = THINK_SECONDS

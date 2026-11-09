@@ -101,6 +101,7 @@ class SoakRun:
     samples: list[Sample] = field(default_factory=list)
     latencies: dict[Phase, list[tuple[float, float]]] = field(default_factory=dict)
     errors: dict[str, int] = field(default_factory=dict)
+    command_seconds: dict[str, list[float]] = field(default_factory=dict)
     tabs_before_reclaim: int = 0
     tabs_after_reclaim: int = 0
     reclaim_warned: bool = False
@@ -113,8 +114,11 @@ class SoakRun:
 
     def record(self, phase: Phase, minutes: float, reply: Reply) -> None:
         self.latencies.setdefault(phase, []).append((minutes, reply.seconds))
+        command = reply.arguments[0] if reply.arguments else "unknown"
+        self.command_seconds.setdefault(f"{phase.value}:{command}", []).append(
+            reply.seconds
+        )
         if not reply.ok:
-            command = reply.arguments[0] if reply.arguments else "unknown"
             key = f"{phase.value}:{command}:{reply.code or reply.status}"
             self.errors[key] = self.errors.get(key, 0) + 1
 
@@ -327,6 +331,10 @@ def summary(run: SoakRun) -> dict[str, object]:
         "p50_seconds": round(percentile(every, 0.5), 3),
         "p95_seconds": round(percentile(every, 0.95), 3),
         "p95_drift": round(p95_drift(run), 3),
+        "p95_by_command": {
+            key: round(percentile(seconds, 0.95), 3)
+            for key, seconds in sorted(run.command_seconds.items())
+        },
         "peak_mb": round(
             max((sample.footprint_mb for sample in run.samples), default=0.0), 1
         ),

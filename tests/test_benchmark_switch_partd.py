@@ -182,6 +182,16 @@ class SoakScheduleTests(unittest.TestCase):
         self.assertTrue(record["recovered"])
         self.assertNotIn("http", json.dumps(record))
 
+    def test_the_summary_keeps_each_commands_p95_per_phase(self) -> None:
+        run, _broker, _kills = self.run_soak()
+
+        by_command = summary(run)["p95_by_command"]
+
+        assert isinstance(by_command, dict)
+        self.assertIn("active:open", by_command)
+        self.assertIn("recovery:tab", by_command)
+        self.assertTrue(all(seconds >= 0 for seconds in by_command.values()))
+
 
 class SoakFindingTests(unittest.TestCase):
     def healthy(self, **changes: object) -> dict[str, object]:

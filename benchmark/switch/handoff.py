@@ -68,7 +68,8 @@ def _field_style(name: str) -> str:
 
 
 REPORTER: Final = (
-    "const report=(value)=>fetch('/event?value='+encodeURIComponent(value));"
+    "const report=(value)=>fetch('/event?value='+encodeURIComponent(value),"
+    "{keepalive:true});"
     "addEventListener('pointerdown',(event)=>report('down:'+event.isTrusted));"
     "addEventListener('keydown',(event)=>report('key:'+event.isTrusted));"
     "addEventListener('input',(event)=>report('filled:'+event.target.value.length+':'));"

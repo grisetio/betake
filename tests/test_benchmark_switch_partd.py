@@ -428,6 +428,7 @@ class HandoffTests(unittest.TestCase):
             page = urllib.request.urlopen(f"{server.base_url}/sign-in").read()
 
         self.assertIn(b"isTrusted", page)
+        self.assertIn(b"keepalive:true", page)
         self.assertEqual(1, server.site.untrusted())
         self.assertIsNotNone(server.site.wait_for("down:", 0, timeout=0.1))
 

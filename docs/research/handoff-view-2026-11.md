@@ -24,14 +24,17 @@ The user made all eight choices on 2026-11-09. Several differ from this report's
 **Readings, answered on #395 (2026-11-09).** The answer changed the first two readings:
 1. **One path once the tailnet is set up.** Every viewer, the host Mac included, opens the same tailnet link, verifies a passkey and receives the same WebRTC stream.
 2. **The host's own node is allowed, only with a passkey assertion with user verification.** That is the same rule as for every device, because the passkey is what stops agents. Other users, tagged nodes and the node itself stay refused.
-3. **The loopback page is only the fallback,** for an installation without tailnet setup or while the node is unavailable. It keeps today's design: the token through the alert, the WebSocket and JPEG. It gains no new transport, at most #399's presets.
+3. **The loopback page as the fallback.** Superseded the same day by the entry decision below, which removes the token and the alert.
 4. **Approved:** the helper is Go with pion ([5.8](#58-which-webrtc-stack)). No fallback transport is decided yet: if a platform cannot reach the node over UDP ([5.3](#53-ice-on-the-tailnet-address)), the fallback needs a new decision.
 
-**Correction, 2026-11-09: the chat link is the entry point.** The goal is to open handed-off tabs from any tailnet device through the link in chat, without leaning on the host's alert ([3.4](#34-the-link-in-chat), #406):
-1. **The link.** The agent's result carries the tailnet link, the entry point everywhere, the host Mac included. The skill tells the agent to put it in chat.
-2. **The alert is optional.** It is sent when the host has a logged-in graphical session, where a notification can be shown, and skipped otherwise; a headless server has no such session. An unseen alert is harmless, because the chat link is the entry point. Nothing guesses whether a person is at the host (amended the same day).
-3. **Loopback through the alert only.** The loopback fallback opens only from the host's alert, because its token must never be in agent output. It helps only a person at the host.
-4. **An unavailable view.** The result says plainly that the live view is unavailable and why, and never points to an alert. The handoff still waits for Done, Cancel or the timeout; 3.4 picks the timeout as the way it ends when no view opens.
+**Entry, decided 2026-11-09: only in chat.** The goal is to open handed-off tabs from any tailnet device through the link in chat. A same-day correction made the host alert optional. The user then decided that the chat link alone is enough ([3.4](#34-the-link-in-chat), #406):
+1. **Chat only.** There is no host alert of any kind. The link the agent puts in chat is the only way into a handoff, on every device, the host included. The skill tells the agent to put it in chat.
+2. **No token-only page.** Its only carrier was the alert. A token-only link in chat would let the agent drive the view itself. Every link in agent output names the handoff and grants nothing, and a passkey is always required.
+3. **Two modes per installation:**
+   - **Tailnet mode,** once tailnet setup is done. The node is the only server. If the node is unavailable, the start result says the view is unavailable and why. There is no loopback fallback.
+   - **Local mode,** without tailnet setup. The broker serves the same view on the loopback address, behind a passkey registered for that origin through the same terminal setup. The chat link points there, so only the host can open it. Handoff keeps working without Tailscale.
+4. **An unavailable view.** The result says plainly that the live view is unavailable and why. The handoff still waits for Done, Cancel or the timeout; 3.4 picks the timeout as the way it ends when no view opens.
+5. **Interim.** Today's shipped loopback page and its alert stay until #402 and #406 ship the passkey-gated chat link. Then they are removed.
 
 ## Conditions
 
@@ -58,8 +61,9 @@ The user made all eight choices on 2026-11-09. Several differ from this report's
 3. **Tailnet.**
    - **The node.** live-web is its own tailnet node, run by a Go helper with tsnet and pion that the broker drives over an inherited pipe.
    - **Access.** The node serves only the owner's untagged devices, the host Mac included. Each device, the host too, then needs a passkey with user verification.
-   - **One path.** The agent's result carries the link, and every viewer, the host Mac included, opens it and gets WebRTC. A host alert is optional.
-   - **Fallback.** The loopback page, with its token, WebSocket and JPEG, opens only from that alert, for a person at the host while the node is unavailable. Otherwise the result says plainly that the view is unavailable and why, and the handoff ends at its timeout unless the person opens a view.
+   - **One path.** The link in the agent's result is the only way in. Every viewer, the host Mac included, opens it and gets WebRTC. There is no host alert and no loopback fallback.
+   - **Unavailable.** The result says plainly that the view is unavailable and why, and the handoff ends at its timeout unless the person opens a view.
+   - **Local mode.** Without tailnet setup, the broker serves the same passkey-gated view on `localhost`, over today's WebSocket and JPEG, so only the host can open the link.
    - **Registration.** Passkeys are registered through an interactive `live-web setup`, or from a device already registered.
    - **The link.** The chat link names the handoff and grants nothing.
 4. **Transport.** WebRTC from the helper:
@@ -161,7 +165,7 @@ D1 chose WebRTC; [section 5](#5-webrtc-over-the-live-web-node) designs it. The o
 
 | Option | Latency added | Quality under loss | Notes |
 | --- | --- | --- | --- |
-| Binary frames on the WebSocket (today; kept as the loopback fallback) | None beyond TCP | TCP stalls on loss | Video chunks need `VideoDecoder`, which needs a secure context. Loopback is one, and so is the node's HTTPS name |
+| Binary frames on the WebSocket (today; kept for local mode) | None beyond TCP | TCP stalls on loss | Video chunks need `VideoDecoder`, which needs a secure context. Loopback is one, and so is the node's HTTPS name |
 | **WebRTC (decided for the tailnet)** | A jitter buffer of tens of ms **[I]** | Congestion control, NACK and key-frame recovery built in | Needs a WebRTC stack on the tailnet side ([5.8](#58-which-webrtc-stack)) |
 | MSE / fragmented MP4 | Hundreds of ms of buffering **[I]** | As TCP | Ruled out for interaction |
 
@@ -183,7 +187,7 @@ PNG at 3024×1964 costs 40 ms and 1.6 MB, once per settle **[M]**. That is cheap
 - *Low data:* half size, 30 fps.
 - *Advanced:* an exact frame rate and bitrate. They act as caps under congestion control, never above the broker's clamps.
 
-**Where a device's choice is stored.** On the tailnet, the node's origin is stable, so the viewer keeps it in its own storage. The loopback fallback's port changes with each broker, so the broker remembers the loopback choice instead.
+**Where a device's choice is stored.** On the tailnet, the node's origin is stable, so the viewer keeps it in its own storage. In local mode the port changes with each broker, so the broker remembers the choice instead.
 
 **What the viewer reports:** its device-pixel size, zoom crop and display rate. It measures the display rate from `requestAnimationFrame`.
 
@@ -195,13 +199,13 @@ PNG at 3024×1964 costs 40 ms and 1.6 MB, once per settle **[M]**. That is cheap
 
 ### Plan for section 1
 
-- **Interim, on the current WebSocket** (#399). This stays as the loopback fallback's quality setting:
+- **Interim, on the current WebSocket** (#399). This stays as local mode's quality setting:
   - take the size limit from the machine identity's device screen, not Camoufox's constants;
   - size frames to the viewer;
   - add the presets, with rates up to the identity's refresh rate;
   - draw frames on a canvas sized in device pixels.
 - **Target** (#400, on #388's capture): patch 0006, or its GPU-process successor, encodes H.264 with VideoToolbox and sends the lossless still on settle. WebRTC carries both to every viewer once the tailnet is set up, the host Mac included (#403).
-- **Loopback fallback.** It keeps JPEG over the WebSocket, with at most #399's presets.
+- **Local mode.** It keeps JPEG over the WebSocket, with at most #399's presets.
 - **Camoufox** keeps JPEG from Juggler's screencast. It is not patched (`docs/decisions.md`, choosing the means).
 
 ## 2. Scrolling from the view
@@ -331,7 +335,7 @@ These checks refuse:
 2. **Chat.** The skill tells the agent to say what the person must do and to put the link in its reply before it waits.
 3. **Wait.** A second command blocks until the outcome and returns today's fields: outcome, tab, URL and title.
 
-**The link.** `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>` is a fresh random name for the handoff, separate from the loopback token, and it grants nothing. Opening it:
+**The link.** `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>` is a fresh random name for the handoff, and it grants nothing. Local mode uses the same path on `http://localhost:<port>` (see local mode below). Opening it:
 1. **Identity.** The checks in 3.3. A refused device gets a page that says only that this device cannot open the view.
 2. **Passkey (D4).** The page asks for a WebAuthn assertion with `userVerification: "required"` and a single-use challenge. It shows nothing about the handoff, neither the site nor the reason, until the assertion passes. The helper verifies, using go-webauthn **[I: library choice]**:
    - the RP ID hash, origin and type;
@@ -341,30 +345,37 @@ These checks refuse:
 3. **Claim.** The verified device claims the handoff. The helper binds the handoff to the node and a random `Secure`, `HttpOnly`, `SameSite=Strict` cookie, and only then accepts signaling.
 4. **Reconnects.** A reconnect from the same node with the same cookie needs no new assertion. Any other device must pass its own assertion, and it can take over only after *Release* on the bound device.
 5. **Lifetime.** The link dies with the handoff: Done, Cancel, timeout or the tab closing.
-6. **One viewer.** At most one viewer is connected, loopback and tailnet together.
+6. **One viewer.** At most one viewer is connected.
 7. **The browser.** live-web's own browser refuses to navigate to the node's name. It has no authenticator either, so it could not pass step 2.
 
-**When the view can't open.** The start result says plainly that the live view is unavailable and why, and never mentions an alert the person may not be able to see. The reasons:
-- tailnet setup hasn't been done;
-- no device has a registered passkey;
-- the node is offline or still starting;
-- the node key expired, or the node was tagged, so setup must run again.
+**When the view can't open.** The start result says plainly that the live view is unavailable and why. The reasons:
+- no passkey is registered for this mode, so setup must run;
+- in tailnet mode, the node is offline or still starting;
+- in tailnet mode, the node key expired, or the node was tagged, so setup must run again.
+
+Tailnet mode never falls back to loopback, so one path stays one path.
 
 The handoff still starts and waits. Two ways it could end early were weighed:
 - **The agent cancels when the person asks in chat.** The broker cannot tell the person's word from the agent's own choice, so "only the person ends a handoff" would rest on the agent's honesty. Rejected.
 - **The timeout ends it (chosen).** It is the simplest option, and it keeps the rule honest: only the person, in a view, or time ends a handoff.
-  - If the node comes back before the timeout, the same link opens the view, with Done and Cancel.
+  - If the cause clears before the timeout, the same link opens the view, with Done and Cancel.
   - The agent can choose a shorter timeout when it starts a handoff, as today, but never ends one.
   - The cost: a remote person who can't open the view waits up to the timeout, 10 minutes by default (`registry.py:19`), for the tab to return to the agent. The session's other tabs keep working meanwhile.
 
-**The host alert is optional.**
-- **When.** It is sent when the host has a logged-in graphical session, where a notification can be shown, and skipped otherwise. A headless server has no such session.
-- **Unseen is harmless.** Whether a person is at the host cannot be known, so nothing tries: no idle or presence heuristics. An alert no one sees costs nothing, because the chat link is the entry point.
-- **Setting.** If a setting is needed, a single option turns the alert off.
-- **Never needed.** It is never needed to open the view from another device, and no result mentions it.
-- **With the node up,** its Open button opens the same view as the chat link, as a shortcut for a person at the host.
-- **Otherwise,** while the tailnet isn't set up or the node is unavailable, it opens the loopback page with its token. The token never reaches the agent's output, so the loopback page helps only a person at the host.
-- **Closing.** It closes when the view is opened anywhere.
+**No host alert.** Nothing on the host announces a handoff; the chat link is the only way in. The token-only loopback page goes too, because the alert was its only carrier, and a token in chat would let the agent drive the view itself.
+
+**Local mode.** Without tailnet setup, the broker serves the same view and the same passkey gate on loopback, so a person without Tailscale can still take a handoff on the host.
+- **Origin.** WebAuthn refuses an IP address as an RP ID **[S: WebAuthn L3, the RP ID must be a valid domain]**, and today's page is on `http://127.0.0.1:<port>` (`handoff.py:36`, `handoff.py:444`). Local mode therefore names the page `http://localhost:<port>` while still binding only 127.0.0.1, and its RP ID is `localhost`. An RP ID ignores the port, so a passkey survives the broker's changing port; the origin check uses the current one.
+- **Registration.** The same terminal-only `live-web setup` (3.5) prints a one-time registration link on that origin. Assertions follow steps 2–6 above, verified by the broker. With no tailnet node, the identity checks of step 1 do not apply. Loopback limits the view to the host.
+- **Transport.** Today's WebSocket and JPEG, with at most #399's presets.
+- **Checks for #402.** None of these was tested, so none is assumed either way:
+  - whether Safari treats `http://localhost` as a secure context for WebAuthn and the claim cookie;
+  - whether the Bitwarden extension and app answer WebAuthn on `http://localhost`, and whether iCloud Keychain, Google Password Manager and security keys do in each browser;
+  - whether each browser resolves `localhost` to 127.0.0.1, or tries `::1` first;
+  - cookies are not isolated by port, so any other server on `localhost` would receive the claim cookie. The claim may need to bind to the connection as well **[I]**.
+- **Switching modes.** Once tailnet setup is done, the broker stops serving on loopback, and the passkeys registered for `localhost` no longer open anything.
+
+**Interim.** Today's shipped loopback page with its token and alert stays until #402 and #406 ship the passkey-gated chat link. Then it is removed.
 
 ### 3.5 Passkey registration and `live-web setup`
 
@@ -394,6 +405,8 @@ The handoff still starts and waits. Two ways it could end early were weighed:
 - It then shows a one-time link, an 8-character code to enter at `https://<node>/add`, or a QR code. Each is valid for 10 minutes and works once.
 - The new device registers as in step 4, with the code confirmation on the registered device instead of the terminal.
 
+**Local mode.** Setup prints the registration link on `http://localhost:<port>` instead, with the same code confirmation (3.4).
+
 **Never in chat.** Registration links and codes never pass through the broker's protocol, its results or its journal.
 
 **Removal.** Setup lists and removes credentials. A registered device's view can remove the others.
@@ -407,6 +420,8 @@ The handoff still starts and waits. Two ways it could end early were weighed:
 | An agent on another of the user's own devices | Pass the tailnet checks | The passkey with user verification. The agent cannot produce it without the person |
 | An agent that runs `live-web setup` | Start sign-in or registration | Setup refuses without terminals or with a harness session. Completing it needs the person's Tailscale login, a verifying authenticator and the terminal code. A hostile agent with a terminal is the row below |
 | A leaked link (chat transcripts kept by providers, screenshots, clipboard) | Nothing outside the tailnet, nothing without a registered passkey, nothing after the handoff | Identity, passkey and lifetime |
+| Local mode: an agent or another local process on this Mac | Reach `localhost:<port>` and fetch the page, as any loopback client can | The same passkey gate; nothing before the assertion reveals the site, the reason or a frame. Host and Origin checks name `localhost:<port>` |
+| Local mode: another server on `localhost` | Receive the claim cookie, because cookies ignore the port | A check for #402 (3.4); the claim may need to bind to the connection too **[I]** |
 | A leaked registration link or code | Register a passkey | One use, 10 minutes, identity checks, and the code confirmation |
 | A website the person visits on the phone | Cross-site requests or WebSocket hijacking against signaling | Host and Origin checks, `SameSite=Strict`, no CORS. The SDP's DTLS fingerprint binds media to the signaled session |
 | DNS rebinding | Point a name at the node | Host check and the certificate |
@@ -640,26 +655,25 @@ The helper reports the path kind and the region, never addresses, on `control`. 
 
 **Recommendation:** the Go helper. One process holds the node, TLS, WhoIs, WebAuthn, signaling and media. It shares the tsnet userspace network with pion without any host socket, and it takes the capture patch's H.264 as is. The broker stays Python and keeps the handoff's state and input rules.
 
-**The host Mac.** With the tailnet set up, a viewer on this Mac opens the same link and gets the same WebRTC stream. Its packets go from the Mac's system Tailscale to the helper's node on the same machine, which should find a direct path between them **[I]**. If the Mac's system Tailscale is off or on another tailnet, the node is unreachable from the Mac. The start result then says the view is unavailable there, and the optional host alert can still open the loopback page for a person at the Mac.
+**The host Mac.** With the tailnet set up, a viewer on this Mac opens the same link and gets the same WebRTC stream. Its packets go from the Mac's system Tailscale to the helper's node on the same machine, which should find a direct path between them **[I]**. If the Mac's system Tailscale is off or on another tailnet, the node is unreachable from the Mac. The start result then says the view is unavailable there; there is no loopback fallback.
 
-**Loopback fallback.** The loopback page opens only from the host alert, so it serves only a person at the host. It keeps today's design: the token, the WebSocket and JPEG. It gains no new transport, at most #399's presets.
+**Local mode.** Without tailnet setup, the broker's loopback view keeps the WebSocket and JPEG, behind a passkey (3.4). It gains no new transport, at most #399's presets.
 
 ## 6. Changes to `docs/decisions.md`
 
 The same PR edits the handoff section; the PR description lists each sentence before and after. In short:
 - **Entry.** The agent puts the handoff's link in chat, and the user opens it on any of their devices.
 - **Ending.** When the view cannot open, the agent says so and why. The handoff waits for the person or its timeout, and the agent never ends it.
-- **Serving.** The tailnet node serves the page while a handoff is open. The loopback page serves a person at the host while the tailnet isn't set up or the node is unavailable, and only the host's alert opens it. Host checks name the node.
+- **Serving.** With the tailnet set up, the node alone serves the page while a handoff is open; otherwise the broker serves it on the loopback address. Host checks name the loopback address and the node.
+- **Access.** The token sentences go. Every link names the handoff and grants nothing, and the view opens only after a passkey assertion with user verification. Registration runs only through setup or a registered device.
 - **A new paragraph for the tailnet:**
   - interactive sign-in with no auth key, and nothing listening on the host;
   - the owner, owner-only state, the tag refusal, the host included like any device, and the expiry warning;
-  - the agent's output carries a link that grants nothing, and the passkey with user verification gates it;
-  - registration only through setup or a registered device, with links that never reach agent output;
   - the neutral name for Certificate Transparency.
 - **The helper.** It runs over an inherited pipe and listens only on the node's address.
 - **The stream.** It is encoded from the engine's frames at the person's chosen quality and rate, still scaled to the viewer and never resizing the tab. On the tailnet it travels over WebRTC with host candidates only and no public STUN or TURN. A phone zooms the picture, never the tab.
 - **Input.** Touch becomes Mac trackpad and mouse input, and on-screen keyboard text is typed as keys.
-- **The alert.** It is sent only when the host has a logged-in graphical session, and it is harmless if no one sees it, because the view is opened from the link in chat.
+- **The alert.** The alert sentence and its reason go.
 - **A clarification.** The first-version exclusion of passkeys refers to a site's own passkeys in the handed tab, not the viewer's.
 
 ## Implementation issues
@@ -672,10 +686,10 @@ Opened from this report as sub-issues of #390.
 | #399 | Quality presets and stream sizing to the viewer, on the current transport | — |
 | #400 | H.264 with VideoToolbox in the capture patch, and the lossless still | #388 |
 | #401 | The tsnet helper: sign-in, node lifecycle, identity checks | — |
-| #402 | Passkey registration and assertion, and `live-web setup` | #401 |
+| #402 | Passkey registration and assertion, and `live-web setup`, in both modes | #401 for tailnet mode |
 | #403 | WebRTC over the tsnet node | #400, #401, #402 |
 | #404 | nix-hosts packaging, specified here | #401 |
-| #406 | Handoff entry through the chat link: a result that returns the link, a wait command, an optional host alert, and the unavailable view | — |
+| #406 | Handoff entry through the chat link: a start result with the link or the unavailable reason, a wait command, and removing the alert and the token-only page | #402 |
 | #405 | Phone measurements over direct and DERP paths, and the desktop-trackpad pan test for D8 (c) | #398; #402 and #403 for the phone runs |
 
 ## Reproduction

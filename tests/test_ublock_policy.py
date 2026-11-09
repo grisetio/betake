@@ -21,9 +21,13 @@ from live_web.protocol import ProtocolError
 from live_web.ublock_policy import (
     ASSETS_IN_ADDON,
     MAX_POLICY_INDEX,
+    PHISHING_FILTER_LIST,
+    SHIPPED_PHISHING_LIST,
     UBLOCK_ID,
+    installed_addons,
     shipped_filter_lists,
     ublock_policy_arguments,
+    ublock_shipping_phishing_list,
 )
 
 UBLOCK_1_75_DEFAULTS = (
@@ -135,6 +139,123 @@ class FilterListPolicyTests(unittest.TestCase):
         )
         with self.assertRaises(ProtocolError):
             ublock_policy_arguments({UBLOCK_ID: ublock})
+
+
+PHISHING_REMOTE = "https://malware-filter.gitlab.io/phishing-filter/phishing-filter.txt"
+PHISHING_CDNS = ["https://curbengh.github.io/phishing-filter/phishing-filter.txt"]
+PHISHING_LIST = b"! Title: Phishing fixture\n||phishing.invalid^\n"
+
+
+class ShippedPhishingListTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.ublock = write_ublock(
+            self.root,
+            {
+                **UBLOCK_1_75_ASSETS,
+                PHISHING_FILTER_LIST: {
+                    "content": "filters",
+                    "off": True,
+                    "contentURL": PHISHING_REMOTE,
+                    "cdnURLs": PHISHING_CDNS,
+                },
+            },
+        )
+        (self.ublock / "js").mkdir()
+        (self.ublock / "js" / "start.js").write_text("start", "utf-8")
+        self.phishing_list = self.root / "phishing-filter.txt"
+        self.phishing_list.write_bytes(PHISHING_LIST)
+        self.destination = self.root / "home" / "addons" / UBLOCK_ID
+
+    def shipped(self) -> Path:
+        return ublock_shipping_phishing_list(
+            self.ublock, self.phishing_list, self.destination
+        )
+
+    def test_the_copy_loads_the_phishing_list_locally_after_its_remote_sources(
+        self,
+    ) -> None:
+        shipped = self.shipped()
+
+        assets = json.loads((shipped / ASSETS_IN_ADDON).read_text("utf-8"))
+        self.assertEqual(
+            {
+                "content": "filters",
+                "off": True,
+                "contentURL": [PHISHING_REMOTE, SHIPPED_PHISHING_LIST.as_posix()],
+                "cdnURLs": PHISHING_CDNS,
+            },
+            assets[PHISHING_FILTER_LIST],
+        )
+        self.assertEqual(PHISHING_LIST, (shipped / SHIPPED_PHISHING_LIST).read_bytes())
+        self.assertEqual("start", (shipped / "js" / "start.js").read_text("utf-8"))
+        others = {
+            key: value
+            for key, value in UBLOCK_1_75_ASSETS.items()
+            if key != PHISHING_FILTER_LIST
+        }
+        self.assertEqual(
+            others,
+            {
+                key: value
+                for key, value in assets.items()
+                if key != PHISHING_FILTER_LIST
+            },
+        )
+        self.assertEqual(
+            shipped_filter_lists(self.ublock), shipped_filter_lists(shipped)
+        )
+
+    def test_an_unchanged_copy_is_reused_and_a_new_list_replaces_it(self) -> None:
+        stamp = (self.shipped() / ASSETS_IN_ADDON).stat().st_mtime_ns
+        self.assertEqual(stamp, (self.shipped() / ASSETS_IN_ADDON).stat().st_mtime_ns)
+
+        self.phishing_list.write_bytes(PHISHING_LIST + b"||other.invalid^\n")
+
+        self.assertEqual(
+            self.phishing_list.read_bytes(),
+            (self.shipped() / SHIPPED_PHISHING_LIST).read_bytes(),
+        )
+        self.assertEqual(
+            [self.destination.name],
+            [entry.name for entry in self.destination.parent.iterdir()],
+        )
+
+    def test_a_missing_or_empty_list_or_unlisted_phishing_asset_refuses_the_launch(
+        self,
+    ) -> None:
+        self.phishing_list.write_bytes(b"\n")
+        with self.assertRaises(ProtocolError):
+            self.shipped()
+        self.phishing_list.unlink()
+        with self.assertRaises(ProtocolError):
+            self.shipped()
+        self.phishing_list.write_bytes(PHISHING_LIST)
+        (self.ublock / ASSETS_IN_ADDON).write_text(
+            json.dumps(UBLOCK_1_75_ASSETS | {PHISHING_FILTER_LIST: None}), "utf-8"
+        )
+        with self.assertRaises(ProtocolError):
+            self.shipped()
+        self.assertEqual([], list(self.destination.parent.iterdir()))
+
+    def test_only_uBO_is_replaced_and_only_when_a_list_is_given(self) -> None:
+        consent = write_consent(self.root)
+        addons = {UBLOCK_ID: self.ublock, "gdpr@cavi.au.dk": consent}
+        directory = self.destination.parent
+
+        self.assertEqual(addons, installed_addons(addons, None, directory))
+        self.assertEqual(
+            {**addons, UBLOCK_ID: self.destination},
+            installed_addons(addons, self.phishing_list, directory),
+        )
+        self.assertEqual(
+            {"gdpr@cavi.au.dk": consent},
+            installed_addons(
+                {"gdpr@cavi.au.dk": consent}, self.phishing_list, directory
+            ),
+        )
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS takes policies as arguments")

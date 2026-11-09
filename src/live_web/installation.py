@@ -80,6 +80,7 @@ ADDON_PATHS_ENV: Final = "LIVE_WEB_ADDON_PATHS"
 DISABLE_ADDONS_ENV: Final = "LIVE_WEB_DISABLE_ADDONS"
 CAMOUFOX_ADDON_PATH_ENV: Final = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
 CAMOUFOX_DISABLE_ADDONS_ENV: Final = "LIVE_WEB_CAMOUFOX_DISABLE_ADDONS"
+PHISHING_LIST_ENV: Final = "LIVE_WEB_UBLOCK_PHISHING_LIST"
 LEFTOVER_CREDENTIAL_FILES = ("admin.credential", "administrator-authority.json")
 
 
@@ -152,6 +153,7 @@ class InstallationPaths:
     browser_dir: Path
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
+    phishing_list: Path | None = None
     account_sites: tuple[str, ...] = ()
     engine: BrokerEngine = DEFAULT_BROKER_ENGINE
     release_line: ReleaseLine = DEFAULT_RELEASE_LINE
@@ -192,6 +194,11 @@ class InstallationPaths:
                 (DISABLE_ADDONS_ENV, CAMOUFOX_DISABLE_ADDONS_ENV),
                 _parse_disable_addons,
                 False,
+            ),
+            phishing_list=(
+                Path(environ[PHISHING_LIST_ENV])
+                if environ.get(PHISHING_LIST_ENV)
+                else None
             ),
             account_sites=_parse_account_sites(
                 environ.get("LIVE_WEB_ACCOUNT_TIER_SITES")
@@ -323,6 +330,7 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
         profile_authority_path=paths.firefox_profile_authority_path,
         addon_paths=paths.addon_paths,
         disable_addons=paths.disable_addons,
+        phishing_list=paths.phishing_list,
         machine_identity=_imported_identity(paths),
     )
 

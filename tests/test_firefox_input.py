@@ -6,6 +6,7 @@ import math
 import random
 import time
 import unittest
+import unittest.mock
 from collections.abc import Mapping
 from typing import cast
 
@@ -1018,6 +1019,82 @@ class ChoicePointTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertFalse(await sender._press_choice_point("tab", self.target, unmarked))
+        self.assertEqual([], sender.sent())
+
+
+PRESS_READY = {"ready": True, "box": [100.0, 100.0, 200.0, 40.0], "view": VIEW}
+
+
+class GuardedSender(ChoiceSender):
+    def __init__(self, guard: Exception | None = None) -> None:
+        super().__init__(
+            1,
+            reads={
+                "actionable": [PRESS_READY, PRESS_READY],
+                "revealRoute": [None],
+                "viewport": [VIEW, VIEW],
+            },
+        )
+        self.guard = guard
+        self.resolved = asyncio.Event()
+        self.allowed: list[object] = []
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        name = (params or {}).get("name")
+        if method == "input_run":
+            self.calls.append((method, dict(params or {})))
+            return {}
+        if method != "input_read" or name not in ("inputAllowed", "viewport"):
+            return await super()._call(method, params)
+        if name == "viewport":
+            self.resolved.set()
+            return await super()._call(method, params)
+        self.calls.append((method, dict(params or {})))
+        await self.resolved.wait()
+        if self.guard is not None:
+            raise self.guard
+        self.allowed.append((params or {})["frame"])
+        return {"value": True}
+
+
+class PressGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_the_input_guard_runs_while_the_target_is_resolved(self) -> None:
+        sender = GuardedSender()
+        target = FirefoxTarget(frame=7, document="d1", handle="h1")
+
+        await asyncio.wait_for(sender._press_target("tab", target, unmarked), 1)
+
+        self.assertEqual([0, 7], sorted(cast("list[int]", sender.allowed)))
+        self.assertEqual(1, len(sender.sent()))
+
+    async def test_a_failed_input_guard_leaves_the_press_to_input_run(self) -> None:
+        sender = GuardedSender(ProtocolError(STALE_REF, "element is detached"))
+        target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+        await asyncio.wait_for(sender._press_target("tab", target, unmarked), 1)
+
+        self.assertEqual(1, len(sender.sent()))
+
+    async def test_an_unresolved_target_stops_the_input_guard(self) -> None:
+        sender = GuardedSender()
+        sender.reads["actionable"] = [{"ready": False, "state": "visible"}]
+        sender.reads["viewport"] = []
+        target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+        with (
+            unittest.mock.patch(
+                "live_web.firefox_input.engine_timeout_ms", return_value=0
+            ),
+            self.assertRaises(DeadlineExpired),
+        ):
+            await sender._press_target("tab", target, unmarked)
+
+        sender.resolved.set()
+        for _ in range(3):
+            await asyncio.sleep(0)
+        self.assertEqual([], sender.allowed)
         self.assertEqual([], sender.sent())
 
 

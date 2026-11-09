@@ -118,6 +118,7 @@ from .modals import (
     describe_modal,
 )
 from .observation import (
+    BROWSER_PAGE_DETAIL,
     PAGE_NOT_OBSERVABLE_DETAIL,
     ObservationEngine,
     ObservationEngineError,
@@ -3513,6 +3514,8 @@ class Broker:
                 else _FRAME_OUTPUT_TOO_LARGE_DETAIL
             )
             return ProtocolError(error.code.value, detail)
+        if error.code is ObservationErrorCode.BROWSER_PAGE:
+            return ProtocolError(error.code.value, BROWSER_PAGE_DETAIL)
         if error.code is ObservationErrorCode.STALE_REF:
             return ProtocolError(error.code.value, "ref is stale")
         if error.code is ObservationErrorCode.NOT_FOUND:

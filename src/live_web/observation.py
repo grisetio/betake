@@ -22,6 +22,7 @@ from .output_bounds import (
 )
 from .protocol.errors import (
     BROWSER_CRASHED,
+    BROWSER_PAGE,
     BROWSER_STATE_CHANGED,
     NOT_FOUND,
     OUTPUT_TOO_LARGE,
@@ -29,6 +30,9 @@ from .protocol.errors import (
 )
 
 PAGE_NOT_OBSERVABLE_DETAIL: Final[str] = "the page could not be observed"
+BROWSER_PAGE_DETAIL: Final[str] = (
+    "this is a browser page, such as New Tab, that live-web cannot read or drive"
+)
 SUPERSEDED_REFS_KEPT: Final[int] = 2_000
 ACTIVE_REFS_KEPT: Final[int] = 1_000
 
@@ -286,6 +290,7 @@ class ObservationAdapterFailure(StrEnum):
     ACCESSIBILITY_CAPTURE = "accessibility_capture"
     MALFORMED_CAPTURE = "malformed_capture"
     TARGET_DETACHED = "target_detached"
+    BROWSER_PAGE = "browser_page"
 
 
 class ObservationAdapterError(Exception):
@@ -299,6 +304,7 @@ class ObservationAdapterError(Exception):
 class ObservationErrorCode(StrEnum):
     OBSERVATION_FAILED = "observation_failed"
     BROWSER_CRASHED = BROWSER_CRASHED
+    BROWSER_PAGE = BROWSER_PAGE
     BROWSER_STATE_CHANGED = BROWSER_STATE_CHANGED
     STALE_REF = STALE_REF
     NOT_FOUND = NOT_FOUND
@@ -1116,6 +1122,10 @@ class ObservationEngine:
             raise ObservationEngineError(
                 ObservationErrorCode.BROWSER_CRASHED,
                 "browser observation failed",
+            ) from None
+        if error.failure is ObservationAdapterFailure.BROWSER_PAGE:
+            raise ObservationEngineError(
+                ObservationErrorCode.BROWSER_PAGE, BROWSER_PAGE_DETAIL
             ) from None
         if error.failure is ObservationAdapterFailure.ACCESSIBILITY_CAPTURE:
             raise ObservationEngineError(

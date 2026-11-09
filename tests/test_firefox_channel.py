@@ -32,7 +32,13 @@ from live_web.launch_failures import (
     classify_launch_failure,
 )
 from live_web.protocol import ProtocolError
-from live_web.protocol.errors import NOT_FOUND, STALE_REF, UNSUPPORTED_OPERATION
+from live_web.protocol.errors import (
+    BROWSER_CRASHED,
+    BROWSER_PAGE,
+    NOT_FOUND,
+    STALE_REF,
+    UNSUPPORTED_OPERATION,
+)
 
 HELLO = {"type": "hello", "protocol": PROTOCOL_NAME, "versions": [1]}
 CHECK_CAUSES = (
@@ -161,14 +167,31 @@ class DriverErrorMappingTests(unittest.TestCase):
         assert isinstance(focus, DriverFailureError)
         self.assertEqual(SanitizedCause.INVALID_TARGET, focus.cause)
 
+    def test_a_page_closed_to_content_scripts_is_a_browser_page(self) -> None:
+        error = driver_error(
+            {
+                "class": "content_unavailable",
+                "detail": "Missing host permission for the tab",
+            }
+        )
+
+        assert isinstance(error, ProtocolError)
+        self.assertEqual(BROWSER_PAGE, error.code)
+
     def test_unknown_errors_are_page_failures(self) -> None:
-        for payload in ({"class": "internal"}, "boom", None):
+        for payload in (
+            {"class": "internal"},
+            {"class": "content_failed"},
+            "boom",
+            None,
+        ):
             with self.subTest(payload=payload):
                 error = driver_error(payload)
 
                 assert isinstance(error, DriverFailureError)
                 self.assertEqual(DiagnosticStage.TRANSPORT, error.stage)
                 self.assertEqual(SanitizedCause.ENGINE_PAGE_FAILURE, error.cause)
+                self.assertEqual(BROWSER_CRASHED, error.code)
 
     def test_launch_check_errors_classify_by_their_cause(self) -> None:
         for cause in CHECK_CAUSES:

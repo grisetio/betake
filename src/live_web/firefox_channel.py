@@ -25,8 +25,10 @@ from .driver import (
     navigation_failure,
 )
 from .launch_failures import LaunchCheckError, LaunchFailureCause
+from .observation import BROWSER_PAGE_DETAIL
 from .protocol.errors import (
     BROWSER_CRASHED,
+    BROWSER_PAGE,
     NOT_FOUND,
     STALE_REF,
     UNSUPPORTED_OPERATION,
@@ -457,6 +459,10 @@ def navigation_reason(status: object) -> NavigationFailureReason:
     return NavigationFailureReason.FAILED
 
 
+def browser_page() -> ProtocolError:
+    return ProtocolError(BROWSER_PAGE, BROWSER_PAGE_DETAIL)
+
+
 def driver_error(payload: object) -> Exception:
     error_class = payload.get("class") if isinstance(payload, dict) else None
     if error_class == "navigation_failed":
@@ -482,6 +488,8 @@ def driver_error(payload: object) -> Exception:
     if error_class == "target_covered":
         assert isinstance(payload, dict)
         return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))
+    if error_class == "content_unavailable":
+        return browser_page()
     if error_class == "unsupported":
         return ProtocolError(
             UNSUPPORTED_OPERATION, "the browser's driver does not support this request"

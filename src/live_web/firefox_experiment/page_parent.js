@@ -13,6 +13,7 @@ const livewebPageModule = (() => {
     "browsing-context-discarded",
   ];
   const LEFT = Symbol("left");
+  const BLANK_DOCUMENTS = new Set(["about:blank", "about:srcdoc"]);
 
   Cu.importGlobalProperties(["fetch"]);
   const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
@@ -81,6 +82,16 @@ const livewebPageModule = (() => {
     return state.library;
   };
 
+  const unreadable = (nativeTab, frame) => {
+    const uri = nativeTab.linkedBrowser.browsingContext?.currentWindowGlobal?.documentURI;
+    return (
+      frame === 0 &&
+      Boolean(uri) &&
+      !BLANK_DOCUMENTS.has(uri.specIgnoringRef) &&
+      !state.extension.policy.canAccessURI(uri)
+    );
+  };
+
   const execute = async (nativeTab, frame, code) => {
     const extension = state.extension;
     const wrapper = extension.tabManager.getWrapper(nativeTab);
@@ -109,7 +120,7 @@ const livewebPageModule = (() => {
     } catch (error) {
       const message = String((error && error.message) || error);
       if (GONE_MESSAGES.some(pattern => pattern.test(message))) {
-        return { gone: true };
+        return unreadable(nativeTab, frame) ? { unavailable: true } : { gone: true };
       }
       return { thrown: message };
     } finally {
@@ -218,6 +229,7 @@ const livewebPageModule = (() => {
   return {
     commandsFor,
     documentTitle,
+    unreadable,
     api: class extends ExtensionAPI {
       onStartup() {
         state.extension = this.extension;
@@ -236,6 +248,10 @@ function livewebPageCommands(tabs, DriverError) {
 
 function livewebDocumentTitle(nativeTab, timeoutMs) {
   return livewebPageModule.documentTitle(nativeTab, timeoutMs);
+}
+
+function livewebUnreadablePage(nativeTab, frame) {
+  return livewebPageModule.unreadable(nativeTab, frame);
 }
 
 this.livewebPage = livewebPageModule.api;

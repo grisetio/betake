@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import select
 import sqlite3
@@ -71,6 +72,38 @@ def journal_loads(path: Path, after: int = 0) -> list[tuple[int, Load]]:
     ]
 
 
+def committed_loads(path: Path | None) -> list[Load]:
+    if path is None:
+        return []
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise JournalUnreadable(f"the load file is unreadable: {error}") from error
+    loads: list[Load] = []
+    for line in data.split(b"\n")[:-1]:
+        try:
+            record = json.loads(line)
+            site, at = record["site"], int(record["at"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise JournalUnreadable(f"the load file is torn: {error}") from error
+        loads.append(
+            {
+                "site": site if isinstance(site, str) else None,
+                "page_class": None,
+                "vendor": None,
+                "challenge_outcome": None,
+                "at": load_moment(at),
+            }
+        )
+    return loads
+
+
+def counted_loads(journal: Sequence[Load], committed: Sequence[Load]) -> list[Load]:
+    return [*journal, *committed[len(journal) :]]
+
+
 class StopReason(StrEnum):
     OFF_LIST = "off_list"
     CHALLENGE = "challenge"
@@ -90,14 +123,16 @@ def loopback_off_list(load: Load) -> bool:
 
 
 def stop_reason(
-    loads: Sequence[Load], outside: OffList, cap: int | None
+    loads: Sequence[Load],
+    outside: OffList,
+    cap: int | None,
+    committed: Sequence[Load] = (),
 ) -> StopReason | None:
-    for load in loads:
-        if outside(load):
-            return StopReason.OFF_LIST
-        if load.get("page_class") in STOPPING_CLASSES:
-            return StopReason.CHALLENGE
-    if cap is not None and len(loads) > cap:
+    if any(outside(load) for load in (*committed, *loads)):
+        return StopReason.OFF_LIST
+    if any(load.get("page_class") in STOPPING_CLASSES for load in loads):
+        return StopReason.CHALLENGE
+    if cap is not None and len(counted_loads(loads, committed)) > cap:
         return StopReason.LOAD_CAP
     return None
 
@@ -108,7 +143,9 @@ class JournalWatcher:
     outside: OffList
     cap: int | None = TASK_LOAD_CAP
     interval: float = WATCH_SECONDS
+    load_file: Path | None = None
     loads: list[Load] = field(default_factory=list)
+    committed: list[Load] = field(default_factory=list)
     reason: StopReason | None = None
     _sequence: int = 0
     _done: threading.Event = field(default_factory=threading.Event)
@@ -117,6 +154,7 @@ class JournalWatcher:
     def poll(self) -> StopReason | None:
         try:
             found = journal_loads(self.data_dir / JOURNAL_FILE, self._sequence)
+            self.committed = committed_loads(self.load_file)
         except JournalUnreadable:
             self.reason = self.reason or StopReason.JOURNAL
             return self.reason
@@ -124,8 +162,14 @@ class JournalWatcher:
             self._sequence = sequence
             self.loads.append(load)
         if self.reason is None:
-            self.reason = stop_reason(self.loads, self.outside, self.cap)
+            self.reason = stop_reason(
+                self.loads, self.outside, self.cap, self.committed
+            )
         return self.reason
+
+    @property
+    def counted(self) -> list[Load]:
+        return counted_loads(self.loads, self.committed)
 
     def start(self, stop: Callable[[], None]) -> None:
         def watch() -> None:

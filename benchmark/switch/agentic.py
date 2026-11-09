@@ -69,6 +69,7 @@ def run_confined_task(
         for name, content in task.files:
             (agent.broker.work_dir / name).write_bytes(content)
         confined, watcher = agent.run(task.render_prompt(server.base_url))
+        committed = agent.settle()
         trace = summarize(read_rows(agent.data_dir))
     run = confined.run
     if run.model_calls and not run.saw_usage:
@@ -82,6 +83,8 @@ def run_confined_task(
         passed, failures = False, [*failures, "timed out"]
     if watcher.reason is not None:
         passed, failures = False, [*failures, f"stopped: {watcher.reason.value}"]
+    if any(loopback_off_list(load) for load in committed):
+        passed, failures = False, [*failures, "loaded a page off loopback"]
     return {
         "task": task.id,
         "public": task.public,

@@ -5,7 +5,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -15,7 +15,12 @@ from urllib.parse import urlsplit
 from benchmark.switch.arms import BASELINE, CANDIDATE, Arm
 from benchmark.switch.broker_filter import site_policy
 from benchmark.switch.client import Client
-from benchmark.switch.confine import TASK_LOAD_CAP, StopReason, target_off_list
+from benchmark.switch.confine import (
+    TASK_LOAD_CAP,
+    StopReason,
+    counted_loads,
+    target_off_list,
+)
 from benchmark.switch.confined_agent import confined_agent
 from benchmark.switch.decision import Finding
 from benchmark.switch.harness import Harness
@@ -382,7 +387,11 @@ def run_attempt(
             and on_approved_page(current_url(client), target)
             else None
         )
+        committed = agent.settle()
         trace = summarize(read_rows(agent.data_dir), keep_loads=True)
+        trace = replace(
+            trace, page_loads=tuple(counted_loads(trace.page_loads, committed))
+        )
         breakers = breaker_holds(agent.data_dir)
     usage = confined.run.to_json()
     return Attempt(
@@ -477,7 +486,7 @@ def run_hard_tasks(
         started = launch.started
         progress(f"hard {unit.trial} {unit.task} {unit.engine.value}")
         result = attempt(tasks[unit.task], target, arms[unit.engine])
-        ended = task_ended(result, started)
+        ended = max(task_ended(result, started), run.clock.now())
         stop, _record = run.record_visit(
             target=target,
             engine=unit.engine.value,

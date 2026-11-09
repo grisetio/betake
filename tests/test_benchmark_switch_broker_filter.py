@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import socket
 import socketserver
 import tempfile
@@ -10,6 +11,7 @@ import unittest
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 from benchmark.switch.broker_filter import (
@@ -24,9 +26,18 @@ from benchmark.switch.broker_filter import (
     loopback_policy,
     site_policy,
 )
-from benchmark.switch.broker_main import BLANK_PAGE, SiteLock
+from benchmark.switch.broker_main import (
+    BLANK_PAGE,
+    LoadFile,
+    SiteLock,
+    every,
+    on_commits,
+)
+from benchmark.switch.confine import committed_loads
 from live_web.broker import Broker
+from live_web.firefox_signals import FirefoxPageLoads
 from live_web.journal import JournalEvent, PageLoadEvent
+from live_web.page_loads import PageLoadTracker
 from live_web.protocol import FrameDecoder, ProtocolError, encode_frame
 from live_web.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
 from live_web.registry import REGISTRY
@@ -426,6 +437,41 @@ class SiteLockTests(unittest.TestCase):
         for url in SAFE_URLS:
             with self.subTest(url=url):
                 self.assertTrue(lock.allows(url))
+
+    def test_every_committed_load_trips_the_lock_and_reaches_the_load_file(
+        self,
+    ) -> None:
+        lock = SiteLock(frozenset({SITE}))
+        seen: list[str] = []
+        page = object()
+
+        def response(url: str) -> object:
+            request = SimpleNamespace(
+                is_navigation_request=lambda: True,
+                frame=SimpleNamespace(parent_frame=None),
+            )
+            return SimpleNamespace(request=request, url=url, status=200)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "loads.jsonl"
+            with contextlib.ExitStack() as stack:
+                on_commits(stack, every([seen.append, LoadFile(path), lock.committed]))
+                tracker, firefox = PageLoadTracker(), FirefoxPageLoads()
+                tracker.response(page, response(PAGE))
+                tracker.navigated(page, "t1", PAGE)
+                tracker.navigated(page, "t1", "https://www.shop.example/unstaged")
+                self.assertIsNone(lock.tripped)
+                firefox.loaded("t2", {"url": "https://ads.example/x", "status": 200})
+                firefox.loaded("t2", {"url": "https://ads.example/y"})
+            committed = committed_loads(path)
+            self.assertEqual([PAGE, "https://ads.example/x"], seen)
+            self.assertEqual(
+                [SITE, "ads.example"], [load["site"] for load in committed]
+            )
+            self.assertEqual(1, len(tracker.take("t1")))
+            self.assertEqual(1, len(firefox.take("t2")))
+        self.assertEqual("ads.example", lock.tripped)
+        self.assertNotIn("https", path.name)
 
     def test_loopback_trials_lock_to_loopback(self) -> None:
         lock = SiteLock(frozenset({LOOPBACK_SITE}))

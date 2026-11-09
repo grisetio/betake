@@ -155,6 +155,7 @@ FILE_CHOOSER_OPENED_EVENT: Final = "file_chooser_opened"
 EXTERNAL_APP_REQUESTED_EVENT: Final = "external_app_requested"
 PRINT_REQUESTED_EVENT: Final = "print_requested"
 URL_SCHEME: Final = re.compile(r"[a-z][a-z0-9+.-]{0,31}")
+GPU_PROCESS_PREF: Final = "layers.gpu-process.allow-headless"
 
 DRIVER_PREFS: Final[Mapping[str, object]] = {
     "xpinstall.signatures.required": False,
@@ -187,6 +188,7 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",
     "media.eme.enabled": False,
+    GPU_PROCESS_PREF: True,
 }
 POLICY_ARGUMENTS: Final = (
     "-EnterprisePoliciesEnabled",

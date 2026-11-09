@@ -434,10 +434,39 @@ class HandoffTests(unittest.TestCase):
     def test_click_latency_excludes_typing_still_in_flight(self) -> None:
         site = SignInSite()
 
-        latencies = scripted_user(cast("ScriptedViewer", SerialViewer(site)), site)
+        run = scripted_user(cast("ScriptedViewer", SerialViewer(site)), site)
 
-        self.assertEqual(4, len(latencies))
-        self.assertLess(max(latencies), TYPING_SECONDS / 2)
+        self.assertEqual(4, len(run.latencies))
+        self.assertLess(max(run.latencies), TYPING_SECONDS / 2)
+        self.assertEqual([], run.missed)
+
+    def test_every_wait_that_runs_out_is_named_in_the_record(self) -> None:
+        class SilentViewer:
+            def send(self, _message: object) -> None:
+                pass
+
+        run = scripted_user(
+            cast("ScriptedViewer", SilentViewer()), SignInSite(), timeout=0.01
+        )
+        record = HandoffResult(
+            A, 1, "done", True, 0.4, (), 10.0, 0, 0, 20.0, tuple(run.missed)
+        ).record()
+
+        self.assertEqual([], run.latencies)
+        self.assertEqual(
+            [
+                "click:user",
+                "type:user",
+                "click:password",
+                "type:password",
+                "click:submit",
+                "ready:code",
+                "click:code",
+                "type:code",
+                "ready:done",
+            ],
+            record["missed_waits"],
+        )
 
     def test_alternates_engines_abba(self) -> None:
         self.assertEqual(

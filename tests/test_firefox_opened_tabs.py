@@ -131,6 +131,15 @@ class OpenedTabTests(unittest.IsolatedAsyncioTestCase):
             self.navigated,
         )
 
+    async def test_every_navigation_reports_the_document_changed(self) -> None:
+        changed: list[str] = []
+        self.driver.set_document_changed_handler(changed.append)
+
+        for url in (SIGNED_IN_URL, SIGNED_IN_URL):
+            self.driver._on_event({"name": TAB_NAVIGATED_EVENT, "tab": "1", "url": url})
+
+        self.assertEqual(["tab-1", "tab-1"], changed)
+
     async def test_a_pop_up_closed_before_its_report_is_reported_closed_first(
         self,
     ) -> None:

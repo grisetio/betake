@@ -331,6 +331,7 @@ def launch_environment(
             "CFFIXED_USER_HOME": str(home),
             "TMPDIR": str(home / "tmp"),
             "MOZ_CRASHREPORTER_DISABLE": "1",
+            "MOZ_DISABLE_SAFE_MODE_KEY": "1",
             CHANNEL_ENV: str(channel),
         }
     )

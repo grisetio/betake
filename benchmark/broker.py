@@ -31,8 +31,23 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 WARMUP_SESSION = "benchmark-warmup"
 
 
+MACOS_CHMOD = Path("/bin/chmod")
+
+
 class BrokerStartError(RuntimeError):
     pass
+
+
+def remove_root(root: Path) -> None:
+    if not root.exists():
+        return
+    if MACOS_CHMOD.is_file():
+        subprocess.run(
+            [str(MACOS_CHMOD), "-R", "-N", str(root)],
+            capture_output=True,
+            check=False,
+        )
+    shutil.rmtree(root)
 
 
 class IsolatedBroker:
@@ -67,7 +82,7 @@ class IsolatedBroker:
                     )
                 self._import_identity(machine_identity)
         except Exception:
-            shutil.rmtree(self.root, ignore_errors=True)
+            remove_root(self.root)
             raise
         (self.root / "work").mkdir()
 
@@ -179,7 +194,7 @@ class IsolatedBroker:
             capture_output=True,
             check=False,
         )
-        shutil.rmtree(self.root, ignore_errors=True)
+        remove_root(self.root)
 
     def __enter__(self) -> IsolatedBroker:
         try:

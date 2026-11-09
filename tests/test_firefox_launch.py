@@ -189,10 +189,19 @@ class LaunchPlanTests(unittest.TestCase):
                 "CFFIXED_USER_HOME": home,
                 "TMPDIR": str(self.root / "profile-home" / "tmp"),
                 "MOZ_CRASHREPORTER_DISABLE": "1",
+                "MOZ_DISABLE_SAFE_MODE_KEY": "1",
                 CHANNEL_ENV: str(self.root / "channel"),
             },
             environment,
         )
+
+    def test_neither_build_starts_in_safe_mode_when_a_key_is_held(self) -> None:
+        for build in FirefoxBuild:
+            with self.subTest(build=build):
+                environment = plan_launch(
+                    self.config(build), self.root / "channel", {}
+                ).environment
+                self.assertEqual("1", environment["MOZ_DISABLE_SAFE_MODE_KEY"])
 
     @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
     def test_both_builds_start_with_the_authentication_broker_already_refreshed(

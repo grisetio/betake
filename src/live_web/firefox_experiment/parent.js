@@ -14,6 +14,7 @@ const DOWNLOAD_START_GRACE_MS = 2000;
 const BLANK_PAGE = "about:blank";
 const BROWSER_WINDOW_TYPE = "navigator:browser";
 const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
+const WINDOW_ACTIVATED_EVENT = "activate";
 const USER_CONTEXT_ARGUMENT = 5;
 const DEFAULT_USER_CONTEXT = Ci.nsIScriptSecurityManager.DEFAULT_USER_CONTEXT_ID;
 const RETARGETED_STATUS = "NS_BINDING_RETARGETED";
@@ -276,7 +277,12 @@ class Tabs {
     this.preparing = new WeakSet();
   }
 
-  openWindow({ userContextId = DEFAULT_USER_CONTEXT } = {}) {
+  async openWindow({ userContextId = DEFAULT_USER_CONTEXT } = {}) {
+    await Promise.all(
+      [...Services.wm.getEnumerator(BROWSER_WINDOW_TYPE)]
+        .filter(win => !win.closed)
+        .map(startedUp)
+    );
     const args = Cc["@mozilla.org/array;1"].createInstance(Ci.nsIMutableArray);
     const context = Cc["@mozilla.org/supports-PRUint32;1"].createInstance(
       Ci.nsISupportsPRUint32
@@ -288,16 +294,10 @@ class Tabs {
     args.appendElement(context);
     const win = lazy.BrowserWindowTracker.openWindow({ args });
     this.ownWindows.add(win);
-    return new Promise(resolve => {
-      const ready = subject => {
-        if (subject === win) {
-          Services.obs.removeObserver(ready, WINDOW_READY_TOPIC);
-          this.place(win);
-          resolve(win);
-        }
-      };
-      Services.obs.addObserver(ready, WINDOW_READY_TOPIC);
-    });
+    await startedUp(win);
+    this.place(win);
+    await activated(win);
+    return win;
   }
 
   place(win) {
@@ -646,6 +646,32 @@ async function startupReport() {
     headless: Boolean(graphics.isHeadless),
     patches: await readPatchManifest(),
   };
+}
+
+function startedUp(win) {
+  if (win.gBrowserInit?.delayedStartupFinished) {
+    return Promise.resolve();
+  }
+  return new Promise(resolve => {
+    const ready = subject => {
+      if (subject === win) {
+        Services.obs.removeObserver(ready, WINDOW_READY_TOPIC);
+        resolve();
+      }
+    };
+    Services.obs.addObserver(ready, WINDOW_READY_TOPIC);
+  });
+}
+
+function activated(win) {
+  if (Services.focus.activeWindow === win) {
+    return Promise.resolve();
+  }
+  const activation = new Promise(resolve =>
+    win.addEventListener(WINDOW_ACTIVATED_EVENT, resolve, { once: true })
+  );
+  win.focus();
+  return activation;
 }
 
 function quit() {

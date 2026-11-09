@@ -2,28 +2,23 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from benchmark.runner import RunConfig, run_task
+from benchmark.checks import Evidence, judge_all
+from benchmark.runner import MissingUsageError, counted_wrong_picks
 from benchmark.server import FixtureServer
 from benchmark.switch.arms import Arm
+from benchmark.switch.broker_filter import loopback_policy
+from benchmark.switch.confine import loopback_off_list
+from benchmark.switch.confined_agent import confined_agent
+from benchmark.switch.frozen_code import frozen_code
+from benchmark.switch.harness import Harness
 from benchmark.switch.plan import Unit
 from benchmark.switch.store import TRIALS_FILE, RunStore
-from benchmark.switch.trace import Attribution, Trace, attribute
+from benchmark.switch.trace import Attribution, Trace, attribute, read_rows, summarize
 from benchmark.tasks import Task
 from live_web.installation import BrokerEngine
-
-
-@dataclass(frozen=True)
-class Harness:
-    name: str
-    model: str
-    executable: str
-    skill_dir: Path
-    executable_dir: Path
-    timeout_seconds: float
 
 
 def trial_record(unit: Unit, result: Mapping[str, object]) -> dict[str, object]:
@@ -64,6 +59,44 @@ def trial_record(unit: Unit, result: Mapping[str, object]) -> dict[str, object]:
     }
 
 
+def run_confined_task(
+    task: Task, harness: Harness, arm: Arm, server: FixtureServer, code: Path
+) -> dict[str, object]:
+    server.site.reset()
+    with confined_agent(
+        harness, arm, code, loopback_policy(), loopback_off_list, None, strict=False
+    ) as agent:
+        for name, content in task.files:
+            (agent.broker.work_dir / name).write_bytes(content)
+        confined, watcher = agent.run(task.render_prompt(server.base_url))
+        trace = summarize(read_rows(agent.data_dir))
+    run = confined.run
+    if run.model_calls and not run.saw_usage:
+        raise MissingUsageError(f"the agent reported no token usage for {task.id}")
+    submissions, requests = server.site.snapshot()
+    passed, failures = judge_all(
+        task.checks,
+        Evidence(run.final_answer, submissions, requests, server.site.visit_log()),
+    )
+    if confined.timed_out:
+        passed, failures = False, [*failures, "timed out"]
+    if watcher.reason is not None:
+        passed, failures = False, [*failures, f"stopped: {watcher.reason.value}"]
+    return {
+        "task": task.id,
+        "public": task.public,
+        "visual": task.visual,
+        "success": passed,
+        "failures": failures,
+        "wall_seconds": round(confined.elapsed, 1),
+        "pi_exit_code": confined.exit_code,
+        "timed_out": confined.timed_out,
+        "wrong_picks": counted_wrong_picks(task, submissions),
+        "pi": run.to_json(),
+        "trace": trace.to_json(),
+    }
+
+
 def run_units(
     units: Sequence[Unit],
     tasks: Mapping[str, Task],
@@ -72,34 +105,15 @@ def run_units(
     store: RunStore,
     progress: Callable[[str], None] = lambda _message: None,
 ) -> int:
-    base = RunConfig(
-        model=harness.model,
-        skill_dir=harness.skill_dir,
-        tasks=(),
-        results_dir=store.directory,
-        browser_dir=Path("/"),
-        addon_path=None,
-        executable_dir=harness.executable_dir,
-        agent_executable=harness.executable,
-        timeout_seconds=harness.timeout_seconds,
-        agent=harness.name,
-    )
     ran = 0
-    with FixtureServer() as server:
+    with FixtureServer() as server, frozen_code() as code:
         for unit in units:
-            arm = arms[unit.engine]
-            config = replace(
-                base,
-                browser_dir=arm.browser_dir,
-                addon_path=arm.addon_value,
-                engine=arm.engine,
-                machine_identity=arm.machine_identity,
-                phishing_list=arm.phishing_list,
-            )
             progress(
                 f"{unit.harness} trial {unit.trial} {unit.task} {unit.engine.value}"
             )
-            result = run_task(tasks[unit.task], config, server)
+            result = run_confined_task(
+                tasks[unit.task], harness, arms[unit.engine], server, code
+            )
             record = trial_record(unit, result)
             store.append(TRIALS_FILE, record)
             progress(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import tempfile
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -13,30 +12,13 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from benchmark.broker import IsolatedBroker
-from benchmark.claude_stream import parse_claude_events
-from benchmark.pi_stream import parse_events
-from benchmark.runner import (
-    claude_command,
-    install_project_skill,
-    pi_command,
-    without_claude_session,
-)
-from benchmark.switch.agentic import Harness
 from benchmark.switch.arms import BASELINE, CANDIDATE, Arm
+from benchmark.switch.broker_filter import site_policy
 from benchmark.switch.client import Client
-from benchmark.switch.confine import (
-    API_ENDPOINTS,
-    TASK_LOAD_CAP,
-    AllowlistProxy,
-    JournalWatcher,
-    StopReason,
-    confined_command,
-    proxy_environment,
-    run_confined,
-    sandbox_profile,
-)
+from benchmark.switch.confine import TASK_LOAD_CAP, StopReason, target_off_list
+from benchmark.switch.confined_agent import confined_agent
 from benchmark.switch.decision import Finding
+from benchmark.switch.harness import Harness
 from benchmark.switch.ledger import Kind, moment, of_kind, parse_moment
 from benchmark.switch.plan import Unit, pending, schedule
 from benchmark.switch.public import PublicRun, RunResult, classify_visit
@@ -374,70 +356,44 @@ def hard_record(
     )
 
 
-def harness_command(harness: Harness, prompt: str) -> list[str]:
-    if harness.name == "claude":
-        return claude_command(harness.model, prompt, harness.executable)
-    return pi_command(harness.model, harness.skill_dir, prompt, harness.executable)
-
-
-def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> Attempt:
-    with (
-        tempfile.TemporaryDirectory(prefix="lw381-hard-") as scratch,
-        IsolatedBroker(
-            browser_dir=arm.browser_dir,
-            addon_path=arm.addon_value,
-            executable_dir=harness.executable_dir,
-            engine=arm.engine,
-            machine_identity=arm.machine_identity,
-            phishing_list=arm.phishing_list,
-            broker_command=arm.broker_command(
-                Path(scratch) / "handoff.json", strict=True
-            ),
-        ) as broker,
-        AllowlistProxy(API_ENDPOINTS[harness.name]) as proxy,
-    ):
-        environment = broker.agent_environment()
-        data_dir = Path(broker.variables["LIVE_WEB_DATA_DIR"])
-        if harness.name == "claude":
-            install_project_skill(harness.skill_dir, broker.work_dir)
-            environment = without_claude_session(environment)
-        watcher = JournalWatcher(data_dir, target)
-        run, elapsed, _code, timed_out = run_confined(
-            confined_command(
-                harness_command(harness, task.prompt(target.url)),
-                sandbox_profile(
-                    Path(broker.variables["LIVE_WEB_SOCKET_PATH"]), proxy.port
-                ),
-            ),
-            proxy_environment(environment, proxy.port),
-            broker.work_dir,
-            harness.timeout_seconds,
-            parse_claude_events if harness.name == "claude" else parse_events,
-            watcher,
-        )
+def run_attempt(
+    task: HardTask, target: Target, arm: Arm, harness: Harness, code: Path
+) -> Attempt:
+    with confined_agent(
+        harness,
+        arm,
+        code,
+        site_policy(str(target.site), TASK_LOAD_CAP),
+        target_off_list(target),
+        TASK_LOAD_CAP,
+        strict=True,
+    ) as agent:
+        confined, watcher = agent.run(task.prompt(target.url))
         client = Client(
             harness.executable_dir / "live-web",
-            broker.agent_environment(),
+            agent.broker.agent_environment(),
             DEFAULT_SESSION_ID,
         )
         truth = (
             truth_from_sources(task, data_sources(client))
-            if watcher.reason is None and on_approved_page(current_url(client), target)
+            if watcher.reason is None
+            and not agent.gate.refused
+            and on_approved_page(current_url(client), target)
             else None
         )
-        trace = summarize(read_rows(data_dir), keep_loads=True)
-        breakers = breaker_holds(data_dir)
-    usage = run.to_json()
+        trace = summarize(read_rows(agent.data_dir), keep_loads=True)
+        breakers = breaker_holds(agent.data_dir)
+    usage = confined.run.to_json()
     return Attempt(
-        run.final_answer,
+        confined.run.final_answer,
         truth,
-        timed_out,
+        confined.timed_out,
         trace,
         {
             name: usage[name]
             for name in ("tool_calls", "model_calls", "prompt_tokens", "output_tokens")
         },
-        elapsed,
+        confined.elapsed,
         watcher.reason,
         breakers,
     )

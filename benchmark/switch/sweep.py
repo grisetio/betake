@@ -12,6 +12,8 @@ from typing import Final
 from benchmark.broker import ROOT_PREFIX, remove_root
 
 STALE_ROOT_AGE_SECONDS: Final = 24 * 60 * 60
+SCRATCH_PREFIX: Final = "lw381-"
+ROOT_PREFIXES: Final = (ROOT_PREFIX, SCRATCH_PREFIX)
 PROCESS_LIST: Final = ("/bin/ps", "-axww", "-o", "command=")
 
 
@@ -39,29 +41,44 @@ def live_socket(root: Path) -> bool:
     return False
 
 
+def owned_roots(directory: Path) -> list[tuple[Path, float]]:
+    found = []
+    for prefix in ROOT_PREFIXES:
+        for path in sorted(directory.glob(f"{prefix}*")):
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if path.is_symlink() or not path.is_dir() or info.st_uid != os.getuid():
+                continue
+            found.append((path, info.st_mtime))
+    return found
+
+
+def in_use(path: Path, commands: Sequence[str]) -> bool:
+    names = {str(path), str(path.resolve())}
+    if any(name in command for command in commands for name in names):
+        return True
+    return live_socket(path)
+
+
 def stale_roots(
     directory: Path,
     now: float,
     commands: Sequence[str],
     minimum_age: float = STALE_ROOT_AGE_SECONDS,
 ) -> list[Path]:
-    found = []
-    for path in sorted(directory.glob(f"{ROOT_PREFIX}*")):
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            continue
-        if path.is_symlink() or not path.is_dir() or info.st_uid != os.getuid():
-            continue
-        if now - info.st_mtime < minimum_age:
-            continue
-        names = {str(path), str(path.resolve())}
-        if any(name in command for command in commands for name in names):
-            continue
-        if live_socket(path):
-            continue
-        found.append(path)
-    return found
+    return [
+        path
+        for path, modified in owned_roots(directory)
+        if now - modified >= minimum_age and not in_use(path, commands)
+    ]
+
+
+def live_roots(directory: Path, commands: Sequence[str]) -> list[Path]:
+    return [
+        path for path, _modified in owned_roots(directory) if in_use(path, commands)
+    ]
 
 
 def sweep_stale_roots(

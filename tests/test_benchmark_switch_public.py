@@ -150,6 +150,8 @@ def public_arguments(command: str, run_dir: Path) -> list[str]:
         command,
         "--run-dir",
         str(run_dir),
+        "--window",
+        "w1",
         "--camoufox",
         "/c",
         "--patched",
@@ -719,7 +721,7 @@ class RealPageTests(unittest.TestCase):
             [finding.key for finding in real_page_findings(measures)],
         )
 
-    def test_a_page_without_a_journal_load_is_an_error(self) -> None:
+    def test_a_page_without_a_journal_load_is_unknown(self) -> None:
         class Silent(FakeBrowser):
             def command(self, *arguments: str) -> Reply:
                 reply = super().command(*arguments)
@@ -734,7 +736,7 @@ class RealPageTests(unittest.TestCase):
             for record in self.store.records(MEASURES_FILE)
             if record["measure"] == "real_page"
         }
-        self.assertEqual({"error"}, outcomes)
+        self.assertEqual({"unknown"}, outcomes)
 
     def test_a_blocked_control_stops_the_run(self) -> None:
         class Blocked(FakeBrowser):

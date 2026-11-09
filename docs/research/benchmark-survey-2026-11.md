@@ -52,6 +52,8 @@ Recorded 2026-11-09. The user delegated the design choices (1–13) to the orche
 
 Follow-up, 2026-11-09, from the review of #407: success is non-inferior only when the lower end of the two-sided 95 % bootstrap interval on the mean paired difference lies above −0.10. A point estimate inside the margin with a wider interval does not pass.
 
+Follow-up, 2026-11-09, agreed on #381: public runs present this Mac's own identity, replacing the synthetic identity in 5.1, and the 48 h quiet start in 5.5 is dropped. **The user reconfirms both at target approval.** Nothing else in 5.1 changes: nothing signs in, and the suite refuses any target or task that needs an account. A blocked control site holds every public run until the user acknowledges it, and the 48 h stop still applies after that.
+
 **Still pending: the user's approval of the public targets in section 6.** Until the user approves that list, phase 2 runs only the loopback parts: A, and D's soak, handoff and offline detectors. B, C, and D's real-page efficiency and observation parity are built but not run.
 
 ## Method and coverage

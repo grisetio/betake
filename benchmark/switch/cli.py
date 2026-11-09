@@ -45,6 +45,7 @@ from benchmark.switch.hard_tasks import (
     HARD_TRIALS,
     hard_task_findings,
     hard_units,
+    refuse_account_tasks,
     run_attempt,
     run_hard_tasks,
 )
@@ -52,7 +53,10 @@ from benchmark.switch.hard_tasks import PART as HARD_PART
 from benchmark.switch.ledger import (
     LOAD_BUDGET,
     PUBLIC_ROOT,
+    Kind,
     PublicLedger,
+    moment,
+    require_account_home,
     round_zero_failures,
 )
 from benchmark.switch.measures import measure_findings
@@ -86,12 +90,13 @@ from benchmark.switch.real_pages import (
     real_page_sessions,
     round_order,
 )
+from benchmark.switch.reaper import reap
 from benchmark.switch.report import render
-from benchmark.switch.safety import SafetyError, earliest_round
+from benchmark.switch.safety import KEY_TEXT, SafetyError, earliest_round
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
 from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, RunStore
-from benchmark.switch.sweep import sweep_stale_roots
+from benchmark.switch.sweep import live_roots, process_commands, sweep_stale_roots
 from benchmark.switch.system_identity import (
     SystemIdentityError,
     read_system_values,
@@ -181,6 +186,12 @@ def build_parser() -> argparse.ArgumentParser:
     _panel_parser(commands)
     _hard_tasks_command(commands)
     _real_pages_command(commands)
+    acknowledge = commands.add_parser(
+        "acknowledge",
+        help="for the user only: release the hold after a control site blocked",
+    )
+    acknowledge.add_argument("--site", required=True)
+    _window_argument(acknowledge)
     report = commands.add_parser("analyse", help="apply the decision rule")
     report.add_argument("--run-dir", type=Path, required=True)
     report.add_argument("--explanations", type=Path)
@@ -448,11 +459,36 @@ def known_targets() -> tuple[Target, ...]:
 
 
 def public_ledger() -> PublicLedger:
+    require_account_home()
     return PublicLedger(PUBLIC_ROOT)
+
+
+def run_window(text: str) -> str:
+    if KEY_TEXT.fullmatch(text) is None:
+        raise argparse.ArgumentTypeError(
+            "a run window is lowercase letters, digits and -"
+        )
+    return text
+
+
+def _window_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--window",
+        type=run_window,
+        required=True,
+        help="the named run window that scopes round 0 and the load budget",
+    )
 
 
 def _public_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
+    _window_argument(parser)
+    parser.add_argument(
+        "--reap",
+        action="store_true",
+        help="kill processes left in earlier benchmark roots and record it, "
+        "instead of refusing to start",
+    )
     parser.add_argument("--target", action="append", default=[])
     parser.add_argument("--egress-journal", type=Path, help=EGRESS_HELP)
     parser.add_argument(
@@ -487,11 +523,11 @@ def describe_state(run: PublicRun) -> list[str]:
     ]
     lines += [
         f"round 0: {failure}"
-        for failure in round_zero_failures(run.records(), run.approved)
+        for failure in round_zero_failures(run.records(), run.approved, run.window)
     ]
     lines.append(
         "next round from "
-        + earliest_round(state.rounds.values(), now).isoformat(timespec="seconds")
+        + earliest_round(state.round_starts, now).isoformat(timespec="seconds")
     )
     return lines
 
@@ -510,8 +546,29 @@ def finish(result: RunResult) -> int:
     return result.exit_code
 
 
-def start_public_run() -> None:
-    for path in sweep_stale_roots():
+def start_public_run(
+    run: PublicRun, reap_roots: bool, directory: Path | None = None
+) -> None:
+    live = live_roots(directory or Path(tempfile.gettempdir()), process_commands())
+    if live and not reap_roots:
+        raise SafetyError(
+            "earlier benchmark roots still have live processes or sockets: "
+            + ", ".join(str(path) for path in live)
+            + "; pass --reap to kill them"
+        )
+    if live:
+        killed = reap([], live)
+        run.ledger.append(
+            Kind.REAP,
+            {
+                "at": moment(run.clock.now()),
+                "roots": len(live),
+                "processes": len(killed),
+                "window": run.window,
+            },
+        )
+        print(f"reaped {len(killed)} processes in {len(live)} roots", file=sys.stderr)
+    for path in sweep_stale_roots(directory):
         print(f"removed a stale broker root: {path}", file=sys.stderr)
 
 
@@ -522,7 +579,7 @@ def panel(arguments: argparse.Namespace) -> int:
     arms = public_arms(arguments)
     clock = RealWallClock()
     with public_ledger() as ledger:
-        run = PublicRun(ledger, approved, PANEL_PART, clock)
+        run = PublicRun(ledger, approved, PANEL_PART, clock, arguments.window)
         if arguments.dry_run:
             done = {
                 (
@@ -546,7 +603,7 @@ def panel(arguments: argparse.Namespace) -> int:
                     ],
                 )
             )
-        start_public_run()
+        start_public_run(run, arguments.reap)
         store = RunStore(arguments.run_dir)
         record_arms(store, arms)
         executable_dir = Path(sys.executable).parent
@@ -584,16 +641,18 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
         for task in HARD_TASKS
         if not arguments.target or task.target in arguments.target
     ]
+    refuse_account_tasks(wanted)
     approved = approved_targets([])
     targets = approved_targets([task.target for task in wanted])
     arms = dict(public_arms(arguments))
     clock = RealWallClock()
     with public_ledger() as ledger:
-        run = PublicRun(ledger, approved, HARD_PART, clock)
+        run = PublicRun(ledger, approved, HARD_PART, clock, arguments.window)
         units = hard_units(arguments.harness, wanted, run.records(), arguments.trials)
         by_key = {target.key: target for target in targets}
         for unit in units[:1]:
             run.guard(by_key[unit.task], TASK_LOAD_CAP)
+        run.require_sentinel_pass()
         if arguments.dry_run:
             return finish(
                 dry_run(
@@ -604,7 +663,7 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
                     ],
                 )
             )
-        start_public_run()
+        start_public_run(run, arguments.reap)
         store = RunStore(arguments.run_dir)
         now = clock.now()
         record_egress(
@@ -650,9 +709,10 @@ def real_pages(arguments: argparse.Namespace) -> int:
     arms = public_arms(arguments)
     clock = RealWallClock()
     with public_ledger() as ledger:
-        run = PublicRun(ledger, approved, REAL_PART, clock)
+        run = PublicRun(ledger, approved, REAL_PART, clock, arguments.window)
         for target in targets:
             run.guard(target)
+        run.require_sentinel_pass()
         if arguments.dry_run:
             done = real_page_sessions(run.records())
             return finish(
@@ -667,7 +727,7 @@ def real_pages(arguments: argparse.Namespace) -> int:
                     ],
                 )
             )
-        start_public_run()
+        start_public_run(run, arguments.reap)
         store = RunStore(arguments.run_dir)
         now = clock.now()
         record_egress(
@@ -686,6 +746,20 @@ def real_pages(arguments: argparse.Namespace) -> int:
             lambda arm: BrowserSession(arm, executable_dir),
         )
     return finish(result)
+
+
+def acknowledge(arguments: argparse.Namespace) -> int:
+    with public_ledger() as ledger:
+        run = PublicRun(ledger, (), PANEL_PART, RealWallClock(), arguments.window)
+        blocked = run.state().rules.control_blocked
+        if blocked != arguments.site:
+            raise SafetyError(
+                f"no unacknowledged control block on {arguments.site}"
+                + ("" if blocked is None else f"; the blocked control is {blocked}")
+            )
+        run.acknowledge(arguments.site)
+    print(f"acknowledged the control block on {arguments.site}", file=sys.stderr)
+    return 0
 
 
 def public_findings(store: RunStore) -> tuple[list[Finding], list[Finding]]:
@@ -763,6 +837,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "panel": panel,
         "hard-tasks": hard_tasks,
         "real-pages": real_pages,
+        "acknowledge": acknowledge,
         "analyse": report,
         "detectors": detectors,
     }
@@ -770,4 +845,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return commands[arguments.command](arguments)
     except (TargetApprovalError, SafetyError, SystemIdentityError) as error:
         print(f"refused: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:  # noqa: BLE001
+        print(f"failed: {type(error).__name__}: {error}", file=sys.stderr)
         return 2

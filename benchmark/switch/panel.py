@@ -23,6 +23,7 @@ from benchmark.switch.ledger import (
     GENTLE_ROUND,
     Kind,
     gentle_targets,
+    in_window,
     ledger_violations,
     moment,
     of_kind,
@@ -37,6 +38,7 @@ from benchmark.switch.public import (
     classify_visit,
 )
 from benchmark.switch.safety import (
+    CONTROL_BLOCK_MESSAGE,
     SENTINEL_WAIT,
     Outcome,
     SafetyError,
@@ -287,9 +289,17 @@ class Panel:
     def visit(self, planned: PlannedVisit) -> tuple[VisitResult, Stop] | None:
         target = planned.target
         self.run.guard(target)
-        started = self.run.slot(target)
-        if started is None:
+        launch = self.run.launch(
+            target,
+            planned.engine.value,
+            planned.round_index,
+            1,
+            sentinel=planned.sentinel,
+            order=planned.order,
+        )
+        if launch is None:
             return None
+        started = launch.started
         result = self.visitor(planned)
         ended = self.clock.now()
         stop, _record = self.run.record_visit(
@@ -303,6 +313,7 @@ class Panel:
             sentinel=planned.sentinel,
             order=planned.order,
             match=result.match,
+            intent=launch.intent,
         )
         self.run.record_holds(result.breakers, result.loads)
         self.store.append(
@@ -314,7 +325,9 @@ class Panel:
         return [
             record
             for record in panel_visits(self.run.records())
-            if record.get("sentinel") and record.get("round") == round_index
+            if record.get("sentinel")
+            and record.get("round") == round_index
+            and in_window(record, self.run.window)
         ]
 
     def open_round(self, sentinel: PlannedVisit | None) -> Stop:
@@ -322,7 +335,7 @@ class Panel:
             return Stop.CONTINUE
         while True:
             earlier = self.sentinel_records(sentinel.round_index)
-            if any(record.get("stop") == Stop.CONTINUE.value for record in earlier):
+            if any(record.get("outcome") == Outcome.OK.value for record in earlier):
                 return Stop.CONTINUE
             challenged = [
                 parse_moment(record["ended"])
@@ -336,9 +349,12 @@ class Panel:
             visited = self.visit(sentinel)
             if visited is None:
                 return Stop.END_DAY
-            _result, stop = visited
-            if stop is not Stop.SENTINEL_WAIT:
-                return stop
+            result, stop = visited
+            if stop is Stop.SENTINEL_WAIT:
+                continue
+            if result.outcome is Outcome.OK:
+                return Stop.CONTINUE
+            return Stop.END_DAY if stop is Stop.CONTINUE else stop
 
     def targets(self) -> list[Target]:
         found: dict[str, Target] = {}
@@ -359,7 +375,9 @@ class Panel:
                 continue
             round_index = visits[0].round_index
             if round_index != GENTLE_ROUND:
-                failures = round_zero_failures(self.run.records(), self.run.approved)
+                failures = round_zero_failures(
+                    self.run.records(), self.run.approved, self.run.window
+                )
                 if failures:
                     return RunResult.refused(
                         "protected targets wait until round 0 passes on both "
@@ -389,9 +407,7 @@ class Panel:
                 if stop is Stop.END_DAY:
                     return RunResult.stopped("ended the day: the stop rules apply")
                 if stop is Stop.STOP_RUN:
-                    return RunResult.stopped(
-                        "stopped for 48 hours: a control site blocked; tell the user"
-                    )
+                    return RunResult.stopped(CONTROL_BLOCK_MESSAGE)
         return RunResult.complete("panel complete")
 
 

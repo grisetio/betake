@@ -11,6 +11,7 @@ from benchmark.switch.plan import EXTRA_TRIALS, extension, pair_order, pending, 
 from benchmark.switch.safety import (
     HOURLY_LOAD_LIMIT,
     REPOSITORY,
+    Observation,
     SafetyError,
     Stop,
     StopRules,
@@ -139,12 +140,12 @@ class TraceTests(unittest.TestCase):
                 " operation TEXT, outcome TEXT, error_code TEXT,"
                 " queue_duration_us INTEGER, execution_duration_us INTEGER,"
                 " site TEXT, page_class TEXT, vendor TEXT, challenge_outcome TEXT,"
-                " diagnostic_stage TEXT, sanitized_cause TEXT)"
+                " diagnostic_stage TEXT, sanitized_cause TEXT, timestamp_us INTEGER)"
             )
             connection.execute(
                 "INSERT INTO journal_events VALUES"
                 " (1, 'request.terminal', 'page.read', 'succeeded', NULL, 5, 7,"
-                " NULL, NULL, NULL, NULL, NULL, NULL)"
+                " NULL, NULL, NULL, NULL, NULL, NULL, 1)"
             )
             connection.commit()
             connection.close()
@@ -184,11 +185,12 @@ class TargetTests(unittest.TestCase):
     def test_an_approved_list_must_name_https_pages_on_their_site_and_a_marker(
         self,
     ) -> None:
+        control = target("control", Role.CONTROL, "none")
         good = target("shop")
-        self.assertEqual((good,), approved_targets([], (good,)))
-        self.assertEqual((good,), approved_targets(["shop"], (good,)))
+        self.assertEqual((control, good), approved_targets([], (control, good)))
+        self.assertEqual((good,), approved_targets(["shop"], (control, good)))
         with self.assertRaises(TargetApprovalError):
-            approved_targets(["other"], (good,))
+            approved_targets(["other"], (control, good))
         for bad in (
             Target("x", "x.example", "none", Role.CONTROL, url="http://x.example/"),
             Target("x", "x.example", "none", Role.CONTROL, url="https://y.example/"),
@@ -205,87 +207,159 @@ class TargetTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(TargetApprovalError):
                 approved_targets([], (bad,))
 
+    def test_an_approved_list_without_a_control_is_refused(self) -> None:
+        with self.assertRaises(TargetApprovalError):
+            approved_targets(["shop"], (target("shop"),))
+
+
+def visit(started: datetime, site: str, vendor: str, seconds: float = 0) -> Visit:
+    return Visit(started, started + timedelta(seconds=seconds), site, vendor)
+
 
 class PacingTests(unittest.TestCase):
-    def test_same_site_vendor_and_any_visit_gaps_hold(self) -> None:
-        history = [Visit(NOW, "a.example", "datadome", 1)]
+    def test_same_site_vendor_and_any_visit_gaps_run_from_the_visits_end(
+        self,
+    ) -> None:
+        history = [visit(NOW, "a.example", "datadome", seconds=100)]
+        end = NOW + timedelta(seconds=100)
 
         self.assertEqual(
-            NOW + timedelta(seconds=150),
-            earliest_visit(history, "a.example", "akamai", NOW),
+            end + timedelta(seconds=150),
+            earliest_visit(history, [], "a.example", "akamai", NOW),
         )
         self.assertEqual(
-            NOW + timedelta(seconds=25),
-            earliest_visit(history, "b.example", "datadome", NOW),
+            end + timedelta(seconds=25),
+            earliest_visit(history, [], "b.example", "datadome", NOW),
         )
         self.assertEqual(
-            NOW + timedelta(seconds=20),
-            earliest_visit(history, "b.example", "akamai", NOW),
+            end + timedelta(seconds=20),
+            earliest_visit(history, [], "b.example", "akamai", NOW),
         )
         self.assertEqual(
-            NOW + timedelta(seconds=20),
-            earliest_visit(history, "b.example", "none", NOW),
+            end + timedelta(seconds=20),
+            earliest_visit(history, [], "b.example", "none", NOW),
+        )
+
+    def test_a_broker_hold_delays_its_site(self) -> None:
+        later = NOW + timedelta(hours=2)
+
+        self.assertEqual(
+            later,
+            earliest_visit([], [], "a.example", "none", NOW, {"a.example": later}),
+        )
+        self.assertEqual(
+            NOW, earliest_visit([], [], "b.example", "none", NOW, {"a.example": later})
         )
 
     def test_at_most_sixty_loads_in_any_hour(self) -> None:
-        history = [
-            Visit(NOW + timedelta(seconds=index), f"s{index}", "none", 1)
-            for index in range(HOURLY_LOAD_LIMIT)
-        ]
+        loads = [NOW + timedelta(seconds=index) for index in range(HOURLY_LOAD_LIMIT)]
         later = NOW + timedelta(seconds=HOURLY_LOAD_LIMIT + 30)
 
-        allowed = earliest_visit(history, "new", "none", later)
+        allowed = earliest_visit([], loads, "new", "none", later)
 
         self.assertEqual(NOW + timedelta(hours=1), allowed)
-        window = [
-            visit
-            for visit in history
-            if allowed - timedelta(hours=1) < visit.at <= allowed
-        ]
+        window = [at for at in loads if allowed - timedelta(hours=1) < at <= allowed]
         self.assertLess(len(window), HOURLY_LOAD_LIMIT)
 
-    def test_rounds_on_one_day_are_three_hours_apart(self) -> None:
+    def test_rounds_are_three_hours_apart_by_elapsed_time(self) -> None:
         self.assertEqual(NOW, earliest_round([], NOW))
         self.assertEqual(
             NOW + timedelta(hours=3), earliest_round([NOW], NOW + timedelta(hours=1))
         )
-        tomorrow = NOW + timedelta(days=1)
-        self.assertEqual(tomorrow, earliest_round([NOW], tomorrow))
+        late = datetime(2026, 11, 9, 23, 0, tzinfo=UTC)
+        self.assertEqual(
+            late + timedelta(hours=3), earliest_round([late], late + timedelta(hours=2))
+        )
+
+
+def observed(
+    key: str,
+    outcome: VisitOutcome,
+    *,
+    role: Role = Role.PROTECTED,
+    vendor: str | None = "datadome",
+    round_index: int = 1,
+    part: str = "B",
+    at: datetime = NOW,
+    sentinel: bool = False,
+) -> Observation:
+    return Observation(
+        part, round_index, f"{key}.example", role, outcome, vendor, at, sentinel
+    )
 
 
 class StopRuleTests(unittest.TestCase):
     def test_a_block_retires_the_site_for_a_day(self) -> None:
         rules = StopRules()
-        site = target("shop")
 
         self.assertIs(
-            Stop.RETIRE_SITE, rules.record(site, 1, VisitOutcome.BLOCKED, NOW)
+            Stop.RETIRE_SITE, rules.record(observed("shop", VisitOutcome.BLOCKED))
         )
-        self.assertFalse(rules.available(site, NOW + timedelta(hours=23)))
-        self.assertTrue(rules.available(site, NOW + timedelta(hours=24)))
-        self.assertTrue(rules.available(target("other"), NOW))
+        self.assertFalse(rules.available("shop.example", NOW + timedelta(hours=23)))
+        self.assertTrue(rules.available("shop.example", NOW + timedelta(hours=24)))
+        self.assertTrue(rules.available("other.example", NOW))
 
-    def test_challenges_from_two_vendors_in_one_round_end_the_day(self) -> None:
+    def test_unknown_and_off_list_visits_retire_the_site_for_good(self) -> None:
         rules = StopRules()
 
-        first = rules.record(target("a"), 1, VisitOutcome.CHALLENGE, NOW)
-        same = rules.record(target("b"), 1, VisitOutcome.CHALLENGE, NOW)
-        other = rules.record(
-            target("c", vendor="akamai"), 1, VisitOutcome.CHALLENGE, NOW
+        rules.record(observed("odd", VisitOutcome.UNKNOWN))
+        rules.record(observed("wander", VisitOutcome.OFF_LIST))
+        rules.record(observed("odd", VisitOutcome.BLOCKED))
+
+        for site in ("odd.example", "wander.example"):
+            self.assertFalse(rules.available(site, NOW + timedelta(days=30)))
+
+    def test_challenges_from_two_observed_vendors_in_one_round_end_the_day(
+        self,
+    ) -> None:
+        rules = StopRules()
+
+        first = rules.record(observed("a", VisitOutcome.CHALLENGE))
+        same = rules.record(observed("b", VisitOutcome.CHALLENGE))
+        other_round = rules.record(
+            observed("c", VisitOutcome.CHALLENGE, vendor="akamai", round_index=2)
+        )
+        other_part = rules.record(
+            observed("c", VisitOutcome.CHALLENGE, vendor="akamai", part="C")
+        )
+        other = rules.record(observed("c", VisitOutcome.CHALLENGE, vendor="akamai"))
+
+        self.assertEqual(
+            [Stop.CONTINUE] * 4 + [Stop.END_DAY],
+            [first, same, other_round, other_part, other],
+        )
+        self.assertFalse(rules.available("d.example", NOW + timedelta(hours=23)))
+        self.assertTrue(rules.available("d.example", NOW + timedelta(hours=24)))
+
+    def test_each_unattributed_site_counts_as_its_own_vendor(self) -> None:
+        rules = StopRules()
+
+        first = rules.record(observed("a", VisitOutcome.CHALLENGE, vendor=None))
+        again = rules.record(observed("a", VisitOutcome.CHALLENGE, vendor="origin"))
+        second = rules.record(
+            observed("b", VisitOutcome.CHALLENGE, vendor="unattributed")
         )
 
         self.assertEqual(
-            [Stop.CONTINUE, Stop.CONTINUE, Stop.END_DAY], [first, same, other]
+            [Stop.CONTINUE, Stop.CONTINUE, Stop.END_DAY], [first, again, second]
         )
-        self.assertFalse(rules.available(target("d"), NOW + timedelta(hours=1)))
-        self.assertTrue(rules.available(target("d"), NOW + timedelta(days=1)))
+
+    def test_ending_the_day_holds_for_a_rolling_day(self) -> None:
+        rules = StopRules()
+        late = datetime(2026, 11, 9, 23, 30, tzinfo=UTC)
+
+        rules.record(observed("s", VisitOutcome.CHALLENGE, role=Role.SEARCH, at=late))
+
+        self.assertTrue(rules.held(late + timedelta(hours=1)))
+        self.assertTrue(rules.held(late + timedelta(hours=23, minutes=59)))
+        self.assertFalse(rules.held(late + timedelta(hours=24)))
 
     def test_any_search_challenge_ends_the_day(self) -> None:
         rules = StopRules()
 
         self.assertIs(
             Stop.END_DAY,
-            rules.record(target("s", Role.SEARCH), 1, VisitOutcome.CHALLENGE, NOW),
+            rules.record(observed("s", VisitOutcome.CHALLENGE, role=Role.SEARCH)),
         )
 
     def test_a_control_block_stops_the_run_for_two_days(self) -> None:
@@ -293,39 +367,81 @@ class StopRuleTests(unittest.TestCase):
 
         self.assertIs(
             Stop.STOP_RUN,
-            rules.record(target("c", Role.CONTROL), 1, VisitOutcome.BLOCKED, NOW),
+            rules.record(observed("c", VisitOutcome.BLOCKED, role=Role.CONTROL)),
         )
-        self.assertFalse(rules.available(target("x"), NOW + timedelta(hours=47)))
-        self.assertTrue(rules.available(target("x"), NOW + timedelta(hours=48)))
+        self.assertFalse(rules.available("x.example", NOW + timedelta(hours=47)))
+        self.assertTrue(rules.available("x.example", NOW + timedelta(hours=48)))
 
-    def test_a_challenged_sentinel_waits_three_times_then_abandons_the_day(
+    def test_a_challenged_sentinel_waits_three_times_then_ends_the_day(
         self,
     ) -> None:
         rules = StopRules()
 
-        self.assertEqual(timedelta(0), rules.sentinel(VisitOutcome.OK, NOW))
-        waits = [rules.sentinel(VisitOutcome.CHALLENGE, NOW) for _ in range(4)]
+        self.assertIs(
+            Stop.CONTINUE, rules.record(observed("s", VisitOutcome.OK, sentinel=True))
+        )
+        stops = [
+            rules.record(
+                observed(
+                    "s",
+                    VisitOutcome.CHALLENGE,
+                    sentinel=True,
+                    at=NOW + index * timedelta(minutes=46),
+                )
+            )
+            for index in range(4)
+        ]
 
-        self.assertEqual([timedelta(minutes=45)] * 3 + [None], waits)
-        self.assertFalse(rules.available(target("x"), NOW))
+        self.assertEqual([Stop.SENTINEL_WAIT] * 3 + [Stop.END_DAY], stops)
+        self.assertFalse(rules.available("x.example", NOW + timedelta(hours=4)))
+        self.assertEqual({}, rules.challenged_vendors)
+
+    def test_a_blocked_sentinel_retires_its_site_and_ends_the_day(self) -> None:
+        rules = StopRules()
+
+        stop = rules.record(observed("s", VisitOutcome.BLOCKED, sentinel=True))
+
+        self.assertIs(Stop.END_DAY, stop)
+        self.assertTrue(rules.retired_site("s.example", NOW + timedelta(hours=23)))
+        self.assertTrue(rules.held(NOW + timedelta(hours=23)))
 
 
 class PublicRecordTests(unittest.TestCase):
-    def test_keeps_only_declared_fields_without_page_data(self) -> None:
+    def test_keeps_only_declared_fields_in_their_shapes(self) -> None:
         record = {
-            "target": "shop",
+            "kind": "visit",
+            "part": "B",
+            "target": "shop-1",
             "site": "shop.example",
-            "engine": "camoufox",
-            "outcome": "ok",
-            "marker": True,
+            "engine": "firefox-patched",
+            "outcome": "off_list",
+            "vendor": "datadome",
+            "started": "2026-11-09T10:00:00.123456+00:00",
+            "match": True,
             "error_codes": ["site_blocked"],
+            "pushback_by_vendor": {"datadome": 2},
+            "loads": 3,
+            "open_seconds": 1.5,
+            "page_class": None,
         }
         self.assertEqual(record, public_record(record))
         for bad in (
             {"title": "Shop"},
             {"site": "https://shop.example/item/1"},
+            {"site": "Shop.example"},
+            {"site": "shop.example/item"},
             {"vendor": "x" * 65},
+            {"vendor": "data dome"},
+            {"outcome": "ok?x=1"},
+            {"target": "a@b"},
+            {"part": "E"},
+            {"started": "yesterday"},
+            {"round": "1"},
+            {"match": "yes"},
             {"error_codes": ["see www.shop.example"]},
+            {"error_codes": {"a=b": 1}},
+            {"pushback_by_vendor": {"datadome": "two"}},
+            {"pushback_by_vendor": {"x&y": 1}},
         ):
             with self.subTest(bad=bad), self.assertRaises(SafetyError):
                 public_record(bad)

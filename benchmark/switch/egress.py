@@ -7,7 +7,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final
 
+from benchmark.switch.safety import public_record
 from benchmark.switch.store import EGRESS_FILE, RunStore
+from benchmark.switch.trace import read_only_uri
 from live_web.page_classifier import PageClass
 
 EGRESS_WINDOW: Final = timedelta(hours=48)
@@ -31,10 +33,10 @@ def egress_counts(
         "window_hours": int(EGRESS_WINDOW.total_seconds() // 3600)
     }
     if journal is None:
-        return window | {"journal": "not given"}
+        return window | {"journal": "not_given"}
     since = int((now - EGRESS_WINDOW).timestamp() * MICROSECONDS)
     try:
-        connection = sqlite3.connect(f"file:{journal}?mode=ro", uri=True)
+        connection = sqlite3.connect(read_only_uri(journal), uri=True)
         try:
             rows = connection.execute(
                 "SELECT site, page_class, vendor FROM journal_events"
@@ -70,12 +72,14 @@ def record_egress(
 ) -> None:
     store.append(
         EGRESS_FILE,
-        {
-            "part": part,
-            "round": round_index,
-            "at": at.isoformat(timespec="seconds"),
-            **counts,
-        },
+        public_record(
+            {
+                "part": part,
+                "round": round_index,
+                "at": at.isoformat(timespec="seconds"),
+                **counts,
+            }
+        ),
     )
 
 

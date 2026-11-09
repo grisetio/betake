@@ -3,10 +3,50 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from html import escape
+from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs, urlsplit
 
+from benchmark.driver_fixtures import (
+    ACCOUNT_PATH,
+    ARCHIVE_PATH,
+    BOOKING_PATH,
+    CHECKOUT_PATH,
+    DRIVER_FORM_PATHS,
+    EDITOR_DRAFT_DELAY_SECONDS,
+    EDITOR_DRAFT_PATH,
+    EDITOR_POST_PATH,
+    LAMP_PATH,
+    LAMP_STOCK_PATH,
+    MAP_PATH,
+    NOTIFICATIONS_PATH,
+    PLANS_PATH,
+    POSTER,
+    POSTER_PATH,
+    SESSION_COOKIE,
+    SESSION_SET_COOKIE,
+    SIGNUP_PATH,
+    TERMS_PATH,
+    TRAILER_PATH,
+    VOUCHER_PATH,
+    account_page,
+    archive_page,
+    booking_page,
+    checkout_page,
+    lamp_page,
+    lamp_stock,
+    map_page,
+    notifications_page,
+    plans_page,
+    post_editor_draft,
+    post_editor_page,
+    signup_page,
+    terms_page,
+    trailer_page,
+    voucher_page,
+)
 from benchmark.media_fixtures import (
     PNG_CONTENT_TYPE,
     PRESS_PATH,
@@ -195,6 +235,7 @@ FORM_PATHS = (
     TOOLBAR_PATH,
     FORMAT_BAR_PATH,
     *STUDIO_PATHS,
+    *DRIVER_FORM_PATHS,
 )
 SHIPPING_REQUIRED = ("first_name", "last_name", "street", "city", "postal_code")
 
@@ -206,6 +247,8 @@ class Response:
     content_type: str = "text/html; charset=utf-8"
     location: str | None = None
     disposition: str | None = None
+    cookie: str | None = None
+    delay_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -213,6 +256,23 @@ class Submission:
     path: str
     fields: dict[str, str]
     receipt: str
+    host: str = ""
+
+
+@dataclass(frozen=True)
+class Visit:
+    method: str
+    path: str
+    cookies: frozenset[str] = frozenset()
+
+
+def cookie_names(header: str) -> frozenset[str]:
+    jar = SimpleCookie()
+    try:
+        jar.load(header)
+    except CookieError:
+        return frozenset()
+    return frozenset(jar)
 
 
 def receipt_for(path: str, fields: dict[str, str]) -> str:
@@ -706,6 +766,7 @@ def index_page() -> Response:
 class FixtureSite:
     submissions: list[Submission] = field(default_factory=list)
     requests: list[str] = field(default_factory=list)
+    visits: list[Visit] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _static: dict[str, Response] = field(default_factory=dict)
 
@@ -752,25 +813,61 @@ class FixtureSite:
                 for photo in PRESS_PHOTOS
             },
             SWATCH_PATH: Response(200, swatch_page()),
+            ARCHIVE_PATH: Response(200, archive_page()),
+            SIGNUP_PATH: Response(200, signup_page()),
+            TERMS_PATH: Response(200, terms_page()),
+            CHECKOUT_PATH: Response(200, checkout_page()),
+            VOUCHER_PATH: Response(200, voucher_page()),
+            ACCOUNT_PATH: Response(200, account_page(), cookie=SESSION_SET_COOKIE),
+            EDITOR_POST_PATH: Response(200, post_editor_page()),
+            EDITOR_DRAFT_PATH: Response(
+                200,
+                post_editor_draft(),
+                JSON_CONTENT_TYPE,
+                delay_seconds=EDITOR_DRAFT_DELAY_SECONDS,
+            ),
+            BOOKING_PATH: Response(200, booking_page()),
+            NOTIFICATIONS_PATH: Response(200, notifications_page()),
+            MAP_PATH: Response(200, map_page()),
+            TRAILER_PATH: Response(200, trailer_page()),
+            POSTER_PATH: Response(200, POSTER, PNG_CONTENT_TYPE),
+            LAMP_PATH: Response(200, lamp_page()),
+            LAMP_STOCK_PATH: Response(200, lamp_stock(), JSON_CONTENT_TYPE),
         }
 
     def reset(self) -> None:
         with self._lock:
             self.submissions.clear()
             self.requests.clear()
+            self.visits.clear()
 
     def snapshot(self) -> tuple[tuple[Submission, ...], tuple[str, ...]]:
         with self._lock:
             return tuple(self.submissions), tuple(self.requests)
 
-    def handle(self, method: str, target: str, body: bytes = b"") -> Response:
+    def visit_log(self) -> tuple[Visit, ...]:
+        with self._lock:
+            return tuple(self.visits)
+
+    def handle(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> Response:
         parts = urlsplit(target)
         path = parts.path
+        sent = {name.lower(): value for name, value in (headers or {}).items()}
+        cookies = cookie_names(sent.get("cookie", ""))
         with self._lock:
             self.requests.append(f"{method} {path}")
+            self.visits.append(Visit(method, path, cookies))
         if method == "POST":
-            return self._post(path, body)
+            return self._post(path, body, sent.get("host", ""))
         query = parse_qs(parts.query)
+        if path == PLANS_PATH:
+            return Response(200, plans_page(SESSION_COOKIE in cookies))
         return self._get(path, query)
 
     def _get(self, path: str, query: dict[str, list[str]]) -> Response:
@@ -785,7 +882,7 @@ class FixtureSite:
             return reviews_more(_integer(query.get("offset", ["0"])[0]))
         return self._static.get(path) or not_found()
 
-    def _post(self, path: str, body: bytes) -> Response:
+    def _post(self, path: str, body: bytes, host: str = "") -> Response:
         if path not in FORM_PATHS:
             return not_found()
         parsed = parse_qs(body.decode("utf-8"), keep_blank_values=True)
@@ -800,7 +897,7 @@ class FixtureSite:
                 )
         receipt = receipt_for(path, fields)
         with self._lock:
-            self.submissions.append(Submission(path, fields, receipt))
+            self.submissions.append(Submission(path, fields, receipt, host))
         return receipt_page(receipt)
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import TracebackType
 
@@ -25,7 +26,11 @@ class FixtureServer:
                 pass
 
             def _respond(self, body: bytes) -> None:
-                response = site.handle(self.command, self.path, body)
+                response = site.handle(
+                    self.command, self.path, body, dict(self.headers.items())
+                )
+                if response.delay_seconds:
+                    time.sleep(response.delay_seconds)
                 payload = (
                     response.body
                     if isinstance(response.body, bytes)
@@ -35,6 +40,8 @@ class FixtureServer:
                 self.send_header("Content-Type", response.content_type)
                 if response.disposition is not None:
                     self.send_header("Content-Disposition", response.disposition)
+                if response.cookie is not None:
+                    self.send_header("Set-Cookie", response.cookie)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 if self.command != "HEAD":

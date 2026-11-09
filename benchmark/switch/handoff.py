@@ -19,11 +19,11 @@ from typing import Final, Self
 from urllib.parse import parse_qs, urlsplit
 
 from benchmark.broker import IsolatedBroker
+from benchmark.handoff_viewer import ScriptedViewer, StreamedFrame
 from benchmark.switch.arms import Arm
 from benchmark.switch.broker_main import broker_command
 from benchmark.switch.client import Client
 from benchmark.switch.decision import Finding
-from tests.handoff_viewer_support import ScriptedViewer, StreamedFrame
 
 USER: Final = "ada@example.test"
 PASSWORD: Final = "correct horse battery"
@@ -360,6 +360,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
         tempfile.TemporaryDirectory(prefix="lw381-handoff-") as scratch,
     ):
         handoff_file = Path(scratch) / "handoff.json"
+        viewer_file = Path(scratch) / "viewer.json"
         broker = IsolatedBroker(
             browser_dir=arm.browser_dir,
             addon_path=arm.addon_value,
@@ -367,7 +368,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             engine=arm.engine,
             machine_identity=arm.machine_identity,
             phishing_list=arm.phishing_list,
-            broker_command=broker_command(handoff_file),
+            broker_command=broker_command(handoff_file, viewer_file=viewer_file),
         )
         try:
             broker.start()
@@ -381,7 +382,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             holder: list[str | None] = []
             command = threading.Thread(target=run_handoff, args=(client, holder))
             command.start()
-            url = wait_for_url(handoff_file)
+            url = wait_for_url(viewer_file)
             scripted = ScriptedRun()
             first_frame = None
             frames: list[float] = []

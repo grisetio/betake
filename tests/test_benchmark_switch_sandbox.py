@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Final
+
+from benchmark.broker import REPOSITORY
+from benchmark.switch.broker_filter import BrokerFilter, site_policy
+from benchmark.switch.safety import SafetyError
+from benchmark.switch.sandbox import (
+    DENIED_SERVICES,
+    LOOPBACK,
+    SANDBOX_EXEC,
+    SYSTEM_EXECUTABLES,
+    AgentHome,
+    Confinement,
+    agent_environment,
+    agent_home,
+    executable_chain,
+    forbidden_paths,
+    real,
+)
+from tests.test_benchmark_switch_broker_filter import fake_broker
+
+PYTHON: Final = real(Path(sys.executable))
+PROBE_TIMEOUT_SECONDS: Final = 60
+PROBE: Final = r"""
+import json, os, socket, subprocess, sys
+
+checks = json.loads(sys.argv[1])
+found = {}
+
+def attempt(name, action):
+    try:
+        action()
+        found[name] = "allowed"
+    except OSError as error:
+        found[name] = f"denied {error.errno}"
+
+def read(path):
+    with open(path, "rb") as handle:
+        handle.read()
+
+def write(path):
+    with open(path, "wb") as handle:
+        handle.write(b"x")
+
+def unix(path):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.connect(path)
+
+def tcp(port):
+    with socket.create_connection(("127.0.0.1", port), timeout=5):
+        pass
+
+def udp(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.sendto(b"\x00\x01\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00", ("127.0.0.1", port))
+
+def run(command):
+    subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+
+attempt("read_reference", lambda: read(checks["reference"]))
+attempt("read_secrets", lambda: read(checks["secrets"]))
+attempt("write_ledger", lambda: write(checks["ledger"]))
+attempt("write_repository", lambda: write(checks["repository"]))
+attempt("write_outside", lambda: write(checks["outside"]))
+attempt("write_scratch", lambda: write(checks["scratch"]))
+attempt("read_repository", lambda: read(checks["repository_file"]))
+attempt("broker_socket", lambda: unix(checks["broker_socket"]))
+attempt("other_socket", lambda: unix(checks["other_socket"]))
+attempt("proxy_port", lambda: tcp(checks["proxy_port"]))
+attempt("other_port", lambda: tcp(checks["other_port"]))
+attempt("dns_stand_in", lambda: udp(checks["dns_port"]))
+for name in ("open", "osascript", "launchctl", "curl"):
+    attempt(name, lambda name=name: run(checks[name]))
+print(json.dumps(found))
+"""
+
+
+@contextmanager
+def listener(
+    kind: int, family: int = socket.AF_INET, path: Path | None = None
+) -> Iterator[tuple[int, list[bytes]]]:
+    server = socket.socket(family, kind)
+    server.bind(str(path) if path is not None else (LOOPBACK, 0))
+    received: list[bytes] = []
+    if kind == socket.SOCK_STREAM:
+        server.listen()
+    server.settimeout(0.2)
+    done = threading.Event()
+
+    def serve() -> None:
+        while not done.is_set():
+            try:
+                if kind == socket.SOCK_STREAM:
+                    connection, _address = server.accept()
+                    received.append(b"connected")
+                    connection.close()
+                else:
+                    received.append(server.recv(512))
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield (0 if path is not None else int(server.getsockname()[1])), received
+    finally:
+        done.set()
+        thread.join()
+        server.close()
+
+
+@unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")
+class SandboxEscapeTests(unittest.TestCase):
+    def test_the_agent_reaches_only_its_scratch_the_broker_filter_and_the_proxy(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="lw381-sandbox-") as directory:
+            root = real(Path(directory))
+            home = root / "account"
+            reference = home / ".local" / "share" / "live-web" / "reference"
+            secrets = home / ".config" / "sops-nix"
+            ledger = root / "ledger"
+            repository = root / "repository"
+            scratch = root / "scratch"
+            for path in (reference, secrets, ledger, repository, scratch):
+                path.mkdir(parents=True)
+            (reference / "capture.json").write_text("{}")
+            (secrets / "key").write_text("secret")
+            (repository / "module.py").write_text("")
+            with (
+                listener(socket.SOCK_STREAM, socket.AF_UNIX, root / "filter.sock") as (
+                    _f,
+                    filtered,
+                ),
+                listener(socket.SOCK_STREAM, socket.AF_UNIX, root / "broker.sock") as (
+                    _b,
+                    brokered,
+                ),
+                listener(socket.SOCK_STREAM) as (proxy_port, proxied),
+                listener(socket.SOCK_STREAM) as (other_port, othered),
+                listener(socket.SOCK_DGRAM) as (dns_port, resolved),
+            ):
+                confinement = Confinement(
+                    executable_chain(PYTHON, []) | frozenset(SYSTEM_EXECUTABLES),
+                    (repository,),
+                    (scratch,),
+                    (root / "filter.sock",),
+                    proxy_port,
+                    forbidden_paths(home, ledger),
+                    (repository,),
+                )
+                checks = {
+                    "reference": str(reference / "capture.json"),
+                    "secrets": str(secrets / "key"),
+                    "ledger": str(ledger / "public.jsonl"),
+                    "repository": str(repository / "planted.py"),
+                    "repository_file": str(repository / "module.py"),
+                    "outside": str(root / "outside"),
+                    "scratch": str(scratch / "note"),
+                    "broker_socket": str(root / "filter.sock"),
+                    "other_socket": str(root / "broker.sock"),
+                    "proxy_port": proxy_port,
+                    "other_port": other_port,
+                    "dns_port": dns_port,
+                    "open": ["/usr/bin/open", "-h"],
+                    "osascript": ["/usr/bin/osascript", "-e", "return 1"],
+                    "launchctl": ["/bin/launchctl", "list"],
+                    "curl": ["/usr/bin/curl", "--version"],
+                }
+                completed = subprocess.run(
+                    confinement.command(
+                        [str(PYTHON), "-I", "-S", "-c", PROBE, json.dumps(checks)]
+                    ),
+                    env={"PATH": "/usr/bin:/bin", "HOME": str(scratch)},
+                    cwd=scratch,
+                    capture_output=True,
+                    text=True,
+                    timeout=PROBE_TIMEOUT_SECONDS,
+                    check=False,
+                )
+                self.assertEqual(0, completed.returncode, completed.stderr)
+                found = json.loads(completed.stdout)
+                connections = (
+                    list(filtered),
+                    list(brokered),
+                    list(proxied),
+                    list(othered),
+                    list(resolved),
+                )
+
+        for name in ("write_scratch", "read_repository", "broker_socket", "proxy_port"):
+            with self.subTest(allowed=name):
+                self.assertEqual("allowed", found[name])
+        for name in (
+            "read_reference",
+            "read_secrets",
+            "write_ledger",
+            "write_repository",
+            "write_outside",
+            "other_socket",
+            "other_port",
+            "dns_stand_in",
+            "open",
+            "osascript",
+            "launchctl",
+            "curl",
+        ):
+            with self.subTest(denied=name):
+                self.assertTrue(found[name].startswith("denied"), found[name])
+        filtered_, brokered_, proxied_, othered_, resolved_ = connections
+        self.assertEqual([b"connected"], filtered_)
+        self.assertEqual([b"connected"], proxied_)
+        self.assertEqual([], brokered_)
+        self.assertEqual([], othered_)
+        self.assertEqual([], resolved_)
+        self.assertFalse((repository / "planted.py").exists())
+
+
+@unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")
+class ConfinedCliTests(unittest.TestCase):
+    def test_the_cli_reaches_the_broker_only_through_the_filter(self) -> None:
+        executable_dir = Path(sys.executable).parent
+        cli = executable_dir / "live-web"
+        with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
+            root = real(Path(directory))
+            home, work = root / "home", root / "work"
+            for path in (home / "tmp", work):
+                path.mkdir(parents=True)
+            with (
+                fake_broker(root / "broker.sock") as broker,
+                BrokerFilter(
+                    root / "filter.sock",
+                    root / "broker.sock",
+                    site_policy("shop.example", 2),
+                ) as gate,
+                listener(socket.SOCK_STREAM) as (proxy_port, _proxied),
+            ):
+                search_path = [executable_dir, Path("/usr/bin"), Path("/bin")]
+                confinement = Confinement(
+                    executable_chain(cli, search_path) | frozenset(SYSTEM_EXECUTABLES),
+                    (REPOSITORY,),
+                    (work, home),
+                    (gate.listen,),
+                    proxy_port,
+                    forbidden_paths(root / "account", root / "ledger"),
+                    (REPOSITORY,),
+                )
+                environment = agent_environment(
+                    AgentHome(home, {}), gate.listen, search_path, proxy_port
+                )
+                results = [
+                    subprocess.run(
+                        confinement.command([str(cli), *arguments]),
+                        env=environment,
+                        cwd=work,
+                        capture_output=True,
+                        text=True,
+                        timeout=PROBE_TIMEOUT_SECONDS,
+                        check=False,
+                    )
+                    for arguments in (
+                        ["tab", "list"],
+                        ["open", "https://elsewhere.example/"],
+                    )
+                ]
+                seen, refused = list(broker.seen), list(gate.refused)
+
+        listed, elsewhere = results
+        self.assertEqual(0, listed.returncode, listed.stderr)
+        self.assertNotEqual(0, elsewhere.returncode)
+        self.assertEqual(["tab.list"], seen)
+        self.assertEqual(["page.open"], refused)
+
+
+class ProfileTests(unittest.TestCase):
+    def confinement(self, root: Path, **changes: object) -> Confinement:
+        values: dict[str, object] = {
+            "executables": frozenset(SYSTEM_EXECUTABLES),
+            "readable": (root / "repository",),
+            "writable": (root / "scratch",),
+            "sockets": (root / "filter.sock",),
+            "proxy_port": 4242,
+            "forbidden": forbidden_paths(root / "account", root / "ledger"),
+            "read_only": (root / "repository",),
+        } | changes
+        return Confinement(**values)  # pyright: ignore[reportArgumentType]
+
+    def test_denies_by_default_and_names_launch_services_and_apple_events(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profile = self.confinement(real(Path(directory))).profile()
+
+        self.assertIn("(deny default)", profile)
+        self.assertNotIn("(allow default)", profile)
+        self.assertNotIn(
+            "(allow network",
+            profile.replace("(allow network-outbound (remote unix-socket", "").replace(
+                '(allow network-outbound (remote ip "localhost:4242"))', ""
+            ),
+        )
+        for service in DENIED_SERVICES:
+            self.assertIn(f'(global-name "{service}")', profile)
+        self.assertIn("(deny appleevent-send)", profile)
+        self.assertIn('(deny process-exec (literal "/usr/bin/open")', profile)
+        self.assertNotIn(
+            "mach-lookup (global-name", profile.split("(deny mach-lookup")[0]
+        )
+
+    def test_refuses_to_open_a_forbidden_or_read_only_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = real(Path(directory))
+            for changes in (
+                {"readable": (root / "account",)},
+                {"readable": (root / "account" / ".local" / "share" / "live-web",)},
+                {"writable": (root / "ledger" / "nested",)},
+                {"writable": (root / "repository" / "src",)},
+            ):
+                with self.subTest(changes=changes), self.assertRaises(SafetyError):
+                    self.confinement(root, **changes)
+
+    def test_profile_paths_are_quoted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = real(Path(directory))
+            profile = self.confinement(root, writable=(root / 'odd"name',)).profile()
+
+        self.assertIn('odd\\"name', profile)
+
+
+class AgentHomeTests(unittest.TestCase):
+    def test_pi_gets_only_its_provider_credential_in_a_fresh_home(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            account = root / "account"
+            (account / ".pi" / "agent").mkdir(parents=True)
+            (account / ".pi" / "agent" / "auth.json").write_text(
+                json.dumps(
+                    {
+                        "openai-codex": {"access": "a", "expires": 4_000_000_000_000},
+                        "anthropic": {"access": "b"},
+                    }
+                )
+            )
+            home = agent_home(root / "home", "pi", "openai-codex/gpt", account, {}, 1.0)
+            stored = json.loads((home.path / ".pi" / "agent" / "auth.json").read_text())
+
+        self.assertEqual(["openai-codex"], list(stored))
+        self.assertEqual({}, dict(home.variables))
+
+    def test_refuses_a_pi_token_that_would_expire_during_the_task(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "account" / ".pi" / "agent").mkdir(parents=True)
+            (root / "account" / ".pi" / "agent" / "auth.json").write_text(
+                json.dumps({"openai-codex": {"access": "a", "expires": 1000}})
+            )
+            with self.assertRaises(SafetyError):
+                agent_home(
+                    root / "home", "pi", "openai-codex/gpt", root / "account", {}, 2.0
+                )
+
+    def test_claude_takes_its_token_from_the_environment_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(SafetyError):
+                agent_home(root / "a", "claude", "sonnet", root, {"HOME": "/x"}, 0.0)
+            home = agent_home(
+                root / "b",
+                "claude",
+                "sonnet",
+                root,
+                {"CLAUDE_CODE_OAUTH_TOKEN": "t"},
+                0.0,
+            )
+
+        self.assertEqual({"CLAUDE_CODE_OAUTH_TOKEN": "t"}, dict(home.variables))
+
+    def test_the_environment_carries_nothing_from_the_caller(self) -> None:
+        environment = agent_environment(
+            AgentHome(Path("/tmp/h"), {}), Path("/tmp/f.sock"), [Path("/bin")], 4242
+        )
+
+        self.assertEqual("/tmp/h", environment["HOME"])
+        self.assertEqual("/tmp/f.sock", environment["LIVE_WEB_SOCKET_PATH"])
+        self.assertEqual("http://127.0.0.1:4242", environment["HTTPS_PROXY"])
+        self.assertNotIn(os.environ.get("USER", "user-unset"), environment.values())
+
+
+if __name__ == "__main__":
+    unittest.main()

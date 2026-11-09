@@ -332,14 +332,17 @@ class BrokerMainTests(unittest.TestCase):
     def test_replaces_the_desktop_alert_with_a_private_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             path = Path(directory) / "notice" / "handoff.json"
-            broker_main.patched(stack, path, strict=False)
+            viewer = Path(directory) / "viewer" / "handoff-url.json"
+            path.parent.mkdir()
+            viewer.parent.mkdir()
+            broker_main.patched(stack, path, strict=False, viewer_file=viewer)
             notifier = installation.MacAlert()
             asyncio.run(notifier(HandoffNotice("example.test", "r", 60, "http://v/")))
 
             self.assertEqual(
-                {"count": 1, "url": "http://v/", "site": "example.test"},
-                json.loads(path.read_text()),
+                {"count": 1, "site": "example.test"}, json.loads(path.read_text())
             )
+            self.assertEqual({"url": "http://v/"}, json.loads(viewer.read_text()))
             self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
         self.assertIsNot(broker_main.FileNotice, installation.MacAlert)
 

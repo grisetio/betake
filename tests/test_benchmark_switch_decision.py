@@ -8,7 +8,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from benchmark.switch.analysis import analyse
-from benchmark.switch.cli import build_parser, parity_tasks, planned_units
+from benchmark.switch.cli import (
+    agentic_arguments,
+    build_parser,
+    parity_tasks,
+    planned_units,
+)
 from benchmark.switch.decision import (
     Explanations,
     GateState,
@@ -204,6 +209,38 @@ class PlanFromStoreTests(unittest.TestCase):
                 *(item for task in tasks for item in ("--task", task)),
             ]
         )
+
+    def test_each_chunk_receives_every_arm_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            arguments = build_parser().parse_args(
+                [
+                    "run",
+                    "--run-dir",
+                    directory,
+                    "--harness",
+                    "pi",
+                    "--model",
+                    "m",
+                    "--executable",
+                    "pi",
+                    "--camoufox",
+                    "/c",
+                    "--patched",
+                    "/p",
+                    "--addon",
+                    "/ublock",
+                    "--phishing-list",
+                    "/lists/phishing-filter.txt",
+                ]
+            )
+
+            forwarded = agentic_arguments(arguments, RunStore(Path(directory)))
+
+        chunk = build_parser().parse_args(["agentic", *forwarded])
+        for name in ("camoufox", "patched", "addon", "phishing_list"):
+            self.assertEqual(
+                str(getattr(arguments, name)), str(getattr(chunk, name)), name
+            )
 
     def test_the_parity_set_has_no_public_task(self) -> None:
         tasks = parity_tasks()

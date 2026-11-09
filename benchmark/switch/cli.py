@@ -302,10 +302,8 @@ def agentic(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def run(arguments: argparse.Namespace) -> int:
-    store = RunStore(arguments.run_dir)
-    prefix = arguments.lock.split() if arguments.lock else []
-    forwarded = [
+def agentic_arguments(arguments: argparse.Namespace, store: RunStore) -> list[str]:
+    return [
         "--run-dir",
         str(store.directory),
         "--harness",
@@ -323,7 +321,18 @@ def run(arguments: argparse.Namespace) -> int:
         *(item for task in arguments.task for item in ("--task", task)),
         *(item for addon in arguments.addon for item in ("--addon", str(addon))),
         *(("--trials", str(arguments.trials)) if arguments.trials else ()),
+        *(
+            ("--phishing-list", str(arguments.phishing_list))
+            if arguments.phishing_list
+            else ()
+        ),
     ]
+
+
+def run(arguments: argparse.Namespace) -> int:
+    store = RunStore(arguments.run_dir)
+    prefix = arguments.lock.split() if arguments.lock else []
+    forwarded = agentic_arguments(arguments, store)
     while planned_units(arguments, store):
         completed = subprocess.run(
             [

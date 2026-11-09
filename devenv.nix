@@ -40,6 +40,7 @@
     typecheck
     uv run python -c "import live_web"
     uv run python -m unittest discover -s tests -v
+    UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv uv run --no-sync python -m unittest -v tests.test_benchmark_switch_identity.CamoufoxIdentityTests
     python --version
     uv --version
   '';

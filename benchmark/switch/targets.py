@@ -98,6 +98,10 @@ def approved_targets(
             "no public target is approved; the user approves the target list "
             "before any public run"
         )
+    if not any(target.role is Role.CONTROL for target in approved):
+        raise TargetApprovalError(
+            "the approved list needs a control target for round 0"
+        )
     by_key = {target.key: target for target in approved}
     unknown = [key for key in keys if key not in by_key]
     if unknown:

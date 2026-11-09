@@ -682,6 +682,15 @@ class FirefoxInputOperations:
                 found.append((frame, result["value"]))
         return found
 
+    async def _input_allowed(self, tab_id: str, frames: Sequence[int]) -> None:
+        with contextlib.suppress(Exception):
+            await asyncio.gather(
+                *(
+                    self._read(tab_id, frame, "inputAllowed")
+                    for frame in sorted({0, *frames})
+                )
+            )
+
     async def _view(self, tab_id: str, frame: int = 0) -> View:
         return View.of(await self._read(tab_id, frame, "viewport"))
 
@@ -942,7 +951,14 @@ class FirefoxInputOperations:
         states: Sequence[str] = POINTER_STATES,
         point: DriverPoint | None = None,
     ) -> None:
-        box, _, spot, check = await self._pointer_target(tab_id, target, states, point)
+        guard = asyncio.create_task(self._input_allowed(tab_id, (target.frame,)))
+        try:
+            box, _, spot, check = await self._pointer_target(
+                tab_id, target, states, point
+            )
+            await guard
+        finally:
+            guard.cancel()
         plan = Plan(self._input.rng)
         self._plan_click(
             tab_id, plan, spot, await self._view(tab_id), min(box.width, box.height)

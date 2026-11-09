@@ -7,6 +7,7 @@ from typing import Final
 
 from live_web.driver import DriverFailureError, ElementInspectionKind
 from live_web.firefox_page import (
+    REPLACEMENT_POLL_SECONDS,
     WAIT_POLL_SECONDS,
     FirefoxPageReads,
     FirefoxTarget,
@@ -351,15 +352,19 @@ class FirefoxSettleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(2, len(page.calls))
 
-    async def test_settle_polls_while_documents_keep_going(self) -> None:
+    async def test_settle_polls_briefly_until_a_replacement_document_is_current(
+        self,
+    ) -> None:
         replies = iter(({"gone": True}, {"gone": True}, {"value": None}))
         page = ScriptedPage(lambda *_: next(replies))
         loop = asyncio.get_running_loop()
         started = loop.time()
 
-        await page.settle("tab", quiet_ms=50, timeout_ms=5_000)
+        await asyncio.wait_for(
+            page.settle("tab", quiet_ms=50, timeout_ms=5_000), WAIT_POLL_SECONDS
+        )
 
-        self.assertGreaterEqual(loop.time() - started, WAIT_POLL_SECONDS)
+        self.assertGreaterEqual(loop.time() - started, REPLACEMENT_POLL_SECONDS)
         self.assertEqual(3, len(page.calls))
 
 

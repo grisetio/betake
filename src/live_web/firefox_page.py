@@ -102,6 +102,7 @@ PAGE_EXPERIMENT_FILES: Final = (
 )
 TOP_FRAME: Final = 0
 WAIT_POLL_SECONDS: Final = 0.1
+REPLACEMENT_POLL_SECONDS: Final = 0.02
 FRAME_READY_SECONDS: Final = 1.0
 CHOICE_ROLES: Final = frozenset({"checkbox", "radio"})
 PAGE_TEXT_FAILURE_DETAIL: Final = "rendered page text could not be read"
@@ -1216,10 +1217,9 @@ class FirefoxPageReads:
             except (ProtocolError, DeadlineExpired):
                 raise
             except _Gone:
-                if not replaced:
-                    replaced = True
-                    continue
-                await asyncio.sleep(WAIT_POLL_SECONDS)
+                if replaced:
+                    await asyncio.sleep(REPLACEMENT_POLL_SECONDS)
+                replaced = True
                 continue
             except Exception:  # noqa: BLE001
                 await asyncio.sleep(WAIT_POLL_SECONDS)

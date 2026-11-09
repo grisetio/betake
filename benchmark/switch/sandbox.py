@@ -58,7 +58,7 @@ SCRIPT_SCAN_BYTES: Final = 1 << 20
 CHAIN_DEPTH: Final = 8
 WRAPPED_NAMES: Final = (".{}-wrapped", ".{}-unwrapped")
 SHEBANG: Final = re.compile(rb"\A#!\s*(\S+)(?:[ \t]+(\S+))?")
-EXEC_TARGET: Final = re.compile(rb"\bexec\s+\"?(/[^\"\s]+)")
+EXEC_TARGET: Final = re.compile(rb"\bexec'?\s+[\"']?(/[^\"'\s]+)")
 C_WRAPPER_TARGET: Final = re.compile(rb"makeCWrapper '(/[^']+)'")
 PROXY_VARIABLES: Final = (
     "HTTPS_PROXY",
@@ -80,6 +80,20 @@ CLAUDE_STATE: Final = Path(".claude.json")
 CLAUDE_TOKEN_VARIABLES: Final = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 MILLISECONDS: Final = 1000
 MARK_PREFIX: Final = "lw381-mark-"
+SYSCTL_NAMES: Final = (
+    "hw.machine",
+    "hw.memsize",
+    "hw.ncpu",
+    "hw.pagesize_compat",
+    "kern.boottime",
+    "kern.hostname",
+    "kern.osrelease",
+    "kern.ostype",
+    "kern.version",
+    "machdep.cpu.brand_string",
+    "vm.loadavg",
+)
+SYSCTL_PREFIXES: Final = ("hw.optional.",)
 
 
 def real(path: Path) -> Path:
@@ -211,7 +225,14 @@ class Confinement:
             "(version 1)",
             "(deny default)",
             "(allow process-fork)",
-            "(allow sysctl-read)",
+            "(allow sysctl-read "
+            + " ".join(f"(sysctl-name {sbpl_string(name)})" for name in SYSCTL_NAMES)
+            + " "
+            + " ".join(
+                f"(sysctl-name-prefix {sbpl_string(prefix)})"
+                for prefix in SYSCTL_PREFIXES
+            )
+            + ")",
             '(allow file-read* (literal "/"))',
         ]
         for action, kind, paths in rules[:6]:

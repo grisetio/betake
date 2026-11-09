@@ -16,12 +16,14 @@ from typing import Final
 
 from benchmark.broker import REPOSITORY
 from benchmark.switch.broker_filter import BrokerFilter, site_policy
+from benchmark.switch.confined_agent import agent_readable
 from benchmark.switch.reaper import doomed, marked_processes, process_table, reap
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.sandbox import (
     DENIED_SERVICES,
     LOOPBACK,
     SANDBOX_EXEC,
+    SYSCTL_NAMES,
     SYSTEM_EXECUTABLES,
     AgentHome,
     Confinement,
@@ -38,6 +40,28 @@ from tests.test_benchmark_switch_broker_filter import fake_broker
 
 PYTHON: Final = real(Path(sys.executable))
 PROBE_TIMEOUT_SECONDS: Final = 60
+READ_PROBE: Final = f"""
+import json
+found = {{}}
+for name, path in {{
+    "source": {str(REPOSITORY / "src" / "live_web" / "__init__.py")!r},
+    "benchmark": {str(REPOSITORY / "benchmark" / "__init__.py")!r},
+    "agents": {str(REPOSITORY / "AGENTS.md")!r},
+}}.items():
+    try:
+        open(path, "rb").read(1)
+        found[name] = "allowed"
+    except OSError:
+        found[name] = "denied"
+print(json.dumps(found))
+"""
+LONG_PATH_LAUNCHER: Final = """#!/bin/sh
+'''exec' '{python}' "$0" "$@"
+' '''
+import sys
+from live_web.cli import main
+sys.exit(main())
+"""
 PROBE: Final = r"""
 import json, os, socket, subprocess, sys
 
@@ -341,58 +365,88 @@ class EscapeeTests(unittest.TestCase):
 
 @unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")
 class ConfinedCliTests(unittest.TestCase):
-    def test_the_cli_reaches_the_broker_only_through_the_filter(self) -> None:
+    def run_cli(
+        self, root: Path, cli: Path, probe: str | None = None
+    ) -> tuple[list[subprocess.CompletedProcess[str]], list[str], list[str]]:
         executable_dir = Path(sys.executable).parent
-        cli = executable_dir / "live-web"
-        with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
-            root = real(Path(directory))
-            home, work = root / "home", root / "work"
-            for path in (home / "tmp", work):
-                path.mkdir(parents=True)
-            with (
-                fake_broker(root / "broker.sock") as broker,
-                BrokerFilter(
-                    root / "filter.sock",
-                    root / "broker.sock",
-                    site_policy("shop.example", 2),
-                ) as gate,
-                listener(socket.SOCK_STREAM) as (proxy_port, _proxied),
-            ):
-                search_path = [executable_dir, Path("/usr/bin"), Path("/bin")]
-                confinement = Confinement(
-                    executable_chain(cli, search_path) | frozenset(SYSTEM_EXECUTABLES),
-                    (REPOSITORY,),
-                    (work, home),
-                    (gate.listen,),
-                    proxy_port,
-                    forbidden_paths(root / "account", root / "ledger"),
-                    (REPOSITORY,),
+        home, work, skill = root / "home", root / "work", root / "skill"
+        for path in (home / "tmp", work, skill):
+            path.mkdir(parents=True, exist_ok=True)
+        with (
+            fake_broker(root / "broker.sock") as broker,
+            BrokerFilter(
+                root / "filter.sock",
+                root / "broker.sock",
+                site_policy("shop.example", 2),
+            ) as gate,
+            listener(socket.SOCK_STREAM) as (proxy_port, _proxied),
+        ):
+            search_path = [cli.parent, executable_dir, Path("/usr/bin"), Path("/bin")]
+            confinement = Confinement(
+                executable_chain(cli, search_path)
+                | executable_chain(PYTHON, [])
+                | frozenset(SYSTEM_EXECUTABLES),
+                agent_readable(executable_dir, skill),
+                (work, home),
+                (gate.listen,),
+                proxy_port,
+                forbidden_paths(root / "account", root / "ledger"),
+                (REPOSITORY,),
+            )
+            environment = agent_environment(
+                AgentHome(home, {}), gate.listen, search_path, proxy_port
+            )
+            commands = [
+                [str(cli), "tab", "list"],
+                [str(cli), "open", "https://elsewhere.example/"],
+                *([[str(PYTHON), "-I", "-S", "-c", probe]] if probe else []),
+            ]
+            results = [
+                subprocess.run(
+                    confinement.command(command),
+                    env=environment,
+                    cwd=work,
+                    capture_output=True,
+                    text=True,
+                    timeout=PROBE_TIMEOUT_SECONDS,
+                    check=False,
                 )
-                environment = agent_environment(
-                    AgentHome(home, {}), gate.listen, search_path, proxy_port
-                )
-                results = [
-                    subprocess.run(
-                        confinement.command([str(cli), *arguments]),
-                        env=environment,
-                        cwd=work,
-                        capture_output=True,
-                        text=True,
-                        timeout=PROBE_TIMEOUT_SECONDS,
-                        check=False,
-                    )
-                    for arguments in (
-                        ["tab", "list"],
-                        ["open", "https://elsewhere.example/"],
-                    )
-                ]
-                seen, refused = list(broker.seen), list(gate.refused)
+                for command in commands
+            ]
+            return results, list(broker.seen), list(gate.refused)
 
-        listed, elsewhere = results
+    def test_the_cli_reaches_the_broker_only_through_the_filter(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
+            results, seen, refused = self.run_cli(
+                real(Path(directory)),
+                Path(sys.executable).parent / "live-web",
+                READ_PROBE,
+            )
+
+        listed, elsewhere, read = results
         self.assertEqual(0, listed.returncode, listed.stderr)
         self.assertNotEqual(0, elsewhere.returncode)
         self.assertEqual(["tab.list"], seen)
         self.assertEqual(["page.open"], refused)
+        self.assertEqual(
+            {"source": "allowed", "benchmark": "denied", "agents": "denied"},
+            json.loads(read.stdout),
+        )
+
+    def test_a_launcher_in_the_long_path_form_still_reaches_its_python(self) -> None:
+        python = Path(sys.executable).parent / "python"
+        with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
+            root = real(Path(directory))
+            launcher = root / "bin" / "live-web"
+            launcher.parent.mkdir()
+            launcher.write_text(LONG_PATH_LAUNCHER.format(python=python))
+            launcher.chmod(0o755)
+            chain = executable_chain(launcher, [])
+            results, seen, _refused = self.run_cli(root, launcher)
+
+        self.assertIn(python, chain)
+        self.assertEqual(0, results[0].returncode, results[0].stderr)
+        self.assertEqual(["tab.list"], seen)
 
 
 class ProfileTests(unittest.TestCase):
@@ -427,6 +481,11 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn(
             "mach-lookup (global-name", profile.split("(deny mach-lookup")[0]
         )
+        self.assertNotIn("(allow sysctl-read)", profile)
+        self.assertNotRegex(profile, r"\(allow sysctl-read\s*\)")
+        for name in SYSCTL_NAMES:
+            self.assertIn(f'(sysctl-name "{name}")', profile)
+        self.assertNotIn("kern.proc", profile)
 
     def test_refuses_to_open_a_forbidden_or_read_only_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

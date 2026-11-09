@@ -85,6 +85,10 @@ def agent_executables(harness: Harness, search_path: Sequence[Path]) -> frozense
     return frozenset(executables)
 
 
+def agent_readable(executable_dir: Path, skill_dir: Path) -> tuple[Path, ...]:
+    return (REPOSITORY / "src", executable_dir.parent, skill_dir)
+
+
 def agent_confinement(
     harness: Harness,
     search_path: Sequence[Path],
@@ -97,7 +101,10 @@ def agent_confinement(
     executables = agent_executables(harness, search_path)
     return Confinement(
         executables,
-        (REPOSITORY, harness.skill_dir, *install_readable(executables)),
+        (
+            *agent_readable(harness.executable_dir, harness.skill_dir),
+            *install_readable(executables),
+        ),
         tuple(writable),
         (filter_socket,),
         proxy_port,

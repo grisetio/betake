@@ -45,12 +45,14 @@ STABLE_ERROR_CODES: Final[frozenset[str]] = frozenset(
         "covered_by_modal",
         "tab_handed_over",
         "security_update_pending",
+        "browser_page",
     }
 )
 
 AUTHENTICATION_FAILED: Final[str] = "authentication_failed"
 BROWSER_CANNOT_START: Final[str] = "browser_cannot_start"
 BROWSER_CRASHED: Final[str] = "browser_crashed"
+BROWSER_PAGE: Final[str] = "browser_page"
 BROWSER_STATE_CHANGED: Final[str] = "browser_state_changed"
 BROWSER_UNAVAILABLE: Final[str] = "browser_unavailable"
 CHALLENGE_NEEDS_HUMAN: Final[str] = "challenge_needs_human"

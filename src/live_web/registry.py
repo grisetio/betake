@@ -803,6 +803,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(URL(),),
         plain_result=PlainResult.NAVIGATION,
         timeout_default_ms=30_000,
+        recovery_tags=frozenset({"open_url"}),
     ),
     _session(
         ("back",),
@@ -817,6 +818,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Go forward in the current tab.",
         ACT,
         timeout_default_ms=30_000,
+        recovery_tags=frozenset({"go_forward"}),
     ),
     _session(
         ("reload",),
@@ -1330,7 +1332,9 @@ RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "hand_off": frozenset(),
     "fresh_look": frozenset(),
     "fresh_snapshot": frozenset(),
+    "go_forward": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
+    "open_url": frozenset(),
     "request_status": frozenset(),
     "semantic_lookup": frozenset(),
 }
@@ -1351,6 +1355,7 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", "page.drag"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
+    ("browser_page", None): ("open_url", "go_forward"),
     ("browser_cannot_start", None): (),
     ("security_update_pending", None): (),
     ("site_blocked", None): (),

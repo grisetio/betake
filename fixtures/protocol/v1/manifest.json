@@ -8,6 +8,7 @@
   "stable_error_codes": [
     "browser_cannot_start",
     "browser_crashed",
+    "browser_page",
     "browser_state_changed",
     "browser_unavailable",
     "challenge_needs_human",
@@ -45,6 +46,7 @@
   "fixtures": [
     "v1.0/errors/browser_cannot_start.json",
     "v1.0/errors/browser_crashed.json",
+    "v1.0/errors/browser_page.json",
     "v1.0/errors/browser_state_changed.json",
     "v1.0/errors/browser_unavailable.json",
     "v1.0/errors/challenge_needs_human.json",

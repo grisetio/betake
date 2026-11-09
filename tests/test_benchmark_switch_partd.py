@@ -4,9 +4,11 @@ import asyncio
 import base64
 import json
 import os
+import queue
 import signal
 import stat
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -15,6 +17,7 @@ import urllib.request
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Final, cast
 
 from benchmark.switch import broker_main
 from benchmark.switch.cli import exit_on_termination
@@ -30,6 +33,7 @@ from benchmark.switch.handoff import (
     accepts_totp,
     handoff_findings,
     handoff_order,
+    scripted_user,
     totp,
 )
 from benchmark.switch.measures import measure_findings
@@ -48,6 +52,7 @@ from live_web import installation
 from live_web.browser_processes import ProcessRecord
 from live_web.challenges import ChallengeHandler
 from live_web.handoff_notice import HandoffNotice
+from tests.handoff_viewer_support import ScriptedViewer
 
 A = "camoufox"
 B = "firefox-patched"
@@ -349,6 +354,37 @@ def rfc6238_secret() -> str:
     return base64.b32encode(b"12345678901234567890").decode()
 
 
+TYPING_SECONDS: Final = 0.3
+
+
+class SerialViewer:
+    def __init__(self, site: SignInSite) -> None:
+        self.site = site
+        self.inputs: queue.Queue[dict[str, object]] = queue.Queue()
+        self.downs = 0
+        threading.Thread(target=self.apply, daemon=True).start()
+
+    def send(self, payload: dict[str, object]) -> None:
+        self.inputs.put(payload)
+
+    def report(self, value: str) -> None:
+        with self.site.lock:
+            self.site.events.append((time.monotonic(), value))
+
+    def apply(self) -> None:
+        while (payload := self.inputs.get())["type"] != "done":
+            if payload["type"] == "text":
+                time.sleep(TYPING_SECONDS)
+                self.report(f"filled:{len(str(payload['text']))}:")
+            elif payload["type"] == "down":
+                self.downs += 1
+                self.report("down:true")
+                if self.downs == 3:
+                    self.report("ready:code")
+            elif payload == {"type": "keyup", "key": "Enter"}:
+                self.report("ready:done")
+
+
 class HandoffTests(unittest.TestCase):
     def test_totp_matches_the_rfc_6238_vector(self) -> None:
         self.assertEqual("287082", totp(rfc6238_secret(), 59))
@@ -384,6 +420,14 @@ class HandoffTests(unittest.TestCase):
         self.assertIn(b"isTrusted", page)
         self.assertEqual(1, server.site.untrusted())
         self.assertIsNotNone(server.site.wait_for("down:", 0, timeout=0.1))
+
+    def test_click_latency_excludes_typing_still_in_flight(self) -> None:
+        site = SignInSite()
+
+        latencies = scripted_user(cast("ScriptedViewer", SerialViewer(site)), site)
+
+        self.assertEqual(4, len(latencies))
+        self.assertLess(max(latencies), TYPING_SECONDS / 2)
 
     def test_alternates_engines_abba(self) -> None:
         self.assertEqual(

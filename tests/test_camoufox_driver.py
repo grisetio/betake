@@ -436,7 +436,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         def stub_launch_options(**kwargs: object) -> dict[str, object]:
             option_call.update(kwargs)
-            return dict(kwargs)
+            return {**kwargs, "env": {}}
 
         class StubDefaultAddons(Enum):
             UBO = "ubo"
@@ -478,6 +478,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(from_options, dict)
         expected_options = dict(option_call)
         expected_options["executable_path"] = "/runtime/camoufox"
+        expected_options["env"] = {"MOZ_DISABLE_SAFE_MODE_KEY": "1"}
         self.assertEqual(expected_options, from_options)
         self.assertIs(True, option_call["headless"])
         self.assertIs(False, option_call["main_world_eval"])
@@ -507,6 +508,62 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(MEDIA_PLUGIN_UPDATES_PREF, preferences)
         self.assertIs(True, captured["closed"])
 
+    async def test_official_transport_never_lets_a_held_key_start_safe_mode(
+        self,
+    ) -> None:
+        camoufox_environment = {"CAMOU_CONFIG_1": "{}", "PATH": "/runtime/bin"}
+        manager_calls: list[dict[str, object]] = []
+
+        class StubAsyncCamoufox:
+            def __init__(self, **kwargs: object) -> None:
+                manager_calls.append(kwargs)
+
+            async def __aenter__(self) -> FakeContext:
+                return FakeContext()
+
+            async def __aexit__(self, *args: object) -> None:
+                pass
+
+        def stub_launch_options(**kwargs: object) -> dict[str, object]:
+            return {**kwargs, "env": dict(camoufox_environment)}
+
+        package = types.ModuleType("camoufox")
+        async_api = types.ModuleType("camoufox.async_api")
+        utils = types.ModuleType("camoufox.utils")
+        vars(async_api).update(AsyncCamoufox=StubAsyncCamoufox)
+        vars(utils).update(launch_options=stub_launch_options)
+        vars(package).update(async_api=async_api, utils=utils)
+        persistent = CamoufoxLaunch(
+            executable_path="/runtime/camoufox",
+            user_data_dir=Path("/runtime/profile"),
+            identity=VALID_IDENTITY,
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "camoufox": package,
+                    "camoufox.async_api": async_api,
+                    "camoufox.utils": utils,
+                },
+            ),
+            install_identity_stub(),
+            mock.patch.object(camoufox_driver, "verify_pinned_distributions"),
+        ):
+            await camoufox_driver.AsyncCamoufoxTransport().launch(persistent)
+            await camoufox_driver.AsyncCamoufoxTransport().launch_browser(
+                dataclasses.replace(persistent, user_data_dir=None)
+            )
+
+        self.assertEqual(2, len(manager_calls))
+        for manager_call in manager_calls:
+            from_options = manager_call["from_options"]
+            assert isinstance(from_options, dict)
+            self.assertEqual(
+                {**camoufox_environment, "MOZ_DISABLE_SAFE_MODE_KEY": "1"},
+                from_options["env"],
+            )
+
     async def test_official_transport_excludes_all_addons_when_disabled(self) -> None:
         option_call: dict[str, object] = {}
         context = FakeContext()
@@ -523,7 +580,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         def stub_launch_options(**kwargs: object) -> dict[str, object]:
             option_call.update(kwargs)
-            return dict(kwargs)
+            return {**kwargs, "env": {}}
 
         class StubDefaultAddons(Enum):
             UBO = "ubo"
@@ -581,7 +638,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         def stub_launch_options(**kwargs: object) -> dict[str, object]:
             option_call.update(kwargs)
-            return dict(kwargs)
+            return {**kwargs, "env": {}}
 
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")
@@ -636,7 +693,7 @@ class CamoufoxLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         def stub_launch_options(**kwargs: object) -> dict[str, object]:
             option_call.update(kwargs)
-            return dict(kwargs)
+            return {**kwargs, "env": {}}
 
         package = types.ModuleType("camoufox")
         async_api = types.ModuleType("camoufox.async_api")

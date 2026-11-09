@@ -205,6 +205,7 @@ STREAM_FRAME_QUALITY: Final = 70
 
 
 MEDIA_PLUGIN_UPDATES_PREF: Final = "media.gmp-manager.updateEnabled"
+LAUNCH_ENVIRONMENT: Final[Mapping[str, str]] = {"MOZ_DISABLE_SAFE_MODE_KEY": "1"}
 
 
 @dataclass(frozen=True)
@@ -598,6 +599,10 @@ class AsyncCamoufoxTransport:
             **_identity_launch_kwargs(launch.identity),
         )
         options["executable_path"] = launch.executable_path
+        options["env"] = {
+            **cast("Mapping[str, object]", options["env"]),
+            **LAUNCH_ENVIRONMENT,
+        }
         if launch.proxy is not None:
             options["proxy"] = launch.proxy.playwright_options()
         return options

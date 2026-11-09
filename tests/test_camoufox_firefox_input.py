@@ -70,6 +70,31 @@ RECORDED_EVENTS = (
 DOCTYPE = "<!doctype html>"
 BUSY_MS = 30_000
 QUIRKS_PATH = "/quirks"
+SHADOW_PATH = "/shadow"
+SHADOW_PAGE = (
+    f"{DOCTYPE}<title>shadow</title>"
+    '<div id="outer"></div><div id="nested"></div><div id="closed"></div>'
+    "<script>(()=>{"
+    "const field=(root,value)=>{const input=document.createElement('input');"
+    "input.value=value;root.append(input);return input;};"
+    "field(document.getElementById('outer').attachShadow({mode:'open'}),'seed');"
+    "const middle=document.createElement('div');"
+    "document.getElementById('nested').attachShadow({mode:'open'}).append(middle);"
+    "field(middle.attachShadow({mode:'open'}),'ab');"
+    "const host=document.getElementById('closed');"
+    "const kept=field(host.attachShadow({mode:'closed'}),'kept');"
+    "kept.addEventListener('input',()=>{host.dataset.value=kept.value;});"
+    "})();</script>"
+)
+OUTER_FIELD = "() => document.querySelector('#outer').shadowRoot.querySelector('input')"
+NESTED_FIELD = (
+    "() => document.querySelector('#nested').shadowRoot.querySelector('div')"
+    ".shadowRoot.querySelector('input')"
+)
+SHADOW_VALUES = (
+    "() => [(" + OUTER_FIELD + ")().value, (" + NESTED_FIELD + ")().value, "
+    "document.querySelector('#closed').dataset.value ?? null]"
+)
 PAGE = (
     f"{DOCTYPE}<title>input</title><style>"
     "body{margin:0;height:3000px}.at{position:absolute}"
@@ -225,7 +250,10 @@ class RecordingServer:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                page = PAGE.removeprefix(DOCTYPE) if self.path == QUIRKS_PATH else PAGE
+                page = {
+                    QUIRKS_PATH: PAGE.removeprefix(DOCTYPE),
+                    SHADOW_PATH: SHADOW_PAGE,
+                }.get(self.path, PAGE)
                 body = page.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -280,6 +308,12 @@ async def at(driver: FirefoxDriver, tab: str, selector: str) -> FirefoxTarget:
     target = await driver.run_page_script(
         tab, f"() => document.querySelector({json.dumps(selector)})"
     )
+    assert isinstance(target, FirefoxTarget)
+    return target
+
+
+async def found(driver: FirefoxDriver, tab: str, script: str) -> FirefoxTarget:
+    target = await driver.run_page_script(tab, script)
     assert isinstance(target, FirefoxTarget)
     return target
 
@@ -694,6 +728,46 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
                 (paste,) = await self.pasted_into(driver, await self.elsewhere(driver))
                 self.assertEqual("", paste["clip"])
                 await driver.stop()
+
+    async def test_fill_and_type_reach_fields_inside_open_shadow_roots(
+        self,
+    ) -> None:
+        driver, tab = await self.opened(path=SHADOW_PATH)
+        for script, text, more in (
+            (OUTER_FIELD, "ops@example.test", "x"),
+            (NESTED_FIELD, "deep", "er"),
+        ):
+            await driver.fill(
+                tab,
+                text,
+                target=await found(driver, tab, script),
+                mark_visible_input=unmarked,
+            )
+            await driver.type_text(
+                tab,
+                more,
+                target=await found(driver, tab, script),
+                mark_visible_input=unmarked,
+            )
+        self.assertEqual(
+            ["ops@example.testx", "deeper", None],
+            await driver.run_page_script(tab, SHADOW_VALUES),
+        )
+
+    async def test_a_closed_shadow_root_stays_out_of_reach(self) -> None:
+        driver, tab = await self.opened(path=SHADOW_PATH)
+        for operation in (driver.fill, driver.type_text):
+            with self.assertRaises(ProtocolError) as raised:
+                await operation(
+                    tab,
+                    "x",
+                    target=await at(driver, tab, "#closed"),
+                    mark_visible_input=unmarked,
+                )
+            self.assertEqual(INVALID_TARGET, raised.exception.code)
+        self.assertEqual(
+            ["seed", "ab", None], await driver.run_page_script(tab, SHADOW_VALUES)
+        )
 
     async def test_type_presses_the_field_then_keys_each_character_at_a_human_pace(
         self,

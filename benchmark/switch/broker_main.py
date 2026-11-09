@@ -15,6 +15,8 @@ from live_web.challenges import ChallengeHandler
 from live_web.device_identity import (
     BROWSER_CHROME_HEIGHT,
     DEVICE_PREFERENCES,
+    MENU_BAR_HEIGHT,
+    STOCK_MACOS_RESERVED_SCREEN_HEIGHT,
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
@@ -61,10 +63,10 @@ def camoufox_config(
         "navigator.hardwareConcurrency": identity.logical_cores,
         "screen.width": screen.width,
         "screen.height": screen.height,
-        "screen.availLeft": area.left,
-        "screen.availTop": area.top,
-        "screen.availWidth": area.width,
-        "screen.availHeight": area.height,
+        "screen.availLeft": 0,
+        "screen.availTop": MENU_BAR_HEIGHT,
+        "screen.availWidth": screen.width,
+        "screen.availHeight": screen.height - STOCK_MACOS_RESERVED_SCREEN_HEIGHT,
         "screen.colorDepth": identity.colour_depth,
         "screen.pixelDepth": identity.colour_depth,
         "window.devicePixelRatio": float(identity.pixel_ratio),

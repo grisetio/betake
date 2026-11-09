@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Final, cast
+from typing import Final, TextIO, cast
 
 from benchmark.cli import write_generated_skill
 from benchmark.isolation import resolve_claude_executable, resolve_pi_executable
@@ -761,7 +761,23 @@ def real_pages(arguments: argparse.Namespace) -> int:
     return finish(result)
 
 
+def typed_confirmation(
+    site: str, terminal: TextIO | None = None, prompt: TextIO | None = None
+) -> None:
+    reader = sys.stdin if terminal is None else terminal
+    writer = sys.stderr if prompt is None else prompt
+    if reader is None or writer is None or not reader.isatty():
+        raise SafetyError(
+            "acknowledge needs a person at an interactive terminal to type the site"
+        )
+    print(f"Type {site} to acknowledge its control block: ", end="", file=writer)
+    writer.flush()
+    if reader.readline().strip() != site:
+        raise SafetyError("the typed name did not match; nothing was acknowledged")
+
+
 def acknowledge(arguments: argparse.Namespace) -> int:
+    typed_confirmation(arguments.site)
     with public_ledger() as ledger:
         run = PublicRun(ledger, (), PANEL_PART, RealWallClock(), arguments.window)
         blocked = run.state().rules.control_blocked

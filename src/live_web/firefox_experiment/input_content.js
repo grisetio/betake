@@ -121,6 +121,14 @@ if (typeof liveWebInputContent === "undefined") {
       return found;
     }
 
+    function deepActive() {
+      let active = document.activeElement;
+      while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+        active = active.shadowRoot.activeElement;
+      }
+      return active;
+    }
+
     function holds(outer, inner) {
       for (let node = inner; node; node = parentOf(node)) {
         if (node === outer) {
@@ -943,7 +951,7 @@ if (typeof liveWebInputContent === "undefined") {
         hidden,
         labelled: found !== control,
         checked,
-        focused: document.activeElement === control,
+        focused: deepActive() === control,
       };
     }
 
@@ -956,7 +964,7 @@ if (typeof liveWebInputContent === "undefined") {
         type: name === "input" ? found.type : null,
         select: html && name === "select",
         multiple: Boolean(found.multiple),
-        focused: holds(found, document.activeElement),
+        focused: holds(found, deepActive()),
         documentFocused: document.hasFocus(),
         value: "value" in found ? String(found.value) : null,
         text: found.isContentEditable ? found.textContent : null,

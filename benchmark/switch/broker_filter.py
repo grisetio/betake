@@ -27,6 +27,9 @@ URL_ARGUMENTS: Final[Mapping[str, str]] = {
     "tab.new": "url",
     "web.fetch": "urls",
 }
+TAB_ARGUMENT: Final = "tab_id"
+SELECTION: Final = "tab.select"
+FIRST_TAB_OPERATIONS: Final = frozenset({"page.open", "tab.new"})
 SEARCH_BOX_OPERATIONS: Final = frozenset(
     {"page.fill", "page.type", "page.press", "page.select"}
 )
@@ -85,6 +88,7 @@ class FilterPolicy:
     sites: frozenset[str]
     navigation_cap: int | None
     private_tabs: bool = False
+    own_tabs_only: bool = False
 
     def urls(self, operation: str, arguments: Mapping[str, object]) -> list[object]:
         name = URL_ARGUMENTS.get(operation)
@@ -100,11 +104,23 @@ class FilterPolicy:
         return found.url
 
     def admit(
-        self, operation: str, arguments: Mapping[str, object], navigations: int
+        self,
+        operation: str,
+        arguments: Mapping[str, object],
+        navigations: int,
+        tabs: frozenset[str] = frozenset(),
     ) -> dict[str, object]:
         if operation not in self.operations:
             raise Refused(
                 UNSUPPORTED_OPERATION, f"{operation} is not available in this task"
+            )
+        if (
+            self.own_tabs_only
+            and operation == SELECTION
+            and arguments.get(TAB_ARGUMENT) not in tabs
+        ):
+            raise Refused(
+                UNSUPPORTED_OPERATION, "this task may only select tabs it opened"
             )
         if arguments.get("private") is True and not self.private_tabs:
             raise Refused(UNSUPPORTED_OPERATION, "this task may not use private tabs")
@@ -121,6 +137,17 @@ class FilterPolicy:
             raise Refused(SITE_BLOCKED, "this task has used all of its page loads")
         return admitted
 
+    def opened_tab(
+        self, operation: str, reply: Mapping[str, object], tabs: frozenset[str]
+    ) -> str | None:
+        if operation != "tab.new" and (operation not in FIRST_TAB_OPERATIONS or tabs):
+            return None
+        result = reply.get("result")
+        if reply.get("type") != "result" or not isinstance(result, Mapping):
+            return None
+        tab_id = cast("Mapping[str, object]", result).get(TAB_ARGUMENT)
+        return tab_id if isinstance(tab_id, str) else None
+
     def navigates(self, operation: str, arguments: Mapping[str, object]) -> bool:
         return operation in NAVIGATIONS and (
             operation != "tab.new" or bool(self.urls(operation, arguments))
@@ -133,7 +160,12 @@ def site_policy(
     operations = READ_ONLY_OPERATIONS | (
         SEARCH_BOX_OPERATIONS if search_box else frozenset()
     )
-    return FilterPolicy(frozenset(operations), frozenset({site}), navigation_cap)
+    return FilterPolicy(
+        frozenset(operations),
+        frozenset({site}),
+        navigation_cap,
+        own_tabs_only=True,
+    )
 
 
 def loopback_policy() -> FilterPolicy:
@@ -179,6 +211,7 @@ class BrokerFilter:
         self.policy = policy
         self.on_refusal = on_refusal
         self.navigations = 0
+        self.tabs: frozenset[str] = frozenset()
         self.forwarded: list[str] = []
         self.refused: list[str] = []
         self._turn = threading.Lock()
@@ -215,7 +248,10 @@ class BrokerFilter:
                 with self._turn:
                     try:
                         admitted = self.policy.admit(
-                            request.operation, request.arguments, self.navigations
+                            request.operation,
+                            request.arguments,
+                            self.navigations,
+                            self.tabs,
                         )
                     except Refused as refusal:
                         self.refused.append(request.operation)
@@ -228,6 +264,11 @@ class BrokerFilter:
                     forwarded = replace(request, arguments=admitted)
                     broker.sendall(encode_frame(forwarded.to_message()))
                     for reply in replies:
+                        opened = self.policy.opened_tab(
+                            request.operation, reply, self.tabs
+                        )
+                        if opened is not None:
+                            self.tabs |= {opened}
                         client.sendall(encode_frame(reply))
                         if reply.get("type") in FINAL_MESSAGES:
                             return

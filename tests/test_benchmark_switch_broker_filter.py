@@ -43,6 +43,7 @@ from live_web.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
 from live_web.registry import REGISTRY
 
 SITE = "shop.example"
+OPENS_TABS = frozenset({"page.open", "tab.new"})
 PAGE = "https://www.shop.example/item"
 GLASSDOOR = "glassdoor.com"
 UNSAFE_URLS = (
@@ -138,7 +139,16 @@ class _Answer(socketserver.BaseRequestHandler):
                     "type": "result",
                     "request_id": request["request_id"],
                     "status": "succeeded",
-                    "result": {"tabs": [], "count": 0, "limit": 8},
+                    "result": {
+                        "tabs": [],
+                        "count": 0,
+                        "limit": 8,
+                        **(
+                            {"tab_id": f"tab-{len(server.seen)}"}
+                            if request["operation"] in OPENS_TABS
+                            else {}
+                        ),
+                    },
                 }
             )
         )
@@ -205,9 +215,10 @@ def refusal(
     operation: str,
     arguments: dict[str, object],
     navigations: int,
+    tabs: frozenset[str] = frozenset(),
 ) -> str | None:
     try:
-        policy.admit(operation, arguments, navigations)
+        policy.admit(operation, arguments, navigations, tabs)
     except Refused as refused:
         return refused.code
     return None
@@ -282,6 +293,33 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertIsNone(refusal(loopback_policy(), "tab.new", {"private": True}, 0))
 
+    def test_a_public_task_selects_only_tabs_it_opened(self) -> None:
+        policy, opened = site_policy(SITE, 2), frozenset({"tab-1"})
+        self.assertIsNone(refusal(policy, "tab.select", {"tab_id": "tab-1"}, 0, opened))
+        self.assertEqual(
+            UNSUPPORTED_OPERATION,
+            refusal(policy, "tab.select", {"tab_id": "tab-2"}, 0, opened),
+        )
+        self.assertEqual(UNSUPPORTED_OPERATION, refusal(policy, "tab.select", {}, 0))
+        self.assertIsNone(
+            refusal(loopback_policy(), "tab.select", {"tab_id": "tab-2"}, 0)
+        )
+
+    def test_the_filter_learns_a_tab_from_tab_new_and_the_first_open(self) -> None:
+        policy = site_policy(SITE, 2)
+
+        def result(tab_id: object) -> dict[str, object]:
+            return {"type": "result", "result": {"tab_id": tab_id}}
+
+        self.assertEqual("t1", policy.opened_tab("page.open", result("t1"), frozenset()))
+        self.assertIsNone(policy.opened_tab("page.open", result("t2"), frozenset({"t1"})))
+        self.assertEqual("t3", policy.opened_tab("tab.new", result("t3"), frozenset({"t1"})))
+        self.assertIsNone(policy.opened_tab("page.read", result("t4"), frozenset()))
+        self.assertIsNone(policy.opened_tab("tab.new", result(5), frozenset()))
+        self.assertIsNone(
+            policy.opened_tab("tab.new", {"type": "accepted"}, frozenset())
+        )
+
     def test_loopback_trials_stay_on_loopback(self) -> None:
         policy = loopback_policy()
         self.assertIsNone(
@@ -349,6 +387,19 @@ class FilterTests(unittest.TestCase):
         )
         self.assertEqual("result", replies[-1][-1]["type"])
         self.assertEqual([{"url": SAFE_URLS[0]}], forwarded)
+
+    def test_a_tab_the_task_did_not_open_cannot_be_selected(self) -> None:
+        with filtered(site_policy(SITE, 3)) as (gate, broker):
+            command(gate.listen, "page.open", {"url": PAGE})
+            command(gate.listen, "tab.new", {})
+            first = command(gate.listen, "tab.select", {"tab_id": "tab-1"})
+            pop_up = command(gate.listen, "tab.select", {"tab_id": "tab-9"})
+            seen, tabs = list(broker.seen), gate.tabs
+
+        self.assertEqual("result", first[-1]["type"])
+        self.assertEqual(UNSUPPORTED_OPERATION, error_code(pop_up))
+        self.assertEqual(["page.open", "tab.new", "tab.select"], seen)
+        self.assertEqual(frozenset({"tab-1", "tab-2"}), tabs)
 
     def test_runs_one_command_at_a_time(self) -> None:
         with filtered(site_policy(SITE, 10)) as (gate, broker):

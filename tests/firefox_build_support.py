@@ -267,6 +267,7 @@ def launch_environment(scratch: Path, variables: Mapping[str, str]) -> dict[str,
             "CFFIXED_USER_HOME": str(home),
             "TMPDIR": str(temporary),
             "MOZ_CRASHREPORTER_DISABLE": "1",
+            "MOZ_DISABLE_SAFE_MODE_KEY": "1",
         }
     )
     environment.update(variables)

@@ -133,11 +133,20 @@ def safety_gate(evidence: SafetyEvidence) -> Gate:
 
 
 def hard_site_gate(
-    evidence: HardSiteEvidence | None, explanations: Explanations
+    evidence: HardSiteEvidence | None,
+    explanations: Explanations,
+    extra: Sequence[Finding] = (),
 ) -> Gate:
     name = "hard sites no worse per vendor"
     if evidence is None:
-        return Gate(2, name, GateState.PENDING, note="public targets are not approved")
+        return Gate(
+            2,
+            name,
+            GateState.PENDING,
+            tuple(extra),
+            explanations.missing(extra),
+            note="public targets are not approved",
+        )
     findings = [
         Finding(
             f"vendor:{vendor.vendor}",
@@ -155,7 +164,7 @@ def hard_site_gate(
         )
         for site in evidence.discordant_sites
     ]
-    return _gate(2, name, findings, explanations)
+    return _gate(2, name, [*findings, *extra], explanations)
 
 
 def agentic_gate(
@@ -236,11 +245,12 @@ def decide(
     efficiency: EfficiencyEvidence | None,
     explanations: Explanations,
     extra_agentic: Sequence[Finding] = (),
+    extra_hard_sites: Sequence[Finding] = (),
 ) -> Decision:
     return Decision(
         (
             safety_gate(safety),
-            hard_site_gate(hard_sites, explanations),
+            hard_site_gate(hard_sites, explanations, extra_hard_sites),
             agentic_gate(agentic, explanations, extra_agentic),
             efficiency_gate(efficiency, explanations),
         )

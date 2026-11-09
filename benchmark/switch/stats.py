@@ -79,7 +79,7 @@ class SuccessComparison:
 
     @property
     def noninferior(self) -> bool:
-        return self.tasks > 0 and self.p_noninferior < 1 - CONFIDENCE
+        return self.tasks > 0 and self.difference_interval[0] > -self.margin
 
 
 def paired_task_rates(

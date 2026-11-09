@@ -139,13 +139,14 @@ def hard_site_gate(
 ) -> Gate:
     name = "hard sites no worse per vendor"
     if evidence is None:
+        unexplained = explanations.missing(extra)
         return Gate(
             2,
             name,
-            GateState.PENDING,
+            GateState.FAILED if unexplained else GateState.PENDING,
             tuple(extra),
-            explanations.missing(extra),
-            note="public targets are not approved",
+            unexplained,
+            note="the public panel has not run",
         )
     findings = [
         Finding(
@@ -164,7 +165,15 @@ def hard_site_gate(
         )
         for site in evidence.discordant_sites
     ]
-    return _gate(2, name, [*findings, *extra], explanations)
+    worse = any(vendor.candidate_worse for vendor in evidence.vendors)
+    return _gate(
+        2,
+        name,
+        [*findings, *extra],
+        explanations,
+        blocking=worse,
+        note="a vendor with more bad visits on the candidate blocks" if worse else "",
+    )
 
 
 def agentic_gate(
@@ -192,8 +201,10 @@ def agentic_gate(
     within = success.noninferior
     note = (
         f"mean success {success.baseline_rate:.3f} to {success.candidate_rate:.3f}, "
-        f"difference {success.difference:+.3f}, non-inferiority p "
-        f"{success.p_noninferior:.4f} at a {success.margin:.0%} margin"
+        f"difference {success.difference:+.3f} (95% interval "
+        f"{success.difference_interval[0]:+.3f} to "
+        f"{success.difference_interval[1]:+.3f}), non-inferior when the lower end "
+        f"is above {-success.margin:+.2f}"
     )
     return _gate(3, name, findings, explanations, blocking=not within, note=note)
 

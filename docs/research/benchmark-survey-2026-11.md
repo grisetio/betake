@@ -50,6 +50,8 @@ Recorded 2026-11-09. The user delegated the design choices (1–13) to the orche
 | 12. Cadence | b: once on the cutover candidate, and the loopback parts on every patched release |
 | 13. Robots.txt and terms | b, with Amazon excluded |
 
+Follow-up, 2026-11-09, from the review of #407: success is non-inferior only when the lower end of the two-sided 95 % bootstrap interval on the mean paired difference lies above −0.10. A point estimate inside the margin with a wider interval does not pass.
+
 **Still pending: the user's approval of the public targets in section 6.** Until the user approves that list, phase 2 runs only the loopback parts: A, and D's soak, handoff and offline detectors. B, C, and D's real-page efficiency and observation parity are built but not run.
 
 ## Method and coverage

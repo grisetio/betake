@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
-from benchmark.broker import ROOT_PREFIX, BrokerStartError, IsolatedBroker
+from benchmark.broker import MACOS_CHMOD, ROOT_PREFIX, BrokerStartError, IsolatedBroker
 from benchmark.isolation import (
     ADDON_PATH_ENV,
     BROWSER_DIR_ENV,
@@ -239,6 +240,23 @@ class IsolatedBrokerTests(unittest.TestCase):
             self.assertTrue(broker.work_dir.is_dir())
             self.assertEqual(0o700, broker.root.stat().st_mode & 0o777)
             broker.close()
+            self.assertFalse(broker.root.exists())
+
+    @unittest.skipUnless(MACOS_CHMOD.is_file(), "needs the macOS chmod for ACLs")
+    def test_close_removes_a_profile_home_that_macos_guards_with_an_acl(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = self.build(Path(browser))
+            guarded = broker.root / "data" / "home" / "Library" / "Application Support"
+            guarded.mkdir(parents=True)
+            subprocess.run(
+                [str(MACOS_CHMOD), "+a", "group:everyone deny delete", str(guarded)],
+                check=True,
+            )
+
+            broker.close()
+
             self.assertFalse(broker.root.exists())
 
     def test_refuses_a_temporary_root_under_the_managed_install(self) -> None:

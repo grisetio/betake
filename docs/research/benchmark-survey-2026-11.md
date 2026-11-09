@@ -1,8 +1,8 @@
 # Benchmarks for the engine switch: survey and design choices
 
-Date: 2026-11-08. Evidence and recommendations, not requirements.
+Date: 2026-11-08; design decisions recorded 2026-11-09. Evidence and recommendations, not requirements.
 
-Issue: [#381](https://github.com/grisetio/live-web/issues/381), phase 1. Part of [#289](https://github.com/grisetio/live-web/issues/289): production moves from Camoufox to the patched Firefox build, and the parity gate's item 6 asks for agentic and hard-site results on both engines first. This report reviews public benchmarks and bot-detection tests, decides what to reuse from this repository and the open research PRs, sets the safety rules any run must follow, and lays out the design as open choices for the user to settle. No benchmark ran, no agent task ran, and no protected site or bot-test page was visited.
+Issue: [#381](https://github.com/grisetio/live-web/issues/381), phase 1. Part of [#289](https://github.com/grisetio/live-web/issues/289): production moves from Camoufox to the patched Firefox build, and the parity gate's item 6 asks for agentic and hard-site results on both engines first. This report reviews public benchmarks and bot-detection tests, decides what to reuse from this repository and the open research PRs, sets the safety rules any run must follow, and lays out the design as choices, now decided (see Decisions). No benchmark ran, no agent task ran, and no protected site or bot-test page was visited.
 
 ## Summary
 
@@ -18,7 +18,7 @@ Issue: [#381](https://github.com/grisetio/live-web/issues/381), phase 1. Part of
 
   Useful but measuring something else: BrowseComp and its successors, AssistantBench, offline Mind2Web, WorkArena and REAL.
 - **Reuse what is here.** `benchmark/` already judges loopback tasks from server-side state, isolates each task's broker and profile, and records calls, tokens and time. That is a better base than any public harness. The product's own page classifier and journal already record challenge class, kind, vendor and outcome per site. #224's statistics, #233's corrections, #232's landscape and #241's offline-detector method all carry over.
-- **The recommended shape**, subject to the choices in section 7:
+- **The recommended shape**, adopted in Decisions below:
   - **A.** The existing loopback tasks, plus about 10 tasks on the surfaces the Firefox driver rewrote. Both engines, paired and interleaved, with deterministic checks and attribution of tool-caused failures.
   - **B.** An agent-free panel of about 16 public sites. Each round visits every site once with each engine, back to back and paced like one person. It records ok, challenge, block, consent and degraded per site.
   - **C.** About 8 read-only agentic tasks on the panel's protected sites, judged against the page's own structured data.
@@ -29,6 +29,28 @@ Issue: [#381](https://github.com/grisetio/live-web/issues/381), phase 1. Part of
   - about 9–10 hours of machine time, spread over 4–5 days because of the pacing;
   - about 300 public page loads in total.
 - **Nothing public runs before the user approves the target list in section 6.**
+
+## Decisions
+
+Recorded 2026-11-09. The user delegated the design choices (1–13) to the orchestrating agent, which chose the recommended option in each:
+
+| Choice | Decision |
+| --- | --- |
+| 1. Task source | a: the existing loopback tasks plus about 10 tasks on the surfaces the driver rewrote. Of the 32 tasks in `benchmark/`, the 29 loopback ones run in component A; the 3 public ones move to B or C, as section 4 says |
+| 2. Judge | a and b: deterministic fixture checks on loopback, structured-data matches on live read tasks, and no LLM judge |
+| 3. Harness, model and trials | b: Pi with GPT-6.1 Sol at 3 trials per task per engine, plus Claude Code with Opus 5.5 at 1 trial |
+| 4. Run size and statistics | d: 3 interleaved trials with the sequential rule; a 10-point non-inferiority margin on mean success, and 10 % on prompt tokens and calls |
+| 5. Hard-site shape | c: 4 panel rounds over 2 days, plus 8 read-only agentic tasks at 2 trials per engine |
+| 6. Targets and volume | a: the 16 targets in section 6, subject to the user's approval |
+| 7. Degraded pages | b, a content marker per target, with the classifier's classes (a) reported alongside |
+| 8. Single-click checks | a: strict; stop at any interactive challenge |
+| 9. Other measurements | The five marked Include: real-page efficiency, the soak with recovery, handoff with a scripted user, offline detectors, and observation parity |
+| 10. Hosted bot-test pages | a: none |
+| 11. Decision rule | a: ordered gates |
+| 12. Cadence | b: once on the cutover candidate, and the loopback parts on every patched release |
+| 13. Robots.txt and terms | b, with Amazon excluded |
+
+**Still pending: the user's approval of the public targets in section 6.** Until the user approves that list, phase 2 runs only the loopback parts: A, and D's soak, handoff and offline detectors. B, C, and D's real-page efficiency and observation parity are built but not run.
 
 ## Method and coverage
 
@@ -182,7 +204,7 @@ These rules hold for every option in section 7.
 3. **No spam, no submissions that reach people, no purchases.** Public tasks are read-only. Nothing is posted, sent, booked, reviewed, followed or added to a cart. No form is submitted beyond a site search box. Tasks that write stay on loopback fixtures.
 4. **No puzzle or captcha attempts.**
    - The tool's automatic waits run as shipped.
-   - On any interactive challenge, the visit records the class, kind and vendor and stops. That includes a single-click checkbox, until the user decides choice 8.
+   - On any interactive challenge, the visit records the class, kind and vendor and stops. That includes a single-click checkbox (choice 8a).
    - The task ends as "challenged", with no retry, no handoff and no solver.
 5. **Account for the home IP's reputation.**
    - Start only after 48 h with no protected-site automation from this egress, as #102 does.
@@ -205,7 +227,9 @@ These rules hold for every option in section 7.
    - Targets are chosen before any result is seen and never dropped afterwards. That avoids the selection bias #233 documented in vendor benchmarks.
 8. **Legal caution** (#232). The suite never circumvents a challenge, so the DMCA §1201 exposure that #232 describes does not arise. Sites that state an explicit refusal of AI agents are excluded.
 
-## 6. Proposed public targets, for the user's approval
+## 6. Proposed public targets, pending the user's approval
+
+**Status: pending the user's approval.** Choice 6 adopts this list, but no target here is approved, and nothing on it is visited, until the user approves it.
 
 All visits are to public pages with no sign-in. Vendor attributions come from the cited live-web reports, not from the vendors. "FR" marks sites for this egress's own country. A US site seen from France may redirect or geo-block. That counts as an outcome, so each such target's expected landing page is recorded at approval.
 
@@ -241,9 +265,9 @@ All visits are to public pages with no sign-in. Vendor attributions come from th
 - Kasada-protected sites, because none is attributed in live-web's evidence;
 - BrowserScan, Pixelscan, sannysoft and similar pages, for the reasons in section 3.
 
-## 7. Open design choices
+## 7. Design choices
 
-Each choice gives options, trade-offs and a recommendation. Section 8 combines the recommended options into a plan and a cost, so a different option can be priced the same way.
+Each choice gives options, trade-offs and a recommendation. Each recommendation was adopted on 2026-11-09 (see Decisions). Section 8 combines them into a plan and a cost.
 
 ### Choice 1. Agentic task source
 
@@ -391,9 +415,9 @@ Options:
 
 **Recommendation: b, with Amazon excluded.** live-web acts as a person's browser, and the panel exists to measure exactly that. robots.txt is aimed at crawlers. An explicit refusal of agents is a site decision, and #232 asks that such refusals be respected.
 
-## 8. The recommended plan and its cost
+## 8. The chosen plan and its cost
 
-Assumes the recommended option in every choice. Prompt-token figures follow the measured October averages: 21–26 k per Pi task and 60–75 k per Claude Code task (#224). Protected-site tasks are assumed to cost twice as much.
+Assumes the chosen option in every choice, which is the recommended one. Prompt-token figures follow the measured October averages: 21–26 k per Pi task and 60–75 k per Claude Code task (#224). Protected-site tasks are assumed to cost twice as much.
 
 | Component | Runs | Pi prompt tokens | Claude Code prompt tokens | Machine time | Public loads |
 | --- | --- | --- | --- | --- | --- |

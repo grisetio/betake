@@ -34,6 +34,7 @@ from .driver import (
     drop_outside_after_scroll,
     invalid_target,
 )
+from .firefox_channel import DROPDOWN_CLOSED_DETAIL
 from .firefox_page import FirefoxTarget
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, STALE_REF
@@ -48,8 +49,11 @@ GLIDE_BEND_LIMIT_PX: Final = 80.0
 GLIDE_AIM_WIDTH_PX: Final = 20.0
 DRAG_HOLD_SECONDS: Final = (0.55, 0.75)
 DRAG_DROP_PAUSE_SECONDS: Final = (0.2, 0.35)
-TYPE_AHEAD_RESET_SECONDS: Final = 1.2
-KEY_STEPS: Final = frozenset({"keydown", "keyup", "compose"})
+DROPDOWN_OPEN_SECONDS: Final = 2.0
+DROPDOWN_COMMIT_SECONDS: Final = 2.0
+DROPDOWN_KEY_BURST: Final = 40
+DROPDOWN_EDGE_SAVING: Final = 8
+DROPDOWN_TYPEAHEAD_SAVING: Final = 4
 WAIT_POLL_SECONDS: Final = 0.05
 REVEAL_ROUNDS: Final = 8
 TAB_LIMIT: Final = 24
@@ -86,8 +90,9 @@ UNCHANGED_CHOICE_DETAIL: Final = "the choice did not change"
 MISSING_OPTION_DETAIL: Final = (
     "the select has no enabled option with this value or label"
 )
-UNTYPABLE_OPTION_DETAIL: Final = (
-    "the option's label cannot be typed to choose it from the closed select"
+DROPDOWN_UNOPENED_DETAIL: Final = "the select's dropdown did not open"
+DROPDOWN_MISSED_DETAIL: Final = (
+    "the dropdown highlighted a different option, so it was closed without choosing"
 )
 NO_PAGE_SCROLL_POINT: Final = (
     "page has no visible point routed to the document scroller"
@@ -616,7 +621,6 @@ class WheelSpot:
 class InputState:
     rng: random.Random = field(default_factory=random.Random)
     pointers: dict[str, Point] = field(default_factory=dict)
-    keyed: dict[str, float] = field(default_factory=dict)
     wheeled: dict[str, float] = field(default_factory=dict)
     pressed: tuple[float, Point] | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -738,6 +742,8 @@ class FirefoxInputOperations:
         plan: Plan,
         frames: Sequence[int] = (),
         check: Mapping[str, object] | None = None,
+        *,
+        dropdown: bool = False,
     ) -> object:
         if not plan.steps:
             return None
@@ -755,6 +761,7 @@ class FirefoxInputOperations:
                         "steps": plan.steps,
                         "deadline": time.time() * 1000 + budget_ms,
                         "check": dict(check) if check is not None else None,
+                        "dropdown": dropdown,
                     },
                 )
             except Exception as error:
@@ -765,9 +772,6 @@ class FirefoxInputOperations:
                 ):
                     self._record_press(plan)
                 raise
-            finally:
-                if any(step["kind"] in KEY_STEPS for step in plan.steps):
-                    self._input.keyed[tab_id] = asyncio.get_running_loop().time()
             if plan.pointer is not None:
                 self._input.pointers[tab_id] = plan.pointer
             self._record_press(plan)
@@ -1481,37 +1485,104 @@ class FirefoxInputOperations:
             mark_visible_input()
             await self._send(tab_id, plan, (scoped.frame,))
             return
-        if option.get("selectedIndex") == index:
+        selected = option.get("selectedIndex")
+        if selected == index:
             return
-        label = option.get("label")
-        if (
-            not isinstance(label, str)
-            or not label
-            or any(
-                character not in PRINTABLE_KEYS or character in "\t\n\r"
-                for character in label
-            )
-        ):
-            raise invalid_target(UNTYPABLE_OPTION_DETAIL)
-        loop = asyncio.get_running_loop()
-        typed_at = self._input.keyed.get(tab_id, -math.inf)
+        choices = dropdown_choices(option.get("choices"))
+        order = tuple(choice for choice, _ in choices)
+        if index not in order:
+            raise invalid_target(MISSING_OPTION_DETAIL)
         async with self._exclusive():
             await self._focus_by_keyboard(tab_id, scoped, mark_visible_input)
-            plan = Plan(self._input.rng)
-            since = loop.time() - typed_at
-            plan.wait(
-                max(
-                    PAUSE_BEFORE_KEYS.sample(plan.rng), TYPE_AHEAD_RESET_SECONDS - since
-                )
+            opener = (
+                "ArrowDown"
+                if isinstance(selected, int) and index > selected
+                else "ArrowUp"
             )
-            plan.type(label)
-            mark_visible_input()
-            await self._send(tab_id, plan, (scoped.frame,))
-        final = await self._read(
-            tab_id, scoped.frame, "option", {"target": scoped.marker(), "value": value}
+            await self._key_dropdown(
+                tab_id, scoped, (opener,), PAUSE_BEFORE_KEYS, mark_visible_input
+            )
+            active = await self._opened_dropdown(tab_id)
+            prefix = typeahead_prefix(choices, index)
+            if prefix is not None and len(prefix) + DROPDOWN_TYPEAHEAD_SAVING < len(
+                dropdown_keys(order, active, index)
+            ):
+                plan = Plan(self._input.rng)
+                plan.wait(PAUSE_BEFORE_KEYS.sample(plan.rng))
+                plan.type(prefix)
+                mark_visible_input()
+                await self._send(tab_id, plan, (scoped.frame,), dropdown=True)
+                active = await self._opened_dropdown(tab_id)
+            for burst in itertools.batched(
+                dropdown_keys(order, active, index), DROPDOWN_KEY_BURST
+            ):
+                await self._key_dropdown(
+                    tab_id, scoped, burst, KEY_GAP, mark_visible_input, dropdown=True
+                )
+            opened, active = await self._dropdown(tab_id)
+            if not opened:
+                raise invalid_target(DROPDOWN_CLOSED_DETAIL)
+            await self._key_dropdown(
+                tab_id,
+                scoped,
+                ("Enter" if active == index else "Escape",),
+                PAUSE_BEFORE_KEYS,
+                mark_visible_input,
+                dropdown=True,
+            )
+            if active != index:
+                raise invalid_target(DROPDOWN_MISSED_DETAIL)
+        loop = asyncio.get_running_loop()
+        until = loop.time() + DROPDOWN_COMMIT_SECONDS
+        while True:
+            final = await self._read(
+                tab_id,
+                scoped.frame,
+                "option",
+                {"target": scoped.marker(), "value": value},
+            )
+            if isinstance(final, Mapping) and final.get("selectedIndex") == index:
+                return
+            if loop.time() >= until:
+                raise invalid_target(UNCHANGED_CHOICE_DETAIL)
+            await asyncio.sleep(WAIT_POLL_SECONDS)
+
+    async def _key_dropdown(
+        self,
+        tab_id: str,
+        target: FirefoxTarget,
+        keys: Sequence[str],
+        pace: Pace,
+        mark_visible_input: VisibleInputMarker,
+        *,
+        dropdown: bool = False,
+    ) -> None:
+        plan = Plan(self._input.rng)
+        for key in keys:
+            plan.wait(pace.sample(plan.rng))
+            plan.chord((NAMED_KEYS[key],))
+        mark_visible_input()
+        await self._send(tab_id, plan, (target.frame,), dropdown=dropdown)
+
+    async def _dropdown(self, tab_id: str) -> tuple[bool, int | None]:
+        reply = await self._call("input_dropdown", {"tab": self._handle(tab_id)})
+        if not isinstance(reply, Mapping):
+            return False, None
+        active = reply.get("active")
+        return reply.get("open") is True, (
+            active if isinstance(active, int) and not isinstance(active, bool) else None
         )
-        if not isinstance(final, Mapping) or final.get("selectedIndex") != index:
-            raise invalid_target(UNCHANGED_CHOICE_DETAIL)
+
+    async def _opened_dropdown(self, tab_id: str) -> int | None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + DROPDOWN_OPEN_SECONDS
+        while True:
+            opened, active = await self._dropdown(tab_id)
+            if opened:
+                return active
+            if loop.time() >= until:
+                raise invalid_target(DROPDOWN_UNOPENED_DETAIL)
+            await asyncio.sleep(WAIT_POLL_SECONDS)
 
     async def scroll(
         self,
@@ -1824,6 +1895,50 @@ class LeadingSegment:
         width = min(room, max(1.0, self.width))
         x = box.x + box.width - right - width if self.rtl else box.x + left
         return Box(x, box.y + top, width, max(1.0, box.height - top - bottom))
+
+
+def dropdown_keys(
+    order: Sequence[int], active: int | None, goal: int
+) -> tuple[str, ...]:
+    rank = order.index(goal)
+    edge = min(
+        ("Home", *("ArrowDown",) * rank),
+        ("End", *("ArrowUp",) * (len(order) - 1 - rank)),
+        key=len,
+    )
+    if active is None:
+        return edge
+    below = sum(1 for index in order if active < index <= goal)
+    above = sum(1 for index in order if goal <= index < active)
+    direct = ("ArrowDown",) * below + ("ArrowUp",) * above
+    return direct if len(direct) <= len(edge) + DROPDOWN_EDGE_SAVING else edge
+
+
+def dropdown_choices(choices: object) -> tuple[tuple[int, str], ...]:
+    if not isinstance(choices, list):
+        return ()
+    return tuple(
+        (index, label)
+        for choice in choices
+        if isinstance(choice, Mapping)
+        and isinstance(index := choice.get("index"), int)
+        and not isinstance(index, bool)
+        and isinstance(label := choice.get("label"), str)
+    )
+
+
+def typeahead_prefix(choices: Sequence[tuple[int, str]], goal: int) -> str | None:
+    label = dict(choices).get(goal, "")
+    if any(
+        character not in PRINTABLE_KEYS or character in "\t\n\r" for character in label
+    ):
+        return None
+    others = [other.casefold() for index, other in choices if index != goal]
+    for end in range(1, len(label) + 1):
+        prefix = label[:end]
+        if not any(other.startswith(prefix.casefold()) for other in others):
+            return prefix
+    return None
 
 
 def content_value(reply: object) -> object:

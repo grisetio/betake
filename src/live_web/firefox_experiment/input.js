@@ -652,7 +652,8 @@ var liveWebInput = (() => {
       scale,
       check,
       hold = false,
-      queue = false
+      queue = false,
+      dropdown = false
     ) {
       const { win } = entry;
       const utils = win.windowUtils;
@@ -674,7 +675,7 @@ var liveWebInput = (() => {
             await dispatchedAll(queued);
           }
           const free = held.size === 0 && buttons.size === 0;
-          if (!dropdownChecked && step.kind !== "move") {
+          if (!dropdown && !dropdownChecked && step.kind !== "move") {
             dropdownChecked = true;
             await untilDue(begun + step.at);
             checkDeadline(deadline);
@@ -805,6 +806,14 @@ var liveWebInput = (() => {
       };
     }
 
+    function dropdownOf(entry) {
+      const [popup] = openDropdowns(entry.win);
+      if (!popup || popup.state !== "open" || entry.win.gBrowser.selectedTab !== entry.tab) {
+        return null;
+      }
+      return popup;
+    }
+
     async function barrier(entry, frames) {
       await Promise.race([
         Promise.all(
@@ -844,6 +853,14 @@ var liveWebInput = (() => {
         closeChoosersOnPress.delete(tabs.get(tab).tab);
         return {};
       },
+      async input_dropdown({ tab }) {
+        const popup = dropdownOf(tabs.get(tab));
+        const active = popup?.parentNode.activeChild?.getAttribute("value");
+        return {
+          open: Boolean(popup),
+          active: active == null ? null : Number(active),
+        };
+      },
       async input_pointer({ tab }) {
         return pointers.get(tabs.get(tab).tab) || null;
       },
@@ -869,7 +886,7 @@ var liveWebInput = (() => {
           return { released: persisted.keys.size + persisted.buttons.size };
         });
       },
-      async input_run({ tab, frames, steps, deadline, check, hold, queue }) {
+      async input_run({ tab, frames, steps, deadline, check, hold, queue, dropdown }) {
         requireHeadless();
         if (
           !Array.isArray(steps) ||
@@ -885,6 +902,9 @@ var liveWebInput = (() => {
           const entry = tabs.get(tab);
           const targets = [...new Set([0, ...(frames || [])])];
           await activate(entry, deadline);
+          if (dropdown === true && !dropdownOf(entry)) {
+            throw new DriverError("dropdown_closed");
+          }
           for (const frame of targets) {
             await contentValue(entry, frame, "inputAllowed", {}, deadline);
           }
@@ -893,7 +913,7 @@ var liveWebInput = (() => {
           admit(
             steps,
             deadline,
-            openDropdowns(entry.win, PRESS_DROPDOWN_IDS).length
+            dropdown !== true && openDropdowns(entry.win, PRESS_DROPDOWN_IDS).length
               ? DROPDOWN_DISMISS_MS[1]
               : 0
           );
@@ -904,7 +924,8 @@ var liveWebInput = (() => {
             scale,
             check,
             hold === true,
-            queue === true
+            queue === true,
+            dropdown === true
           );
           await barrier(entry, targets);
           return ran;

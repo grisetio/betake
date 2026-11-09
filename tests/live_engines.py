@@ -76,6 +76,7 @@ class BrowsingSettings:
     outside_network: bool = False
     browser_output: Path | None = None
     addon_paths: tuple[Path, ...] = ()
+    phishing_list: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +190,7 @@ def firefox_config(
         refuse_nonlocal_connections=loopback_only,
         addon_paths=settings.addon_paths,
         disable_addons=settings.disable_addons,
+        phishing_list=settings.phishing_list,
         browser_output=settings.browser_output,
         machine_identity=(
             SYNTHETIC_IDENTITY if build is FirefoxBuild.PATCHED else None

@@ -34,6 +34,7 @@ from live_web.installation import (
     CAMOUFOX_DISABLE_ADDONS_ENV,
     DISABLE_ADDONS_ENV,
     LEFTOVER_CREDENTIAL_FILES,
+    PHISHING_LIST_ENV,
     BrokerEngine,
     InstallationPaths,
     _serve_broker,
@@ -156,6 +157,21 @@ class InstallationTests(unittest.TestCase):
                         RuntimeError, f"{name} must be unset, '0', or '1'"
                     ):
                         InstallationPaths.from_environment(environment)
+
+    def test_from_environment_reads_an_optional_phishing_list(self) -> None:
+        for value, expected in (
+            (None, None),
+            ("", None),
+            ("/lists/phishing-filter.txt", Path("/lists/phishing-filter.txt")),
+        ):
+            with self.subTest(value=value):
+                environment = self.environment(Path("/tmp/live-web-installation"))
+                if value is not None:
+                    environment[PHISHING_LIST_ENV] = value
+                self.assertEqual(
+                    expected,
+                    InstallationPaths.from_environment(environment).phishing_list,
+                )
 
     def test_from_environment_orders_addon_paths_and_accepts_a_single_path(
         self,
@@ -788,6 +804,7 @@ class FirefoxInstallationTests(unittest.TestCase):
             runtime_dir=self.root / "runtime",
             browser_dir=make_patched_build(self.root),
             addon_paths=(make_addon(self.root, "ubo", "ubo@example.invalid"),),
+            phishing_list=self.root / "phishing-filter.txt",
             engine=BrokerEngine.FIREFOX_PATCHED,
         )
         import_identity(self.paths.data_dir, SYNTHETIC_IDENTITY)
@@ -822,6 +839,7 @@ class FirefoxInstallationTests(unittest.TestCase):
             self.paths.profile_authority_path, config.profile_authority_path
         )
         self.assertEqual(self.paths.addon_paths, config.addon_paths)
+        self.assertEqual(self.paths.phishing_list, config.phishing_list)
         self.assertEqual(SYNTHETIC_IDENTITY, config.machine_identity)
         hold = broker._security_hold
         assert hold is not None

@@ -22,7 +22,12 @@ from live_web.firefox_driver import (
     prepare_profile,
 )
 from live_web.protocol import ProtocolError
-from live_web.ublock_policy import ASSETS_IN_ADDON, PHISHING_FILTER_LIST, USER_FILTERS
+from live_web.ublock_policy import (
+    ASSETS_IN_ADDON,
+    PHISHING_FILTER_LIST,
+    SHIPPED_PHISHING_LIST,
+    USER_FILTERS,
+)
 
 RELEASE = FirefoxRelease("159.0", "20261027000000")
 UBLOCK_ID = "uBlock0@raymondhill.net"
@@ -50,7 +55,13 @@ class FirefoxAddonTests(unittest.TestCase):
         self.ublock = write_addon(self.root / "ublock", gecko(UBLOCK_ID))
         (self.ublock / ASSETS_IN_ADDON).parent.mkdir()
         (self.ublock / ASSETS_IN_ADDON).write_text(
-            json.dumps({"easylist": {"content": "filters"}}), "utf-8"
+            json.dumps(
+                {
+                    "easylist": {"content": "filters"},
+                    PHISHING_FILTER_LIST: {"content": "filters", "off": True},
+                }
+            ),
+            "utf-8",
         )
         self.consent = write_addon(
             self.root / "consent", gecko(CONSENT_ID, "applications")
@@ -83,6 +94,26 @@ class FirefoxAddonTests(unittest.TestCase):
             str(self.consent), (extensions / CONSENT_ID).read_text("utf-8")
         )
         self.assertEqual(0o600, (extensions / UBLOCK_ID).stat().st_mode & 0o777)
+
+    def test_a_given_phishing_list_points_uBO_at_a_copy_that_ships_it(self) -> None:
+        phishing_list = self.root / "phishing-filter.txt"
+        phishing_list.write_text("||phishing.invalid^\n", "utf-8")
+        config = self.config(phishing_list=phishing_list)
+
+        extensions = self.prepared(config)
+
+        shipped = Path((extensions / UBLOCK_ID).read_text("utf-8"))
+        self.assertEqual(config.browser_home / "addons" / UBLOCK_ID, shipped)
+        self.assertEqual(
+            phishing_list.read_bytes(), (shipped / SHIPPED_PHISHING_LIST).read_bytes()
+        )
+        self.assertEqual(
+            str(self.consent), (extensions / CONSENT_ID).read_text("utf-8")
+        )
+        self.assertEqual(
+            plan_launch(self.config(), self.root / "channel", {}).arguments,
+            plan_launch(config, self.root / "channel", {}).arguments,
+        )
 
     def test_an_unchanged_pointer_is_left_alone(self) -> None:
         config = self.config()

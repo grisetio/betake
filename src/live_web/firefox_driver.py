@@ -98,7 +98,7 @@ from .protocol.errors import (
     BROWSER_STATE_CHANGED,
     PROFILE_IN_USE,
 )
-from .ublock_policy import ublock_policy_arguments
+from .ublock_policy import installed_addons, ublock_policy_arguments
 
 EXTENSION_ID: Final = "driver@live-web.invalid"
 EXPERIMENT_PACKAGE: Final = "live_web.firefox_experiment"
@@ -137,6 +137,7 @@ REFUSAL_POLL_SECONDS: Final = 0.1
 REQUEST_TIMEOUT_SECONDS: Final = 30.0
 STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
+ADDONS_IN_HOME: Final = "addons"
 PATCH_GATE_PREFIX: Final = "MOZ_HEADLESS_"
 NONLOCAL_CONNECTIONS_ENV: Final = "MOZ_DISABLE_NONLOCAL_CONNECTIONS"
 SERIAL_BLOCKED_GATE: Final = "MOZ_HEADLESS_SERIAL_BLOCKED"
@@ -265,6 +266,7 @@ class FirefoxDriverConfig:
     refuse_nonlocal_connections: bool = False
     addon_paths: tuple[Path, ...] = ()
     disable_addons: bool = False
+    phishing_list: Path | None = None
     browser_output: Path | None = None
     machine_identity: MachineIdentity | None = None
 
@@ -446,7 +448,12 @@ def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
     experiment = experiment_path(config.profile_dir)
     ensure_private_directory(experiment.parent)
     _write_if_changed(experiment, experiment_archive())
-    install_addons(config.profile_dir, config.addons)
+    install_addons(
+        config.profile_dir,
+        installed_addons(
+            config.addons, config.phishing_list, config.browser_home / ADDONS_IN_HOME
+        ),
+    )
     prefs = "".join(
         f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
     )
@@ -675,7 +682,7 @@ class FirefoxDriver(
         listener = ChannelListener.open(self._config.channel_parent)
         try:
             launch = self.plan_launch(listener.path)
-            prepare_profile(self._config, launch)
+            await asyncio.to_thread(prepare_profile, self._config, launch)
             with browser_output_target(self._config.browser_output) as output:
                 process = await asyncio.create_subprocess_exec(
                     *launch.arguments,

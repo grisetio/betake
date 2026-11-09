@@ -15,7 +15,6 @@ SAME_SITE_GAP: Final = timedelta(seconds=150)
 SAME_VENDOR_GAP: Final = timedelta(seconds=25)
 AFTER_VISIT_GAP: Final = timedelta(seconds=20)
 ROUND_GAP: Final = timedelta(hours=3)
-QUIET_EGRESS: Final = timedelta(hours=48)
 SENTINEL_WAIT: Final = timedelta(minutes=45)
 SENTINEL_WAITS_PER_DAY: Final = 3
 BLOCK_RETIREMENT: Final = timedelta(hours=24)
@@ -65,15 +64,6 @@ def earliest_round(rounds_started: Sequence[datetime], now: datetime) -> datetim
     if not same_day:
         return now
     return max(now, max(same_day) + ROUND_GAP)
-
-
-def require_quiet_egress(quiet_since: datetime | None, now: datetime) -> None:
-    if quiet_since is None:
-        raise SafetyError(
-            "state since when this egress has had no protected-site automation"
-        )
-    if now - quiet_since < QUIET_EGRESS:
-        raise SafetyError("the egress has not been quiet for 48 hours")
 
 
 class Outcome(StrEnum):

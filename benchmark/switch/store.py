@@ -11,6 +11,7 @@ TRIALS_FILE: Final = "trials.jsonl"
 VISITS_FILE: Final = "visits.jsonl"
 MANIFEST_FILE: Final = "manifest.json"
 MEASURES_FILE: Final = "measures.jsonl"
+EGRESS_FILE: Final = "egress.jsonl"
 
 
 class RunStore:

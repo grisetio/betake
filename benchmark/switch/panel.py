@@ -10,7 +10,6 @@ from typing import Final
 
 from benchmark.broker import IsolatedBroker
 from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm
-from benchmark.switch.broker_main import broker_command
 from benchmark.switch.client import Client, Reply
 from benchmark.switch.decision import (
     HardSiteEvidence,
@@ -18,6 +17,7 @@ from benchmark.switch.decision import (
     SiteDiscordance,
     VendorComparison,
 )
+from benchmark.switch.egress import EgressCounter, record_egress, recorded_rounds
 from benchmark.switch.public import RealWallClock, WallClock, load_outcome
 from benchmark.switch.safety import (
     AFTER_VISIT_GAP,
@@ -31,16 +31,21 @@ from benchmark.switch.safety import (
     earliest_round,
     earliest_visit,
     public_record,
-    require_quiet_egress,
     vendored,
 )
 from benchmark.switch.stats import exact_mcnemar
 from benchmark.switch.store import VISITS_FILE, RunStore
-from benchmark.switch.targets import MarkerKind, Target
+from benchmark.switch.targets import MarkerKind, Role, Target
 from benchmark.switch.trace import read_rows, summarize
 from live_web.installation import BrokerEngine
 
 PANEL_ROUNDS: Final = 4
+GENTLE_ROUND: Final = 0
+GENTLE_ROLES: Final = frozenset({Role.CONTROL, Role.CONSENT})
+GENTLE_OUTCOMES: Final = {
+    Role.CONTROL: frozenset({Outcome.OK}),
+    Role.CONSENT: frozenset({Outcome.OK, Outcome.CONSENT}),
+}
 PANEL_SEED: Final = 381
 SENTINEL_ORDER: Final = 0
 SCROLL_PIXELS: Final = "600"
@@ -81,25 +86,61 @@ class VisitResult:
     error_codes: tuple[str, ...] = ()
 
 
+def gentle(target: Target) -> bool:
+    return target.role in GENTLE_ROLES and not target.sentinel
+
+
+def _paired(
+    round_index: int, targets: Sequence[Target], seed: int
+) -> list[PlannedVisit]:
+    first, second = ENGINES if round_index % 2 == 0 else tuple(reversed(ENGINES))
+    order = list(targets)
+    random.Random(f"{seed}:{round_index}").shuffle(order)
+    visits = []
+    for index, target in enumerate(order, start=1):
+        pair = (first, second) if index % 2 else (second, first)
+        visits += [PlannedVisit(round_index, index, target, engine) for engine in pair]
+    return visits
+
+
 def panel_rounds(
     targets: Sequence[Target], rounds: int = PANEL_ROUNDS, seed: int = PANEL_SEED
 ) -> list[list[PlannedVisit]]:
     sentinel = next((target for target in targets if target.sentinel), None)
-    planned = []
-    for round_index in range(rounds):
-        first, second = ENGINES if round_index % 2 == 0 else tuple(reversed(ENGINES))
-        order = list(targets)
-        random.Random(f"{seed}:{round_index}").shuffle(order)
-        visits = []
+    planned = [_paired(GENTLE_ROUND, [t for t in targets if gentle(t)], seed)]
+    for round_index in range(GENTLE_ROUND + 1, rounds + 1):
+        visits = _paired(round_index, targets, seed)
         if sentinel is not None:
-            visits.append(PlannedVisit(round_index, SENTINEL_ORDER, sentinel, first))
-        for index, target in enumerate(order, start=1):
-            pair = (first, second) if index % 2 else (second, first)
-            visits += [
-                PlannedVisit(round_index, index, target, engine) for engine in pair
-            ]
+            opener = ENGINES[round_index % 2]
+            visits.insert(
+                0, PlannedVisit(round_index, SENTINEL_ORDER, sentinel, opener)
+            )
         planned.append(visits)
     return planned
+
+
+def gentle_failures(
+    records: Iterable[Mapping[str, object]], targets: Sequence[Target]
+) -> list[str]:
+    latest: dict[tuple[str, str], Mapping[str, object]] = {}
+    for record in records:
+        if record.get("part") == "B" and record.get("round") == GENTLE_ROUND:
+            latest[(str(record["target"]), str(record["engine"]))] = record
+    failures = []
+    for target in targets:
+        if not gentle(target):
+            continue
+        for engine in ENGINES:
+            record = latest.get((target.key, engine.value))
+            if record is None:
+                failures.append(f"{target.key} on {engine.value}: not visited")
+                continue
+            outcome = Outcome(str(record["outcome"]))
+            if outcome not in GENTLE_OUTCOMES[target.role]:
+                failures.append(f"{target.key} on {engine.value}: {outcome.value}")
+            elif record.get("match") is False:
+                failures.append(f"{target.key} on {engine.value}: marker not found")
+    return failures
 
 
 def _load_for(
@@ -162,7 +203,7 @@ def visit_page(
         executable_dir=executable_dir,
         engine=arm.engine,
         machine_identity=arm.machine_identity,
-        broker_command=broker_command(strict=strict),
+        broker_command=arm.broker_command(strict=strict),
     )
     try:
         broker.start()
@@ -231,7 +272,7 @@ class Panel:
     plan: Sequence[Sequence[PlannedVisit]]
     store: RunStore
     visitor: Callable[[PlannedVisit], VisitResult]
-    quiet_since: datetime | None
+    egress: EgressCounter
     clock: WallClock = field(default_factory=RealWallClock)
     rules: StopRules = field(default_factory=StopRules)
     history: list[Visit] = field(default_factory=list)
@@ -322,8 +363,14 @@ class Panel:
                 attempt.round_index, SENTINEL_ORDER, attempt.target, attempt.engine
             )
 
+    def targets(self) -> list[Target]:
+        found: dict[str, Target] = {}
+        for visits in self.plan:
+            for visit in visits:
+                found.setdefault(visit.target.key, visit.target)
+        return list(found.values())
+
     def run(self) -> str:
-        require_quiet_egress(self.quiet_since, self.clock.now())
         for visits in self.plan:
             remaining = [
                 visit
@@ -333,12 +380,24 @@ class Panel:
             if not remaining:
                 continue
             round_index = visits[0].round_index
+            if round_index != GENTLE_ROUND:
+                failures = gentle_failures(
+                    self.store.records(VISITS_FILE), self.targets()
+                )
+                if failures:
+                    return (
+                        "refused: protected targets wait until round 0 passes on "
+                        "both engines; " + "; ".join(failures)
+                    )
             if round_index not in self.rounds_started:
                 self.wait_until(
                     earliest_round(list(self.rounds_started.values()), self.clock.now())
                 )
             if self.rules.held(self.clock.now()):
                 return "stopped: the stop rules hold this run"
+            if round_index not in recorded_rounds(self.store, "B"):
+                now = self.clock.now()
+                record_egress(self.store, "B", round_index, now, self.egress(now))
             sentinel = next((visit for visit in visits if visit.sentinel), None)
             if not self.open_round(sentinel):
                 return "ended the day: the sentinel stayed challenged"

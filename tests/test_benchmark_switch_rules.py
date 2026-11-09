@@ -18,7 +18,6 @@ from benchmark.switch.safety import (
     earliest_round,
     earliest_visit,
     public_record,
-    require_quiet_egress,
     results_outside_tree,
 )
 from benchmark.switch.safety import Outcome as VisitOutcome
@@ -252,13 +251,6 @@ class PacingTests(unittest.TestCase):
         )
         tomorrow = NOW + timedelta(days=1)
         self.assertEqual(tomorrow, earliest_round([NOW], tomorrow))
-
-    def test_the_egress_must_have_been_quiet_for_two_days(self) -> None:
-        with self.assertRaises(SafetyError):
-            require_quiet_egress(None, NOW)
-        with self.assertRaises(SafetyError):
-            require_quiet_egress(NOW - timedelta(hours=47), NOW)
-        require_quiet_egress(NOW - timedelta(hours=48), NOW)
 
 
 class StopRuleTests(unittest.TestCase):

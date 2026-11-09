@@ -18,7 +18,14 @@ from benchmark.isolation import resolve_claude_executable, resolve_pi_executable
 from benchmark.runner import DEFAULT_TIMEOUT_SECONDS, skill_revision
 from benchmark.switch.agentic import Harness, done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
-from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
+from benchmark.switch.arms import (
+    BASELINE,
+    CANDIDATE,
+    ENGINES,
+    Arm,
+    arms_from,
+    require_public_identity,
+)
 from benchmark.switch.decision import Explanations, Finding
 from benchmark.switch.detectors import (
     DETECTORS_FILE,
@@ -28,6 +35,7 @@ from benchmark.switch.detectors import (
 )
 from benchmark.switch.detectors import build as build_detectors
 from benchmark.switch.detectors import compare as compare_detectors
+from benchmark.switch.egress import egress_counts, record_egress
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
 from benchmark.switch.hard_tasks import (
     HARD_TASKS,
@@ -55,7 +63,7 @@ from benchmark.switch.plan import (
     pending,
     schedule,
 )
-from benchmark.switch.public import RealWallClock, WallClock
+from benchmark.switch.public import RealWallClock
 from benchmark.switch.real_pages import ROUNDS as REAL_PAGE_ROUNDS
 from benchmark.switch.real_pages import (
     BrowserSession,
@@ -64,21 +72,32 @@ from benchmark.switch.real_pages import (
     real_page_findings,
 )
 from benchmark.switch.report import render
-from benchmark.switch.safety import SafetyError, require_quiet_egress
+from benchmark.switch.safety import SafetyError
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
 from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, VISITS_FILE, RunStore
+from benchmark.switch.system_identity import (
+    SystemIdentityError,
+    read_system_values,
+    system_identity,
+)
 from benchmark.switch.targets import (
     APPROVED_TARGETS,
     PROPOSED_TARGETS,
+    Role,
     Target,
     TargetApprovalError,
     approved_targets,
 )
 from benchmark.tasks import KNOWN_TASKS, Task
 from live_web.installation import BrokerEngine
+from live_web.machine_identity import MachineIdentity
 
 REPOSITORY: Final = Path(__file__).resolve().parents[2]
+EGRESS_HELP: Final = (
+    "a broker journal to count this egress's protected-site loads in the last "
+    "48 hours, as context; read only, counts only"
+)
 TRIALS: Final = {"pi": PI_TRIALS, "claude": CLAUDE_TRIALS}
 EXTENDED_HARNESSES: Final = frozenset({GATED_HARNESS})
 DETECTOR_RUNS: Final = 3
@@ -153,11 +172,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def aware_time(text: str) -> datetime:
-    moment = datetime.fromisoformat(text)
-    return moment if moment.tzinfo is not None else moment.astimezone()
-
-
 def _panel_parser(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -167,12 +181,7 @@ def _panel_parser(
     panel.add_argument("--run-dir", type=Path, required=True)
     panel.add_argument("--target", action="append", default=[])
     panel.add_argument("--rounds", type=int, default=PANEL_ROUNDS)
-    panel.add_argument(
-        "--quiet-since",
-        type=aware_time,
-        required=True,
-        help="ISO 8601 time since which this egress ran no protected-site automation",
-    )
+    panel.add_argument("--egress-journal", type=Path, help=EGRESS_HELP)
     _arms_arguments(panel)
 
 
@@ -353,17 +362,38 @@ def handoff(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def read_public_identity() -> MachineIdentity:
+    return system_identity(read_system_values())
+
+
+def public_arms(arguments: argparse.Namespace) -> Mapping[BrokerEngine, Arm]:
+    identity = read_public_identity()
+    require_public_identity(identity)
+    return arms_from(arguments.camoufox, arguments.patched, arguments.addon, identity)
+
+
+def egress_counter(
+    journal: Path | None, targets: Sequence[Target]
+) -> Callable[[datetime], Mapping[str, object]]:
+    sites = {
+        target.site
+        for target in targets
+        if target.site and target.role in (Role.PROTECTED, Role.SEARCH)
+    }
+    return lambda now: egress_counts(journal, sites, now)
+
+
 def panel(arguments: argparse.Namespace) -> int:
     targets = approved_targets(arguments.target)
+    arms = public_arms(arguments)
     store = RunStore(arguments.run_dir)
-    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
     record_arms(store, arms)
     executable_dir = Path(sys.executable).parent
     outcome = Panel(
         panel_rounds(targets, arguments.rounds),
         store,
         lambda visit: visit_page(visit.target, arms[visit.engine], executable_dir),
-        arguments.quiet_since,
+        egress_counter(arguments.egress_journal, targets),
     ).run()
     print(outcome, file=sys.stderr)
     return 0
@@ -383,22 +413,10 @@ def _public_targets(keys: Sequence[str]) -> tuple[Target, ...]:
         raise SystemExit(str(error)) from error
 
 
-def _require_quiet(text: str, clock: WallClock) -> None:
-    quiet_since = aware_time(text)
-    try:
-        require_quiet_egress(quiet_since, clock.now())
-    except SafetyError as error:
-        raise SystemExit(str(error)) from error
-
-
 def _public_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--target", action="append", default=[])
-    parser.add_argument(
-        "--quiet-since",
-        required=True,
-        help="ISO 8601 time since which this egress ran no protected-site automation",
-    )
+    parser.add_argument("--egress-journal", type=Path, help=EGRESS_HELP)
     _arms_arguments(parser)
 
 
@@ -428,9 +446,12 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
     ]
     targets = _public_targets([task.target for task in wanted])
     clock = RealWallClock()
-    _require_quiet(arguments.quiet_since, clock)
+    arms = dict(public_arms(arguments))
     store = RunStore(arguments.run_dir)
-    arms = dict(arms_from(arguments.camoufox, arguments.patched, arguments.addon))
+    now = clock.now()
+    record_egress(
+        store, "C", 0, now, egress_counter(arguments.egress_journal, targets)(now)
+    )
     units = hard_units(arguments.harness, wanted, store, arguments.trials)
     with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
         harness = resolve_harness(arguments, write_generated_skill(Path(generated)))
@@ -463,9 +484,12 @@ def real_pages(arguments: argparse.Namespace) -> int:
     if not targets:
         raise SystemExit("no approved target is marked for real-page efficiency")
     clock = RealWallClock()
-    _require_quiet(arguments.quiet_since, clock)
+    arms = public_arms(arguments)
     store = RunStore(arguments.run_dir)
-    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
+    now = clock.now()
+    record_egress(
+        store, "D", 0, now, egress_counter(arguments.egress_journal, targets)(now)
+    )
     record_arms(store, arms)
     executable_dir = Path(sys.executable).parent
     RealPageRun(store, targets, arms, clock, lambda text: print(text, file=sys.stderr))(
@@ -551,6 +575,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     try:
         return commands[arguments.command](arguments)
-    except (TargetApprovalError, SafetyError) as error:
+    except (TargetApprovalError, SafetyError, SystemIdentityError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 2

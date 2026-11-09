@@ -218,6 +218,22 @@ class IsolatedBrokerTests(unittest.TestCase):
             finally:
                 broker.close()
 
+    def test_camoufox_receives_a_given_identity_for_its_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = IsolatedBroker(
+                browser_dir=Path(browser),
+                addon_path=None,
+                executable_dir=Path("/venv/bin"),
+                inherited={"PATH": "/usr/bin"},
+                machine_identity=SYNTHETIC_IDENTITY,
+            )
+            try:
+                stored = identity_path(Path(broker.variables["LIVE_WEB_DATA_DIR"]))
+
+                self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
+            finally:
+                broker.close()
+
     def test_the_patched_engine_refuses_to_start_without_an_identity(self) -> None:
         with tempfile.TemporaryDirectory() as browser:
             before = set(Path(tempfile.gettempdir()).glob(f"{ROOT_PREFIX}*"))

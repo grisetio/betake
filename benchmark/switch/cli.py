@@ -15,8 +15,10 @@ from benchmark.isolation import resolve_claude_executable, resolve_pi_executable
 from benchmark.runner import DEFAULT_TIMEOUT_SECONDS, skill_revision
 from benchmark.switch.agentic import Harness, done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
-from benchmark.switch.arms import BASELINE, CANDIDATE, Arm, arms_from
+from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
 from benchmark.switch.decision import Explanations
+from benchmark.switch.handoff import REPETITIONS, handoff_engines
+from benchmark.switch.measures import measure_findings
 from benchmark.switch.plan import (
     CLAUDE_TRIALS,
     PI_TRIALS,
@@ -26,8 +28,9 @@ from benchmark.switch.plan import (
     schedule,
 )
 from benchmark.switch.report import render
+from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
-from benchmark.switch.store import TRIALS_FILE, RunStore
+from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, RunStore
 from benchmark.tasks import KNOWN_TASKS, Task
 from live_web.installation import BrokerEngine
 
@@ -69,6 +72,18 @@ def build_parser() -> argparse.ArgumentParser:
     _agentic_arguments(run)
     run.add_argument("--chunk", type=int, default=8)
     run.add_argument("--lock", default="", help="command prefix that holds the lock")
+    soak = commands.add_parser(
+        "soak", help="soak both engines side by side, then kill and recover"
+    )
+    soak.add_argument("--run-dir", type=Path, required=True)
+    soak.add_argument("--active-minutes", type=float, default=SoakPlan.active_minutes)
+    _arms_arguments(soak)
+    handoff = commands.add_parser(
+        "handoff", help="hand a sign-in to a scripted user on each engine"
+    )
+    handoff.add_argument("--run-dir", type=Path, required=True)
+    handoff.add_argument("--repetitions", type=int, default=REPETITIONS)
+    _arms_arguments(handoff)
     report = commands.add_parser("analyse", help="apply the decision rule")
     report.add_argument("--run-dir", type=Path, required=True)
     report.add_argument("--explanations", type=Path)
@@ -123,32 +138,36 @@ def resolve_harness(arguments: argparse.Namespace, skill_dir: Path) -> Harness:
     )
 
 
-def write_manifest(
-    store: RunStore, arms: Mapping[BrokerEngine, Arm], harness: Harness
-) -> None:
+def record_arms(store: RunStore, arms: Mapping[BrokerEngine, Arm]) -> dict[str, object]:
     manifest = store.manifest()
     expected = {engine.value: arm.record() for engine, arm in arms.items()}
     if manifest.get("arms") not in (None, expected):
         raise SystemExit("this run directory recorded other builds; start a new one")
-    models = dict(cast("Mapping[str, str]", manifest.get("models", {})))
-    if models.get(harness.name) not in (None, harness.model):
-        raise SystemExit(f"this run directory recorded another {harness.name} model")
-    models[harness.name] = harness.model
     commit = subprocess.run(
         ["git", "-C", str(REPOSITORY), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=False,
     ).stdout.strip()
+    manifest |= {
+        "arms": expected,
+        "commit": manifest.get("commit", commit),
+        "host": {"machine": platform.machine(), "mac": platform.mac_ver()[0]},
+    }
+    store.write_manifest(manifest)
+    return manifest
+
+
+def write_manifest(
+    store: RunStore, arms: Mapping[BrokerEngine, Arm], harness: Harness
+) -> None:
+    manifest = record_arms(store, arms)
+    models = dict(cast("Mapping[str, str]", manifest.get("models", {})))
+    if models.get(harness.name) not in (None, harness.model):
+        raise SystemExit(f"this run directory recorded another {harness.name} model")
+    models[harness.name] = harness.model
     store.write_manifest(
-        {
-            **manifest,
-            "arms": expected,
-            "models": models,
-            "commit": manifest.get("commit", commit),
-            "skill": skill_revision(harness.skill_dir),
-            "host": {"machine": platform.machine(), "mac": platform.mac_ver()[0]},
-        }
+        {**manifest, "models": models, "skill": skill_revision(harness.skill_dir)}
     )
 
 
@@ -222,15 +241,54 @@ def run(arguments: argparse.Namespace) -> int:
     return report(argparse.Namespace(run_dir=store.directory, explanations=None))
 
 
+def ordered_arms(arguments: argparse.Namespace, store: RunStore) -> list[Arm]:
+    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
+    record_arms(store, arms)
+    return [arms[engine] for engine in ENGINES]
+
+
+def soak(arguments: argparse.Namespace) -> int:
+    store = RunStore(arguments.run_dir)
+    arms = ordered_arms(arguments, store)
+    plan = SoakPlan(active_minutes=arguments.active_minutes)
+    for record in soak_engines(arms, plan, Path(sys.executable).parent):
+        store.append(MEASURES_FILE, record)
+    return 0
+
+
+def handoff(arguments: argparse.Namespace) -> int:
+    store = RunStore(arguments.run_dir)
+    arms = ordered_arms(arguments, store)
+    for record in handoff_engines(
+        arms, Path(sys.executable).parent, arguments.repetitions
+    ):
+        print(record, file=sys.stderr)
+        store.append(MEASURES_FILE, record)
+    return 0
+
+
 def report(arguments: argparse.Namespace) -> int:
     store = RunStore(arguments.run_dir)
     explanations = Explanations.load(arguments.explanations)
     trials = list(store.records(TRIALS_FILE))
-    print(render(analyse(trials, explanations), store.manifest(), explanations))
+    measured = measure_findings(store.records(MEASURES_FILE))
+    analysis = analyse(
+        trials,
+        explanations,
+        extra_agentic=measured.agentic,
+        extra_efficiency=measured.efficiency,
+    )
+    print(render(analysis, store.manifest(), explanations))
     return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
-    commands = {"agentic": agentic, "run": run, "analyse": report}
+    commands: dict[str, Callable[[argparse.Namespace], int]] = {
+        "agentic": agentic,
+        "run": run,
+        "soak": soak,
+        "handoff": handoff,
+        "analyse": report,
+    }
     return commands[arguments.command](arguments)

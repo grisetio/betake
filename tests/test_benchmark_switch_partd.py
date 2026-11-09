@@ -28,6 +28,7 @@ from benchmark.switch.handoff import (
     handoff_order,
     totp,
 )
+from benchmark.switch.measures import measure_findings
 from benchmark.switch.soak import (
     Phase,
     Sample,
@@ -357,6 +358,59 @@ class HandoffTests(unittest.TestCase):
             ["handoff:completed", "handoff:click_latency_median"],
             [finding.key for finding in handoff_findings(worse, A, B)],
         )
+
+
+class MeasureTests(unittest.TestCase):
+    def soak(self, engine: str, **changes: object) -> dict[str, object]:
+        return {
+            "measure": "soak",
+            "engine": engine,
+            "reclaimed": True,
+            "idle_stopped": True,
+            "recovered": True,
+            "leaked_processes": 0,
+            "p95_drift": 1.0,
+            "growth_mb_per_hour": 0.0,
+            "errors": {},
+        } | changes
+
+    def handoff(self, engine: str, completed: bool = True) -> dict[str, object]:
+        return HandoffResult(
+            engine, 1, "done", completed, 0.4, (0.05,), 10.0, 0, 0, 20.0
+        ).record()
+
+    def test_both_measures_are_required_on_both_engines(self) -> None:
+        found = measure_findings([self.soak(A), self.handoff(A), self.handoff(B)])
+
+        self.assertEqual(("soak:missing",), tuple(f.key for f in found.agentic))
+
+    def test_failures_go_to_gate_three_and_slowdowns_to_gate_four(self) -> None:
+        found = measure_findings(
+            [
+                self.soak(A),
+                self.soak(B, recovered=False, p95_drift=2.0),
+                self.handoff(A),
+                self.handoff(B, completed=False),
+            ]
+        )
+
+        self.assertEqual(
+            ["soak:recovered", "handoff:completed"],
+            [finding.key for finding in found.agentic],
+        )
+        self.assertEqual(["soak:p95_drift"], [f.key for f in found.efficiency])
+
+    def test_the_latest_soak_per_engine_counts(self) -> None:
+        found = measure_findings(
+            [
+                self.soak(A),
+                self.soak(B, recovered=False),
+                self.soak(B),
+                self.handoff(A),
+                self.handoff(B),
+            ]
+        )
+        self.assertEqual((), found.agentic)
 
 
 def urllib_form(**fields: str) -> bytes:

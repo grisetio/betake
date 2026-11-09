@@ -165,13 +165,15 @@ canvas.addEventListener(
       return;
     }
     event.preventDefault();
+    const dx = event.deltaX;
+    const dy = event.deltaY;
     const unit =
       event.deltaMode === 1
         ? wheelLinePixels
         : event.deltaMode === 2
           ? frameHeight
           : 1;
-    send({ type: "wheel", ...point, dx: event.deltaX * unit, dy: event.deltaY * unit });
+    send({ type: "wheel", ...point, dx: dx * unit, dy: dy * unit });
   },
   { passive: false },
 );

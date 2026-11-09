@@ -3,8 +3,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
+import signal
 import stat
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -14,6 +17,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from benchmark.switch import broker_main
+from benchmark.switch.cli import exit_on_termination
 from benchmark.switch.client import Client, Reply, first_ref, parse_reply
 from benchmark.switch.handoff import (
     PASSWORD,
@@ -264,6 +268,25 @@ class ClientTests(unittest.TestCase):
 
         self.assertEqual(["/x/live-web", "tab", "list", "--json"], list(seen[0][0]))
         self.assertEqual("s1", seen[0][1]["LIVE_WEB_SESSION"])
+
+
+class TerminationTests(unittest.TestCase):
+    def test_termination_unwinds_so_brokers_close(self) -> None:
+        previous = signal.getsignal(signal.SIGTERM)
+        closed: list[bool] = []
+        try:
+            signal.signal(signal.SIGTERM, exit_on_termination)
+            with self.assertRaises(SystemExit) as raised:
+                try:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(1)
+                finally:
+                    closed.append(True)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+        self.assertEqual([True], closed)
+        self.assertEqual(128 + signal.SIGTERM, raised.exception.code)
 
 
 class BrokerMainTests(unittest.TestCase):

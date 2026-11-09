@@ -49,6 +49,9 @@ PAGE_CHANGED_DETAIL: Final = (
 FOCUS_CHANGED_DETAIL: Final = (
     "focus left the page or frame during the keys, so the rest were not sent"
 )
+DROPDOWN_CLOSED_DETAIL: Final = (
+    "the select's dropdown closed before the option was chosen"
+)
 SOL_LOCAL: Final = 0
 LOCAL_PEERPID: Final = 0x002
 UNIX_PATH_LIMIT: Final = 104
@@ -474,6 +477,8 @@ def driver_error(payload: object) -> Exception:
         if payload.get("document"):
             return ProtocolError(STALE_REF, PAGE_CHANGED_DETAIL)
         return invalid_target(FOCUS_CHANGED_DETAIL)
+    if error_class == "dropdown_closed":
+        return invalid_target(DROPDOWN_CLOSED_DETAIL)
     if error_class == "target_covered":
         assert isinstance(payload, dict)
         return invalid_target(COVERED_DETAIL.format(by=payload.get("by")))

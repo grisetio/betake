@@ -983,8 +983,11 @@ if (typeof liveWebInputContent === "undefined") {
       return result;
     }
 
-    function matchesOption(option, value) {
-      return option.value === value || option.label === value || option.text === value;
+    function shownOption(option) {
+      const group = option.parentElement;
+      return [option, ...(group && group.localName === "optgroup" ? [group] : [])].every(
+        node => !node.hidden && getComputedStyle(node).display !== "none"
+      );
     }
 
     function option({ target, value }) {
@@ -993,20 +996,31 @@ if (typeof liveWebInputContent === "undefined") {
         return { select: false };
       }
       const options = Array.from(found.options);
-      const index = options.findIndex(
-        candidate => matchesOption(candidate, value) && !candidate.disabled
+      const choosable = options.map(
+        candidate => !candidate.matches(":disabled") && shownOption(candidate)
       );
+      const named = matches =>
+        options.findIndex((candidate, at) => choosable[at] && matches(candidate));
+      const byValue = named(candidate => candidate.value === value);
+      const index =
+        byValue >= 0
+          ? byValue
+          : named(candidate => candidate.label === value || candidate.text === value);
       const listbox = found.multiple || found.size > 1;
       const result = {
         select: true,
         listbox,
         index,
         selectedIndex: found.selectedIndex,
-        label: index >= 0 ? options[index].label : null,
         value: found.value,
       };
       if (listbox && index >= 0) {
         result.box = box(options[index]);
+      }
+      if (!listbox) {
+        result.choices = options.flatMap((candidate, at) =>
+          choosable[at] ? [{ index: at, label: candidate.label }] : []
+        );
       }
       return result;
     }

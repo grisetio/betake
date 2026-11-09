@@ -813,7 +813,9 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         self.assertGreater(len(set(holds)), 1)
         self.assertGreater(len(set(gaps)), 1)
 
-    async def test_select_types_the_option_label_into_the_closed_select(self) -> None:
+    async def test_select_chooses_from_the_open_dropdown_with_one_change(
+        self,
+    ) -> None:
         driver, tab = await self.opened()
         await driver.select(
             tab,
@@ -826,7 +828,17 @@ class FirefoxInputLiveTests(FirefoxInputFixture, FirefoxCase):
         )
         events = await self.server.take()
         self.assert_real(events)
-        self.assertEqual("Big Apple", of(events, "change")[-1]["value"])
+        chosen = [e for e in events if e["type"] in {"input", "change"}]
+        self.assertEqual(
+            [("input", "Big Apple"), ("change", "Big Apple")],
+            [(e["type"], e["value"]) for e in chosen],
+        )
+        *tabs, opener = of(events, "keydown")
+        self.assertEqual({"Tab"}, {e["key"] for e in tabs})
+        self.assertEqual(
+            ("ArrowDown", "choose", "Alpha"),
+            (opener["key"], opener["target"], opener["value"]),
+        )
         self.assertEqual(
             1, len([e for e in of(events, "click") if e["target"] == "click"])
         )

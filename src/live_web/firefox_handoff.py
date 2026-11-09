@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import itertools
 import time
@@ -28,7 +27,6 @@ from .driver import (
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
     KEY_GAP,
-    KEY_STEPS,
     FirefoxInputOperations,
     Key,
     Plan,
@@ -243,8 +241,5 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             except Exception:
                 await self._recover_pointer(tab_id)
                 raise
-            finally:
-                if any(step["kind"] in KEY_STEPS for step in plan.steps):
-                    self._input.keyed[tab_id] = asyncio.get_running_loop().time()
             if plan.pointer is not None:
                 self._input.pointers[tab_id] = plan.pointer

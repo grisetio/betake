@@ -27,6 +27,9 @@ from live_web.firefox_input import (
     CHOICE_AVOID_MARGIN_PX,
     CROWDED_LABEL_DETAIL,
     DOUBLE_CLICK_SECONDS,
+    DROPDOWN_KEY_BURST,
+    DROPDOWN_MISSED_DETAIL,
+    DROPDOWN_UNOPENED_DETAIL,
     GLIDE_LIMITS_SECONDS,
     NAMED_KEYS,
     POINTER_SPACING_MS,
@@ -47,11 +50,13 @@ from live_web.firefox_input import (
     approach_from,
     chord_named,
     clear_areas,
+    dropdown_keys,
     glide_path,
     glide_seconds,
     key_named,
     minimum_jerk,
     page_safe,
+    typeahead_prefix,
 )
 from live_web.firefox_page import FirefoxTarget
 from live_web.protocol import ProtocolError
@@ -1014,6 +1019,218 @@ class ChoicePointTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(await sender._press_choice_point("tab", self.target, unmarked))
         self.assertEqual([], sender.sent())
+
+
+ROOMS = (1, 2, 4, 5)
+PLACEHOLDER = 0
+HARBOR_DOUBLE = 2
+GARDEN_DOUBLE = 5
+
+
+class DropdownKeyTests(unittest.TestCase):
+    def test_arrows_count_only_options_the_dropdown_lets_a_person_reach(self) -> None:
+        self.assertEqual(
+            ("ArrowDown",) * 4, dropdown_keys(ROOMS, PLACEHOLDER, GARDEN_DOUBLE)
+        )
+        self.assertEqual(("ArrowDown",) * 2, dropdown_keys(ROOMS, 2, GARDEN_DOUBLE))
+        self.assertEqual(("ArrowUp",) * 2, dropdown_keys(ROOMS, 5, HARBOR_DOUBLE))
+        self.assertEqual(("ArrowDown",), dropdown_keys(ROOMS, 3, 4))
+        self.assertEqual((), dropdown_keys(ROOMS, 5, GARDEN_DOUBLE))
+
+    def test_each_duplicated_label_is_reached_from_every_starting_choice(
+        self,
+    ) -> None:
+        moves = {"ArrowDown": 1, "ArrowUp": -1}
+        for start, goal in itertools.product((PLACEHOLDER, *ROOMS), ROOMS):
+            with self.subTest(start=start, goal=goal):
+                keys = dropdown_keys(ROOMS, start, goal)
+                if keys[:1] == ("Home",):
+                    at = 0
+                elif keys[:1] == ("End",):
+                    at = len(ROOMS) - 1
+                else:
+                    at = sum(1 for index in ROOMS if index <= start) - 1
+                    if start not in ROOMS and keys[:1] == ("ArrowUp",):
+                        at += 1
+                for key in keys:
+                    if key in moves:
+                        at = min(len(ROOMS) - 1, max(0, at + moves[key]))
+                self.assertEqual(goal, ROOMS[at])
+
+    def test_a_long_list_starts_from_its_nearer_end(self) -> None:
+        order = tuple(range(200))
+        self.assertEqual(("Home", *("ArrowDown",) * 3), dropdown_keys(order, 150, 3))
+        self.assertEqual(("End", *("ArrowUp",) * 2), dropdown_keys(order, 10, 197))
+        self.assertEqual(("ArrowDown",) * 7, dropdown_keys(order, 190, 197))
+        self.assertEqual(("End", *("ArrowUp",) * 2), dropdown_keys(order, 185, 197))
+        self.assertEqual(("End",), dropdown_keys(order, None, 199))
+        self.assertEqual(("Home",), dropdown_keys(order, None, 0))
+
+    def test_typeahead_needs_a_prefix_no_other_choice_shares(self) -> None:
+        floors = [(index, f"Floor {index}") for index in range(1, 121)]
+        self.assertEqual("Floor 60", typeahead_prefix(floors, 60))
+        self.assertEqual("Floor 120", typeahead_prefix(floors, 120))
+        self.assertIsNone(typeahead_prefix(floors, 12))
+        rooms = [(1, "Single"), (2, "Double"), (4, "Single"), (5, "Double")]
+        self.assertIsNone(typeahead_prefix(rooms, 5))
+        self.assertEqual("g", typeahead_prefix([(1, "Single"), (2, "garden")], 2))
+        self.assertIsNone(typeahead_prefix([(1, "Caf\u00e9"), (2, "Bar")], 1))
+
+
+class DropdownSender(Sender):
+    def __init__(
+        self,
+        dropdowns: list[object],
+        selected: list[int],
+        goal: int,
+        choices: list[tuple[int, str]] | None = None,
+    ) -> None:
+        listed = [
+            {"index": index, "label": label}
+            for index, label in choices or [(index, "Double") for index in ROOMS]
+        ]
+        option = {"select": True, "listbox": False, "index": goal}
+        ready = {"ready": True, "box": DATE_BOX, "view": VIEW}
+        super().__init__(
+            2,
+            reads={
+                "option": [
+                    {**option, "selectedIndex": selected[0], "choices": listed},
+                    *({**option, "selectedIndex": index} for index in selected[1:]),
+                ],
+                "actionable": [ready],
+                "tabDistance": [0],
+            },
+        )
+        self.dropdowns = list(dropdowns)
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method == "input_dropdown":
+            self.calls.append((method, dict(params or {})))
+            return self.dropdowns.pop(0)
+        return await super()._call(method, params)
+
+    def runs(self) -> list[tuple[bool, list[tuple[object, object]]]]:
+        return [
+            (
+                params["dropdown"] is True,
+                [
+                    (step["kind"], step["key"])
+                    for step in cast("list[Mapping[str, object]]", params["steps"])
+                    if step["kind"] == "keydown"
+                ],
+            )
+            for method, params in self.calls
+            if method == "input_run"
+        ]
+
+
+class DropdownSelectTests(unittest.IsolatedAsyncioTestCase):
+    target = FirefoxTarget(frame=0, document="d1", handle="h1")
+
+    async def chose(self, sender: DropdownSender) -> None:
+        await sender.select(
+            "tab", "garden-double", target=self.target, mark_visible_input=unmarked
+        )
+
+    async def test_the_dropdown_opens_then_arrows_reach_the_named_option(
+        self,
+    ) -> None:
+        sender = DropdownSender(
+            [
+                {"open": True, "active": PLACEHOLDER},
+                {"open": True, "active": GARDEN_DOUBLE},
+            ],
+            [PLACEHOLDER, GARDEN_DOUBLE],
+            GARDEN_DOUBLE,
+        )
+        await self.chose(sender)
+        self.assertEqual(
+            [
+                (False, [("keydown", "ArrowDown")]),
+                (True, [("keydown", "ArrowDown")] * 4),
+                (True, [("keydown", "Enter")]),
+            ],
+            sender.runs(),
+        )
+
+    async def test_arrows_start_from_the_option_the_open_dropdown_highlights(
+        self,
+    ) -> None:
+        sender = DropdownSender(
+            [{"open": True, "active": 4}, {"open": True, "active": GARDEN_DOUBLE}],
+            [HARBOR_DOUBLE, GARDEN_DOUBLE],
+            GARDEN_DOUBLE,
+        )
+        await self.chose(sender)
+        self.assertEqual((True, [("keydown", "ArrowDown")]), sender.runs()[1])
+
+    async def test_a_different_highlight_closes_the_dropdown_without_choosing(
+        self,
+    ) -> None:
+        sender = DropdownSender(
+            [
+                {"open": True, "active": PLACEHOLDER},
+                {"open": True, "active": HARBOR_DOUBLE},
+            ],
+            [PLACEHOLDER],
+            GARDEN_DOUBLE,
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await self.chose(sender)
+        self.assertEqual(DROPDOWN_MISSED_DETAIL, refused.exception.detail)
+        self.assertEqual((True, [("keydown", "Escape")]), sender.runs()[-1])
+        self.assertNotIn(
+            ("keydown", "Enter"), [key for _, keys in sender.runs() for key in keys]
+        )
+
+    async def test_a_dropdown_that_never_opens_gets_no_more_keys(self) -> None:
+        sender = DropdownSender(
+            [{"open": False, "active": None}] * 100, [PLACEHOLDER], GARDEN_DOUBLE
+        )
+        with self.assertRaises(ProtocolError) as refused:
+            await self.chose(sender)
+        self.assertEqual(DROPDOWN_UNOPENED_DETAIL, refused.exception.detail)
+        self.assertEqual([(False, [("keydown", "ArrowDown")])], sender.runs())
+
+    async def test_long_routes_are_sent_in_bursts_to_the_open_dropdown(
+        self,
+    ) -> None:
+        order = tuple(range(0, 400, 2))
+        goal = order[len(order) // 2]
+        sender = DropdownSender(
+            [{"open": True, "active": order[0]}, {"open": True, "active": goal}],
+            [order[0], goal],
+            goal,
+            [(index, "Double") for index in order],
+        )
+        await self.chose(sender)
+        bursts = sender.runs()[1:-1]
+        self.assertTrue(all(dropdown for dropdown, _ in bursts))
+        self.assertTrue(all(len(keys) <= DROPDOWN_KEY_BURST for _, keys in bursts))
+        self.assertEqual(len(order) // 2, sum(len(keys) for _, keys in bursts))
+
+    async def test_a_unique_label_is_typed_then_corrected_by_arrows(self) -> None:
+        sender = DropdownSender(
+            [
+                {"open": True, "active": 1},
+                {"open": True, "active": 61},
+                {"open": True, "active": 60},
+            ],
+            [1, 60],
+            60,
+            [(index, f"Floor {index}") for index in range(1, 121)],
+        )
+        await self.chose(sender)
+        typed, arrows, commit = sender.runs()[1:]
+        self.assertEqual(
+            list("Floor 60"),
+            [key for _, key in typed[1] if key != "Shift"],
+        )
+        self.assertEqual((True, [("keydown", "ArrowUp")]), arrows)
+        self.assertEqual((True, [("keydown", "Enter")]), commit)
 
 
 if __name__ == "__main__":

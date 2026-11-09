@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Final, cast
 
@@ -19,6 +20,14 @@ from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm, arms_from
 from benchmark.switch.decision import Explanations
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
 from benchmark.switch.measures import measure_findings
+from benchmark.switch.panel import (
+    PANEL_ROUNDS,
+    Panel,
+    hard_site_evidence,
+    panel_rounds,
+    safety_evidence,
+    visit_page,
+)
 from benchmark.switch.plan import (
     CLAUDE_TRIALS,
     PI_TRIALS,
@@ -28,9 +37,17 @@ from benchmark.switch.plan import (
     schedule,
 )
 from benchmark.switch.report import render
+from benchmark.switch.safety import SafetyError
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
-from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, RunStore
+from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, VISITS_FILE, RunStore
+from benchmark.switch.targets import (
+    APPROVED_TARGETS,
+    PROPOSED_TARGETS,
+    Target,
+    TargetApprovalError,
+    approved_targets,
+)
 from benchmark.tasks import KNOWN_TASKS, Task
 from live_web.installation import BrokerEngine
 
@@ -84,10 +101,28 @@ def build_parser() -> argparse.ArgumentParser:
     handoff.add_argument("--run-dir", type=Path, required=True)
     handoff.add_argument("--repetitions", type=int, default=REPETITIONS)
     _arms_arguments(handoff)
+    _panel_parser(commands)
     report = commands.add_parser("analyse", help="apply the decision rule")
     report.add_argument("--run-dir", type=Path, required=True)
     report.add_argument("--explanations", type=Path)
     return parser
+
+
+def _panel_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    panel = commands.add_parser(
+        "panel", help="visit the approved public targets in paced rounds"
+    )
+    panel.add_argument("--run-dir", type=Path, required=True)
+    panel.add_argument("--target", action="append", default=[])
+    panel.add_argument("--rounds", type=int, default=PANEL_ROUNDS)
+    panel.add_argument(
+        "--quiet-since",
+        type=datetime.fromisoformat,
+        help="when this egress last ran protected-site automation",
+    )
+    _arms_arguments(panel)
 
 
 def selected(ids: Sequence[str]) -> tuple[Task, ...]:
@@ -267,14 +302,43 @@ def handoff(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def panel(arguments: argparse.Namespace) -> int:
+    targets = approved_targets(arguments.target)
+    store = RunStore(arguments.run_dir)
+    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
+    record_arms(store, arms)
+    executable_dir = Path(sys.executable).parent
+    outcome = Panel(
+        panel_rounds(targets, arguments.rounds),
+        store,
+        lambda visit: visit_page(visit.target, arms[visit.engine], executable_dir),
+        arguments.quiet_since,
+    ).run()
+    print(outcome, file=sys.stderr)
+    return 0
+
+
+def known_targets() -> tuple[Target, ...]:
+    approved = {target.key for target in APPROVED_TARGETS}
+    return APPROVED_TARGETS + tuple(
+        target for target in PROPOSED_TARGETS if target.key not in approved
+    )
+
+
 def report(arguments: argparse.Namespace) -> int:
     store = RunStore(arguments.run_dir)
     explanations = Explanations.load(arguments.explanations)
     trials = list(store.records(TRIALS_FILE))
     measured = measure_findings(store.records(MEASURES_FILE))
+    visits = list(store.records(VISITS_FILE))
+    targets = known_targets()
     analysis = analyse(
         trials,
         explanations,
+        safety=safety_evidence(
+            visits, {target.key: target.vendor for target in targets}
+        ),
+        hard_sites=hard_site_evidence(visits, targets),
         extra_agentic=measured.agentic,
         extra_efficiency=measured.efficiency,
     )
@@ -289,6 +353,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "run": run,
         "soak": soak,
         "handoff": handoff,
+        "panel": panel,
         "analyse": report,
     }
-    return commands[arguments.command](arguments)
+    try:
+        return commands[arguments.command](arguments)
+    except (TargetApprovalError, SafetyError) as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return 2

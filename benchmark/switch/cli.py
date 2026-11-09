@@ -17,7 +17,7 @@ from typing import Final, cast
 from benchmark.cli import write_generated_skill
 from benchmark.isolation import resolve_claude_executable, resolve_pi_executable
 from benchmark.runner import DEFAULT_TIMEOUT_SECONDS, skill_revision
-from benchmark.switch.agentic import Harness, done_keys, run_units
+from benchmark.switch.agentic import done_keys, run_units
 from benchmark.switch.analysis import GATED_HARNESS, analyse, outcomes_by_task
 from benchmark.switch.arms import (
     BASELINE,
@@ -38,6 +38,7 @@ from benchmark.switch.detectors import (
 from benchmark.switch.detectors import build as build_detectors
 from benchmark.switch.detectors import compare as compare_detectors
 from benchmark.switch.egress import egress_counts, record_egress
+from benchmark.switch.frozen_code import frozen_code
 from benchmark.switch.handoff import REPETITIONS, handoff_engines
 from benchmark.switch.hard_tasks import (
     HARD_TASKS,
@@ -50,6 +51,7 @@ from benchmark.switch.hard_tasks import (
     run_hard_tasks,
 )
 from benchmark.switch.hard_tasks import PART as HARD_PART
+from benchmark.switch.harness import Harness
 from benchmark.switch.ledger import (
     LOAD_BUDGET,
     PUBLIC_ROOT,
@@ -673,7 +675,10 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
             now,
             egress_counter(arguments.egress_journal, targets)(now),
         )
-        with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
+        with (
+            tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated,
+            frozen_code() as code,
+        ):
             harness = resolve_harness(arguments, write_generated_skill(Path(generated)))
             write_manifest(store, arms, harness)
             result = run_hard_tasks(
@@ -683,7 +688,7 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
                 arms,
                 store,
                 run,
-                lambda task, target, arm: run_attempt(task, target, arm, harness),
+                lambda task, target, arm: run_attempt(task, target, arm, harness, code),
                 lambda text: print(text, file=sys.stderr),
             )
     return finish(result)

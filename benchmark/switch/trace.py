@@ -9,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from benchmark.switch.safety import SafetyError
 from live_web.diagnostics import DiagnosticStage
 
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
@@ -192,14 +193,16 @@ def attribute(success: bool, timed_out: bool, trace: Trace) -> Attribution:
 def breaker_holds(data_dir: Path) -> dict[str, datetime]:
     path = data_dir / JOURNAL_FILE
     if not path.is_file():
-        return {}
+        raise SafetyError(f"the isolated journal at {path} is missing")
     connection = sqlite3.connect(read_only_uri(path), uri=True)
     try:
         found = connection.execute(
             "SELECT site, reopens_at FROM site_breaker"
         ).fetchall()
-    except sqlite3.OperationalError:
-        return {}
+    except sqlite3.Error as error:
+        raise SafetyError(
+            f"the isolated journal's site breakers are unreadable: {error}"
+        ) from error
     finally:
         connection.close()
     return {

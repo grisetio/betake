@@ -1,38 +1,35 @@
 from __future__ import annotations
 
-import socket
-import socketserver
+import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Final
 
 from benchmark.pi_stream import parse_events
 from benchmark.switch.confine import (
-    LOOPBACK,
-    SANDBOX_EXEC,
-    AllowlistProxy,
+    Confined,
     JournalWatcher,
     StopReason,
-    confined_command,
-    proxy_environment,
+    loopback_off_list,
     run_confined,
-    sandbox_profile,
     stop_reason,
+    target_off_list,
 )
+from benchmark.switch.reaper import Process, doomed
+from benchmark.switch.safety import SafetyError
 from benchmark.switch.targets import Marker, MarkerKind, Role, Target
+from benchmark.switch.trace import breaker_holds
 from live_web.page_classifier import PageClass
 from tests.switch_journal import JournalLoad, write_journal
 
-NOW = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
-SHOP = Target(
+NOW: Final = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
+SHOP: Final = Target(
     "shop",
     "shop.example",
     "datadome",
@@ -40,165 +37,19 @@ SHOP = Target(
     url="https://www.shop.example/item",
     marker=Marker(MarkerKind.ROLE_COUNT, "link", 3),
 )
-CURL = "/usr/bin/curl"
-
-
-class _Answer(BaseHTTPRequestHandler):
-    def do_GET(self) -> None:
-        self.send_response(200)
-        self.send_header("Content-Length", "2")
-        self.end_headers()
-        self.wfile.write(b"ok")
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
-
-
-class _UnixHTTP(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    daemon_threads = True
-
-
-class _UnixAnswer(_Answer):
-    def address_string(self) -> str:
-        return "unix"
-
-
-@contextmanager
-def loopback_site() -> Iterator[int]:
-    server = ThreadingHTTPServer((LOOPBACK, 0), _Answer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield int(server.server_address[1])
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-@contextmanager
-def unix_site(path: Path) -> Iterator[Path]:
-    server = _UnixHTTP(str(path), _UnixAnswer)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield path
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def connect(proxy: int, host: str, port: int) -> bytes:
-    with socket.create_connection((LOOPBACK, proxy), timeout=5) as client:
-        client.sendall(
-            f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode()
-        )
-        reply = client.recv(1024)
-        if not reply.startswith(b"HTTP/1.1 200"):
-            return reply
-        client.sendall(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-        received = b""
-        while chunk := client.recv(1024):
-            received += chunk
-        return received
-
-
-class ProxyTests(unittest.TestCase):
-    def test_tunnels_only_to_allowed_endpoints(self) -> None:
-        with (
-            loopback_site() as allowed,
-            loopback_site() as other,
-            AllowlistProxy({(LOOPBACK, allowed)}) as proxy,
-        ):
-            self.assertTrue(connect(proxy.port, LOOPBACK, allowed).endswith(b"ok"))
-            self.assertTrue(
-                connect(proxy.port, LOOPBACK, other).startswith(b"HTTP/1.1 403")
-            )
-            with socket.create_connection((LOOPBACK, proxy.port), timeout=5) as client:
-                client.sendall(
-                    f"GET http://{LOOPBACK}:{allowed}/ HTTP/1.1\r\n\r\n".encode()
-                )
-                self.assertTrue(client.recv(1024).startswith(b"HTTP/1.1 403"))
-
-            self.assertEqual(1, proxy.tunnels)
-            self.assertEqual(2, proxy.refused)
-
-    def test_agents_are_pointed_at_the_proxy_and_lose_bypasses(self) -> None:
-        environment = proxy_environment(
-            {"NO_PROXY": "*", "no_proxy": "*", "PATH": "/bin"}, 4242
-        )
-
-        self.assertEqual("http://127.0.0.1:4242", environment["HTTPS_PROXY"])
-        self.assertEqual("http://127.0.0.1:4242", environment["http_proxy"])
-        self.assertEqual("1", environment["NODE_USE_ENV_PROXY"])
-        self.assertNotIn("NO_PROXY", environment)
-        self.assertNotIn("no_proxy", environment)
-        self.assertEqual("/bin", environment["PATH"])
-
-
-@unittest.skipUnless(
-    sys.platform == "darwin" and SANDBOX_EXEC.is_file() and Path(CURL).is_file(),
-    "sandbox-exec runs on macOS only",
+SPAWN_DETACHED: Final = """
+import subprocess, sys, time
+child = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(300)"],
+    start_new_session=True,
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
 )
-class SandboxTests(unittest.TestCase):
-    def curl(self, profile: str, *arguments: str) -> int:
-        completed = subprocess.run(
-            confined_command(
-                [CURL, "-s", "-o", "/dev/null", "--max-time", "5", *arguments],
-                profile,
-            ),
-            capture_output=True,
-            check=False,
-            timeout=30,
-        )
-        return completed.returncode
-
-    def test_the_agent_reaches_only_the_broker_socket_and_the_api_proxy(self) -> None:
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            loopback_site() as api,
-            loopback_site() as target_host,
-            unix_site(Path(directory) / "broker.sock") as broker,
-            unix_site(Path(directory) / "other.sock") as other,
-            AllowlistProxy({(LOOPBACK, api)}) as proxy,
-        ):
-            profile = sandbox_profile(broker, proxy.port)
-            via_proxy = ("-p", "-x", f"http://{LOOPBACK}:{proxy.port}")
-
-            self.assertEqual(
-                0, self.curl(profile, *via_proxy, f"http://{LOOPBACK}:{api}/")
-            )
-            self.assertEqual(
-                0, self.curl(profile, "--unix-socket", str(broker), "http://broker/")
-            )
-            self.assertNotEqual(
-                0, self.curl(profile, *via_proxy, f"http://{LOOPBACK}:{target_host}/")
-            )
-            self.assertNotEqual(
-                0, self.curl(profile, f"http://{LOOPBACK}:{target_host}/")
-            )
-            self.assertNotEqual(0, self.curl(profile, f"http://{LOOPBACK}:{api}/"))
-            self.assertNotEqual(
-                0, self.curl(profile, "--unix-socket", str(other), "http://other/")
-            )
-            self.assertEqual(
-                0,
-                subprocess.run(
-                    [
-                        CURL,
-                        "-s",
-                        "-o",
-                        "/dev/null",
-                        f"http://{LOOPBACK}:{target_host}/",
-                    ],
-                    check=False,
-                    timeout=30,
-                ).returncode,
-            )
-
-    def test_profile_paths_are_quoted(self) -> None:
-        profile = sandbox_profile(Path('/tmp/a"b\\c.sock'), 1)
-
-        self.assertIn('(path-literal "/private/tmp/a\\"b\\\\c.sock")', profile)
+open(sys.argv[1], "w").write(str(child.pid))
+print("{}", flush=True)
+time.sleep(float(sys.argv[2]))
+"""
 
 
 def journal_load(
@@ -210,11 +61,32 @@ def journal_load(
     return JournalLoad(NOW + timedelta(seconds=seconds), site, page_class, vendor)
 
 
+def alive(pid: int) -> bool:
+    completed = subprocess.run(
+        ["/bin/ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    state = completed.stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def wait_for_pid(path: Path) -> int:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if path.is_file() and path.read_text():
+            return int(path.read_text())
+        time.sleep(0.05)
+    raise AssertionError("the agent never started its detached child")
+
+
 class WatcherTests(unittest.TestCase):
     def test_stops_on_off_list_challenge_block_verification_or_too_many_loads(
         self,
     ) -> None:
         site = {"site": "shop.example", "page_class": "ok", "vendor": None}
+        outside = target_off_list(SHOP)
         cases = [
             ([site], None),
             ([site, {**site, "site": "ads.example"}], StopReason.OFF_LIST),
@@ -227,10 +99,6 @@ class WatcherTests(unittest.TestCase):
                 StopReason.CHALLENGE,
             ),
             (
-                [{**site, "page_class": "blocked", "vendor": "datadome"}],
-                StopReason.CHALLENGE,
-            ),
-            (
                 [{**site, "page_class": "verification", "vendor": "account"}],
                 StopReason.CHALLENGE,
             ),
@@ -238,13 +106,28 @@ class WatcherTests(unittest.TestCase):
         ]
         for loads, expected in cases:
             with self.subTest(loads=loads):
-                self.assertEqual(expected, stop_reason(loads, SHOP, 5))
+                self.assertEqual(expected, stop_reason(loads, outside, 5))
+
+    def test_loopback_trials_stop_on_any_other_site(self) -> None:
+        self.assertIsNone(
+            stop_reason(
+                [{"site": "<loopback>", "page_class": "ok"}] * 50,
+                loopback_off_list,
+                None,
+            )
+        )
+        self.assertIs(
+            StopReason.OFF_LIST,
+            stop_reason(
+                [{"site": "example.com", "page_class": "ok"}], loopback_off_list, None
+            ),
+        )
 
     def test_reads_new_loads_from_the_isolated_journal_with_their_times(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             data_dir = Path(directory) / "data"
             write_journal(data_dir, [journal_load(0), journal_load(5)])
-            watcher = JournalWatcher(data_dir, SHOP)
+            watcher = JournalWatcher(data_dir, target_off_list(SHOP))
 
             self.assertIsNone(watcher.poll())
             write_journal(
@@ -263,26 +146,111 @@ class WatcherTests(unittest.TestCase):
                 [load["at"] for load in watcher.loads],
             )
 
-    def test_the_agent_is_killed_on_its_first_off_list_load(self) -> None:
+    def test_an_unreadable_journal_is_a_stop(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             data_dir = Path(directory) / "data"
-            write_journal(data_dir, [journal_load(0, site="elsewhere.example")])
-            watcher = JournalWatcher(data_dir, SHOP, interval=0.05)
-            started = time.monotonic()
+            missing = JournalWatcher(data_dir, target_off_list(SHOP))
+            self.assertIs(StopReason.JOURNAL, missing.poll())
+            data_dir.mkdir()
+            (data_dir / "journal").mkdir()
+            (data_dir / "journal" / "journal.sqlite3").write_bytes(b"not a database")
+            corrupt = JournalWatcher(data_dir, target_off_list(SHOP))
+            self.assertIs(StopReason.JOURNAL, corrupt.poll())
 
-            _run, _elapsed, code, timed_out = run_confined(
-                ["/bin/sh", "-c", "/bin/sleep 30 & /bin/sleep 30"],
-                {"PATH": "/bin"},
-                Path(directory),
+    def test_missing_breakers_are_refused_rather_than_read_as_none(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            with self.assertRaises(SafetyError):
+                breaker_holds(data_dir)
+            path = write_journal(data_dir, [journal_load(0)])
+            connection = sqlite3.connect(path)
+            try:
+                connection.execute("DROP TABLE site_breaker")
+                connection.commit()
+            finally:
+                connection.close()
+            with self.assertRaises(SafetyError):
+                breaker_holds(data_dir)
+
+
+class KillPathTests(unittest.TestCase):
+    def run_agent(
+        self, directory: Path, loads: list[JournalLoad], sleep: float
+    ) -> tuple[int, int | None, Confined]:
+        data_dir = directory / "data"
+        write_journal(data_dir, loads)
+        scratch = directory / "scratch"
+        scratch.mkdir()
+        broker = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(300)"],
+            start_new_session=True,
+        )
+        try:
+            confined = run_confined(
+                [
+                    sys.executable,
+                    "-c",
+                    SPAWN_DETACHED,
+                    str(scratch / "pid"),
+                    str(sleep),
+                ],
+                {"PATH": "/usr/bin:/bin"},
+                scratch,
                 60,
                 parse_events,
-                watcher,
+                JournalWatcher(data_dir, target_off_list(SHOP), interval=0.05),
+                [scratch],
+                lambda: broker.pid,
+            )
+            grandchild = wait_for_pid(scratch / "pid")
+            time.sleep(0.2)
+            broker_code = broker.poll()
+        finally:
+            if broker.poll() is None:
+                broker.kill()
+                broker.wait()
+        return grandchild, broker_code, confined
+
+    def test_a_stop_kills_the_broker_group_and_a_detached_grandchild(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lw381-kill-") as directory:
+            started = time.monotonic()
+            grandchild, broker_code, confined = self.run_agent(
+                Path(directory), [journal_load(0, site="elsewhere.example")], 30
             )
 
-            self.assertLess(time.monotonic() - started, 10)
-            self.assertFalse(timed_out)
-            self.assertNotEqual(0, code)
-            self.assertIs(StopReason.OFF_LIST, watcher.reason)
+            self.assertLess(time.monotonic() - started, 20)
+            self.assertIs(StopReason.OFF_LIST, confined.stopped)
+            self.assertIn(grandchild, confined.reaped)
+            self.assertFalse(alive(grandchild))
+            self.assertIsNotNone(broker_code)
+
+    def test_a_clean_exit_still_reaps_what_the_agent_left_running(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="lw381-kill-") as directory:
+            grandchild, broker_code, confined = self.run_agent(
+                Path(directory), [journal_load(0)], 0
+            )
+
+            self.assertIsNone(broker_code)
+            self.assertIsNone(confined.stopped)
+            self.assertEqual(0, confined.exit_code)
+            self.assertFalse(alive(grandchild))
+
+
+class ReaperTests(unittest.TestCase):
+    def test_finds_descendants_and_scratch_users_but_never_itself(self) -> None:
+        own = os.getpid()
+        table = [
+            Process(10, 1, False, "agent"),
+            Process(11, 10, False, "bash"),
+            Process(12, 11, False, "tool"),
+            Process(13, 1, False, "orphan --dir /tmp/lw381-x/work"),
+            Process(14, 1, False, "unrelated", "/tmp/lw381-x/work/sub"),
+            Process(15, 1, False, "bystander", "/tmp/lw381-xy"),
+            Process(16, 10, True, "zombie"),
+            Process(own, 10, False, "runner"),
+        ]
+
+        self.assertEqual({10, 11, 12, 13, 14}, doomed({10}, {"/tmp/lw381-x"}, table))
 
 
 if __name__ == "__main__":

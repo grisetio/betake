@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import os
 import select
-import signal
-import socket
-import socketserver
 import sqlite3
 import subprocess
 import threading
@@ -13,48 +10,21 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from types import TracebackType
-from typing import Final, Self, cast
+from typing import Final
 
 from benchmark.pi_stream import PiRun
-from benchmark.switch.public import Load, load_verdict
-from benchmark.switch.safety import Outcome
+from benchmark.switch.broker_filter import LOOPBACK_SITE
+from benchmark.switch.public import Load, off_list
+from benchmark.switch.reaper import kill_group, reap
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import JOURNAL_FILE, load_moment, read_only_uri
 from live_web.page_classifier import PageClass
 
-SANDBOX_EXEC: Final = Path("/usr/bin/sandbox-exec")
-LOOPBACK: Final = "127.0.0.1"
-TLS_PORT: Final = 443
-API_ENDPOINTS: Final[Mapping[str, frozenset[tuple[str, int]]]] = {
-    "pi": frozenset(
-        {
-            ("chatgpt.com", TLS_PORT),
-            ("api.openai.com", TLS_PORT),
-            ("auth.openai.com", TLS_PORT),
-        }
-    ),
-    "claude": frozenset({("api.anthropic.com", TLS_PORT)}),
-}
-PROXY_VARIABLES: Final = (
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "https_proxy",
-    "http_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-)
-CLEARED_VARIABLES: Final = ("NO_PROXY", "no_proxy")
-QUIET_VARIABLES: Final = {
-    "NODE_USE_ENV_PROXY": "1",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-    "DISABLE_AUTOUPDATER": "1",
-}
-HEADER_LIMIT: Final = 8192
-RELAY_CHUNK: Final = 65536
-CONNECT_TIMEOUT_SECONDS: Final = 15.0
 WATCH_SECONDS: Final = 0.25
 TASK_LOAD_CAP: Final = 5
+READ_CHUNK: Final = 65536
+DRAIN_SECONDS: Final = 5.0
+EXIT_WAIT_SECONDS: Final = 10.0
 STOPPING_CLASSES: Final = frozenset(
     {
         PageClass.CHALLENGE.value,
@@ -64,142 +34,13 @@ STOPPING_CLASSES: Final = frozenset(
 )
 
 
-def sbpl_string(text: str) -> str:
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def sandbox_profile(socket_path: Path, proxy_port: int) -> str:
-    return "\n".join(
-        (
-            "(version 1)",
-            "(allow default)",
-            "(deny network-outbound)",
-            (
-                "(allow network-outbound (remote unix-socket (path-literal "
-                f"{sbpl_string(os.path.realpath(socket_path))})))"
-            ),
-            f'(allow network-outbound (remote ip "localhost:{int(proxy_port)}"))',
-        )
-    )
-
-
-def confined_command(command: Sequence[str], profile: str) -> list[str]:
-    return [str(SANDBOX_EXEC), "-p", profile, *command]
-
-
-def proxy_environment(environment: Mapping[str, str], port: int) -> dict[str, str]:
-    address = f"http://{LOOPBACK}:{port}"
-    kept = {
-        name: value
-        for name, value in environment.items()
-        if name not in CLEARED_VARIABLES
-    }
-    return kept | dict.fromkeys(PROXY_VARIABLES, address) | QUIET_VARIABLES
-
-
-def _connect_target(request: bytes) -> tuple[str, int] | None:
-    line = request.split(b"\r\n", 1)[0].decode("latin-1")
-    parts = line.split()
-    if len(parts) != 3 or parts[0] != "CONNECT":
-        return None
-    host, _, port = parts[1].rpartition(":")
-    if not host or not port.isdigit():
-        return None
-    return host.lower().strip("[]"), int(port)
-
-
-class _Server(socketserver.ThreadingTCPServer):
-    daemon_threads = True
-    allow_reuse_address = True
-    allowed: frozenset[tuple[str, int]]
-    refused: int
-    tunnels: int
-    counts_lock: threading.Lock
-
-
-class _Tunnel(socketserver.BaseRequestHandler):
-    def handle(self) -> None:
-        server = cast("_Server", self.server)
-        client: socket.socket = self.request
-        request = b""
-        while b"\r\n\r\n" not in request and len(request) < HEADER_LIMIT:
-            chunk = client.recv(1024)
-            if not chunk:
-                return
-            request += chunk
-        target = _connect_target(request)
-        if target is None or target not in server.allowed:
-            with server.counts_lock:
-                server.refused += 1
-            client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-            return
-        try:
-            upstream = socket.create_connection(target, CONNECT_TIMEOUT_SECONDS)
-        except OSError:
-            client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
-            return
-        with server.counts_lock:
-            server.tunnels += 1
-        with upstream:
-            client.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-            _relay(client, upstream)
-
-
-def _relay(first: socket.socket, second: socket.socket) -> None:
-    peers = {first: second, second: first}
-    while True:
-        ready, _, failed = select.select(list(peers), [], list(peers))
-        if failed:
-            return
-        for source in ready:
-            try:
-                data = source.recv(RELAY_CHUNK)
-            except OSError:
-                return
-            if not data:
-                return
-            peers[source].sendall(data)
-
-
-class AllowlistProxy:
-    def __init__(self, allowed: Collection[tuple[str, int]]) -> None:
-        self.server = _Server((LOOPBACK, 0), _Tunnel)
-        self.server.allowed = frozenset(allowed)
-        self.server.refused = 0
-        self.server.tunnels = 0
-        self.server.counts_lock = threading.Lock()
-        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-
-    @property
-    def port(self) -> int:
-        return int(self.server.server_address[1])
-
-    @property
-    def refused(self) -> int:
-        return self.server.refused
-
-    @property
-    def tunnels(self) -> int:
-        return self.server.tunnels
-
-    def __enter__(self) -> Self:
-        self._thread.start()
-        return self
-
-    def __exit__(
-        self,
-        _type: type[BaseException] | None,
-        _error: BaseException | None,
-        _traceback: TracebackType | None,
-    ) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-        self._thread.join()
+class JournalUnreadable(RuntimeError):
+    pass
 
 
 def journal_loads(path: Path, after: int = 0) -> list[tuple[int, Load]]:
     if not path.is_file():
-        return []
+        raise JournalUnreadable(f"the isolated journal at {path} is missing")
     try:
         connection = sqlite3.connect(read_only_uri(path), uri=True)
         try:
@@ -211,8 +52,10 @@ def journal_loads(path: Path, after: int = 0) -> list[tuple[int, Load]]:
             ).fetchall()
         finally:
             connection.close()
-    except sqlite3.Error:
-        return []
+    except sqlite3.Error as error:
+        raise JournalUnreadable(
+            f"the isolated journal is unreadable: {error}"
+        ) from error
     return [
         (
             int(sequence),
@@ -232,15 +75,29 @@ class StopReason(StrEnum):
     OFF_LIST = "off_list"
     CHALLENGE = "challenge"
     LOAD_CAP = "load_cap"
+    JOURNAL = "journal"
 
 
-def stop_reason(loads: Sequence[Load], target: Target, cap: int) -> StopReason | None:
+OffList = Callable[[Load], bool]
+
+
+def target_off_list(target: Target) -> OffList:
+    return lambda load: off_list(load, target)
+
+
+def loopback_off_list(load: Load) -> bool:
+    return load.get("site") != LOOPBACK_SITE
+
+
+def stop_reason(
+    loads: Sequence[Load], outside: OffList, cap: int | None
+) -> StopReason | None:
     for load in loads:
-        if load_verdict(load, target) is Outcome.OFF_LIST:
+        if outside(load):
             return StopReason.OFF_LIST
         if load.get("page_class") in STOPPING_CLASSES:
             return StopReason.CHALLENGE
-    if len(loads) > cap:
+    if cap is not None and len(loads) > cap:
         return StopReason.LOAD_CAP
     return None
 
@@ -248,8 +105,8 @@ def stop_reason(loads: Sequence[Load], target: Target, cap: int) -> StopReason |
 @dataclass
 class JournalWatcher:
     data_dir: Path
-    target: Target
-    cap: int = TASK_LOAD_CAP
+    outside: OffList
+    cap: int | None = TASK_LOAD_CAP
     interval: float = WATCH_SECONDS
     loads: list[Load] = field(default_factory=list)
     reason: StopReason | None = None
@@ -258,13 +115,16 @@ class JournalWatcher:
     _thread: threading.Thread | None = None
 
     def poll(self) -> StopReason | None:
-        for sequence, load in journal_loads(
-            self.data_dir / JOURNAL_FILE, self._sequence
-        ):
+        try:
+            found = journal_loads(self.data_dir / JOURNAL_FILE, self._sequence)
+        except JournalUnreadable:
+            self.reason = self.reason or StopReason.JOURNAL
+            return self.reason
+        for sequence, load in found:
             self._sequence = sequence
             self.loads.append(load)
         if self.reason is None:
-            self.reason = stop_reason(self.loads, self.target, self.cap)
+            self.reason = stop_reason(self.loads, self.outside, self.cap)
         return self.reason
 
     def start(self, stop: Callable[[], None]) -> None:
@@ -285,11 +145,27 @@ class JournalWatcher:
         return self.poll()
 
 
-def kill_group(process: subprocess.Popen[str]) -> None:
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
+@dataclass(frozen=True)
+class Confined:
+    run: PiRun
+    elapsed: float
+    exit_code: int | None
+    timed_out: bool
+    stopped: StopReason | None
+    reaped: frozenset[int]
+
+
+def _drain(stream: int, chunks: list[bytes], until: float) -> None:
+    while time.monotonic() < until:
+        ready, _, _ = select.select(
+            [stream], [], [], max(0.0, until - time.monotonic())
+        )
+        if not ready:
+            return
+        chunk = os.read(stream, READ_CHUNK)
+        if not chunk:
+            return
+        chunks.append(chunk)
 
 
 def run_confined(
@@ -299,7 +175,10 @@ def run_confined(
     timeout: float,
     parse: Callable[[Iterable[str]], PiRun],
     watcher: JournalWatcher,
-) -> tuple[PiRun, float, int | None, bool]:
+    scratch: Collection[Path],
+    broker_pid: Callable[[], int | None] = lambda: None,
+) -> Confined:
+    roots: list[int] = []
     started = time.monotonic()
     process = subprocess.Popen(
         list(command),
@@ -308,22 +187,42 @@ def run_confined(
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        text=True,
         start_new_session=True,
     )
-    watcher.start(lambda: kill_group(process))
+    assert process.stdout is not None
+    stream = process.stdout.fileno()
+    stop = threading.Event()
+    watcher.start(stop.set)
+    chunks: list[bytes] = []
     timed_out = False
     try:
-        stdout, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        kill_group(process)
-        stdout, _ = process.communicate()
+        deadline = started + timeout
+        while process.poll() is None and not stop.is_set():
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+            _drain(stream, chunks, min(deadline, time.monotonic() + WATCH_SECONDS))
+        roots.append(process.pid)
+        if stop.is_set() or timed_out:
+            broker = broker_pid()
+            kill_group(broker)
+            roots += [] if broker is None else [broker]
+        reaped = reap(roots, scratch)
+        _drain(stream, chunks, time.monotonic() + DRAIN_SECONDS)
+        try:
+            process.wait(EXIT_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            reaped |= reap(roots, scratch)
+            process.wait(EXIT_WAIT_SECONDS)
     finally:
-        watcher.finish()
-    return (
-        parse(stdout.splitlines()),
+        process.stdout.close()
+        stopped = watcher.finish()
+    text = b"".join(chunks).decode("utf-8", errors="replace")
+    return Confined(
+        parse(text.splitlines()),
         time.monotonic() - started,
         process.returncode,
         timed_out,
+        stopped,
+        frozenset(reaped),
     )

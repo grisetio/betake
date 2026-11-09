@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, redirect_stderr
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from types import TracebackType
 from typing import Self
+from unittest import mock
 
 from benchmark.switch import cli
 from benchmark.switch.analysis import analyse
@@ -47,6 +50,7 @@ from benchmark.switch.safety import SAME_SITE_GAP, SafetyError, Stop
 from benchmark.switch.store import MEASURES_FILE, VISITS_FILE, RunStore
 from benchmark.switch.targets import PROPOSED_TARGETS, Marker, MarkerKind, Role, Target
 from benchmark.switch.trace import Trace
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 A = BASELINE.value
 B = CANDIDATE.value
@@ -143,8 +147,6 @@ def public_arguments(command: str, run_dir: Path) -> list[str]:
         "/c",
         "--patched",
         "/p",
-        "--quiet-since",
-        "2026-11-01T00:00:00+00:00",
         *extra,
     ]
 
@@ -159,10 +161,25 @@ class RefusalTests(unittest.TestCase):
                 self.assertIn("no public target is approved", str(raised.exception))
                 self.assertFalse(run_dir.exists())
 
-    def test_a_recent_protected_run_on_the_egress_refuses(self) -> None:
-        with self.assertRaises(SystemExit):
-            cli._require_quiet("2026-11-19T12:00:00+00:00", FakeClock())
-        cli._require_quiet("2026-11-17T12:00:00", FakeClock())
+    def test_public_commands_refuse_the_synthetic_identity(self) -> None:
+        approved = tuple(
+            replace(item, real_page_efficiency=True) for item in PROPOSED_TARGETS
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(cli, "approved_targets", return_value=approved),
+            mock.patch.object(
+                cli, "read_public_identity", return_value=SYNTHETIC_IDENTITY
+            ),
+        ):
+            for command in ("panel", "hard-tasks", "real-pages"):
+                run_dir = Path(directory) / command
+                errors = io.StringIO()
+                with redirect_stderr(errors):
+                    code = cli.main(public_arguments(command, run_dir))
+                self.assertEqual(2, code)
+                self.assertIn("synthetic test identity is refused", errors.getvalue())
+                self.assertFalse(run_dir.exists())
 
     def test_every_hard_task_names_a_proposed_target_once(self) -> None:
         keys = {item.key: item for item in PROPOSED_TARGETS}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from collections.abc import Callable, Mapping
 from typing import Final
@@ -329,3 +330,13 @@ class FirefoxReadFailureTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FirefoxSettleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_settle_retries_in_the_next_document_once_one_is_left(self) -> None:
+        replies = iter(({"gone": True}, {"value": None}))
+        page = ScriptedPage(lambda *_: next(replies))
+
+        await asyncio.wait_for(page.settle("tab", quiet_ms=50, timeout_ms=5_000), 1)
+
+        self.assertEqual(2, len(page.calls))

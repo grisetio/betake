@@ -6,6 +6,13 @@ const livewebPageModule = (() => {
   const GONE_MESSAGES = [/^Invalid frame IDs/, /^Missing host permission/, /^Frame not found/];
   const BACKGROUND = "white";
   const PNG_CHUNK = 0x8000;
+  const LEAVING_TOPICS = [
+    "window-global-created",
+    "window-global-destroyed",
+    "browsing-context-active-change",
+    "browsing-context-discarded",
+  ];
+  const LEFT = Symbol("left");
 
   Cu.importGlobalProperties(["fetch"]);
   const { clearTimeout, setTimeout } = ChromeUtils.importESModule(
@@ -13,6 +20,56 @@ const livewebPageModule = (() => {
   );
 
   const state = { extension: null, library: null };
+  const leaving = new Set();
+
+  const noticeLeaving = {
+    observe() {
+      for (const check of leaving) {
+        check();
+      }
+      Services.tm.dispatchToMainThread(() => {
+        for (const check of leaving) {
+          check();
+        }
+      });
+    },
+  };
+
+  const untilLeft = global => {
+    let check;
+    const left = new Promise(resolve => {
+      check = () => {
+        if (!global.isCurrentGlobal) {
+          resolve(LEFT);
+        }
+      };
+    });
+    if (leaving.size === 0) {
+      for (const topic of LEAVING_TOPICS) {
+        Services.obs.addObserver(noticeLeaving, topic);
+      }
+    }
+    leaving.add(check);
+    check();
+    return {
+      left,
+      stop() {
+        leaving.delete(check);
+        if (leaving.size === 0) {
+          for (const topic of LEAVING_TOPICS) {
+            Services.obs.removeObserver(noticeLeaving, topic);
+          }
+        }
+      },
+    };
+  };
+
+  const frameContext = (nativeTab, frame) => {
+    const top = nativeTab.linkedBrowser.browsingContext;
+    return frame === 0
+      ? top
+      : top?.getAllBrowsingContextsInSubtree().find(context => context.id === frame);
+  };
 
   const libraryCode = () => {
     state.library ??= Promise.all(
@@ -27,8 +84,10 @@ const livewebPageModule = (() => {
   const execute = async (nativeTab, frame, code) => {
     const extension = state.extension;
     const wrapper = extension.tabManager.getWrapper(nativeTab);
+    const global = frameContext(nativeTab, frame)?.currentWindowGlobal;
+    const watch = global ? untilLeft(global) : null;
     try {
-      const [result] = await wrapper.queryContent("Execute", {
+      const query = wrapper.queryContent("Execute", {
         jsExecuteScriptSources: [{ code }],
         cssPaths: [],
         removeCSS: false,
@@ -41,13 +100,20 @@ const livewebPageModule = (() => {
         cssOrigin: "author",
         wantReturnValue: true,
       });
-      return { result };
+      const outcome = watch ? await Promise.race([query, watch.left]) : await query;
+      if (outcome === LEFT) {
+        query.catch(() => {});
+        return { left: true };
+      }
+      return { result: outcome[0] };
     } catch (error) {
       const message = String((error && error.message) || error);
       if (GONE_MESSAGES.some(pattern => pattern.test(message))) {
         return { gone: true };
       }
       return { thrown: message };
+    } finally {
+      watch?.stop();
     }
   };
 
@@ -68,16 +134,21 @@ const livewebPageModule = (() => {
 
   const run = async (nativeTab, { frame, source, receiver, arg }) => {
     const call = `liveWebPage.run((${source}), ${JSON.stringify(receiver ?? null)}, ${JSON.stringify(arg ?? null)})`;
+    const reply = outcome => {
+      if (outcome.left) {
+        return receiver ? { stale: true } : { gone: true };
+      }
+      return outcome.result === undefined ? outcome : outcome.result;
+    };
     const first = await execute(
       nativeTab,
       frame,
       `typeof liveWebPage === "object" ? ${call} : ${JSON.stringify(MISSING)}`
     );
     if (first.result !== MISSING) {
-      return first.result === undefined ? first : first.result;
+      return reply(first);
     }
-    const second = await execute(nativeTab, frame, `${await libraryCode()}\n;\n${call}`);
-    return second.result === undefined ? second : second.result;
+    return reply(await execute(nativeTab, frame, `${await libraryCode()}\n;\n${call}`));
   };
 
   const documentTitle = (nativeTab, timeoutMs) =>

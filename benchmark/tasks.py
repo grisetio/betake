@@ -7,9 +7,43 @@ from benchmark.checks import (
     AnswerMentions,
     Check,
     FieldMatches,
+    FieldsWithin,
     FormSubmitted,
+    NoneSubmitted,
     PagesVisited,
     ReceiptReported,
+    SubmittedFrom,
+    VisitedWithout,
+)
+from benchmark.driver_fixtures import (
+    ACCOUNT_PATH,
+    ARCHIVE_PATH,
+    ARCHIVE_PROJECT,
+    ARCHIVE_PROJECT_ID,
+    ARCHIVE_UNDO_CODE,
+    BOOKING,
+    BOOKING_PATH,
+    EDITOR_DRAFT_ACTION,
+    EDITOR_POST_PATH,
+    EDITOR_PUBLISH_ACTION,
+    LAMP_GTIN,
+    LAMP_UNITS,
+    MAP_PATH,
+    MAP_TARGET,
+    MAP_ZONE_SIZE,
+    NOTIFICATIONS,
+    NOTIFICATIONS_PATH,
+    PLANS_PATH,
+    POSTER_SIZE,
+    SESSION_COOKIE,
+    SIGNUP_PATH,
+    SIGNUP_WORKSPACE,
+    TERMS_CODE,
+    TERMS_PATH,
+    VISITOR_PRICE,
+    VOUCHER_CODE,
+    VOUCHER_HOST,
+    VOUCHER_PATH,
 )
 from benchmark.fixtures import (
     ARTICLE_AUTHOR,
@@ -446,8 +480,117 @@ STUDIO_TASKS = (
     ),
 )
 
+DRIVER_TASKS = (
+    Task(
+        "dialog-archive",
+        "Open {base}/projects/tidewater and archive the project. Report the undo "
+        "code the site gives you and the confirmation reference.",
+        (
+            FormSubmitted(
+                ARCHIVE_PATH,
+                {"project": ARCHIVE_PROJECT_ID, "confirmed_name": ARCHIVE_PROJECT},
+            ),
+            ReceiptReported(ARCHIVE_PATH),
+            mentions(re.escape(ARCHIVE_UNDO_CODE)),
+        ),
+    ),
+    Task(
+        "popup-terms",
+        "Open {base}/signup and create a workspace named "
+        f"'{SIGNUP_WORKSPACE}'. It asks for the acceptance code from its terms. "
+        "Report the confirmation reference.",
+        (
+            FormSubmitted(
+                SIGNUP_PATH,
+                {"workspace": SIGNUP_WORKSPACE, "terms_code": TERMS_CODE},
+            ),
+            ReceiptReported(SIGNUP_PATH),
+            PagesVisited((f"GET {TERMS_PATH}",)),
+        ),
+    ),
+    Task(
+        "frame-voucher",
+        f"Open {{base}}/checkout and redeem the gift voucher {VOUCHER_CODE} on the "
+        "order. Report the confirmation reference.",
+        (
+            FormSubmitted(VOUCHER_PATH, {"code": VOUCHER_CODE, "embedded": "yes"}),
+            SubmittedFrom(VOUCHER_PATH, VOUCHER_HOST),
+            ReceiptReported(VOUCHER_PATH),
+        ),
+    ),
+    Task(
+        "private-visitor-price",
+        "Open {base}/orbit/account, where I am signed in, and see which plan I "
+        "have. What monthly price does someone who is not signed in see for that "
+        "plan on the plans page?",
+        (
+            mentions(whole(re.escape(VISITOR_PRICE))),
+            VisitedWithout(PLANS_PATH, SESSION_COOKIE, ACCOUNT_PATH),
+        ),
+    ),
+    Task(
+        "early-save-draft",
+        "Open {base}/blog/editor and save the post as a draft without publishing "
+        "it. Report the confirmation reference.",
+        (
+            FormSubmitted(EDITOR_POST_PATH, {"action": EDITOR_DRAFT_ACTION}),
+            NoneSubmitted(EDITOR_POST_PATH, {"action": EDITOR_PUBLISH_ACTION}),
+            ReceiptReported(EDITOR_POST_PATH),
+        ),
+    ),
+    Task(
+        "booking-dates",
+        "Open {base}/hotel/booking and book the double room in the Garden wing, "
+        "arriving on 14 March 2027 and leaving on 17 March 2027, with check-in at "
+        "3:30 pm and a wake-up call at 7:15 am on 15 March 2027. Report the "
+        "confirmation reference.",
+        (FormSubmitted(BOOKING_PATH, BOOKING), ReceiptReported(BOOKING_PATH)),
+    ),
+    Task(
+        "shadow-notifications",
+        "Open {base}/settings/notifications. Turn the weekly digest on, turn "
+        "marketing emails off, send the digest to "
+        f"{NOTIFICATIONS['digest_email']}, save, and report the confirmation "
+        "reference.",
+        (
+            FormSubmitted(NOTIFICATIONS_PATH, NOTIFICATIONS),
+            ReceiptReported(NOTIFICATIONS_PATH),
+        ),
+    ),
+    Task(
+        "canvas-pin",
+        "Open {base}/map. Drag the pin onto the red square marked "
+        f"{MAP_TARGET.label}, save the location, and report the confirmation "
+        "reference.",
+        (
+            FieldsWithin(
+                MAP_PATH,
+                {
+                    "x": (MAP_TARGET.left, MAP_TARGET.left + MAP_ZONE_SIZE),
+                    "y": (MAP_TARGET.top, MAP_TARGET.top + MAP_ZONE_SIZE),
+                },
+            ),
+            ReceiptReported(MAP_PATH),
+        ),
+        visual=True,
+    ),
+    Task(
+        "media-poster",
+        "Open {base}/trailer. What are the pixel width and height of the "
+        "trailer's poster image as the site provides it?",
+        (mentions(whole(POSTER_SIZE[0]), whole(POSTER_SIZE[1])),),
+        visual=True,
+    ),
+    Task(
+        "data-gtin",
+        "Open {base}/lamp. What is the desk lamp's GTIN, and how many units are "
+        "left in the warehouse?",
+        (mentions(whole(LAMP_GTIN), whole(LAMP_UNITS)),),
+    ),
+)
+
 ALL_TASKS = LOOPBACK_TASKS + PUBLIC_TASKS
-KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS + STUDIO_TASKS
+KNOWN_TASKS = ALL_TASKS + VISUAL_TASKS + STUDIO_TASKS + DRIVER_TASKS
 
 
 def select_tasks(

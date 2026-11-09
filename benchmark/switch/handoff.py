@@ -256,6 +256,7 @@ class HandoffResult:
     untrusted_events: int
     rejected_submissions: int
     total_seconds: float
+    missed_waits: tuple[str, ...] = ()
 
     def record(self) -> dict[str, object]:
         return {
@@ -269,6 +270,8 @@ class HandoffResult:
             "click_latency_median": median(self.click_latencies)
             if self.click_latencies
             else None,
+            "click_latencies": list(self.click_latencies),
+            "missed_waits": list(self.missed_waits),
             "frames_per_second": round(self.frames_per_second, 2),
             "untrusted_events": self.untrusted_events,
             "rejected_submissions": self.rejected_submissions,
@@ -297,37 +300,51 @@ def wait_for_url(path: Path, timeout: float = URL_WAIT_SECONDS) -> str | None:
     return None
 
 
-def scripted_user(viewer: ScriptedViewer, site: SignInSite) -> list[float]:
-    latencies: list[float] = []
+@dataclass
+class ScriptedRun:
+    latencies: list[float] = field(default_factory=list)
+    missed: list[str] = field(default_factory=list)
 
-    def clicked(point: tuple[int, int]) -> None:
+
+def scripted_user(
+    viewer: ScriptedViewer, site: SignInSite, timeout: float = EVENT_WAIT_SECONDS
+) -> ScriptedRun:
+    run = ScriptedRun()
+
+    def waited(step: str, prefix: str, since: int) -> float | None:
+        arrived = site.wait_for(prefix, since, timeout)
+        if arrived is None:
+            run.missed.append(step)
+        return arrived
+
+    def clicked(step: str) -> None:
         since = len(site.events)
         sent = time.monotonic()
-        click(viewer, point)
-        arrived = site.wait_for("down:", since)
+        click(viewer, FIELDS[step])
+        arrived = waited(f"click:{step}", "down:", since)
         if arrived is not None:
-            latencies.append(arrived - sent)
+            run.latencies.append(arrived - sent)
 
-    def typed(text: str) -> None:
+    def typed(step: str, text: str) -> None:
         since = len(site.events)
         viewer.send({"type": "text", "text": text})
-        site.wait_for(f"filled:{len(text)}:", since)
+        waited(f"type:{step}", f"filled:{len(text)}:", since)
 
-    clicked(FIELDS["user"])
-    typed(USER)
-    clicked(FIELDS["password"])
-    typed(PASSWORD)
+    clicked("user")
+    typed("user", USER)
+    clicked("password")
+    typed("password", PASSWORD)
     since = len(site.events)
-    clicked(FIELDS["submit"])
-    site.wait_for("ready:code", since)
-    clicked(FIELDS["code"])
-    typed(totp(TOTP_SECRET, time.time()))
+    clicked("submit")
+    waited("ready:code", "ready:code", since)
+    clicked("code")
+    typed("code", totp(TOTP_SECRET, time.time()))
     since = len(site.events)
     viewer.send({"type": "keydown", "key": "Enter"})
     viewer.send({"type": "keyup", "key": "Enter"})
-    site.wait_for("ready:done", since)
+    waited("ready:done", "ready:done", since)
     viewer.send({"type": "done"})
-    return latencies
+    return run
 
 
 def run_handoff(client: Client, holder: list[str | None]) -> None:
@@ -364,7 +381,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             command = threading.Thread(target=run_handoff, args=(client, holder))
             command.start()
             url = wait_for_url(handoff_file)
-            latencies: list[float] = []
+            scripted = ScriptedRun()
             first_frame = None
             frames: list[float] = []
             if url is not None:
@@ -374,7 +391,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
                     opened = time.monotonic()
                     shown = reader.wait_frame()
                     first_frame = None if shown is None else shown - opened
-                    latencies = scripted_user(viewer, site)
+                    scripted = scripted_user(viewer, site)
                     command.join(DONE_WAIT_SECONDS)
                     frames = list(reader.frames)
                     viewer.close()
@@ -389,11 +406,12 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
                 first_frame_seconds=None
                 if first_frame is None
                 else round(first_frame, 3),
-                click_latencies=tuple(round(value, 4) for value in latencies),
+                click_latencies=tuple(round(value, 4) for value in scripted.latencies),
                 frames_per_second=(len(frames) - 1) / span if span > 0 else 0.0,
                 untrusted_events=site.untrusted(),
                 rejected_submissions=site.rejected,
                 total_seconds=time.monotonic() - started,
+                missed_waits=tuple(scripted.missed),
             )
         finally:
             broker.close()

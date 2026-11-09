@@ -43,6 +43,13 @@ var liveWebInput = (() => {
   const sleep = ms => new Promise(resolve => inputSetTimeout(resolve, ms));
   const yieldToEvents = () =>
     new Promise(resolve => Services.tm.dispatchToMainThread(resolve));
+  const queuedInputRan = () =>
+    new Promise(resolve =>
+      Services.tm.dispatchToMainThread(
+        () => resolve(ChromeUtils.now()),
+        Ci.nsIRunnablePriority.PRIORITY_INPUT_HIGH
+      )
+    );
 
   function requireHeadless() {
     const graphics = Cc["@mozilla.org/gfx/info;1"].getService(Ci.nsIGfxInfo);
@@ -260,7 +267,7 @@ var liveWebInput = (() => {
   }
 
   function anchor(step, previous, gap) {
-    if (RELEASES.has(step.kind)) {
+    if (RELEASES.has(step.kind) || previous.stamped) {
       return previous.done;
     }
     const dispatch = previous.done - previous.sent;
@@ -779,8 +786,13 @@ var liveWebInput = (() => {
           if (POINTER_STEPS.has(step.kind)) {
             pointers.set(entry.tab, [step.x, step.y]);
           }
+          let stamped = null;
           if (sent && queue && step.kind === "move") {
             queued.push(sent);
+            stamped = await Promise.race([
+              queuedInputRan(),
+              sleep(DISPATCH_WAIT_MS).then(() => ChromeUtils.now()),
+            ]);
           } else if (sent) {
             await Promise.race([sent, sleep(DISPATCH_WAIT_MS)]);
           }
@@ -788,9 +800,9 @@ var liveWebInput = (() => {
             closeFileChoosers(closeChoosersOnPress.get(entry.tab));
             closeChoosersOnPress.delete(entry.tab);
           }
-          const done = ChromeUtils.now();
+          const done = stamped ?? ChromeUtils.now();
           dispatched.push(done - due);
-          previous = { at: step.at, sent: sentAt, done };
+          previous = { at: step.at, sent: sentAt, done, stamped: stamped !== null };
         }
         await dispatchedAll(queued);
       } finally {

@@ -8,7 +8,9 @@ import socket
 import subprocess
 import time
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, cast
 from unittest import mock
 
 from live_web import firefox_driver
@@ -17,12 +19,14 @@ from live_web.firefox_channel import ChannelListener, FirefoxChannel
 from live_web.firefox_driver import (
     HANDSHAKE_TIMEOUT_SECONDS,
     POLICY_ARGUMENTS,
+    SERIAL_BLOCKED_GATE,
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxLaunch,
     FirefoxRelease,
     experiment_path,
+    read_patch_manifest,
 )
 from live_web.launch_failures import LaunchFailureCause
 from live_web.private_browsing import firefox_browsing
@@ -178,6 +182,16 @@ class WithoutUpdatePolicy(TreeRecordingDriver):
         )
         del arguments[start : start + len(POLICY_ARGUMENTS)]
         return dataclasses.replace(launch, arguments=tuple(arguments))
+
+
+def without_serial_block(manifest: Mapping[str, object]) -> dict[str, object]:
+    patches = cast("list[dict[str, Any]]", manifest["patches"])
+    return {
+        **manifest,
+        "patches": [
+            patch for patch in patches if SERIAL_BLOCKED_GATE not in patch["gates"]
+        ],
+    }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -339,7 +353,20 @@ class FirefoxChannelLiveTests(FirefoxCase):
             if config.build is FirefoxBuild.PATCHED
             else FirefoxBuild.PATCHED
         )
+        on_disk = read_patch_manifest(config.app)
+        serial_checks = (
+            {
+                "serial block": FailedCheck(
+                    LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+                    report={"patches": without_serial_block(on_disk)},
+                )
+            }
+            if on_disk is not None
+            and firefox_driver.plan_launch(config, Path("channel"), {}).web_serial
+            else {}
+        )
         return {
+            **serial_checks,
             "release": FailedCheck(
                 LaunchFailureCause.BROWSER_VERSION_MISMATCH,
                 config={"release": wrong},
@@ -391,10 +418,11 @@ class FirefoxChannelLiveTests(FirefoxCase):
                     report: object,
                     checked: FirefoxDriverConfig,
                     pid: int,
+                    web_serial: bool = False,
                     change: dict[str, object] = check.report,
                 ) -> object:
                     assert isinstance(report, dict)
-                    return check_report({**report, **change}, checked, pid)
+                    return check_report({**report, **change}, checked, pid, web_serial)
 
                 with (
                     mock.patch.object(

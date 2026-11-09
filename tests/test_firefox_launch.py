@@ -92,6 +92,17 @@ MEASURED_IDENTITY_PREFS = frozenset(
     {"layout.css.devPixelsPerPx", "intl.accept_languages"}
 )
 PATCH_MANIFEST = {"format": 1, "tag": "FIREFOX_159_0", "patches": []}
+PATCH_MANIFEST_WITHOUT_SERIAL = {
+    **PATCH_MANIFEST,
+    "patches": [{"name": "0006-capture", "gates": ["MOZ_HEADLESS_FRAME_CAPTURE"]}],
+}
+SERIAL_PATCH_MANIFEST = {
+    **PATCH_MANIFEST,
+    "patches": [
+        *PATCH_MANIFEST_WITHOUT_SERIAL["patches"],
+        {"name": "0007-serial", "gates": ["MOZ_HEADLESS_SERIAL_BLOCKED"]},
+    ],
+}
 
 
 class LaunchPlanTests(unittest.TestCase):
@@ -203,27 +214,46 @@ class LaunchPlanTests(unittest.TestCase):
             [name for name in signed.environment if name.startswith("MOZ_HEADLESS_")]
         )
 
+    def write_patch_manifest(self, text: str | None) -> None:
+        manifest = self.app / "Contents" / "Resources" / "live-web-patches.json"
+        if text is None:
+            manifest.unlink(missing_ok=True)
+        else:
+            manifest.write_text(text)
+
     @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
     def test_web_serial_is_switched_on_only_where_its_block_gate_applies(
         self,
     ) -> None:
+        blocking = json.dumps(SERIAL_PATCH_MANIFEST)
         patched = self.config(FirefoxBuild.PATCHED)
         cases = {
-            "patched": (patched, True),
+            "patched blocking serial": (patched, blocking, True),
+            "patched without the serial patch": (
+                patched,
+                json.dumps(PATCH_MANIFEST_WITHOUT_SERIAL),
+                False,
+            ),
+            "patched with an unreadable manifest": (patched, "{not json", False),
+            "patched with no manifest": (patched, None, False),
             "patched without gates": (
                 dataclasses.replace(patched, patch_gates={}),
+                blocking,
                 False,
             ),
             "patched with the serial gate off": (
                 dataclasses.replace(
                     patched, patch_gates={**PATCH_GATES, SERIAL_BLOCKED_GATE: "0"}
                 ),
+                blocking,
                 False,
             ),
-            "signed": (self.config(FirefoxBuild.SIGNED), False),
+            "signed": (self.config(FirefoxBuild.SIGNED), blocking, False),
         }
-        for name, (config, exposed) in cases.items():
+        for name, (config, manifest, exposed) in cases.items():
             with self.subTest(build=name):
+                self.write_patch_manifest(manifest)
+
                 launch = plan_launch(config, self.root / "c", {})
                 arguments = launch.arguments
                 width = len(SERIAL_POLICY_ARGUMENTS)
@@ -233,9 +263,7 @@ class LaunchPlanTests(unittest.TestCase):
                 )
 
                 self.assertEqual(exposed, policy)
-                self.assertEqual(
-                    exposed, launch.environment.get(SERIAL_BLOCKED_GATE) == "1"
-                )
+                self.assertEqual(exposed, launch.web_serial)
                 self.assertEqual(exposed, "-DefaultSerialGuardSetting" in arguments)
 
     def test_only_a_launch_that_asks_refuses_nonlocal_connections(self) -> None:
@@ -445,6 +473,27 @@ class StartupReportTests(unittest.TestCase):
         self.assertEqual(
             PATCH_MANIFEST,
             check_startup_report(report, self.config(FirefoxBuild.PATCHED), PID),
+        )
+
+    def test_web_serial_fails_closed_when_the_running_build_does_not_block_it(
+        self,
+    ) -> None:
+        patched = self.config(FirefoxBuild.PATCHED)
+        unblocked = {**CLEAN_REPORT, "patches": PATCH_MANIFEST_WITHOUT_SERIAL}
+        blocked = {**CLEAN_REPORT, "patches": SERIAL_PATCH_MANIFEST}
+
+        with self.assertRaises(LaunchCheckError) as caught:
+            check_startup_report(unblocked, patched, PID, True)
+
+        self.assertIs(
+            LaunchFailureCause.PATCH_MANIFEST_MISMATCH, caught.exception.cause
+        )
+        self.assertEqual(
+            SERIAL_PATCH_MANIFEST, check_startup_report(blocked, patched, PID, True)
+        )
+        self.assertEqual(
+            PATCH_MANIFEST_WITHOUT_SERIAL,
+            check_startup_report(unblocked, patched, PID, False),
         )
 
     def test_each_failed_check_has_its_own_cause(self) -> None:

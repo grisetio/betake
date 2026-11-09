@@ -72,17 +72,23 @@ def frame_of(frame: BinaryFrame) -> tuple[int, DriverFrame] | None:
     )
 
 
+def carries_gate(patches: Mapping[str, object] | None, gate: str) -> bool:
+    listed = patches.get("patches") if patches is not None else None
+    return isinstance(listed, list) and any(
+        isinstance(patch, Mapping)
+        and isinstance(patch.get("gates"), list)
+        and gate in patch["gates"]
+        for patch in listed
+    )
+
+
 def stream_source(
     patches: Mapping[str, object] | None, gates: Mapping[str, str]
 ) -> str:
-    listed = patches.get("patches") if patches is not None else None
-    carried = isinstance(listed, list) and any(
-        isinstance(patch, Mapping)
-        and isinstance(patch.get("gates"), list)
-        and FRAME_CAPTURE_GATE in patch["gates"]
-        for patch in listed
-    )
-    if carried and gates.get(FRAME_CAPTURE_GATE) == "1":
+    if (
+        carries_gate(patches, FRAME_CAPTURE_GATE)
+        and gates.get(FRAME_CAPTURE_GATE) == "1"
+    ):
         return COMPOSITOR_SOURCE
     return SNAPSHOT_SOURCE
 

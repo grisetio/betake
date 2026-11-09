@@ -72,6 +72,7 @@ from .firefox_handoff import (
     STREAM_EXPERIMENT_FILES,
     FirefoxHandoffOperations,
     StreamState,
+    carries_gate,
     stream_source,
 )
 from .firefox_identity import firefox_presentation
@@ -291,6 +292,7 @@ class FirefoxLaunch:
     arguments: tuple[str, ...]
     environment: Mapping[str, str] = field(repr=False)
     prefs: Mapping[str, object]
+    web_serial: bool = False
 
 
 def pref_line(name: str, value: object) -> str:
@@ -338,11 +340,22 @@ def launch_environment(
     return environment
 
 
-def serial_blocked(config: FirefoxDriverConfig) -> bool:
+def read_patch_manifest(app: Path) -> Mapping[str, object] | None:
+    try:
+        manifest = json.loads((app / PATCH_MANIFEST_IN_APP).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return cast("dict[str, object]", manifest) if isinstance(manifest, dict) else None
+
+
+def serial_blocked(
+    config: FirefoxDriverConfig, patches: Mapping[str, object] | None
+) -> bool:
     return (
         config.build is FirefoxBuild.PATCHED
         and config.patch_gates.get(SERIAL_BLOCKED_GATE)
         == PATCH_GATES[SERIAL_BLOCKED_GATE]
+        and carries_gate(patches, SERIAL_BLOCKED_GATE)
     )
 
 
@@ -351,10 +364,16 @@ def plan_launch(
     channel: Path,
     environ: Mapping[str, str] = os.environ,
 ) -> FirefoxLaunch:
+    web_serial = sys.platform == "darwin" and serial_blocked(
+        config,
+        read_patch_manifest(config.app)
+        if config.build is FirefoxBuild.PATCHED
+        else None,
+    )
     macos_arguments = (
         (
             *POLICY_ARGUMENTS,
-            *(SERIAL_POLICY_ARGUMENTS if serial_blocked(config) else ()),
+            *(SERIAL_POLICY_ARGUMENTS if web_serial else ()),
             *addon_policy_arguments(config.addons),
             *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
         )
@@ -372,6 +391,7 @@ def plan_launch(
         ),
         environment=launch_environment(config, channel, environ),
         prefs=launch_prefs(config),
+        web_serial=web_serial,
     )
 
 
@@ -435,7 +455,10 @@ def _check(condition: bool, cause: LaunchFailureCause, detail: str) -> None:
 
 
 def check_startup_report(
-    report: object, config: FirefoxDriverConfig, expected_pid: int
+    report: object,
+    config: FirefoxDriverConfig,
+    expected_pid: int,
+    web_serial: bool = False,
 ) -> Mapping[str, object] | None:
     _check(
         isinstance(report, dict),
@@ -496,7 +519,13 @@ def check_startup_report(
         LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
         "the patched build has no readable patch manifest",
     )
-    return cast("dict[str, object]", patches)
+    patches = cast("dict[str, object]", patches)
+    _check(
+        not web_serial or carries_gate(patches, SERIAL_BLOCKED_GATE),
+        LaunchFailureCause.PATCH_MANIFEST_MISMATCH,
+        "Web Serial was enabled but the running build does not block port requests",
+    )
+    return patches
 
 
 async def _await_removal(path: Path) -> None:
@@ -660,7 +689,9 @@ class FirefoxDriver(
         finally:
             listener.close()
         report = await channel.call("startup_report", timeout=REQUEST_TIMEOUT_SECONDS)
-        patches = check_startup_report(report, self._config, process.pid)
+        patches = check_startup_report(
+            report, self._config, process.pid, launch.web_serial
+        )
         await channel.call(
             DOWNLOAD_LIMIT_COMMAND,
             {"maxBytes": DOWNLOAD_MAX_BYTES},

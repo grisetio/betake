@@ -4,7 +4,6 @@ import argparse
 import json
 import math
 import os
-import re
 import shutil
 import signal
 import statistics
@@ -23,6 +22,12 @@ from pathlib import Path
 from types import FrameType
 from typing import Any, Final
 
+from benchmark.display_values import (
+    DISPLAYS_COMMAND,
+    LOCAL_TIME,
+    main_display,
+    zone_name,
+)
 from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.usage import MacUsageReader
 from live_web.firefox_driver import (
@@ -81,12 +86,6 @@ WINDOWED_PREFS: Final[Mapping[str, object]] = {
     "browser.link.open_newwindow": 3,
     "browser.link.open_newwindow.restriction": 0,
 }
-DISPLAYS_COMMAND: Final = ("/usr/sbin/system_profiler", "SPDisplaysDataType", "-json")
-LOCAL_TIME: Final = Path("/etc/localtime")
-ZONE_MARKER: Final = "zoneinfo/"
-DISPLAY_SIZE: Final = re.compile(r"(\d+) x (\d+)")
-DISPLAY_RATE: Final = re.compile(r"@ ([\d.]+)Hz")
-MAIN_DISPLAY: Final = "spdisplays_yes"
 WATCHDOG: Final = """
 parent=$1 group=$2 limit=$3 scratch=$4
 end=$(( $(/bin/date +%s) + limit ))
@@ -766,31 +765,6 @@ def noise_floor(
         ]
         for index, candidate in enumerate(headless)
     ]
-
-
-def main_display(profile: Mapping[str, Any]) -> dict[str, object] | None:
-    for adapter in profile.get("SPDisplaysDataType", ()):
-        for display in adapter.get("spdisplays_ndrvs", ()):
-            if display.get("spdisplays_main") != MAIN_DISPLAY:
-                continue
-            pixels = DISPLAY_SIZE.search(str(display.get("_spdisplays_pixels", "")))
-            resolution = str(display.get("_spdisplays_resolution", ""))
-            points = DISPLAY_SIZE.search(resolution)
-            rate = DISPLAY_RATE.search(resolution)
-            if pixels is None or points is None:
-                return None
-            return {
-                "pixels": [int(pixels[1]), int(pixels[2])],
-                "points": [int(points[1]), int(points[2])],
-                "pixelRatio": round(int(pixels[1]) / int(points[1])),
-                "refreshHz": None if rate is None else float(rate[1]),
-            }
-    return None
-
-
-def zone_name(target: str) -> str | None:
-    _, marker, zone = target.partition(ZONE_MARKER)
-    return zone if marker and zone else None
 
 
 def machine_values() -> dict[str, object]:

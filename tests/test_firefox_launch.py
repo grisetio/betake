@@ -87,6 +87,7 @@ MEASURED_DRIVER_PREFS: dict[str, object] = {
     "print.prefer_system_dialog": False,
     "browser.toolbars.bookmarks.visibility": "never",
     "media.eme.enabled": False,
+    "layers.gpu-process.allow-headless": True,
 }
 MEASURED_IDENTITY_PREFS = frozenset(
     {"layout.css.devPixelsPerPx", "intl.accept_languages"}

@@ -92,6 +92,7 @@ def analyse(
     hard_sites: HardSiteEvidence | None = None,
     extra_agentic: Sequence[Finding] = (),
     extra_efficiency: Sequence[Finding] = (),
+    extra_hard_sites: Sequence[Finding] = (),
 ) -> Analysis:
     rows: dict[str, dict[str, object]] = {}
     successes: dict[str, SuccessComparison] = {}
@@ -145,6 +146,7 @@ def analyse(
             efficiency,
             explanations,
             extra_agentic,
+            extra_hard_sites,
         ),
         rows,
         successes,

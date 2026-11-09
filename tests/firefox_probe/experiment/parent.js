@@ -12,6 +12,7 @@ const MANIFEST_NAME = "live-web-patches.json";
 const CAPTURE_CONTRACT = "@mozilla.org/widget/headless-frame-capture;1";
 const CAPTURE_WAIT_MS = 5000;
 const CAPTURE_POINTS = { source: [100, 70], accept: [400, 100], page: [250, 300] };
+const TAB_SWITCH_POLL_MS = 20;
 
 const PREF_READERS = {
   [Ci.nsIPrefBranch.PREF_STRING]: name => Services.prefs.getStringPref(name),
@@ -21,6 +22,12 @@ const PREF_READERS = {
 const REPORTED_PREF_BRANCHES = ["termsofuse.", "datareporting.policy."];
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function shown(win, browser) {
+  while (win.gBrowser._switcher || win.gBrowser.selectedBrowser !== browser) {
+    await delay(TAB_SWITCH_POLL_MS);
+  }
+}
 
 this.probe = class extends ExtensionAPI {
   getAPI(context) {
@@ -70,6 +77,7 @@ this.probe = class extends ExtensionAPI {
           const tab = context.extension.tabManager.get(tabId).nativeTab;
           const browser = tab.linkedBrowser;
           const win = tab.ownerDocument.defaultView;
+          await shown(win, browser);
           let sent = 0;
           for (const step of steps) {
             if (step.delayMs) {

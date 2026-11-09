@@ -10,7 +10,12 @@ from typing import Final
 
 from benchmark.switch.broker_main import broker_command
 from benchmark.switch.safety import SafetyError
-from benchmark.switch.system_identity import identity_summary, is_synthetic
+from benchmark.switch.system_identity import (
+    identity_summary,
+    is_synthetic,
+    synthetic_traits,
+)
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from live_web.camoufox_driver import read_browser_build
 from live_web.firefox_addons import addon_id
 from live_web.firefox_driver import PATCH_MANIFEST_IN_APP, find_app, read_release
@@ -18,7 +23,6 @@ from live_web.installation import BrokerEngine
 from live_web.machine_identity import MachineIdentity
 from live_web.protocol.errors import ProtocolError
 from live_web.ublock_policy import UBLOCK_ID
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 BASELINE: Final = BrokerEngine.CAMOUFOX
 CANDIDATE: Final = BrokerEngine.FIREFOX_PATCHED
@@ -151,4 +155,11 @@ def require_public_identity(identity: MachineIdentity) -> None:
         raise SafetyError(
             "public sites must see this Mac's own identity; the synthetic test "
             "identity is refused"
+        )
+    traits = synthetic_traits(identity)
+    if traits:
+        raise SafetyError(
+            "public sites must see this Mac's own identity; the synthetic "
+            + " and ".join(traits)
+            + " are refused"
         )

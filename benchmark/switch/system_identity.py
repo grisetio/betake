@@ -8,6 +8,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
+from benchmark.display_values import (
+    DISPLAYS_COMMAND,
+    LOCAL_TIME,
+    main_display,
+    zone_name,
+)
+from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
 from live_web.machine_identity import (
     SDR_COLOUR_DEPTH,
     Area,
@@ -15,8 +22,6 @@ from live_web.machine_identity import (
     MachineIdentityError,
     Size,
 )
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
-from tests.windowed_diff import DISPLAYS_COMMAND, LOCAL_TIME, main_display, zone_name
 
 HDR_COLOUR_DEPTH: Final = 30
 LANGUAGES_COMMAND: Final = ("/usr/bin/defaults", "read", "-g", "AppleLanguages")
@@ -131,6 +136,17 @@ def system_identity(values: SystemValues) -> MachineIdentity:
 
 def is_synthetic(identity: MachineIdentity | None) -> bool:
     return identity is None or identity == SYNTHETIC_IDENTITY
+
+
+def synthetic_traits(identity: MachineIdentity) -> list[str]:
+    return [
+        name
+        for name, value, synthetic in (
+            ("time zone", identity.time_zone, SYNTHETIC_IDENTITY.time_zone),
+            ("languages", identity.languages, SYNTHETIC_IDENTITY.languages),
+        )
+        if value == synthetic
+    ]
 
 
 def identity_summary(identity: MachineIdentity) -> Mapping[str, object]:

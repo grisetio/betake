@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -125,6 +126,17 @@ class PublicIdentityTests(unittest.TestCase):
         with self.assertRaises(SafetyError):
             require_public_identity(SYNTHETIC_IDENTITY)
         require_public_identity(system_identity(values()))
+
+    def test_a_synthetic_zone_or_language_list_is_refused_for_public_runs(
+        self,
+    ) -> None:
+        own = system_identity(values())
+        for changed in (
+            replace(own, time_zone=SYNTHETIC_IDENTITY.time_zone),
+            replace(own, languages=SYNTHETIC_IDENTITY.languages),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(SafetyError):
+                require_public_identity(changed)
 
     def test_loopback_arms_keep_the_synthetic_identity_on_the_patched_build(
         self,

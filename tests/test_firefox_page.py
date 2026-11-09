@@ -220,6 +220,12 @@ class FirefoxCaptureTests(unittest.IsolatedAsyncioTestCase):
                 ObservationAdapterFailure.ACCESSIBILITY_CAPTURE,
             )
 
+    async def test_a_browser_page_is_its_own_observation_failure(self) -> None:
+        with self.assertRaises(ObservationAdapterError) as raised:
+            await ScriptedPage(observing({0: {"unavailable": True}})).capture("tab")
+
+        self.assertIs(raised.exception.failure, ObservationAdapterFailure.BROWSER_PAGE)
+
 
 class FirefoxFindTests(unittest.IsolatedAsyncioTestCase):
     async def test_role_find_returns_hits_and_reports_name_mismatches(self) -> None:

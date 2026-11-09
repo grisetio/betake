@@ -74,6 +74,7 @@ from .driver import (
     SanitizedCause,
     parse_observation_lookup_kind,
 )
+from .firefox_channel import browser_page
 from .observation import (
     INTERACTIVE_ROLES,
     ObservationAdapterError,
@@ -163,6 +164,12 @@ class _PageScriptError(Exception):
 
 class _Malformed(Exception):
     pass
+
+
+class _BrowserPage(ProtocolError):
+    def __init__(self) -> None:
+        page = browser_page()
+        super().__init__(page.code, page.detail)
 
 
 def _to_wire(value: object) -> object:
@@ -513,6 +520,8 @@ class FirefoxPageReads:
             raise _Stale
         if result.get("gone") is True:
             raise _Gone
+        if result.get("unavailable") is True:
+            raise _BrowserPage
         if "thrown" in result:
             raise _PageScriptError(str(result["thrown"]))
         raise _Malformed
@@ -759,6 +768,10 @@ class FirefoxPageReads:
                 else:
                     document = ObservationDocument(_document_parts([entry]))
             return ObservationPage(await self._tab_url(tab_id), document)
+        except _BrowserPage:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.BROWSER_PAGE
+            ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise
         except Exception as error:  # noqa: BLE001
@@ -806,6 +819,10 @@ class FirefoxPageReads:
                 candidate,
                 limit,
             )
+        except _BrowserPage:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.BROWSER_PAGE
+            ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise
         except Exception as error:  # noqa: BLE001
@@ -902,6 +919,10 @@ class FirefoxPageReads:
             result = await self._run(
                 tab_id, target.frame, _LINK_URL_SCRIPT, receiver=target
             )
+        except _BrowserPage:
+            raise ObservationAdapterError(
+                ObservationAdapterFailure.BROWSER_PAGE
+            ) from None
         except (ObservationAdapterError, DeadlineExpired, ProtocolError):
             raise
         except Exception as error:  # noqa: BLE001

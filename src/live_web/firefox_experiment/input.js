@@ -352,7 +352,10 @@ var liveWebInput = (() => {
       try {
         results = await wrapper.queryContent("Execute", options);
       } catch (error) {
-        throw new DriverError("content_unavailable", {
+        const unreadable =
+          typeof livewebUnreadablePage === "function" &&
+          livewebUnreadablePage(entry.tab, frameId || 0);
+        throw new DriverError(unreadable ? "content_unavailable" : "content_failed", {
           detail: String((error && error.message) || error),
         });
       }
@@ -370,7 +373,7 @@ var liveWebInput = (() => {
         throw new DriverError("stale");
       }
       if (!reply || !("value" in reply)) {
-        throw new DriverError("content_unavailable", {
+        throw new DriverError("content_failed", {
           detail: String(reply && reply.thrown),
         });
       }

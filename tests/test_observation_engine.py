@@ -6,6 +6,7 @@ import unittest
 from collections.abc import Sequence
 from typing import cast
 
+from live_web.broker import Broker
 from live_web.driver import (
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
@@ -16,6 +17,7 @@ from live_web.driver import (
     SemanticDriver,
 )
 from live_web.observation import (
+    BROWSER_PAGE_DETAIL,
     SUPERSEDED_REFS_KEPT,
     InMemoryObservationAdapter,
     ObservationAdapter,
@@ -936,6 +938,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
             ObservationAdapterFailure.ACCESSIBILITY_CAPTURE: "observation_failed",
             ObservationAdapterFailure.MALFORMED_CAPTURE: "observation_failed",
             ObservationAdapterFailure.TARGET_DETACHED: "stale_ref",
+            ObservationAdapterFailure.BROWSER_PAGE: "browser_page",
         }
 
         for failure, code in expected.items():
@@ -946,6 +949,15 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
                     await ObservationEngine(adapter).snapshot("workspace-1", "tab-1")
                 self.assertEqual(code, caught.exception.code)
                 self.assertNotIsInstance(caught.exception, ProtocolError)
+
+    def test_a_browser_page_reaches_the_caller_with_its_own_code(self) -> None:
+        error = Broker._protocol_error_for_observation(
+            ObservationEngineError("browser_page", BROWSER_PAGE_DETAIL)
+        )
+
+        self.assertEqual(
+            ("browser_page", BROWSER_PAGE_DETAIL), (error.code, error.detail)
+        )
 
     async def test_untyped_adapter_failures_are_sanitized(self) -> None:
         class BrokenAdapter:

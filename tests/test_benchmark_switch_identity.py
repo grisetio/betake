@@ -163,7 +163,13 @@ class CamoufoxIdentityTests(unittest.TestCase):
         config = camoufox_config(generated, system_identity(values()))
 
         self.assertEqual(1512, config["screen.width"])
-        self.assertEqual(32, config["screen.availTop"])
+        self.assertEqual(
+            (0, 25, 1512, 906),
+            tuple(
+                config[f"screen.avail{side}"]
+                for side in ("Left", "Top", "Width", "Height")
+            ),
+        )
         self.assertEqual(2.0, config["window.devicePixelRatio"])
         self.assertEqual(30, config["screen.colorDepth"])
         self.assertEqual(12, config["navigator.hardwareConcurrency"])

@@ -4,13 +4,17 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, ExitStack, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 from unittest import mock
 
+from benchmark.switch.broker_filter import site_of
+from benchmark.switch.frozen_code import frozen_module
 from live_web import camoufox_driver, installation
+from live_web.broker import Broker
 from live_web.challenges import ChallengeHandler
 from live_web.device_identity import (
     BROWSER_CHROME_HEIGHT,
@@ -21,6 +25,7 @@ from live_web.device_identity import (
     WINDOW_WIDTH,
 )
 from live_web.handoff_notice import HandoffNotice
+from live_web.journal import JournalEvent, PageLoadEvent
 from live_web.machine_identity import (
     DATA_DIR_ENV,
     MachineIdentity,
@@ -28,20 +33,96 @@ from live_web.machine_identity import (
     load_machine_identity,
 )
 from live_web.protected_fs import replace_private_file
+from live_web.protocol import ProtocolError
+from live_web.protocol.errors import SITE_BLOCKED
 
 FRAME_RATE_PREF: Final = "layout.frame_rate"
 LOCALE_PREFIX: Final = "locale:"
 
 
+BLANK_PAGE: Final = "about:blank"
+BROKER_MODULE: Final = "benchmark.switch.broker_main"
+
+
 class FileNotice:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, viewer: Path | None = None) -> None:
         self.path = path
+        self.viewer = viewer
         self.count = 0
 
     async def __call__(self, notice: HandoffNotice) -> None:
         self.count += 1
-        record = {"count": self.count, "url": notice.url, "site": notice.site}
+        record = {"count": self.count, "site": notice.site}
         replace_private_file(self.path, json.dumps(record).encode())
+        if self.viewer is not None:
+            replace_private_file(self.viewer, json.dumps({"url": notice.url}).encode())
+
+
+Navigation = Callable[[Broker, "str | None"], AbstractAsyncContextManager[None]]
+PageLoads = Callable[[Broker, JournalEvent], None]
+Execute = Callable[..., Awaitable[object]]
+
+
+@dataclass
+class SiteLock:
+    sites: frozenset[str]
+    tripped: str | None = None
+
+    def allows(self, url: str | None) -> bool:
+        return url is None or url == BLANK_PAGE or site_of(url) in self.sites
+
+    def refuse(self, url: str | None) -> None:
+        if self.tripped is not None:
+            raise ProtocolError(
+                SITE_BLOCKED,
+                "this broker loaded a page off its site and accepts no more commands",
+            )
+        if not self.allows(url):
+            raise ProtocolError(SITE_BLOCKED, "this broker only loads its own site")
+
+    def navigation(self, original: Navigation) -> Navigation:
+        @asynccontextmanager
+        async def navigation(broker: Broker, url: str | None) -> AsyncIterator[None]:
+            self.refuse(url)
+            async with original(broker, url):
+                yield
+
+        return navigation
+
+    def page_loads(self, original: PageLoads) -> PageLoads:
+        def record(broker: Broker, event: JournalEvent) -> None:
+            original(broker, event)
+            if isinstance(event, PageLoadEvent) and event.site not in self.sites:
+                self.tripped = self.tripped or str(event.site)
+
+        return record
+
+    def execute(self, original: Execute) -> Execute:
+        async def execute(
+            broker: Broker, *arguments: object, **options: object
+        ) -> object:
+            self.refuse(None)
+            return await original(broker, *arguments, **options)
+
+        return execute
+
+
+def lock_sites(stack: ExitStack, sites: frozenset[str]) -> SiteLock:
+    lock = SiteLock(sites)
+    stack.enter_context(
+        mock.patch.object(
+            Broker, "_paced_navigation", lock.navigation(Broker._paced_navigation)
+        )
+    )
+    stack.enter_context(
+        mock.patch.object(
+            Broker, "_record_page_load", lock.page_loads(Broker._record_page_load)
+        )
+    )
+    stack.enter_context(
+        mock.patch.object(Broker, "_execute", lock.execute(Broker._execute))
+    )
+    return lock
 
 
 async def never_click(_handler: ChallengeHandler, _tab_id: str) -> bool:
@@ -99,9 +180,10 @@ def patched(
     handoff_file: Path | None,
     strict: bool,
     identity: MachineIdentity | None = None,
+    viewer_file: Path | None = None,
 ) -> None:
     if handoff_file is not None:
-        notice = FileNotice(handoff_file)
+        notice = FileNotice(handoff_file, viewer_file)
         stack.enter_context(mock.patch.object(installation, "MacAlert", lambda: notice))
     if strict:
         stack.enter_context(mock.patch.object(ChallengeHandler, "_click", never_click))
@@ -125,8 +207,10 @@ def patched(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m benchmark.switch.broker_main")
     parser.add_argument("--handoff-file", type=Path)
+    parser.add_argument("--handoff-viewer-file", type=Path)
     parser.add_argument("--strict-challenges", action="store_true")
     parser.add_argument("--camoufox-identity", action="store_true")
+    parser.add_argument("--site", action="append", default=[])
     arguments = parser.parse_args(argv)
     identity = (
         load_machine_identity(identity_path(Path(os.environ[DATA_DIR_ENV])))
@@ -134,7 +218,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         else None
     )
     with ExitStack() as stack:
-        patched(stack, arguments.handoff_file, arguments.strict_challenges, identity)
+        patched(
+            stack,
+            arguments.handoff_file,
+            arguments.strict_challenges,
+            identity,
+            arguments.handoff_viewer_file,
+        )
+        if arguments.site:
+            lock_sites(stack, frozenset(arguments.site))
         return installation.serve_installation_from_environment()
 
 
@@ -142,15 +234,20 @@ def broker_command(
     handoff_file: Path | None = None,
     strict: bool = False,
     camoufox_identity: bool = False,
+    sites: Sequence[str] = (),
+    viewer_file: Path | None = None,
+    code: Path | None = None,
 ) -> list[str]:
-    return [
-        sys.executable,
-        "-m",
-        "benchmark.switch.broker_main",
+    arguments = [
         *(("--handoff-file", str(handoff_file)) if handoff_file else ()),
+        *(("--handoff-viewer-file", str(viewer_file)) if viewer_file else ()),
         *(("--strict-challenges",) if strict else ()),
         *(("--camoufox-identity",) if camoufox_identity else ()),
+        *(argument for site in sites for argument in ("--site", site)),
     ]
+    if code is not None:
+        return frozen_module(code, BROKER_MODULE, arguments)
+    return [sys.executable, "-m", BROKER_MODULE, *arguments]
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from benchmark.switch.cli import start_public_run
+from benchmark.switch.cli import main, start_public_run, typed_confirmation
 from benchmark.switch.ledger import (
     LOAD_BUDGET,
     Kind,
@@ -175,6 +175,37 @@ class AcknowledgementTests(LedgerTestCase):
         run.acknowledge("control.example")
 
         self.assertIsNone(run.held_until())
+
+
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class TypedConfirmationTests(unittest.TestCase):
+    def test_only_a_person_typing_the_site_at_a_terminal_acknowledges(self) -> None:
+        prompt = io.StringIO()
+        typed_confirmation("control.example", Terminal("control.example\n"), prompt)
+        self.assertIn("control.example", prompt.getvalue())
+        for terminal in (
+            io.StringIO("control.example\n"),
+            Terminal("other.example\n"),
+            Terminal(""),
+        ):
+            with self.subTest(terminal=terminal), self.assertRaises(SafetyError):
+                typed_confirmation("control.example", terminal, io.StringIO())
+
+    def test_the_command_refuses_piped_input_before_touching_the_ledger(self) -> None:
+        with (
+            mock.patch("sys.stdin", io.StringIO("control.example\n")),
+            mock.patch("benchmark.switch.cli.public_ledger") as ledger,
+            mock.patch("benchmark.switch.cli.signal.signal"),
+            redirect_stderr(io.StringIO()),
+        ):
+            code = main(["acknowledge", "--window", "w1", "--site", "control.example"])
+
+        self.assertEqual(2, code)
+        ledger.assert_not_called()
 
 
 class TornLedgerTests(LedgerTestCase):

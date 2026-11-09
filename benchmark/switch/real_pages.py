@@ -11,7 +11,6 @@ from typing import Final, Protocol, Self
 from benchmark.broker import IsolatedBroker
 from benchmark.efficiency.usage import MacUsageReader, browser_pids, process_records
 from benchmark.switch.arms import BASELINE, CANDIDATE, Arm
-from benchmark.switch.broker_main import broker_command
 from benchmark.switch.client import Client, Reply
 from benchmark.switch.decision import Finding
 from benchmark.switch.public import (
@@ -75,7 +74,7 @@ class BrowserSession:
             executable_dir=executable_dir,
             engine=arm.engine,
             machine_identity=arm.machine_identity,
-            broker_command=broker_command(
+            broker_command=arm.broker_command(
                 Path(self._scratch.name) / "handoff.json", strict=True
             ),
         )

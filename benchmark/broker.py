@@ -75,11 +75,11 @@ class IsolatedBroker:
             refuse_managed_paths(
                 {"root": self.root, **guarded_paths(self.variables)},
             )
-            if engine is BrokerEngine.FIREFOX_PATCHED:
-                if machine_identity is None:
-                    raise BrokerStartError(
-                        "the patched build needs a machine identity to present"
-                    )
+            if engine is BrokerEngine.FIREFOX_PATCHED and machine_identity is None:
+                raise BrokerStartError(
+                    "the patched build needs a machine identity to present"
+                )
+            if machine_identity is not None:
                 self._import_identity(machine_identity)
         except Exception:
             remove_root(self.root)

@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from benchmark.switch.broker_main import broker_command
+from benchmark.switch.safety import SafetyError
+from benchmark.switch.system_identity import identity_summary, is_synthetic
 from live_web.camoufox_driver import read_browser_build
 from live_web.firefox_driver import PATCH_MANIFEST_IN_APP, find_app, read_release
 from live_web.installation import BrokerEngine
@@ -29,20 +32,42 @@ class Arm:
     engine: BrokerEngine
     browser_dir: Path
     addon_paths: tuple[Path, ...] = ()
+    identity: MachineIdentity = PRESENTED_IDENTITY
 
     @property
     def addon_value(self) -> str | None:
         return os.pathsep.join(str(path) for path in self.addon_paths) or None
 
     @property
+    def presents_system(self) -> bool:
+        return not is_synthetic(self.identity)
+
+    @property
     def machine_identity(self) -> MachineIdentity | None:
-        return PRESENTED_IDENTITY if self.engine is CANDIDATE else None
+        if self.engine is CANDIDATE or self.presents_system:
+            return self.identity
+        return None
+
+    def broker_command(
+        self, handoff_file: Path | None = None, strict: bool = False
+    ) -> list[str]:
+        return broker_command(
+            handoff_file,
+            strict,
+            camoufox_identity=self.engine is BASELINE and self.presents_system,
+        )
+
+    def identity_record(self) -> object:
+        if self.presents_system:
+            return {"source": "system", **identity_summary(self.identity)}
+        return "synthetic" if self.engine is CANDIDATE else "camoufox default"
 
     def record(self) -> dict[str, object]:
         record: dict[str, object] = {
             "engine": self.engine.value,
             "dir": str(self.browser_dir),
             "addons": [addon_record(path) for path in self.addon_paths],
+            "identity": self.identity_record(),
         }
         if self.engine is BASELINE:
             record["version"] = read_browser_build(self.browser_dir)
@@ -57,7 +82,6 @@ class Arm:
             "tag": manifest.get("tag"),
             "patches": [patch.get("name") for patch in manifest.get("patches", [])],
             "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-            "identity": "synthetic",
         }
         return record
 
@@ -76,7 +100,10 @@ def detect_engine(browser_dir: Path) -> BrokerEngine:
 
 
 def arms_from(
-    camoufox: Path, patched: Path, addons: Sequence[Path]
+    camoufox: Path,
+    patched: Path,
+    addons: Sequence[Path],
+    identity: MachineIdentity = PRESENTED_IDENTITY,
 ) -> Mapping[BrokerEngine, Arm]:
     found = {}
     for expected, directory in ((BASELINE, camoufox), (CANDIDATE, patched)):
@@ -84,6 +111,14 @@ def arms_from(
         if detect_engine(resolved) is not expected:
             raise ArmError(f"{directory} is not a {expected.value} build")
         found[expected] = Arm(
-            expected, resolved, tuple(path.resolve() for path in addons)
+            expected, resolved, tuple(path.resolve() for path in addons), identity
         )
     return found
+
+
+def require_public_identity(identity: MachineIdentity) -> None:
+    if is_synthetic(identity):
+        raise SafetyError(
+            "public sites must see this Mac's own identity; the synthetic test "
+            "identity is refused"
+        )

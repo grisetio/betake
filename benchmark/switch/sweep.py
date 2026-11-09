@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Final
 
 from benchmark.broker import ROOT_PREFIX, remove_root
+from benchmark.switch.reaper import marked_processes
+from benchmark.switch.sandbox import MARK_PREFIX, SandboxMark
 
 STALE_ROOT_AGE_SECONDS: Final = 24 * 60 * 60
 SCRATCH_PREFIX: Final = "lw381-"
@@ -55,11 +57,15 @@ def owned_roots(directory: Path) -> list[tuple[Path, float]]:
     return found
 
 
+def marks_in(paths: Sequence[Path]) -> list[SandboxMark]:
+    return [SandboxMark(path) for path in paths if path.name.startswith(MARK_PREFIX)]
+
+
 def in_use(path: Path, commands: Sequence[str]) -> bool:
     names = {str(path), str(path.resolve())}
     if any(name in command for command in commands for name in names):
         return True
-    return live_socket(path)
+    return live_socket(path) or bool(marked_processes(marks_in([path])))
 
 
 def stale_roots(

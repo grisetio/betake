@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,6 +16,7 @@ from typing import Final
 
 from benchmark.broker import REPOSITORY
 from benchmark.switch.broker_filter import BrokerFilter, site_policy
+from benchmark.switch.reaper import doomed, marked_processes, process_table, reap
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.sandbox import (
     DENIED_SERVICES,
@@ -23,12 +25,15 @@ from benchmark.switch.sandbox import (
     SYSTEM_EXECUTABLES,
     AgentHome,
     Confinement,
+    SandboxMark,
     agent_environment,
     agent_home,
     executable_chain,
     forbidden_paths,
     real,
+    sandbox_mark,
 )
+from benchmark.switch.sweep import in_use
 from tests.test_benchmark_switch_broker_filter import fake_broker
 
 PYTHON: Final = real(Path(sys.executable))
@@ -85,6 +90,42 @@ for name in ("open", "osascript", "launchctl", "curl"):
     attempt(name, lambda name=name: run(checks[name]))
 print(json.dumps(found))
 """
+
+
+ESCAPE: Final = r"""
+import os, time
+if os.fork():
+    os._exit(0)
+os.setsid()
+if os.fork():
+    os._exit(0)
+os.chdir("/")
+with open(os.environ["ESCAPEE_PID_FILE"], "w") as handle:
+    handle.write(str(os.getpid()))
+time.sleep(300)
+"""
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    state = subprocess.run(
+        ["/bin/ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def wait_for_pid(path: Path) -> int:
+    for _attempt in range(200):
+        if path.is_file() and path.read_text():
+            return int(path.read_text())
+        time.sleep(0.05)
+    raise AssertionError("the escapee never reported its pid")
 
 
 @contextmanager
@@ -228,6 +269,74 @@ class SandboxEscapeTests(unittest.TestCase):
         self.assertEqual([], othered_)
         self.assertEqual([], resolved_)
         self.assertFalse((repository / "planted.py").exists())
+
+
+@unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")
+class EscapeeTests(unittest.TestCase):
+    def test_a_double_forked_escapee_is_found_by_its_sandbox_and_killed(
+        self,
+    ) -> None:
+        with (
+            tempfile.TemporaryDirectory(prefix="lw381-escape-") as directory,
+            sandbox_mark() as mark,
+            sandbox_mark() as other,
+        ):
+            root = real(Path(directory))
+            scratch = root / "scratch"
+            scratch.mkdir()
+
+            def confinement(given: SandboxMark) -> Confinement:
+                return Confinement(
+                    executable_chain(PYTHON, []) | frozenset(SYSTEM_EXECUTABLES),
+                    (),
+                    (scratch,),
+                    (),
+                    1,
+                    forbidden_paths(root / "account", root / "ledger"),
+                    mark=given,
+                )
+
+            def escape(given: SandboxMark, name: str) -> int:
+                subprocess.run(
+                    confinement(given).command([str(PYTHON), "-I", "-S", "-c", ESCAPE]),
+                    env={"ESCAPEE_PID_FILE": str(scratch / name)},
+                    cwd=scratch,
+                    timeout=PROBE_TIMEOUT_SECONDS,
+                    check=True,
+                )
+                return wait_for_pid(scratch / name)
+
+            bystanders = [
+                subprocess.Popen(["/bin/sleep", "60"]),
+                subprocess.Popen(
+                    [str(SANDBOX_EXEC), "-p", "(version 1)(allow default)"]
+                    + ["/bin/sleep", "60"]
+                ),
+            ]
+            escapee = escape(mark, "escapee")
+            neighbour = escape(other, "neighbour")
+            try:
+                self.assertTrue(alive(escapee))
+                self.assertNotIn(
+                    escapee, doomed(set(), {str(scratch)}, process_table())
+                )
+                self.assertTrue(in_use(mark.directory, []))
+                self.assertEqual({escapee}, marked_processes([mark]))
+
+                killed = reap([], [], marks=[mark])
+
+                self.assertIn(escapee, killed)
+                self.assertFalse(alive(escapee))
+                self.assertTrue(alive(neighbour))
+                self.assertTrue(all(alive(item.pid) for item in bystanders))
+                self.assertFalse(in_use(mark.directory, []))
+            finally:
+                for pid in (escapee, neighbour):
+                    if alive(pid):
+                        os.kill(pid, 9)
+                for item in bystanders:
+                    item.kill()
+                    item.wait()
 
 
 @unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")

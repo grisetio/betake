@@ -27,14 +27,17 @@ from benchmark.switch.confine import (
 from benchmark.switch.harness import Harness
 from benchmark.switch.ledger import PUBLIC_ROOT
 from benchmark.switch.public import Load
+from benchmark.switch.reaper import reap
 from benchmark.switch.sandbox import (
     SYSTEM_EXECUTABLES,
     Confinement,
+    SandboxMark,
     agent_environment,
     agent_home,
     executable_chain,
     forbidden_paths,
     install_readable,
+    sandbox_mark,
 )
 
 FILTER_SOCKET: Final = "filter.sock"
@@ -89,6 +92,7 @@ def agent_confinement(
     filter_socket: Path,
     proxy_port: int,
     ledger_root: Path = PUBLIC_ROOT,
+    mark: SandboxMark | None = None,
 ) -> Confinement:
     executables = agent_executables(harness, search_path)
     return Confinement(
@@ -99,6 +103,7 @@ def agent_confinement(
         proxy_port,
         forbidden_paths(Path.home(), ledger_root),
         (REPOSITORY,),
+        mark,
     )
 
 
@@ -113,6 +118,7 @@ class ConfinedAgent:
     outside: OffList
     cap: int | None
     load_file: Path
+    mark: SandboxMark
 
     @property
     def data_dir(self) -> Path:
@@ -135,6 +141,8 @@ class ConfinedAgent:
             watcher,
             self.agent_paths,
             lambda: self.broker.pid,
+            self.broker.root,
+            (self.mark,),
         )
         return confined, watcher
 
@@ -158,6 +166,8 @@ def confined_agent(
         scratch = Path(
             stack.enter_context(tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX))
         )
+        mark = stack.enter_context(sandbox_mark())
+        stack.callback(reap, [], [], marks=[mark])
         broker = stack.enter_context(
             IsolatedBroker(
                 browser_dir=arm.browser_dir,
@@ -206,9 +216,11 @@ def confined_agent(
                 gate.listen,
                 proxy.port,
                 ledger_root,
+                mark,
             ),
             agent_environment(home, gate.listen, search_path, proxy.port),
             outside,
             cap,
             scratch / LOAD_FILE,
+            mark,
         )

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import ctypes
 import os
+import platform
 import signal
 import subprocess
 import time
@@ -9,10 +11,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from benchmark.switch.sandbox import SandboxMark
+
 PROCESS_TABLE: Final = ("/bin/ps", "-axww", "-o", "pid=,ppid=,stat=,command=")
 WORKING_DIRECTORIES: Final = ("/usr/sbin/lsof", "-nP", "-a", "-d", "cwd", "-F", "pn")
 REAP_ROUNDS: Final = 50
 REAP_PAUSE_SECONDS: Final = 0.05
+SANDBOX_LIBRARY: Final = "/usr/lib/libSystem.B.dylib"
+SANDBOX_FILTER_NONE: Final = 0
+SANDBOX_FILTER_PATH: Final = 1
+SANDBOX_CHECK_NO_REPORT: Final = 0x40000000
+SANDBOX_READ: Final = b"file-read-data"
+ARM64_VARIADIC_PADDING: Final = 5
+SANDBOX_ALLOWED: Final = 0
+SANDBOX_DENIED: Final = 1
 
 
 @dataclass(frozen=True)
@@ -63,6 +75,74 @@ def process_table() -> list[Process]:
     return table
 
 
+def _own_processes() -> list[int]:
+    completed = subprocess.run(
+        ("/bin/ps", "-U", str(os.getuid()), "-o", "pid="),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [int(line) for line in completed.stdout.split() if line.isdigit()]
+
+
+@dataclass(frozen=True)
+class SandboxCheck:
+    sandboxed: Callable[..., int]
+    reads: Callable[..., int]
+    padding: tuple[None, ...]
+
+    @classmethod
+    def load(cls) -> SandboxCheck | None:
+        padding = ARM64_VARIADIC_PADDING if platform.machine() == "arm64" else 0
+        try:
+            symbol = ("sandbox_check", ctypes.CDLL(SANDBOX_LIBRARY))
+            sandboxed = ctypes.CFUNCTYPE(
+                ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_int
+            )(symbol)
+            reads = ctypes.CFUNCTYPE(
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_int,
+                *([ctypes.c_void_p] * padding),
+                ctypes.c_char_p,
+            )(symbol)
+        except (OSError, AttributeError):
+            return None
+        return cls(sandboxed, reads, (None,) * padding)
+
+    def _read(self, pid: int, path: Path) -> int:
+        return self.reads(
+            pid,
+            SANDBOX_READ,
+            SANDBOX_FILTER_PATH | SANDBOX_CHECK_NO_REPORT,
+            *self.padding,
+            str(path).encode(),
+        )
+
+    def confined_by(self, pid: int, mark: SandboxMark) -> bool:
+        return (
+            self.sandboxed(pid, None, SANDBOX_FILTER_NONE) == 1
+            and self._read(pid, mark.marker) == SANDBOX_ALLOWED
+            and self._read(pid, mark.decoy) == SANDBOX_DENIED
+        )
+
+
+def marked_processes(
+    marks: Collection[SandboxMark],
+    processes: Callable[[], Sequence[int]] = _own_processes,
+) -> set[int]:
+    present = [mark for mark in marks if mark.marker.is_file() and mark.decoy.is_file()]
+    check = SandboxCheck.load() if present else None
+    if check is None:
+        return set()
+    return {
+        pid
+        for pid in processes()
+        if any(check.confined_by(pid, mark) for mark in present)
+    } - _own_line()
+
+
 def _own_line() -> set[int]:
     return {os.getpid(), os.getppid()}
 
@@ -104,13 +184,18 @@ def reap(
     paths: Collection[Path],
     table: Callable[[], Sequence[Process]] = process_table,
     rounds: int = REAP_ROUNDS,
+    marks: Collection[SandboxMark] = (),
 ) -> set[int]:
-    marks = {str(path) for path in paths} | {os.path.realpath(path) for path in paths}
+    names = {str(path) for path in paths} | {os.path.realpath(path) for path in paths}
     killed: set[int] = set()
     for _round in range(rounds):
         stopped: set[int] = set()
         while True:
-            found = doomed(set(roots) | killed | stopped, marks, table()) - stopped
+            confined = marked_processes(marks)
+            found = (
+                doomed(set(roots) | killed | stopped | confined, names, table())
+                - stopped
+            )
             if not found:
                 break
             for pid in found:

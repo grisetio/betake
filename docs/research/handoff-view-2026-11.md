@@ -14,18 +14,18 @@ The user made all eight choices on 2026-11-09. Several differ from this report's
 | --- | --- | --- | --- |
 | D1 | WebRTC, carrying H.264 from the capture patch. Signaling over the identity-checked path; media over UDP on the tailnet address only, host candidates only, no public STUN or TURN; input and the lossless still on the data channel | [D1, D8](https://github.com/grisetio/live-web/issues/390#issuecomment-6729286570) | [5](#5-webrtc-over-the-live-web-node) |
 | D2 | Auto by default, plus Sharp, Smooth, Lossless and Low data, remembered per viewer device, with an advanced field for an exact rate and bitrate | [D2–D4](https://github.com/grisetio/live-web/issues/390#issuecomment-6729901940) | [1.7](#17-setting-quality-and-rate) |
-| D3 | live-web is its own tailnet node through an embedded tsnet helper, signed in interactively with no auth key. Nothing listens on the host's interfaces. The owner is the login that signed the node in. Refuse the host's own tailnet node and tagged nodes, warn before the node key expires, store the node state owner-only | [D2–D4](https://github.com/grisetio/live-web/issues/390#issuecomment-6729901940) | [3.1–3.3](#3-tailnet-node-access-and-passkeys) |
+| D3 | live-web is its own tailnet node through an embedded tsnet helper, signed in interactively with no auth key. Nothing listens on the host's interfaces. The owner is the login that signed the node in. Refuse tagged nodes, warn before the node key expires, store the node state owner-only. The host's own node was first refused; the readings answer allows it with a passkey | [D2–D4](https://github.com/grisetio/live-web/issues/390#issuecomment-6729901940) | [3.1–3.3](#3-tailnet-node-access-and-passkeys) |
 | D4 | The owner's tailnet identity plus a passkey per viewer device with `userVerification: required`. The link carries no credential. Registration through an interactive-only `live-web setup`, working with providers such as Bitwarden; more devices from a registered device's view; registration links never in chat or agent output, each used once | [D2–D4](https://github.com/grisetio/live-web/issues/390#issuecomment-6729901940) | [3.4–3.5](#34-the-link-in-chat) |
 | D5 | Keep the desktop viewport; never resize the tab. The phone viewer opens fitted to the page width, zooms to a tapped text field when the keyboard opens and follows it while typing, and allows free pinch and pan | [D5](https://github.com/grisetio/live-web/issues/390#issuecomment-6729907694) | [4.3](#43-zoom-and-pan-of-the-picture) |
 | D6 | Accept Tailscale's public certificate for the node; setup offers a neutral node name by default, which the user can change | [D6](https://github.com/grisetio/live-web/issues/390#issuecomment-6730426089) | [3.2](#32-the-node) |
 | D7 | Touch as in 4.1 and keyboard as in 4.2 | [D7](https://github.com/grisetio/live-web/issues/390#issuecomment-6730446034) | [4](#4-mobile) |
 | D8 | (a) merge queued wheel events, done in #397; (b) touch swipes as a native trackpad pan, in the mobile work; (c) the pan for desktop trackpads is decided by a side-by-side test | [D1, D8](https://github.com/grisetio/live-web/issues/390#issuecomment-6729286570), [#397 numbers](https://github.com/grisetio/live-web/issues/390#issuecomment-6729763588) | [2](#2-scrolling-from-the-view) |
 
-Readings this report makes, for the user to confirm on the PR:
-- **The loopback page stays.** "Nothing listens on the host's interfaces" is read as the tailnet path. The token-gated loopback page keeps serving a viewer on this Mac, which the tailnet path refuses as the host's own node.
-- **The loopback page keeps its WebSocket.** WebRTC on loopback would need a UDP socket on the host. The loopback viewer gets the same H.264 and stills over its WebSocket and decodes them with WebCodecs, so one encoder serves both paths.
-- **The helper is Go, with pion** ([5.8](#58-which-webrtc-stack)).
-- **No fallback transport is decided.** If a platform cannot reach the node over UDP ([5.3](#53-ice-on-the-tailnet-address)), the fallback needs a new decision.
+**Readings, answered on #395 (2026-11-09).** The answer changed the first two readings:
+1. **One path once the tailnet is set up.** Every viewer, the host Mac included, opens the same tailnet link, verifies a passkey and receives the same WebRTC stream.
+2. **The host's own node is allowed, only with a passkey assertion with user verification.** That is the same rule as for every device, because the passkey is what stops agents. Other users, tagged nodes and the node itself stay refused.
+3. **The loopback page is only the fallback,** for an installation without tailnet setup or while the node is unavailable. It keeps today's design: the token through the alert, the WebSocket and JPEG. It gains no new transport, at most #399's presets.
+4. **Approved:** the helper is Go with pion ([5.8](#58-which-webrtc-stack)). No fallback transport is decided yet: if a platform cannot reach the node over UDP ([5.3](#53-ice-on-the-tailnet-address)), the fallback needs a new decision.
 
 ## Conditions
 
@@ -51,7 +51,8 @@ Readings this report makes, for the user to confirm on the PR:
 2. **Scrolling.** On Camoufox, the engine the installed broker runs, each forwarded wheel event cost about 60 ms, and wheel events were forwarded one at a time. A 0.75 s trackpad flick at 120 Hz finished scrolling 4.4 s late. #397 now merges queued wheel events, and the same flick finishes in 171–240 ms. The Firefox engine was never affected. Touch scrolling did nothing, because the viewer forwards no touch input; the mobile work adds it as a trackpad pan.
 3. **Tailnet.**
    - **The node.** live-web is its own tailnet node, run by a Go helper with tsnet and pion that the broker drives over an inherited pipe.
-   - **Access.** The node serves only the owner's untagged devices, never the host's own node. Each device then needs a passkey with user verification.
+   - **Access.** The node serves only the owner's untagged devices, the host Mac included. Each device, the host too, then needs a passkey with user verification.
+   - **One path.** Once the tailnet is set up, every viewer uses the tailnet link and WebRTC. The loopback page, with its token, WebSocket and JPEG, is the fallback without tailnet setup or while the node is unavailable.
    - **Registration.** Passkeys are registered through an interactive `live-web setup`, or from a device already registered.
    - **The link.** The chat link names the handoff and grants nothing.
 4. **Transport.** WebRTC from the helper:
@@ -153,7 +154,7 @@ D1 chose WebRTC; [section 5](#5-webrtc-over-the-live-web-node) designs it. The o
 
 | Option | Latency added | Quality under loss | Notes |
 | --- | --- | --- | --- |
-| Binary frames on the WebSocket (today; kept on loopback) | None beyond TCP | TCP stalls on loss | Video chunks need `VideoDecoder`, which needs a secure context. Loopback is one, and so is the node's HTTPS name |
+| Binary frames on the WebSocket (today; kept as the loopback fallback) | None beyond TCP | TCP stalls on loss | Video chunks need `VideoDecoder`, which needs a secure context. Loopback is one, and so is the node's HTTPS name |
 | **WebRTC (decided for the tailnet)** | A jitter buffer of tens of ms **[I]** | Congestion control, NACK and key-frame recovery built in | Needs a WebRTC stack on the tailnet side ([5.8](#58-which-webrtc-stack)) |
 | MSE / fragmented MP4 | Hundreds of ms of buffering **[I]** | As TCP | Ruled out for interaction |
 
@@ -175,7 +176,7 @@ PNG at 3024×1964 costs 40 ms and 1.6 MB, once per settle **[M]**. That is cheap
 - *Low data:* half size, 30 fps.
 - *Advanced:* an exact frame rate and bitrate. They act as caps under congestion control, never above the broker's clamps.
 
-**Where a device's choice is stored.** On the tailnet, the node's origin is stable, so the viewer keeps it in its own storage. The loopback origin's port changes with each broker, so the broker remembers the loopback choice instead.
+**Where a device's choice is stored.** On the tailnet, the node's origin is stable, so the viewer keeps it in its own storage. The loopback fallback's port changes with each broker, so the broker remembers the loopback choice instead.
 
 **What the viewer reports:** its device-pixel size, zoom crop and display rate. It measures the display rate from `requestAnimationFrame`.
 
@@ -187,14 +188,13 @@ PNG at 3024×1964 costs 40 ms and 1.6 MB, once per settle **[M]**. That is cheap
 
 ### Plan for section 1
 
-- **Interim, on the current WebSocket** (#399):
+- **Interim, on the current WebSocket** (#399). This stays as the loopback fallback's quality setting:
   - take the size limit from the machine identity's device screen, not Camoufox's constants;
   - size frames to the viewer;
   - add the presets, with rates up to the identity's refresh rate;
   - draw frames on a canvas sized in device pixels.
-- **Target** (#400, on #388's capture): patch 0006, or its GPU-process successor, encodes H.264 with VideoToolbox and sends the lossless still on settle.
-  - Loopback: the WebSocket carries both, decoded with WebCodecs.
-  - Tailnet: WebRTC carries both (#403).
+- **Target** (#400, on #388's capture): patch 0006, or its GPU-process successor, encodes H.264 with VideoToolbox and sends the lossless still on settle. WebRTC carries both to every viewer once the tailnet is set up, the host Mac included (#403).
+- **Loopback fallback.** It keeps JPEG over the WebSocket, with at most #399's presets.
 - **Camoufox** keeps JPEG from Juggler's screencast. It is not patched (`docs/decisions.md`, choosing the means).
 
 ## 2. Scrolling from the view
@@ -306,22 +306,22 @@ D3 chose a tsnet node. The options weighed:
 The helper checks the peer before it reads a byte of HTTP. On each accepted TLS connection, it calls WhoIs on the remote address, which returns the peer's `Node` and `UserProfile` (`client/tailscale/apitype/apitype.go:35-42`) **[S]**. It serves the peer only when all of these hold:
 - **Owner.** The peer's user ID equals the node's owner, the user that signed it in. The check uses the stable ID, never the login name.
 - **Untagged.** `Node.IsTagged()` is false (`tailcfg/tailcfg.go:635`) **[S]**.
-- **Not the host.** The peer is not the host's system Tailscale node. The helper asks the host's tailscaled for its own node, by stable ID and addresses, whenever system Tailscale can say. When it can't, setup warns, and the passkey remains the guard on this Mac.
 - **Not itself.** The peer is not the node itself.
+
+The host's own system Tailscale node passes like any of the owner's devices. Like every device, it reaches the view only after a passkey assertion with user verification (3.4). The passkey, not the node, is what stops agents, and an agent on this Mac is no different from one on another of the user's devices.
 
 The same checks gate the WebRTC UDP socket ([5.3](#53-ice-on-the-tailnet-address)).
 
 These checks refuse:
 - other users of a shared tailnet;
 - users of other tailnets who reach a node shared with them;
-- servers and other tagged devices;
-- every process on this Mac, which reaches the tailnet only through the host's node.
+- servers and other tagged devices.
 
 ### 3.4 The link in chat
 
 The agent's result can carry `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>` is a fresh random name for the handoff, separate from the loopback token. It grants nothing. Opening it:
 1. **Identity.** The checks in 3.3. A refused device gets a page that says only that this device cannot open the view.
-2. **Passkey (D4).** The page asks for a WebAuthn assertion with `userVerification: "required"` and a single-use challenge. The helper verifies, using go-webauthn **[I: library choice]**:
+2. **Passkey (D4).** The page asks for a WebAuthn assertion with `userVerification: "required"` and a single-use challenge. It shows nothing about the handoff, neither the site nor the reason, until the assertion passes. The helper verifies, using go-webauthn **[I: library choice]**:
    - the RP ID hash, origin and type;
    - the user-presence and user-verification flags;
    - the signature against a registered credential;
@@ -331,7 +331,8 @@ The agent's result can carry `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>
 5. **Lifetime.** The link dies with the handoff: Done, Cancel, timeout or the tab closing.
 6. **One viewer.** At most one viewer is connected, loopback and tailnet together.
 7. **The alert.** The alert says the view was opened on another device and names it. The agent's result says only that the person opened it.
-8. **The browser.** live-web's own browser refuses to navigate to the node's name. The host check would refuse it anyway.
+8. **The browser.** live-web's own browser refuses to navigate to the node's name. It has no authenticator either, so it could not pass step 2.
+9. **Fallback.** When the tailnet isn't set up, or the node is unavailable, the alert opens the loopback page with its token instead, as today.
 
 ### 3.5 Passkey registration and `live-web setup`
 
@@ -341,7 +342,7 @@ The agent's result can carry `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>
 1. **Sign-in.** If the node isn't signed in, setup asks for a node name (3.2) and prints the Tailscale sign-in link. The person opens it on any device and signs in. The login that signs the node in becomes the owner.
 2. **Readiness.** Setup checks that MagicDNS and HTTPS are on, obtains the certificate, and shows the key expiry.
 3. **Registration link.** Setup prints a one-time *register this browser* link: `https://<node>.<tailnet>.ts.net/r/<random>`. It is valid for 10 minutes and works once. It exists only in the helper's memory and the terminal.
-4. **Registering.** The person opens the link on a tailnet device. The identity checks apply, so this Mac's own browsers are refused. The page then calls `navigator.credentials.create` with:
+4. **Registering.** The person opens the link on a tailnet device, this Mac's own browser included. The identity checks apply. The page then calls `navigator.credentials.create` with:
    - the RP ID set to the node's full name;
    - a random user handle for this installation;
    - `residentKey: "required"`, so assertions need no username;
@@ -370,14 +371,14 @@ The agent's result can carry `https://<node>.<tailnet>.ts.net/h/<id>`. The `<id>
 | Threat | What it can do | What stops it |
 | --- | --- | --- |
 | Other users on the tailnet, shared nodes, tagged devices | Reach the node if the tailnet policy allows | Owner and tag checks before any HTTP; the UDP source filter |
-| A manipulated agent on this Mac that follows its own link with curl, `live-web open` or a subagent | Reach the node through the host's system node | The host-node refusal, the browser's refusal of the name, and the passkey |
+| A manipulated agent on this Mac that follows its own link with curl, `live-web open` or a subagent | Reach the node through the host's system node, and fetch the page | The passkey: no assertion with user verification without the person. live-web's browser also refuses the name and has no authenticator. Opening the link in the person's own browser only shows the person the view |
 | An agent on another of the user's own devices | Pass the tailnet checks | The passkey with user verification. The agent cannot produce it without the person |
 | An agent that runs `live-web setup` | Start sign-in or registration | Setup refuses without terminals or with a harness session. Completing it needs the person's Tailscale login, a verifying authenticator and the terminal code. A hostile agent with a terminal is the row below |
 | A leaked link (chat transcripts kept by providers, screenshots, clipboard) | Nothing outside the tailnet, nothing without a registered passkey, nothing after the handoff | Identity, passkey and lifetime |
 | A leaked registration link or code | Register a passkey | One use, 10 minutes, identity checks, and the code confirmation |
 | A website the person visits on the phone | Cross-site requests or WebSocket hijacking against signaling | Host and Origin checks, `SameSite=Strict`, no CORS. The SDP's DTLS fingerprint binds media to the signaled session |
 | DNS rebinding | Point a name at the node | Host check and the certificate |
-| Pre-authentication attack surface | Probe the helper's TLS, HTTP, STUN, DTLS and SCTP parsers | Identity checks at accept time. The UDP filter drops datagrams from anyone but the claimed viewer, and from everyone outside a handoff |
+| Pre-authentication attack surface | Probe the helper's TLS, HTTP, STUN, DTLS and SCTP parsers | Identity checks at accept time. Processes on this Mac pass them through the host's node, so everything before the passkey must reveal nothing: no site, no reason, no frame. The UDP filter drops datagrams from anyone but the claimed viewer, and from everyone outside a handoff |
 | Stolen node state | Impersonate the node, receive connections, request certificates | Owner-only state. Stealing it needs the user's account on this Mac, the out-of-scope row. The person can remove the node in the admin console |
 | The node key expires | The view stops working | The warning 14 days ahead; setup re-authenticates |
 | The network, DERP relays | See metadata: node keys, sizes, timing | WireGuard end to end, then TLS or DTLS-SRTP inside. Funnel is never used |
@@ -607,15 +608,17 @@ The helper reports the path kind and the region, never addresses, on `control`. 
 
 **Recommendation:** the Go helper. One process holds the node, TLS, WhoIs, WebAuthn, signaling and media. It shares the tsnet userspace network with pion without any host socket, and it takes the capture patch's H.264 as is. The broker stays Python and keeps the handoff's state and input rules.
 
-**Loopback.** A viewer on this Mac uses the loopback page and its WebSocket. It receives the same H.264 units and stills, and decodes them with WebCodecs `VideoDecoder`, because loopback is a secure context.
+**The host Mac.** With the tailnet set up, a viewer on this Mac opens the same link and gets the same WebRTC stream. Its packets go from the Mac's system Tailscale to the helper's node on the same machine, which should find a direct path between them **[I]**. If the Mac's system Tailscale is off or on another tailnet, the node is unreachable from the Mac, and the alert falls back to the loopback page.
+
+**Loopback fallback.** The loopback page keeps today's design: the token through the alert, the WebSocket and JPEG. It gains no new transport, at most #399's presets.
 
 ## 6. Changes to `docs/decisions.md`
 
 The same PR edits the handoff section; the PR description lists each sentence before and after. In short:
-- **Serving.** The page is served on loopback and by live-web's own tailnet node, only while a handoff is open. Host checks name the node.
+- **Serving.** The page is served only while a handoff is open: by live-web's own tailnet node once the tailnet is set up, otherwise or while the node is unavailable, on loopback. Host checks name the node.
 - **A new paragraph for the tailnet:**
   - interactive sign-in with no auth key, and nothing listening on the host;
-  - the owner, owner-only state, the host-node and tag refusals, and the expiry warning;
+  - the owner, owner-only state, the tag refusal, the host included like any device, and the expiry warning;
   - a link that grants nothing, and the passkey with user verification;
   - registration only through setup or a registered device, with links that never reach agent output;
   - the neutral name for Certificate Transparency.

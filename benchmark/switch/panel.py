@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import random
-import time
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Final
 
 from benchmark.broker import IsolatedBroker
 from benchmark.switch.arms import BASELINE, CANDIDATE, ENGINES, Arm
@@ -19,6 +18,7 @@ from benchmark.switch.decision import (
     SiteDiscordance,
     VendorComparison,
 )
+from benchmark.switch.public import RealWallClock, WallClock, load_outcome
 from benchmark.switch.safety import (
     AFTER_VISIT_GAP,
     HOURLY_LOAD_LIMIT,
@@ -39,7 +39,6 @@ from benchmark.switch.store import VISITS_FILE, RunStore
 from benchmark.switch.targets import MarkerKind, Target
 from benchmark.switch.trace import read_rows, summarize
 from live_web.installation import BrokerEngine
-from live_web.page_classifier import ChallengeOutcome, PageClass
 
 PANEL_ROUNDS: Final = 4
 PANEL_SEED: Final = 381
@@ -118,23 +117,10 @@ def classify(
     load = _load_for(loads, site)
     if load is None:
         return Outcome.ERROR, {}
-    page_class = load.get("page_class")
-    cleared = load.get("challenge_outcome") in (
-        ChallengeOutcome.CLEARED_AUTOMATICALLY.value,
-        ChallengeOutcome.CLEARED_BY_CLICK.value,
-    )
-    if page_class == PageClass.BLOCKED.value:
-        return Outcome.BLOCKED, load
-    if page_class in (PageClass.CHALLENGE.value, PageClass.VERIFICATION.value):
-        if not cleared:
-            return Outcome.CHALLENGE, load
-    elif page_class == PageClass.CONSENT.value:
-        return Outcome.CONSENT, load
-    elif page_class == PageClass.ERROR.value:
-        return Outcome.ERROR, load
-    if match is False:
+    outcome = load_outcome(load.get("page_class"), load.get("challenge_outcome"))
+    if outcome is Outcome.OK and match is False:
         return Outcome.DEGRADED, load
-    return Outcome.OK, load
+    return outcome, load
 
 
 def ref_counts(reply: Reply) -> tuple[int, int, int]:
@@ -213,20 +199,6 @@ def visit_page(
         broker.close()
 
 
-class PanelClock(Protocol):
-    def now(self) -> datetime: ...
-
-    def sleep(self, seconds: float) -> None: ...
-
-
-class WallClock:
-    def now(self) -> datetime:
-        return datetime.now().astimezone()
-
-    def sleep(self, seconds: float) -> None:
-        time.sleep(max(0.0, seconds))
-
-
 def visit_record(
     visit: PlannedVisit, result: VisitResult, at: datetime, stop: Stop
 ) -> dict[str, object]:
@@ -234,7 +206,7 @@ def visit_record(
         {
             "part": "B",
             "target": visit.target.key,
-            "site": visit.target.site or "",
+            "site": visit.target.site or visit.target.key,
             "engine": visit.engine.value,
             "round": visit.round_index,
             "order": visit.order,
@@ -242,7 +214,7 @@ def visit_record(
             "outcome": result.outcome.value,
             "page_class": result.page_class,
             "challenge_outcome": result.challenge_outcome,
-            "vendor": result.vendor,
+            "vendor": result.vendor or visit.target.vendor,
             "match": result.match,
             "open_seconds": result.open_seconds,
             "refs": result.refs,
@@ -260,7 +232,7 @@ class Panel:
     store: RunStore
     visitor: Callable[[PlannedVisit], VisitResult]
     quiet_since: datetime | None
-    clock: PanelClock = field(default_factory=WallClock)
+    clock: WallClock = field(default_factory=RealWallClock)
     rules: StopRules = field(default_factory=StopRules)
     history: list[Visit] = field(default_factory=list)
     rounds_started: dict[int, datetime] = field(default_factory=dict)
@@ -283,9 +255,7 @@ class Panel:
         key = str(record["target"])
         round_index = int(str(record["round"]))
         self.history.append(
-            Visit(
-                at, str(record["site"]) or key, self.vendors.get(key, ""), round_index
-            )
+            Visit(at, str(record["site"]), self.vendors.get(key, ""), round_index)
         )
         self.rounds_started.setdefault(round_index, at)
         self.done.add(

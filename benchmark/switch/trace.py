@@ -4,6 +4,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -11,6 +12,7 @@ from typing import Final
 from live_web.diagnostics import DiagnosticStage
 
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
+MICROSECONDS: Final = 1_000_000
 TOOL_FAULT_CODES: Final = frozenset(
     {
         "browser_crashed",
@@ -57,6 +59,7 @@ class Row:
     challenge_outcome: str | None = None
     stage: str | None = None
     cause: str | None = None
+    timestamp_us: int | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +93,18 @@ class Trace:
         }
 
 
+def read_only_uri(path: Path) -> str:
+    return f"{path.resolve().as_uri()}?mode=ro"
+
+
+def load_moment(timestamp_us: int | None) -> str | None:
+    if timestamp_us is None:
+        return None
+    return datetime.fromtimestamp(timestamp_us / MICROSECONDS, UTC).isoformat(
+        timespec="microseconds"
+    )
+
+
 def summarize(rows: Iterable[Row], keep_loads: bool = False) -> Trace:
     requests = 0
     spans_us = 0
@@ -116,6 +131,7 @@ def summarize(rows: Iterable[Row], keep_loads: bool = False) -> Trace:
                     "page_class": row.page_class,
                     "vendor": row.vendor,
                     "challenge_outcome": row.challenge_outcome,
+                    "at": load_moment(row.timestamp_us),
                 }
             )
     return Trace(
@@ -132,13 +148,13 @@ def read_rows(data_dir: Path) -> list[Row]:
     path = data_dir / JOURNAL_FILE
     if not path.is_file():
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = sqlite3.connect(read_only_uri(path), uri=True)
     try:
         connection.row_factory = sqlite3.Row
         found = connection.execute(
             "SELECT event_type, operation, outcome, error_code, queue_duration_us,"
             " execution_duration_us, site, page_class, vendor, challenge_outcome,"
-            " diagnostic_stage, sanitized_cause"
+            " diagnostic_stage, sanitized_cause, timestamp_us"
             " FROM journal_events ORDER BY sequence"
         ).fetchall()
     finally:
@@ -157,6 +173,7 @@ def read_rows(data_dir: Path) -> list[Row]:
             row["challenge_outcome"],
             row["diagnostic_stage"],
             row["sanitized_cause"],
+            row["timestamp_us"],
         )
         for row in found
     ]
@@ -170,3 +187,21 @@ def attribute(success: bool, timed_out: bool, trace: Trace) -> Attribution:
     if timed_out:
         return Attribution.TIMEOUT
     return Attribution.AGENT
+
+
+def breaker_holds(data_dir: Path) -> dict[str, datetime]:
+    path = data_dir / JOURNAL_FILE
+    if not path.is_file():
+        return {}
+    connection = sqlite3.connect(read_only_uri(path), uri=True)
+    try:
+        found = connection.execute(
+            "SELECT site, reopens_at FROM site_breaker"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    finally:
+        connection.close()
+    return {
+        str(site): datetime.fromtimestamp(int(reopens), UTC) for site, reopens in found
+    }

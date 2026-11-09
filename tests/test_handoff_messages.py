@@ -19,9 +19,13 @@ from live_web.handoff import (
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
     HandoffOutcome,
+    joins_run,
+    merged_run,
     motion_run,
     parse_viewer_message,
+    wheel_run,
 )
+from live_web.registry import POINTER_COORDINATE_LIMIT
 
 
 def moves(*points: tuple[float, float, float]) -> str:
@@ -43,6 +47,10 @@ def path(*stamps: float) -> PointerPath:
             for index, stamp in enumerate(stamps)
         )
     )
+
+
+def turn(dy: float, x: float = 5, dx: float = 0) -> WheelTurn:
+    return WheelTurn(DriverPoint(x, 6), DriverPoint(dx, dy))
 
 
 class ViewerMessageTests(unittest.TestCase):
@@ -135,6 +143,44 @@ class ViewerMessageTests(unittest.TestCase):
             (0.0, gap, 2 * gap, 3 * gap, 4 * gap, 4 * gap + 0.4),
             tuple(sample.at_ms for sample in run.points),
         )
+
+    def test_queued_wheel_turns_at_one_point_sum_to_the_exact_total(self) -> None:
+        turns = [turn(0.1, dx=-0.7)] * 10
+        self.assertEqual(turn(1.0, dx=-7.0), wheel_run(turns))
+        self.assertEqual(turn(1.0, dx=-7.0), merged_run(turns))
+        lone = turn(-120)
+        self.assertEqual(lone, merged_run([lone]))
+        self.assertTrue(joins_run([lone, lone], turn(48)))
+
+    def test_a_wheel_run_ends_at_another_point_or_any_other_input(self) -> None:
+        point = DriverPoint(5, 6)
+        run = [turn(40)]
+        self.assertFalse(joins_run(run, turn(40, x=7)))
+        for barrier in (
+            PointerMove(point),
+            path(1, 2),
+            PointerPress(point, PointerButton.LEFT, True),
+            PointerPress(point, PointerButton.LEFT, False),
+            KeyPress("a", True),
+            KeyPress("a", False),
+            TextEntry("a"),
+        ):
+            with self.subTest(barrier=barrier):
+                self.assertFalse(joins_run(run, barrier))
+                self.assertFalse(joins_run([barrier], turn(40)))
+        self.assertFalse(joins_run([PointerMove(point)], turn(40)))
+        press = PointerPress(point, PointerButton.LEFT, True)
+        self.assertFalse(joins_run([press], press))
+        self.assertIs(press, merged_run([press]))
+
+    def test_a_wheel_run_carries_no_more_than_one_message_may(self) -> None:
+        full = turn(POINTER_COORDINATE_LIMIT - 1)
+        self.assertTrue(joins_run([full], turn(1)))
+        self.assertFalse(joins_run([full], turn(2)))
+        self.assertFalse(
+            joins_run([turn(0, dx=-POINTER_COORDINATE_LIMIT)], turn(0, dx=-1))
+        )
+        self.assertTrue(joins_run([full], turn(-POINTER_COORDINATE_LIMIT)))
 
     def test_malformed_or_unbounded_messages_are_dropped(self) -> None:
         for payload in (

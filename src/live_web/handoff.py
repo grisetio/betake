@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
-from typing import Final
+from typing import Final, cast
 
 from .driver import (
     DriverFrame,
@@ -176,6 +176,38 @@ def _gaps(timed: Sequence[tuple[DriverPoint, float | None]]) -> list[float]:
             gaps.append(max(0.0, stamp - latest))
             latest = max(latest, stamp)
     return gaps
+
+
+def wheel_run(turns: Sequence[WheelTurn]) -> WheelTurn:
+    return WheelTurn(
+        turns[0].point,
+        DriverPoint(
+            math.fsum(turn.delta.x for turn in turns),
+            math.fsum(turn.delta.y for turn in turns),
+        ),
+    )
+
+
+def joins_run(run: Sequence[ForwardedInput], queued: ForwardedInput) -> bool:
+    head = run[0]
+    if isinstance(head, (PointerMove, PointerPath)):
+        return isinstance(queued, (PointerMove, PointerPath))
+    if not isinstance(head, WheelTurn) or not isinstance(queued, WheelTurn):
+        return False
+    if queued.point != head.point:
+        return False
+    total = wheel_run([*cast("Sequence[WheelTurn]", run), queued]).delta
+    return max(abs(total.x), abs(total.y)) <= POINTER_COORDINATE_LIMIT
+
+
+def merged_run(run: Sequence[ForwardedInput]) -> ForwardedInput:
+    head = run[0]
+    if isinstance(head, (PointerMove, PointerPath)):
+        return motion_run(cast("Sequence[PointerMove | PointerPath]", run))
+    if isinstance(head, WheelTurn):
+        return wheel_run(cast("Sequence[WheelTurn]", run))
+    assert len(run) == 1, run
+    return head
 
 
 def motion_run(motion: Sequence[PointerMove | PointerPath]) -> ForwardedInput:
@@ -567,25 +599,26 @@ class HandoffServer:
             await pending.put(None)
 
         async def forward_input() -> None:
-            held: ForwardedInput | HandoffOutcome | None = None
+            held: list[ForwardedInput | HandoffOutcome | None] = []
             while True:
-                event = held if held is not None else await pending.get()
-                held = None
+                event = held.pop() if held else await pending.get()
                 if event is None:
                     return
                 if isinstance(event, HandoffOutcome):
                     handoff.finish(event)
                     return
-                if isinstance(event, (PointerMove, PointerPath)):
-                    motion: list[PointerMove | PointerPath] = [event]
-                    while not pending.empty():
-                        queued = pending.get_nowait()
-                        if isinstance(queued, (PointerMove, PointerPath)):
-                            motion.append(queued)
-                        else:
-                            held = queued
-                            break
-                    event = motion_run(motion)
+                run: list[ForwardedInput] = [event]
+                while not pending.empty():
+                    queued = pending.get_nowait()
+                    if (
+                        queued is None
+                        or isinstance(queued, HandoffOutcome)
+                        or not joins_run(run, queued)
+                    ):
+                        held.append(queued)
+                        break
+                    run.append(queued)
+                event = merged_run(run)
                 with contextlib.suppress(Exception):
                     await self._driver.forward_input(handoff.tab_id, event)
 

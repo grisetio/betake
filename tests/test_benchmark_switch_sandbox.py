@@ -13,11 +13,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
+from unittest import mock
 
 from benchmark.broker import REPOSITORY
 from benchmark.switch.broker_filter import BrokerFilter, site_policy
 from benchmark.switch.confined_agent import agent_readable
-from benchmark.switch.reaper import doomed, marked_processes, process_table, reap
+from benchmark.switch.reaper import (
+    SandboxCheck,
+    doomed,
+    marked_processes,
+    process_table,
+    reap,
+)
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.sandbox import (
     DENIED_SERVICES,
@@ -364,6 +371,17 @@ class EscapeeTests(unittest.TestCase):
 
 
 @unittest.skipUnless(SANDBOX_EXEC.is_file(), "sandbox-exec is macOS only")
+class MarkedProcessTests(unittest.TestCase):
+    def test_a_mac_without_sandbox_check_refuses_to_guess(self) -> None:
+        with (
+            sandbox_mark() as mark,
+            mock.patch.object(SandboxCheck, "load", return_value=None),
+        ):
+            self.assertEqual(set(), marked_processes([]))
+            with self.assertRaises(SafetyError):
+                marked_processes([mark])
+
+
 class ConfinedCliTests(unittest.TestCase):
     def run_cli(
         self, root: Path, cli: Path, probe: str | None = None

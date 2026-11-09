@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
+from unittest import mock
 
 from benchmark.switch.broker_filter import (
     LOOPBACK_OPERATIONS,
@@ -28,6 +29,7 @@ from benchmark.switch.broker_filter import (
 )
 from benchmark.switch.broker_main import (
     BLANK_PAGE,
+    NO_SITE,
     LoadFile,
     SiteLock,
     every,
@@ -35,6 +37,12 @@ from benchmark.switch.broker_main import (
 )
 from benchmark.switch.confine import committed_loads
 from live_web.broker import Broker
+from live_web.camoufox_driver import CamoufoxDriver
+from live_web.firefox_driver import (
+    TAB_NAVIGATED_EVENT,
+    TAB_OPENED_EVENT,
+    FirefoxDriver,
+)
 from live_web.firefox_signals import FirefoxPageLoads
 from live_web.journal import JournalEvent, PageLoadEvent
 from live_web.page_loads import PageLoadTracker
@@ -311,9 +319,15 @@ class PolicyTests(unittest.TestCase):
         def result(tab_id: object) -> dict[str, object]:
             return {"type": "result", "result": {"tab_id": tab_id}}
 
-        self.assertEqual("t1", policy.opened_tab("page.open", result("t1"), frozenset()))
-        self.assertIsNone(policy.opened_tab("page.open", result("t2"), frozenset({"t1"})))
-        self.assertEqual("t3", policy.opened_tab("tab.new", result("t3"), frozenset({"t1"})))
+        self.assertEqual(
+            "t1", policy.opened_tab("page.open", result("t1"), frozenset())
+        )
+        self.assertIsNone(
+            policy.opened_tab("page.open", result("t2"), frozenset({"t1"}))
+        )
+        self.assertEqual(
+            "t3", policy.opened_tab("tab.new", result("t3"), frozenset({"t1"}))
+        )
         self.assertIsNone(policy.opened_tab("page.read", result("t4"), frozenset()))
         self.assertIsNone(policy.opened_tab("tab.new", result(5), frozenset()))
         self.assertIsNone(
@@ -506,7 +520,11 @@ class SiteLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "loads.jsonl"
             with contextlib.ExitStack() as stack:
-                on_commits(stack, every([seen.append, LoadFile(path), lock.committed]))
+                on_commits(
+                    stack,
+                    every([seen.append, LoadFile(path), lock.committed]),
+                    lock.committed,
+                )
                 tracker, firefox = PageLoadTracker(), FirefoxPageLoads()
                 tracker.response(page, response(PAGE))
                 tracker.navigated(page, "t1", PAGE)
@@ -523,6 +541,64 @@ class SiteLockTests(unittest.TestCase):
             self.assertEqual(1, len(firefox.take("t2")))
         self.assertEqual("ads.example", lock.tripped)
         self.assertNotIn("https", path.name)
+
+    def test_every_top_level_navigation_trips_the_lock_without_a_load(
+        self,
+    ) -> None:
+        def register(
+            _driver: object, _page: object, requested_id: str | None = None
+        ) -> str:
+            return requested_id or "tab-1"
+
+        events: list[object] = []
+        for url, tripped in (
+            (BLANK_PAGE, None),
+            ("", None),
+            (PAGE, None),
+            ("https://www.shop.example/same#part", None),
+            ("https://ads.example/", "ads.example"),
+            ("data:text/html,x", NO_SITE),
+            ("about:neterror?e=x", NO_SITE),
+        ):
+            for engine in ("camoufox", "camoufox-adopted", "firefox", "firefox-opened"):
+                with (
+                    self.subTest(url=url, engine=engine),
+                    contextlib.ExitStack() as stack,
+                ):
+                    stack.enter_context(
+                        mock.patch.object(CamoufoxDriver, "_register", register)
+                    )
+                    stack.enter_context(
+                        mock.patch.object(
+                            FirefoxDriver,
+                            "_on_event",
+                            lambda _driver, message: events.append(message),
+                        )
+                    )
+                    lock, loads = SiteLock(frozenset({SITE})), list[str]()
+                    on_commits(stack, loads.append, lock.committed)
+                    if engine == "camoufox":
+                        PageLoadTracker().navigated(object(), "tab-1", url)
+                    elif engine == "camoufox-adopted":
+                        driver = cast("CamoufoxDriver", object())
+                        page = SimpleNamespace(url=url)
+                        self.assertEqual(
+                            "tab-1",
+                            CamoufoxDriver._register(driver, page),  # pyright: ignore[reportArgumentType]
+                        )
+                    else:
+                        name = (
+                            TAB_NAVIGATED_EVENT
+                            if engine == "firefox"
+                            else TAB_OPENED_EVENT
+                        )
+                        message = {"name": name, "tab": "h", "url": url}
+                        FirefoxDriver._on_event(
+                            cast("FirefoxDriver", object()), message
+                        )
+                        self.assertIs(message, events[-1])
+                    self.assertEqual(tripped, lock.tripped)
+                    self.assertEqual([], loads)
 
     def test_loopback_trials_lock_to_loopback(self) -> None:
         lock = SiteLock(frozenset({LOOPBACK_SITE}))

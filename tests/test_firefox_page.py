@@ -6,7 +6,11 @@ from collections.abc import Callable, Mapping
 from typing import Final
 
 from live_web.driver import DriverFailureError, ElementInspectionKind
-from live_web.firefox_page import FirefoxPageReads, FirefoxTarget
+from live_web.firefox_page import (
+    WAIT_POLL_SECONDS,
+    FirefoxPageReads,
+    FirefoxTarget,
+)
 from live_web.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -334,15 +338,30 @@ class FirefoxReadFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await page.row_texts("tab", [kept, gone]), ("row text", None))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FirefoxSettleTests(unittest.IsolatedAsyncioTestCase):
-    async def test_settle_retries_in_the_next_document_once_one_is_left(self) -> None:
+    async def test_settle_retries_at_once_in_the_document_that_replaced_its_own(
+        self,
+    ) -> None:
         replies = iter(({"gone": True}, {"value": None}))
         page = ScriptedPage(lambda *_: next(replies))
 
-        await asyncio.wait_for(page.settle("tab", quiet_ms=50, timeout_ms=5_000), 1)
+        await asyncio.wait_for(
+            page.settle("tab", quiet_ms=50, timeout_ms=5_000), WAIT_POLL_SECONDS / 2
+        )
 
         self.assertEqual(2, len(page.calls))
+
+    async def test_settle_polls_while_documents_keep_going(self) -> None:
+        replies = iter(({"gone": True}, {"gone": True}, {"value": None}))
+        page = ScriptedPage(lambda *_: next(replies))
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        await page.settle("tab", quiet_ms=50, timeout_ms=5_000)
+
+        self.assertGreaterEqual(loop.time() - started, WAIT_POLL_SECONDS)
+        self.assertEqual(3, len(page.calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

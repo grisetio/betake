@@ -97,6 +97,29 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(2, trace.tool_faults)
         self.assertEqual((), trace.page_loads)
 
+    def test_a_refused_agent_input_is_not_a_tool_fault(self) -> None:
+        refused = Row(
+            "driver.failure",
+            "page.press",
+            "failed",
+            stage="target_validation",
+            cause="invalid_target",
+        )
+        transport = Row(
+            "driver.failure",
+            "page.read",
+            "failed",
+            stage="transport",
+            cause="engine_transport_failure",
+        )
+
+        trace = summarize([refused, transport])
+
+        self.assertEqual(
+            {"driver.refusal": 1, "driver.failure": 1}, dict(trace.fault_events)
+        )
+        self.assertEqual(1, trace.tool_faults)
+
     def test_attribution_separates_tool_agent_and_timeout(self) -> None:
         faulty = summarize(self.rows())
         clean = summarize(self.rows()[:2])
@@ -116,12 +139,13 @@ class TraceTests(unittest.TestCase):
                 "CREATE TABLE journal_events (sequence INTEGER, event_type TEXT,"
                 " operation TEXT, outcome TEXT, error_code TEXT,"
                 " queue_duration_us INTEGER, execution_duration_us INTEGER,"
-                " site TEXT, page_class TEXT, vendor TEXT, challenge_outcome TEXT)"
+                " site TEXT, page_class TEXT, vendor TEXT, challenge_outcome TEXT,"
+                " diagnostic_stage TEXT, sanitized_cause TEXT)"
             )
             connection.execute(
                 "INSERT INTO journal_events VALUES"
                 " (1, 'request.terminal', 'page.read', 'succeeded', NULL, 5, 7,"
-                " NULL, NULL, NULL, NULL)"
+                " NULL, NULL, NULL, NULL, NULL, NULL)"
             )
             connection.commit()
             connection.close()

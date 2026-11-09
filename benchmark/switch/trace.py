@@ -8,6 +8,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from live_web.diagnostics import DiagnosticStage
+
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
 TOOL_FAULT_CODES: Final = frozenset(
     {
@@ -30,6 +32,8 @@ TOOL_FAULT_CODES: Final = frozenset(
 FAULT_EVENTS: Final = frozenset(
     {"driver.failure", "browser.failed", "browser.recovery_started"}
 )
+REFUSAL_STAGES: Final = frozenset({DiagnosticStage.TARGET_VALIDATION.value})
+REFUSAL_EVENT: Final = "driver.refusal"
 
 
 class Attribution(StrEnum):
@@ -51,6 +55,8 @@ class Row:
     page_class: str | None = None
     vendor: str | None = None
     challenge_outcome: str | None = None
+    stage: str | None = None
+    cause: str | None = None
 
 
 @dataclass(frozen=True)
@@ -68,7 +74,9 @@ class Trace:
             count
             for code, count in self.error_codes.items()
             if code in TOOL_FAULT_CODES
-        ) + sum(self.fault_events.values())
+        ) + sum(
+            count for event, count in self.fault_events.items() if event in FAULT_EVENTS
+        )
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -97,6 +105,8 @@ def summarize(rows: Iterable[Row], keep_loads: bool = False) -> Trace:
                 operations[row.operation] += 1
             if row.error_code:
                 codes[row.error_code] += 1
+        elif row.event_type == "driver.failure" and row.stage in REFUSAL_STAGES:
+            faults[REFUSAL_EVENT] += 1
         elif row.event_type in FAULT_EVENTS:
             faults[row.event_type] += 1
         elif row.event_type == "page.load" and keep_loads:
@@ -127,7 +137,8 @@ def read_rows(data_dir: Path) -> list[Row]:
         connection.row_factory = sqlite3.Row
         found = connection.execute(
             "SELECT event_type, operation, outcome, error_code, queue_duration_us,"
-            " execution_duration_us, site, page_class, vendor, challenge_outcome"
+            " execution_duration_us, site, page_class, vendor, challenge_outcome,"
+            " diagnostic_stage, sanitized_cause"
             " FROM journal_events ORDER BY sequence"
         ).fetchall()
     finally:
@@ -144,6 +155,8 @@ def read_rows(data_dir: Path) -> list[Row]:
             row["page_class"],
             row["vendor"],
             row["challenge_outcome"],
+            row["diagnostic_stage"],
+            row["sanitized_cause"],
         )
         for row in found
     ]

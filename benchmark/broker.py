@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -17,6 +18,9 @@ from benchmark.isolation import (
     process_environment,
     refuse_managed_paths,
 )
+from live_web.installation import BrokerEngine
+from live_web.machine_identity import MachineIdentity, identity_path
+from live_web.protected_fs import ensure_private_directory, write_once
 
 SETUP_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 30
@@ -38,22 +42,41 @@ class IsolatedBroker:
         addon_path: str | None,
         executable_dir: Path,
         inherited: Mapping[str, str] | None = None,
+        engine: BrokerEngine = BrokerEngine.CAMOUFOX,
+        machine_identity: MachineIdentity | None = None,
     ) -> None:
+        self.engine = engine
         self._browser_dir = browser_dir
         self._addon_path = addon_path
         self._executable_dir = executable_dir
         self._inherited = dict(os.environ if inherited is None else inherited)
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX)).resolve()
-        self.variables = isolated_variables(self.root, browser_dir, addon_path)
+        self.variables = isolated_variables(
+            self.root, browser_dir, addon_path, engine
+        )
         self._process: subprocess.Popen[bytes] | None = None
         try:
             refuse_managed_paths(
                 {"root": self.root, **guarded_paths(self.variables)},
             )
+            if engine is BrokerEngine.FIREFOX_PATCHED:
+                if machine_identity is None:
+                    raise BrokerStartError(
+                        "the patched build needs a machine identity to present"
+                    )
+                self._import_identity(machine_identity)
         except Exception:
             shutil.rmtree(self.root, ignore_errors=True)
             raise
         (self.root / "work").mkdir()
+
+    def _import_identity(self, identity: MachineIdentity) -> None:
+        data_dir = Path(self.variables["LIVE_WEB_DATA_DIR"])
+        target = identity_path(data_dir)
+        ensure_private_directory(data_dir)
+        ensure_private_directory(target.parent)
+        payload = json.dumps(identity.record(), indent=2, sort_keys=True) + "\n"
+        write_once(target, payload.encode())
 
     @property
     def work_dir(self) -> Path:

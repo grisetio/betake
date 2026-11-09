@@ -17,12 +17,14 @@ from benchmark.switch.broker_filter import (
     LOOPBACK_SITE,
     NEVER_FORWARDED,
     READ_ONLY_OPERATIONS,
+    SEARCH_BOX_OPERATIONS,
     BrokerFilter,
     FilterPolicy,
+    Refused,
     loopback_policy,
     site_policy,
 )
-from benchmark.switch.broker_main import SiteLock
+from benchmark.switch.broker_main import BLANK_PAGE, SiteLock
 from live_web.broker import Broker
 from live_web.journal import JournalEvent, PageLoadEvent
 from live_web.protocol import FrameDecoder, ProtocolError, encode_frame
@@ -31,6 +33,51 @@ from live_web.registry import REGISTRY
 
 SITE = "shop.example"
 PAGE = "https://www.shop.example/item"
+GLASSDOOR = "glassdoor.com"
+UNSAFE_URLS = (
+    "https://evil.example\\@glassdoor.com/",
+    "https://evil.example\\.glassdoor.com/",
+    "https://glassdoor.com\\reviews",
+    "https://glaßdoor.com/",
+    "https://glassdöor.com/",
+    "https://glassdoor.com/a b",
+    " https://glassdoor.com/",
+    "https://glassdoor.com/\t",
+    "https://glassdoor.com/\x00",
+    "https://glass\x7fdoor.com/",
+    "https://evil.example@glassdoor.com/",
+    "https://user:pass@glassdoor.com/",
+    "https://@glassdoor.com/",
+    "https://glassdoor%2ecom/",
+    "https://evil.example%40glassdoor.com/",
+    "http://glassdoor.com/",
+    "ftp://glassdoor.com/",
+    "javascript:location='https://glassdoor.com/'",
+    "data:text/html,glassdoor.com",
+    "file:///etc/hosts",
+    "about:blank",
+    "/Reviews/index.htm",
+    "//glassdoor.com/",
+    "glassdoor.com/",
+    "https://glassdoor.com./",
+    "https://GlassDoor.com/",
+    "HTTPS://glassdoor.com/",
+    "https://glassdoor.com:443/",
+    "https://glassdoor.com:8443/",
+    "https://1.2.3.4/",
+    "https://[::1]/",
+    "https://0x7f.1/",
+    "https://glassdoor.123/",
+    "https://2130706433/",
+    "https://glassdoor.com/?",
+    "https://glassdoor.com/#",
+    "https://xn--gladoor-2va.com/",
+)
+SAFE_URLS = (
+    "https://www.glassdoor.com/Reviews/index.htm?sort=new#top",
+    "https://glassdoor.com",
+    "https://glassdoor.com/",
+)
 WELCOME = {
     "type": "welcome",
     "protocol": {"major": 1, "minor": 0},
@@ -43,6 +90,7 @@ WELCOME = {
 class _FakeBroker(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     seen: list[str]
+    arguments: list[object]
     active: int
     overlap: bool
     lock: threading.Lock
@@ -66,6 +114,7 @@ class _Answer(socketserver.BaseRequestHandler):
             server.active += 1
             server.overlap = server.overlap or server.active > 1
             server.seen.append(str(request["operation"]))
+            server.arguments.append(request.get("arguments"))
         connection.sendall(
             encode_frame({"type": "accepted", "request_id": request["request_id"]})
         )
@@ -87,7 +136,7 @@ class _Answer(socketserver.BaseRequestHandler):
 @contextmanager
 def fake_broker(path: Path) -> Iterator[_FakeBroker]:
     server = _FakeBroker(str(path), _Answer)
-    server.seen, server.active, server.overlap = [], 0, False
+    server.seen, server.arguments, server.active, server.overlap = [], [], 0, False
     server.lock = threading.Lock()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -140,6 +189,19 @@ def filtered(policy: FilterPolicy) -> Iterator[tuple[BrokerFilter, _FakeBroker]]
             yield gate, broker
 
 
+def refusal(
+    policy: FilterPolicy,
+    operation: str,
+    arguments: dict[str, object],
+    navigations: int,
+) -> str | None:
+    try:
+        policy.admit(operation, arguments, navigations)
+    except Refused as refused:
+        return refused.code
+    return None
+
+
 def error_code(replies: list[dict[str, object]]) -> object:
     error = replies[-1].get("error")
     return error.get("code") if isinstance(error, dict) else None
@@ -156,40 +218,83 @@ class PolicyTests(unittest.TestCase):
         self.assertNotIn("web.search", LOOPBACK_OPERATIONS)
         self.assertNotIn("tab.handoff", LOOPBACK_OPERATIONS)
         policy = site_policy(SITE, 2)
-        self.assertIsNone(policy.refusal("page.open", {"url": PAGE}, 0))
-        self.assertIsNone(policy.refusal("tab.new", {}, 2))
+        self.assertIsNone(refusal(policy, "page.open", {"url": PAGE}, 0))
+        self.assertIsNone(refusal(policy, "tab.new", {}, 2))
         refused = [
-            policy.refusal("page.open", {"url": "https://elsewhere.example/"}, 0),
-            policy.refusal("page.open", {"url": "file:///etc/hosts"}, 0),
-            policy.refusal("page.open", {"url": 7}, 0),
-            policy.refusal("tab.new", {"url": "https://elsewhere.example/"}, 0),
-            policy.refusal("page.open", {"url": PAGE}, 2),
-            policy.refusal("page.back", {}, 2),
+            refusal(policy, "page.open", {"url": "https://elsewhere.example/"}, 0),
+            refusal(policy, "page.open", {"url": "file:///etc/hosts"}, 0),
+            refusal(policy, "page.open", {"url": 7}, 0),
+            refusal(policy, "tab.new", {"url": "https://elsewhere.example/"}, 0),
+            refusal(policy, "page.open", {"url": PAGE}, 2),
+            refusal(policy, "page.back", {}, 2),
         ]
-        self.assertEqual(
-            [SITE_BLOCKED] * 6, [None if item is None else item[0] for item in refused]
-        )
+        self.assertEqual([SITE_BLOCKED] * 6, refused)
         for operation in (
             "web.fetch",
             "web.search",
             "tab.handoff",
             "diagnostics.capture.start",
         ):
-            refusal = policy.refusal(operation, {"urls": [PAGE]}, 0)
             self.assertEqual(
-                UNSUPPORTED_OPERATION, None if refusal is None else refusal[0]
+                UNSUPPORTED_OPERATION, refusal(policy, operation, {"urls": [PAGE]}, 0)
             )
+
+    def test_every_unsafe_url_is_refused_and_safe_ones_pass_unchanged(self) -> None:
+        policy = site_policy(GLASSDOOR, 10)
+        for url in UNSAFE_URLS:
+            with self.subTest(url=url):
+                self.assertEqual(
+                    SITE_BLOCKED, refusal(policy, "page.open", {"url": url}, 0)
+                )
+                self.assertEqual(
+                    SITE_BLOCKED, refusal(policy, "tab.new", {"url": url}, 0)
+                )
+        for url in SAFE_URLS:
+            with self.subTest(url=url):
+                self.assertEqual(
+                    {"url": url}, policy.admit("page.open", {"url": url}, 0)
+                )
+
+    def test_input_needs_a_search_box_task_and_private_tabs_are_refused(
+        self,
+    ) -> None:
+        reading, searching = site_policy(SITE, 2), site_policy(SITE, 2, search_box=True)
+        for operation in SEARCH_BOX_OPERATIONS:
+            with self.subTest(operation=operation):
+                self.assertEqual(
+                    UNSUPPORTED_OPERATION, refusal(reading, operation, {"ref": "e1"}, 0)
+                )
+                self.assertIsNone(refusal(searching, operation, {"ref": "e1"}, 0))
+        self.assertEqual(
+            UNSUPPORTED_OPERATION,
+            refusal(reading, "tab.new", {"url": PAGE, "private": True}, 0),
+        )
+        self.assertIsNone(refusal(loopback_policy(), "tab.new", {"private": True}, 0))
 
     def test_loopback_trials_stay_on_loopback(self) -> None:
         policy = loopback_policy()
         self.assertIsNone(
-            policy.refusal("page.open", {"url": "http://127.0.0.1:8080/"}, 50)
+            refusal(policy, "page.open", {"url": "http://127.0.0.1:8080/"}, 50)
         )
-        self.assertIsNotNone(policy.refusal("page.open", {"url": PAGE}, 0))
+        self.assertIsNone(
+            refusal(policy, "page.open", {"url": "http://localhost:8080/a?b#c"}, 0)
+        )
+        for url in (
+            PAGE,
+            "http://127.0.0.1\\@example.com/",
+            "http://example.com\\@127.0.0.1:8080/",
+            "http://127.0.0.2:8080/",
+            "http://[::1]:8080/",
+            "javascript:void(0)",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(
+                    SITE_BLOCKED, refusal(policy, "page.open", {"url": url}, 0)
+                )
         self.assertIsNotNone(
-            policy.refusal("web.fetch", {"urls": ["http://127.0.0.1/", PAGE]}, 0)
+            refusal(policy, "web.fetch", {"urls": ["http://127.0.0.1/", PAGE]}, 0)
         )
-        self.assertIsNotNone(policy.refusal("web.search", {"query": "x"}, 0))
+        self.assertIsNotNone(refusal(policy, "web.search", {"query": "x"}, 0))
 
 
 class FilterTests(unittest.TestCase):
@@ -214,10 +319,25 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(UNSUPPORTED_OPERATION, error_code(fetched))
         self.assertEqual(UNSUPPORTED_OPERATION, error_code(handed))
         self.assertEqual(["page.open", "page.read"], seen)
+        self.assertEqual({"url": PAGE}, broker.arguments[0])
         self.assertEqual(1, gate.navigations)
         self.assertEqual(
             ["page.open", "page.open", "web.fetch", "tab.handoff"], gate.refused
         )
+
+    def test_the_broker_receives_only_the_rebuilt_url(self) -> None:
+        with filtered(site_policy(GLASSDOOR, 10)) as (gate, broker):
+            replies = [
+                command(gate.listen, "page.open", {"url": url})
+                for url in (*UNSAFE_URLS, SAFE_URLS[0])
+            ]
+            forwarded = list(broker.arguments)
+
+        self.assertEqual(
+            [SITE_BLOCKED] * len(UNSAFE_URLS), [error_code(r) for r in replies[:-1]]
+        )
+        self.assertEqual("result", replies[-1][-1]["type"])
+        self.assertEqual([{"url": SAFE_URLS[0]}], forwarded)
 
     def test_runs_one_command_at_a_time(self) -> None:
         with filtered(site_policy(SITE, 10)) as (gate, broker):
@@ -294,6 +414,18 @@ class SiteLockTests(unittest.TestCase):
         self.assertEqual([SITE, "ads.example"], recorded)
         with self.assertRaises(ProtocolError):
             asyncio.run(execute(broker))  # pyright: ignore[reportArgumentType]
+
+    def test_the_lock_refuses_every_unsafe_url(self) -> None:
+        lock = SiteLock(frozenset({GLASSDOOR}))
+        self.assertTrue(lock.allows(BLANK_PAGE))
+        for url in UNSAFE_URLS:
+            if url == BLANK_PAGE:
+                continue
+            with self.subTest(url=url):
+                self.assertFalse(lock.allows(url))
+        for url in SAFE_URLS:
+            with self.subTest(url=url):
+                self.assertTrue(lock.allows(url))
 
     def test_loopback_trials_lock_to_loopback(self) -> None:
         lock = SiteLock(frozenset({LOOPBACK_SITE}))

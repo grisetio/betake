@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from benchmark.switch.broker_filter import site_of
 from benchmark.switch.frozen_code import frozen_module
+from benchmark.switch.urls import site_url
 from live_web import camoufox_driver, installation
 from live_web.broker import Broker
 from live_web.challenges import ChallengeHandler
@@ -69,7 +69,7 @@ class SiteLock:
     tripped: str | None = None
 
     def allows(self, url: str | None) -> bool:
-        return url is None or url == BLANK_PAGE or site_of(url) in self.sites
+        return url is None or url == BLANK_PAGE or site_url(url, self.sites) is not None
 
     def refuse(self, url: str | None) -> None:
         if self.tripped is not None:

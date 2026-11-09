@@ -246,6 +246,9 @@ class TargetTests(unittest.TestCase):
             refuse_account_tasks([HARD_TASKS[0], task])
         refuse_account_tasks(HARD_TASKS)
 
+    def test_no_hard_task_types_into_a_page(self) -> None:
+        self.assertEqual([], [task.target for task in HARD_TASKS if task.search_box])
+
 
 def visit(started: datetime, site: str, vendor: str, seconds: float = 0) -> Visit:
     return Visit(started, started + timedelta(seconds=seconds), site, vendor)

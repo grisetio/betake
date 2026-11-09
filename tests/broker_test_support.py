@@ -239,7 +239,7 @@ class FakeDriver:
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
 
-    def queue_page_load(self, tab_id: str, url: str, status: int = 200) -> None:
+    def queue_page_load(self, tab_id: str, url: str, status: int | None = 200) -> None:
         self.pending_page_loads.setdefault(tab_id, []).append(
             DriverPageLoad(url, status)
         )

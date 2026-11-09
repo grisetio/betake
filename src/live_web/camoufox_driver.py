@@ -140,7 +140,13 @@ from .page_data import (
     DATA_TAB_MAX_BYTES,
 )
 from .page_downloads import PageDownloads
-from .page_loads import PageLoadTracker, read_current_signals, read_page_signals
+from .page_loads import (
+    PageLoadTracker,
+    landing_load,
+    on_the_web,
+    read_current_signals,
+    read_page_signals,
+)
 from .page_media import (
     NOT_MODIFIED,
     MediaResponses,
@@ -6314,7 +6320,10 @@ class CamoufoxDriver:
         try:
             tab_id = self._tab_ids.get(page)
             if tab_id is None:
+                landing = page.url
                 tab_id = self._register(page)
+                if on_the_web(landing):
+                    await self._record_landing(page, tab_id, landing)
             opener_tab_id = None if retried else await self._resolve_opener(page)
             if not self._page_is_current(page, context):
                 return
@@ -6346,6 +6355,11 @@ class CamoufoxDriver:
                     await self._report_page_opened(page, context, True)
         finally:
             self._event_pages.discard(page)
+
+    async def _record_landing(self, page: CamoufoxPage, tab_id: str, url: str) -> None:
+        load = await landing_load(page, url)
+        if self._tab_ids.get(page) == tab_id:
+            self._page_loads.landed(tab_id, load)
 
     def _take_startup_page(self) -> CamoufoxPage | None:
         while self._startup_pages:

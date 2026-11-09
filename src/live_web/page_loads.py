@@ -6,7 +6,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
-from urllib.parse import urldefrag
+from urllib.parse import urldefrag, urlsplit
 
 from .challenges import ChallengeResolution
 from .driver import DriverPageLoad, SemanticDriver
@@ -34,6 +34,11 @@ from .page_classifier import (
 )
 
 MAX_PENDING_LOADS_PER_TAB: Final[int] = 16
+WEB_SCHEMES: Final = frozenset({"http", "https"})
+_LANDING_PROBE: Final[str] = (
+    "() => [location.href, performance.getEntriesByType('navigation')"
+    ".map(entry => entry.responseStatus)[0]]"
+)
 _CONTROL_SELECTOR: Final[str] = (
     "button, input:not([type=hidden]), select, textarea, [role=button]"
 )
@@ -67,10 +72,12 @@ class PageLoadTracker:
         staged = self._staged.pop(page, None)
         if staged is None or _document_key(staged[0]) != _document_key(url):
             return
-        pending = self._pending.setdefault(
+        self.landed(tab_id, DriverPageLoad(url, staged[1]))
+
+    def landed(self, tab_id: str, load: DriverPageLoad) -> None:
+        self._pending.setdefault(
             tab_id, deque(maxlen=MAX_PENDING_LOADS_PER_TAB)
-        )
-        pending.append(DriverPageLoad(url, staged[1]))
+        ).append(load)
 
     def forget(self, page: object, tab_id: str | None) -> None:
         self._staged.pop(page, None)
@@ -86,6 +93,25 @@ class PageLoadTracker:
 
     def take(self, tab_id: str) -> tuple[DriverPageLoad, ...]:
         return tuple(self._pending.pop(tab_id, ()))
+
+
+def on_the_web(url: str) -> bool:
+    return urlsplit(url).scheme in WEB_SCHEMES
+
+
+async def landing_load(page: Any, url: str) -> DriverPageLoad:
+    try:
+        href, status = await page.evaluate(_LANDING_PROBE)
+    except Exception:  # noqa: BLE001
+        return DriverPageLoad(url, None)
+    if (
+        not isinstance(href, str)
+        or _document_key(href) != _document_key(url)
+        or type(status) is not int
+        or not 100 <= status <= 599
+    ):
+        return DriverPageLoad(url, None)
+    return DriverPageLoad(url, status)
 
 
 async def read_current_signals(

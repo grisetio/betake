@@ -14,6 +14,7 @@ import unittest
 from collections.abc import Awaitable, Callable, Sequence
 from enum import Enum
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
 
@@ -32,6 +33,7 @@ from live_web.camoufox_driver import (
 from live_web.driver import (
     BrowserMode,
     DriverMediaBody,
+    DriverPageLoad,
     DriverPageOpened,
     HistoryDirection,
     LoadState,
@@ -48,6 +50,7 @@ from tests.camoufox_fakes import ContextStub, FrameStub, PageStub
 from tests.test_page_media import FakeResponse
 
 AVATAR_URL = "https://storage.test/avatar.png"
+POP_UP_URL = "http://127.0.0.1:1/pop-up"
 
 
 class FakeFrame(FrameStub):
@@ -186,6 +189,27 @@ class PendingClosePage(GatedTitlePage):
         self.closed = True
         for handler in tuple(self.close_handlers):
             handler(self)
+
+
+class LandedPage(FakePage):
+    def __init__(self, url: str, status: int) -> None:
+        super().__init__(url)
+        self.status = status
+        self.probed = asyncio.Event()
+        self.release = asyncio.Event()
+        self.release.set()
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.probed.set()
+        await self.release.wait()
+        return [self.url, self.status]
+
+
+def navigation_response(url: str, status: int) -> object:
+    request = SimpleNamespace(
+        is_navigation_request=lambda: True, frame=FakeFrame(url=url)
+    )
+    return SimpleNamespace(url=url, status=status, request=request)
 
 
 class FakeContext(ContextStub):
@@ -2281,6 +2305,64 @@ class CamoufoxPageEventTests(unittest.IsolatedAsyncioTestCase):
             created = await driver.create_tab()
             self.assertEqual("tab-4", created.tab_id)
             self.assertEqual(2, len(events))
+
+    async def test_a_pop_up_already_on_its_page_records_its_landing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(Path(directory), transport, events)
+
+            await transport.launched.emit_page(LandedPage(POP_UP_URL, 203))
+            await self.wait_for_driver_events(driver)
+
+            [opened] = events
+            self.assertEqual(
+                (DriverPageLoad(POP_UP_URL, 203),),
+                driver.take_page_loads(opened.tab.tab_id),
+            )
+
+    async def test_a_pop_up_adopted_before_its_page_commits_records_one_load(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(Path(directory), transport, events)
+            popup = LandedPage("about:blank", 200)
+
+            await transport.launched.emit_page(popup)
+            await self.wait_for_driver_events(driver)
+            [opened] = events
+            tab_id = opened.tab.tab_id
+            self.assertEqual((), driver.take_page_loads(tab_id))
+            self.assertFalse(popup.probed.is_set())
+            popup.emit("response", navigation_response(POP_UP_URL, 200))
+            popup.url = POP_UP_URL
+            popup.emit("framenavigated", FakeFrame(url=POP_UP_URL))
+
+            self.assertEqual(
+                (DriverPageLoad(POP_UP_URL, 200),), driver.take_page_loads(tab_id)
+            )
+
+    async def test_a_pop_up_closed_while_its_landing_is_read_records_nothing(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            transport = FakeTransport()
+            events: list[DriverPageOpened] = []
+            driver = await self.started_driver(Path(directory), transport, events)
+            popup = LandedPage(POP_UP_URL, 200)
+            popup.release.clear()
+
+            assert transport.launched.page_handler is not None
+            task = transport.launched.page_handler(popup)
+            assert isinstance(task, asyncio.Task)
+            await popup.probed.wait()
+            await popup.close()
+            popup.release.set()
+            await task
+
+            self.assertEqual((), driver.page_load_tab_ids())
 
     async def test_popup_closed_while_title_is_read_is_not_recorded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

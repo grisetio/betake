@@ -81,7 +81,24 @@ URL_STEPS: Final = tuple(
 )
 
 
+BUDGET_PATH: Final = "/budget"
+BUDGET_START_PATH: Final = "/before-budget"
+BUDGET_ATTEMPTS: Final = 300
+BUDGET_SCRIPT: Final = "() => document.documentElement.dataset.budget ?? null"
+BUDGET_PAGE: Final = f"""<!doctype html><title>budget</title><script>
+let kept = 0;
+for (let entry = 1; entry <= {BUDGET_ATTEMPTS}; entry++) {{
+  history.replaceState(entry, "");
+  if (history.state !== entry) break;
+  kept = entry;
+}}
+document.documentElement.dataset.budget = String(kept);
+</script>"""
+
+
 def page(path: str) -> bytes:
+    if path.endswith(BUDGET_PATH):
+        return BUDGET_PAGE.encode()
     return (
         f'<!doctype html><title>{path}</title><p>{path}</p><a href="c">{LINK_NAME}</a>'
     ).encode()
@@ -415,6 +432,51 @@ class FirefoxTypedNavigationTests(FirefoxCase):
             return tab_id
 
         return await run.observe(navigate, URL_STEPS)
+
+    async def navigation_budget(
+        self, label: str, navigate: Callable[[str], Awaitable[str]]
+    ) -> int:
+        run = self.run_of(label)
+        url = run.url(BUDGET_PATH)
+        tab_id = await navigate(url)
+        await run.state(tab_id, url)
+        return int(
+            cast("str", await self.driver.run_page_script(tab_id, BUDGET_SCRIPT))
+        )
+
+    async def typed_in_a_new_tab(self, url: str) -> str:
+        await self.person.perform(action="open", url=url)
+        opened = await asyncio.wait_for(self.opened.get(), TAB_OPENED_TIMEOUT_SECONDS)
+        return opened.tab.tab_id
+
+    async def created_by_the_driver(self, url: str) -> str:
+        return (await self.driver.create_tab(url)).tab_id
+
+    async def navigated_by_the_driver(self, url: str) -> str:
+        tab_id = (await self.driver.create_tab()).tab_id
+        await self.driver.navigate(tab_id, url, wait_until=LoadState.DOM_CONTENT_LOADED)
+        return tab_id
+
+    async def updated_by_an_extension(self, url: str) -> str:
+        start = url.removesuffix(BUDGET_PATH) + BUDGET_START_PATH
+        tab_id = (await self.driver.create_tab(start)).tab_id
+        await self.person.perform(action="update", at=start, url=url)
+        return tab_id
+
+    async def test_driver_navigations_leave_a_page_the_budget_of_a_typed_url(
+        self,
+    ) -> None:
+        typed = await self.navigation_budget("person", self.typed_in_a_new_tab)
+        created = await self.navigation_budget("open", self.created_by_the_driver)
+        navigated = await self.navigation_budget(
+            "navigate", self.navigated_by_the_driver
+        )
+        updated = await self.navigation_budget("update", self.updated_by_an_extension)
+
+        self.assertLess(typed, BUDGET_ATTEMPTS)
+        self.assertEqual(typed, created)
+        self.assertEqual(typed, navigated)
+        self.assertEqual(typed - 1, updated)
 
     async def test_driver_navigations_match_the_address_bar(self) -> None:
         baseline = await self.baseline(STEPS)

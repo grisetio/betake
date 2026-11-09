@@ -1201,6 +1201,7 @@ class FirefoxPageReads:
         self._handle(tab_id)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_ms / 1000
+        replaced = False
         while True:
             remaining_ms = int((deadline - loop.time()) * 1000)
             if remaining_ms <= 0:
@@ -1214,6 +1215,12 @@ class FirefoxPageReads:
                 )
             except (ProtocolError, DeadlineExpired):
                 raise
+            except _Gone:
+                if not replaced:
+                    replaced = True
+                    continue
+                await asyncio.sleep(WAIT_POLL_SECONDS)
+                continue
             except Exception:  # noqa: BLE001
                 await asyncio.sleep(WAIT_POLL_SECONDS)
                 continue

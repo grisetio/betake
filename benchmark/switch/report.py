@@ -32,7 +32,7 @@ def render(
         "",
         (
             f"| Harness | {BASELINE.value} | {CANDIDATE.value} | Tool failures | "
-            "Tool faults | Difference | Non-inferiority p |"
+            "Tool faults | Difference | Non-inferior |"
         ),
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
@@ -46,7 +46,7 @@ def render(
             f"{first['tool_failures']} / {second['tool_failures']} | "
             f"{first['tool_faults']} / {second['tool_faults']} | "
             f"{success.difference:+.3f} ({low:+.3f}–{high:+.3f}) | "
-            f"{success.p_noninferior:.4f} |"
+            f"{'yes' if success.noninferior else 'no'} |"
         )
     lines += [
         "",

@@ -162,6 +162,18 @@ class DecisionTests(unittest.TestCase):
 
         self.assertEqual(("vendor:datadome", "site:leboncoin.fr"), gate.unexplained)
 
+    def test_a_worse_vendor_blocks_even_when_explained(self) -> None:
+        evidence = HardSiteEvidence((VendorComparison("datadome", 3, 1, 3, 0.62),), ())
+
+        gate = analyse(
+            saturated(),
+            Explanations({"vendor:datadome": "a site change"}),
+            hard_sites=evidence,
+        ).decision.gates[1]
+
+        self.assertIs(GateState.FAILED, gate.state)
+        self.assertEqual((), gate.unexplained)
+
     def test_explanations_file_must_give_a_written_cause_for_each_key(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "causes.json"

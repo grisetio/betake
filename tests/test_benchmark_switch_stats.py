@@ -82,6 +82,16 @@ class SuccessComparisonTests(unittest.TestCase):
         self.assertAlmostEqual(-0.25, compared.difference)
         self.assertFalse(compared.noninferior)
 
+    def test_a_small_drop_with_a_wide_interval_is_not_non_inferior(self) -> None:
+        rows = {"t": ([True] * 3, [False] * 3)}
+        rows |= {f"s{index}": ([True] * 3, [True] * 3) for index in range(19)}
+
+        compared = compare_success(outcomes(rows), A, B)
+
+        self.assertGreater(compared.difference, -0.10)
+        self.assertLessEqual(compared.difference_interval[0], -0.10)
+        self.assertFalse(compared.noninferior)
+
     def test_tasks_missing_an_engine_are_left_out_of_the_pairing(self) -> None:
         rows = outcomes({"t": ([True], [True])})
         rows["only"] = {A: [True]}

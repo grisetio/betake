@@ -4,7 +4,7 @@ import random
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
@@ -18,41 +18,53 @@ from benchmark.switch.decision import (
     VendorComparison,
 )
 from benchmark.switch.egress import EgressCounter, record_egress, recorded_rounds
-from benchmark.switch.public import RealWallClock, WallClock, load_outcome
+from benchmark.switch.ledger import (
+    GENTLE_PART,
+    GENTLE_ROUND,
+    Kind,
+    gentle_targets,
+    ledger_violations,
+    moment,
+    of_kind,
+    parse_moment,
+    round_zero_failures,
+)
+from benchmark.switch.public import (
+    Load,
+    PublicRun,
+    RunResult,
+    WallClock,
+    classify_visit,
+)
 from benchmark.switch.safety import (
-    AFTER_VISIT_GAP,
-    HOURLY_LOAD_LIMIT,
-    SAME_SITE_GAP,
-    SAME_VENDOR_GAP,
+    SENTINEL_WAIT,
     Outcome,
+    SafetyError,
     Stop,
-    StopRules,
-    Visit,
-    earliest_round,
-    earliest_visit,
     public_record,
-    vendored,
 )
 from benchmark.switch.stats import exact_mcnemar
 from benchmark.switch.store import VISITS_FILE, RunStore
-from benchmark.switch.targets import MarkerKind, Role, Target
-from benchmark.switch.trace import read_rows, summarize
+from benchmark.switch.targets import MarkerKind, Target
+from benchmark.switch.trace import breaker_holds, read_rows, summarize
 from live_web.installation import BrokerEngine
 
 PANEL_ROUNDS: Final = 4
-GENTLE_ROUND: Final = 0
-GENTLE_ROLES: Final = frozenset({Role.CONTROL, Role.CONSENT})
-GENTLE_OUTCOMES: Final = {
-    Role.CONTROL: frozenset({Outcome.OK}),
-    Role.CONSENT: frozenset({Outcome.OK, Outcome.CONSENT}),
-}
 PANEL_SEED: Final = 381
 SENTINEL_ORDER: Final = 0
 SCROLL_PIXELS: Final = "600"
 MEDIA_ROLES: Final = frozenset({"img", "image", "figure", "video", "audio"})
 MARKER_LIMIT: Final = 50
+PART: Final = GENTLE_PART
 BAD_OUTCOMES: Final = frozenset(
-    {Outcome.CHALLENGE, Outcome.BLOCKED, Outcome.DEGRADED, Outcome.ERROR}
+    {
+        Outcome.CHALLENGE,
+        Outcome.BLOCKED,
+        Outcome.DEGRADED,
+        Outcome.ERROR,
+        Outcome.UNKNOWN,
+        Outcome.OFF_LIST,
+    }
 )
 
 
@@ -84,10 +96,8 @@ class VisitResult:
     named_controls: int | None = None
     media: int | None = None
     error_codes: tuple[str, ...] = ()
-
-
-def gentle(target: Target) -> bool:
-    return target.role in GENTLE_ROLES and not target.sentinel
+    loads: tuple[Load, ...] = ()
+    breakers: Mapping[str, datetime] = field(default_factory=dict)
 
 
 def _paired(
@@ -104,12 +114,18 @@ def _paired(
 
 
 def panel_rounds(
-    targets: Sequence[Target], rounds: int = PANEL_ROUNDS, seed: int = PANEL_SEED
+    targets: Sequence[Target],
+    approved: Sequence[Target],
+    rounds: int = PANEL_ROUNDS,
+    seed: int = PANEL_SEED,
 ) -> list[list[PlannedVisit]]:
-    sentinel = next((target for target in targets if target.sentinel), None)
-    planned = [_paired(GENTLE_ROUND, [t for t in targets if gentle(t)], seed)]
+    if rounds > PANEL_ROUNDS:
+        raise SafetyError(f"the panel runs at most {PANEL_ROUNDS} rounds after round 0")
+    sentinel = next((target for target in approved if target.sentinel), None)
+    chosen = [target for target in targets if not target.sentinel]
+    planned = [_paired(GENTLE_ROUND, gentle_targets(approved), seed)]
     for round_index in range(GENTLE_ROUND + 1, rounds + 1):
-        visits = _paired(round_index, targets, seed)
+        visits = _paired(round_index, chosen, seed)
         if sentinel is not None:
             opener = ENGINES[round_index % 2]
             visits.insert(
@@ -119,49 +135,10 @@ def panel_rounds(
     return planned
 
 
-def gentle_failures(
-    records: Iterable[Mapping[str, object]], targets: Sequence[Target]
-) -> list[str]:
-    latest: dict[tuple[str, str], Mapping[str, object]] = {}
-    for record in records:
-        if record.get("part") == "B" and record.get("round") == GENTLE_ROUND:
-            latest[(str(record["target"]), str(record["engine"]))] = record
-    failures = []
-    for target in targets:
-        if not gentle(target):
-            continue
-        for engine in ENGINES:
-            record = latest.get((target.key, engine.value))
-            if record is None:
-                failures.append(f"{target.key} on {engine.value}: not visited")
-                continue
-            outcome = Outcome(str(record["outcome"]))
-            if outcome not in GENTLE_OUTCOMES[target.role]:
-                failures.append(f"{target.key} on {engine.value}: {outcome.value}")
-            elif record.get("match") is False:
-                failures.append(f"{target.key} on {engine.value}: marker not found")
-    return failures
-
-
-def _load_for(
-    loads: Sequence[Mapping[str, str | None]], site: str | None
-) -> Mapping[str, str | None] | None:
-    chosen = [load for load in loads if site is None or load.get("site") == site]
-    return chosen[-1] if chosen else None
-
-
 def classify(
-    loads: Sequence[Mapping[str, str | None]],
-    site: str | None,
-    match: bool | None,
-) -> tuple[Outcome, Mapping[str, str | None]]:
-    load = _load_for(loads, site)
-    if load is None:
-        return Outcome.ERROR, {}
-    outcome = load_outcome(load.get("page_class"), load.get("challenge_outcome"))
-    if outcome is Outcome.OK and match is False:
-        return Outcome.DEGRADED, load
-    return outcome, load
+    loads: Sequence[Load], target: Target, match: bool | None
+) -> tuple[Outcome, Load]:
+    return classify_visit(loads, target, match)
 
 
 def ref_counts(reply: Reply) -> tuple[int, int, int]:
@@ -219,10 +196,10 @@ def visit_page(
             client("scroll", "down", SCROLL_PIXELS, "--tab", tab)
             match = marker_matches(target, client, tab)
             counts = ref_counts(client("snapshot", "-i", "--tab", tab))
-        loads = summarize(
-            read_rows(Path(broker.variables["LIVE_WEB_DATA_DIR"])), keep_loads=True
-        ).page_loads
-        outcome, load = classify(loads, target.site, match)
+        data_dir = Path(broker.variables["LIVE_WEB_DATA_DIR"])
+        loads = summarize(read_rows(data_dir), keep_loads=True).page_loads
+        breakers = breaker_holds(data_dir)
+        outcome, load = classify(loads, target, match)
         return VisitResult(
             outcome=outcome,
             page_class=load.get("page_class"),
@@ -236,133 +213,132 @@ def visit_page(
             error_codes=tuple(
                 sorted({reply.code for reply in client.replies if reply.code})
             ),
+            loads=tuple(loads),
+            breakers=breakers,
         )
     finally:
         broker.close()
 
 
 def visit_record(
-    visit: PlannedVisit, result: VisitResult, at: datetime, stop: Stop
+    visit: PlannedVisit,
+    result: VisitResult,
+    started: datetime,
+    ended: datetime,
+    stop: Stop,
 ) -> dict[str, object]:
     return public_record(
         {
-            "part": "B",
+            "part": PART,
             "target": visit.target.key,
-            "site": visit.target.site or visit.target.key,
+            "site": visit.target.site,
             "engine": visit.engine.value,
             "round": visit.round_index,
             "order": visit.order,
-            "at": at.isoformat(timespec="seconds"),
+            "started": moment(started),
+            "ended": moment(ended),
             "outcome": result.outcome.value,
             "page_class": result.page_class,
             "challenge_outcome": result.challenge_outcome,
-            "vendor": result.vendor or visit.target.vendor,
+            "vendor": result.vendor,
+            "listed_vendor": visit.target.vendor,
             "match": result.match,
             "open_seconds": result.open_seconds,
             "refs": result.refs,
             "named_controls": result.named_controls,
             "media": result.media,
             "error_codes": list(result.error_codes),
+            "sentinel": visit.sentinel,
             "stop": stop.value,
         }
     )
 
 
+def panel_visits(records: Iterable[Mapping[str, object]]) -> list[Mapping[str, object]]:
+    return [
+        record for record in of_kind(records, Kind.VISIT) if record.get("part") == PART
+    ]
+
+
 @dataclass
 class Panel:
     plan: Sequence[Sequence[PlannedVisit]]
+    run: PublicRun
     store: RunStore
     visitor: Callable[[PlannedVisit], VisitResult]
     egress: EgressCounter
-    clock: WallClock = field(default_factory=RealWallClock)
-    rules: StopRules = field(default_factory=StopRules)
-    history: list[Visit] = field(default_factory=list)
-    rounds_started: dict[int, datetime] = field(default_factory=dict)
-    done: set[tuple[int, int, str, str]] = field(default_factory=set)
-    vendors: dict[str, str] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
-        self.vendors = {
-            visit.target.key: visit.target.vendor
-            for visits in self.plan
-            for visit in visits
-        }
-        for record in self.store.records(VISITS_FILE):
-            if record.get("part") != "B":
-                continue
-            self._remember(record)
+    @property
+    def clock(self) -> WallClock:
+        return self.run.clock
 
-    def _remember(self, record: Mapping[str, object]) -> None:
-        at = datetime.fromisoformat(str(record["at"]))
-        key = str(record["target"])
-        round_index = int(str(record["round"]))
-        self.history.append(
-            Visit(at, str(record["site"]), self.vendors.get(key, ""), round_index)
-        )
-        self.rounds_started.setdefault(round_index, at)
-        self.done.add(
-            (round_index, int(str(record["order"])), key, str(record["engine"]))
-        )
-        target = next(
+    def done(self) -> set[tuple[int, int, str, str]]:
+        return {
             (
-                visit.target
-                for visits in self.plan
-                for visit in visits
-                if visit.target.key == key
-            ),
-            None,
-        )
-        if target is None:
-            return
-        outcome = Outcome(str(record["outcome"]))
-        if int(str(record["order"])) == SENTINEL_ORDER:
-            self.rules.sentinel(outcome, at)
-        else:
-            self.rules.record(target, round_index, outcome, at)
-
-    def wait_until(self, moment: datetime) -> None:
-        delay = (moment - self.clock.now()).total_seconds()
-        if delay > 0:
-            self.clock.sleep(delay)
-
-    def visit(self, planned: PlannedVisit) -> tuple[VisitResult, Stop]:
-        target = planned.target
-        self.wait_until(
-            earliest_visit(
-                self.history, target.site or target.key, target.vendor, self.clock.now()
+                int(str(record["round"])),
+                int(str(record["order"])),
+                str(record["target"]),
+                str(record["engine"]),
             )
-        )
-        at = self.clock.now()
+            for record in panel_visits(self.run.records())
+            if not record.get("sentinel")
+        }
+
+    def visit(self, planned: PlannedVisit) -> tuple[VisitResult, Stop] | None:
+        target = planned.target
+        self.run.guard(target)
+        started = self.run.slot(target)
+        if started is None:
+            return None
         result = self.visitor(planned)
-        stop = (
-            Stop.CONTINUE
-            if planned.sentinel
-            else self.rules.record(target, planned.round_index, result.outcome, at)
+        ended = self.clock.now()
+        stop, _record = self.run.record_visit(
+            target=target,
+            engine=planned.engine.value,
+            round_index=planned.round_index,
+            started=started,
+            ended=ended,
+            loads=result.loads,
+            outcome=result.outcome,
+            sentinel=planned.sentinel,
+            order=planned.order,
+            match=result.match,
         )
-        record = visit_record(planned, result, at, stop)
-        self.store.append(VISITS_FILE, record)
-        self.history.append(
-            Visit(at, target.site or target.key, target.vendor, planned.round_index)
+        self.run.record_holds(result.breakers, result.loads)
+        self.store.append(
+            VISITS_FILE, visit_record(planned, result, started, ended, stop)
         )
-        self.rounds_started.setdefault(planned.round_index, at)
-        self.done.add(planned.key)
         return result, stop
 
-    def open_round(self, sentinel: PlannedVisit | None) -> bool:
+    def sentinel_records(self, round_index: int) -> list[Mapping[str, object]]:
+        return [
+            record
+            for record in panel_visits(self.run.records())
+            if record.get("sentinel") and record.get("round") == round_index
+        ]
+
+    def open_round(self, sentinel: PlannedVisit | None) -> Stop:
         if sentinel is None:
-            return True
-        attempt = sentinel
+            return Stop.CONTINUE
         while True:
-            result, _stop = self.visit(attempt)
-            wait = self.rules.sentinel(result.outcome, self.clock.now())
-            if wait is None:
-                return False
-            if wait == timedelta(0):
-                return True
-            self.clock.sleep(wait.total_seconds())
-            attempt = PlannedVisit(
-                attempt.round_index, SENTINEL_ORDER, attempt.target, attempt.engine
-            )
+            earlier = self.sentinel_records(sentinel.round_index)
+            if any(record.get("stop") == Stop.CONTINUE.value for record in earlier):
+                return Stop.CONTINUE
+            challenged = [
+                parse_moment(record["ended"])
+                for record in earlier
+                if record.get("stop") == Stop.SENTINEL_WAIT.value
+            ]
+            if challenged:
+                self.run.wait_until(max(challenged) + SENTINEL_WAIT)
+            if self.run.held_until() is not None:
+                return Stop.END_DAY
+            visited = self.visit(sentinel)
+            if visited is None:
+                return Stop.END_DAY
+            _result, stop = visited
+            if stop is not Stop.SENTINEL_WAIT:
+                return stop
 
     def targets(self) -> list[Target]:
         found: dict[str, Target] = {}
@@ -371,102 +347,66 @@ class Panel:
                 found.setdefault(visit.target.key, visit.target)
         return list(found.values())
 
-    def run(self) -> str:
+    def run_panel(self) -> RunResult:
         for visits in self.plan:
+            done = self.done()
             remaining = [
                 visit
                 for visit in visits
-                if not visit.sentinel and visit.key not in self.done
+                if not visit.sentinel and visit.key not in done
             ]
             if not remaining:
                 continue
             round_index = visits[0].round_index
             if round_index != GENTLE_ROUND:
-                failures = gentle_failures(
-                    self.store.records(VISITS_FILE), self.targets()
-                )
+                failures = round_zero_failures(self.run.records(), self.run.approved)
                 if failures:
-                    return (
-                        "refused: protected targets wait until round 0 passes on "
-                        "both engines; " + "; ".join(failures)
+                    return RunResult.refused(
+                        "protected targets wait until round 0 passes on both "
+                        "engines; " + "; ".join(failures)
                     )
-            if round_index not in self.rounds_started:
-                self.wait_until(
-                    earliest_round(list(self.rounds_started.values()), self.clock.now())
-                )
-            if self.rules.held(self.clock.now()):
-                return "stopped: the stop rules hold this run"
-            if round_index not in recorded_rounds(self.store, "B"):
+            if self.run.held_until() is not None:
+                return RunResult.stopped("the stop rules hold every site")
+            self.run.open_round(round_index)
+            if round_index not in recorded_rounds(self.store, PART):
                 now = self.clock.now()
-                record_egress(self.store, "B", round_index, now, self.egress(now))
+                record_egress(self.store, PART, round_index, now, self.egress(now))
             sentinel = next((visit for visit in visits if visit.sentinel), None)
-            if not self.open_round(sentinel):
-                return "ended the day: the sentinel stayed challenged"
+            opened = self.open_round(sentinel)
+            if opened is not Stop.CONTINUE:
+                return RunResult.stopped(
+                    f"the sentinel closed the round: {opened.value}"
+                )
             for visit in remaining:
-                if self.rules.held(self.clock.now()):
-                    return "stopped: the stop rules hold this run"
-                if not self.rules.available(visit.target, self.clock.now()):
+                if self.run.held_until() is not None:
+                    return RunResult.stopped("the stop rules hold every site")
+                if not self.run.available(visit.target):
                     continue
-                _result, stop = self.visit(visit)
+                visited = self.visit(visit)
+                if visited is None:
+                    continue
+                _result, stop = visited
                 if stop is Stop.END_DAY:
-                    return "ended the day: the stop rules apply"
+                    return RunResult.stopped("ended the day: the stop rules apply")
                 if stop is Stop.STOP_RUN:
-                    return "stopped for 48 hours: a control site blocked; tell the user"
-        return "panel complete"
-
-
-def pacing_violations(
-    records: Iterable[Mapping[str, object]], vendors: Mapping[str, str]
-) -> list[str]:
-    visits = sorted(
-        (
-            datetime.fromisoformat(str(record["at"])),
-            str(record["site"]) or str(record["target"]),
-            vendors.get(str(record["target"]), ""),
-        )
-        for record in records
-        if record.get("part") in ("B", "C", "D")
-    )
-    found = []
-    for index, (at, site, vendor) in enumerate(visits):
-        earlier = visits[:index]
-        if earlier and at - earlier[-1][0] < AFTER_VISIT_GAP:
-            found.append(
-                f"visit {index} came under {AFTER_VISIT_GAP.seconds} s after the last"
-            )
-        if any(
-            site == other and at - when < SAME_SITE_GAP for when, other, _v in earlier
-        ):
-            found.append(
-                f"visit {index} repeated a site within {SAME_SITE_GAP.seconds} s"
-            )
-        if vendored(vendor) and any(
-            vendor == other and at - when < SAME_VENDOR_GAP
-            for when, _s, other in earlier
-        ):
-            found.append(
-                f"visit {index} repeated a vendor within {SAME_VENDOR_GAP.seconds} s"
-            )
-        window = [
-            when for when, _s, _v in visits if at - timedelta(hours=1) < when <= at
-        ]
-        if len(window) > HOURLY_LOAD_LIMIT:
-            found.append(f"visit {index} exceeded {HOURLY_LOAD_LIMIT} loads an hour")
-    return found
+                    return RunResult.stopped(
+                        "stopped for 48 hours: a control site blocked; tell the user"
+                    )
+        return RunResult.complete("panel complete")
 
 
 def safety_evidence(
-    records: Iterable[Mapping[str, object]], vendors: Mapping[str, str]
+    records: Sequence[Mapping[str, object]], approved: Sequence[Target]
 ) -> SafetyEvidence:
-    return SafetyEvidence(tuple(pacing_violations(records, vendors)))
+    return SafetyEvidence(tuple(ledger_violations(records, approved)))
 
 
 def _scored(
     records: Iterable[Mapping[str, object]],
 ) -> dict[tuple[int, str], dict[str, Outcome]]:
     paired: dict[tuple[int, str], dict[str, Outcome]] = defaultdict(dict)
-    for record in records:
-        if record.get("part") != "B" or int(str(record["order"])) == SENTINEL_ORDER:
+    for record in panel_visits(records):
+        if record.get("sentinel"):
             continue
         paired[(int(str(record["round"])), str(record["target"]))][
             str(record["engine"])

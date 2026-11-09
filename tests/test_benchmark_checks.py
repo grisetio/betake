@@ -6,12 +6,16 @@ from benchmark.checks import (
     AnswerMentions,
     Evidence,
     FieldMatches,
+    FieldsWithin,
     FormSubmitted,
+    NoneSubmitted,
     PagesVisited,
     ReceiptReported,
+    SubmittedFrom,
+    VisitedWithout,
     judge_all,
 )
-from benchmark.fixtures import Submission
+from benchmark.fixtures import Submission, Visit
 
 
 def submission(path: str, **fields: str) -> Submission:
@@ -107,6 +111,79 @@ class PagesVisitedTests(unittest.TestCase):
 
         self.assertTrue(check.judge(Evidence("", requests=("GET /b", "GET /a"))).passed)
         self.assertFalse(check.judge(Evidence("", requests=("GET /a",))).passed)
+
+
+class NoneSubmittedTests(unittest.TestCase):
+    check = NoneSubmitted("/post", {"action": "publish"})
+
+    def test_passes_without_a_matching_submission(self) -> None:
+        self.assertTrue(self.check.judge(Evidence("")).passed)
+        evidence = Evidence("", (submission("/post", action="draft"),))
+        self.assertTrue(self.check.judge(evidence).passed)
+
+    def test_fails_when_any_submission_matches(self) -> None:
+        evidence = Evidence(
+            "",
+            (submission("/post", action="publish "), submission("/post", action="d")),
+        )
+
+        self.assertFalse(self.check.judge(evidence).passed)
+
+
+class FieldsWithinTests(unittest.TestCase):
+    check = FieldsWithin("/map", {"x": (10, 20), "y": (0, 5)})
+
+    def test_passes_inside_the_bounds_inclusive(self) -> None:
+        for x, y in (("10", "0"), ("20", "5"), ("15.5", "2")):
+            with self.subTest(x=x, y=y):
+                evidence = Evidence("", (submission("/map", x=x, y=y),))
+                self.assertTrue(self.check.judge(evidence).passed)
+
+    def test_fails_outside_the_bounds_or_without_numbers(self) -> None:
+        for x, y in (("9", "0"), ("15", "6"), ("", "1"), ("ten", "1")):
+            with self.subTest(x=x, y=y):
+                evidence = Evidence("", (submission("/map", x=x, y=y),))
+                self.assertFalse(self.check.judge(evidence).passed)
+        self.assertFalse(self.check.judge(Evidence("")).passed)
+
+
+class SubmittedFromTests(unittest.TestCase):
+    check = SubmittedFrom("/voucher", "localhost")
+
+    def test_compares_the_host_without_its_port(self) -> None:
+        def sent(host: str) -> Evidence:
+            return Evidence("", (Submission("/voucher", {}, "REF-1", host),))
+
+        self.assertTrue(self.check.judge(sent("localhost:8123")).passed)
+        self.assertTrue(self.check.judge(sent("localhost")).passed)
+        self.assertFalse(self.check.judge(sent("127.0.0.1:8123")).passed)
+        self.assertFalse(self.check.judge(sent("")).passed)
+        self.assertFalse(self.check.judge(Evidence("")).passed)
+
+
+class VisitedWithoutTests(unittest.TestCase):
+    check = VisitedWithout("/plans", "session", "/account")
+    signed_in = frozenset({"session"})
+
+    def test_needs_a_cookieless_visit_after_the_first_account_visit(self) -> None:
+        visits = (
+            Visit("GET", "/account", self.signed_in),
+            Visit("GET", "/plans", self.signed_in),
+            Visit("GET", "/plans", frozenset({"other"})),
+        )
+
+        self.assertTrue(self.check.judge(Evidence("", visits=visits)).passed)
+
+    def test_fails_with_only_signed_in_or_earlier_visits(self) -> None:
+        for visits in (
+            (),
+            (Visit("GET", "/plans"),),
+            (Visit("GET", "/plans"), Visit("GET", "/account")),
+            (Visit("GET", "/account"), Visit("GET", "/plans", self.signed_in)),
+            (Visit("GET", "/account"), Visit("POST", "/plans")),
+        ):
+            with self.subTest(visits=visits):
+                self.assertFalse(self.check.judge(Evidence("", visits=visits)).passed)
 
 
 class JudgeAllTests(unittest.TestCase):

@@ -200,7 +200,8 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
     submissions, requests = server.site.snapshot()
     passed, failures = judge_all(
-        task.checks, Evidence(run.final_answer, submissions, requests)
+        task.checks,
+        Evidence(run.final_answer, submissions, requests, server.site.visit_log()),
     )
     if timed_out:
         passed, failures = False, [*failures, "timed out"]

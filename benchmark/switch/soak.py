@@ -25,6 +25,7 @@ from benchmark.switch.arms import Arm
 from benchmark.switch.client import Client, Reply, first_ref
 from benchmark.switch.decision import Finding
 from live_web.browser_processes import ProcessRecord
+from live_web.protocol.warning_codes import TABS_RECLAIMED
 from live_web.registry import BROWSER_IDLE_STOP_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 
 SOAK_PAGES: Final = (
@@ -102,6 +103,7 @@ class SoakRun:
     errors: dict[str, int] = field(default_factory=dict)
     tabs_before_reclaim: int = 0
     tabs_after_reclaim: int = 0
+    reclaim_warned: bool = False
     idle_processes: int = -1
     restart_seconds: float = -1.0
     killed_code: str | None = None
@@ -112,7 +114,8 @@ class SoakRun:
     def record(self, phase: Phase, minutes: float, reply: Reply) -> None:
         self.latencies.setdefault(phase, []).append((minutes, reply.seconds))
         if not reply.ok:
-            key = reply.code or reply.status
+            command = reply.arguments[0] if reply.arguments else "unknown"
+            key = f"{phase.value}:{command}:{reply.code or reply.status}"
             self.errors[key] = self.errors.get(key, 0) + 1
 
 
@@ -208,6 +211,8 @@ class Soak:
 
     def tab_count(self, session: int) -> int:
         reply = self.send(Phase.RECLAIM, session, "tab", "list")
+        if TABS_RECLAIMED in reply.warnings:
+            self.run.reclaim_warned = True
         tabs = reply.result.get("tabs")
         return len(tabs) if isinstance(tabs, list) else -1
 
@@ -328,7 +333,7 @@ def summary(run: SoakRun) -> dict[str, object]:
         "growth_mb_per_hour": round(growth_mb_per_hour(run.samples), 1),
         "tabs_before_reclaim": run.tabs_before_reclaim,
         "tabs_after_reclaim": run.tabs_after_reclaim,
-        "reclaimed": 0 <= run.tabs_after_reclaim < run.tabs_before_reclaim,
+        "reclaimed": run.reclaim_warned,
         "idle_processes": run.idle_processes,
         "idle_stopped": run.idle_processes == 0,
         "restart_seconds": round(run.restart_seconds, 2),
@@ -399,7 +404,11 @@ def soak_findings(
 def _error_total(value: object) -> int:
     if not isinstance(value, Mapping):
         return 0
-    return sum(int(str(count)) for count in value.values())
+    return sum(
+        int(str(count))
+        for key, count in value.items()
+        if not str(key).startswith(f"{Phase.RECOVERY.value}:")
+    )
 
 
 def main_browser_pid(

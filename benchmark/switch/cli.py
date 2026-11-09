@@ -27,6 +27,7 @@ from benchmark.switch.arms import (
     arms_from,
     require_public_identity,
 )
+from benchmark.switch.confine import TASK_LOAD_CAP
 from benchmark.switch.decision import Explanations, Finding
 from benchmark.switch.detectors import (
     DETECTORS_FILE,
@@ -47,15 +48,24 @@ from benchmark.switch.hard_tasks import (
     run_attempt,
     run_hard_tasks,
 )
+from benchmark.switch.hard_tasks import PART as HARD_PART
+from benchmark.switch.ledger import (
+    LOAD_BUDGET,
+    PUBLIC_ROOT,
+    PublicLedger,
+    round_zero_failures,
+)
 from benchmark.switch.measures import measure_findings
 from benchmark.switch.panel import (
     PANEL_ROUNDS,
     Panel,
     hard_site_evidence,
     panel_rounds,
+    panel_visits,
     safety_evidence,
     visit_page,
 )
+from benchmark.switch.panel import PART as PANEL_PART
 from benchmark.switch.plan import (
     CLAUDE_TRIALS,
     PI_TRIALS,
@@ -64,19 +74,24 @@ from benchmark.switch.plan import (
     pending,
     schedule,
 )
-from benchmark.switch.public import RealWallClock
+from benchmark.switch.public import PublicRun, RealWallClock, RunResult
+from benchmark.switch.real_pages import PART as REAL_PART
 from benchmark.switch.real_pages import ROUNDS as REAL_PAGE_ROUNDS
 from benchmark.switch.real_pages import (
     BrowserSession,
     RealPageRun,
     efficiency_targets,
+    page_sequence,
     real_page_findings,
+    real_page_sessions,
+    round_order,
 )
 from benchmark.switch.report import render
-from benchmark.switch.safety import SafetyError
+from benchmark.switch.safety import SafetyError, earliest_round
 from benchmark.switch.soak import SoakPlan, soak_engines
 from benchmark.switch.stats import discordant_tasks
-from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, VISITS_FILE, RunStore
+from benchmark.switch.store import MEASURES_FILE, TRIALS_FILE, RunStore
+from benchmark.switch.sweep import sweep_stale_roots
 from benchmark.switch.system_identity import (
     SystemIdentityError,
     read_system_values,
@@ -192,11 +207,8 @@ def _panel_parser(
     panel = commands.add_parser(
         "panel", help="visit the approved public targets in paced rounds"
     )
-    panel.add_argument("--run-dir", type=Path, required=True)
-    panel.add_argument("--target", action="append", default=[])
+    _public_arguments(panel)
     panel.add_argument("--rounds", type=int, default=PANEL_ROUNDS)
-    panel.add_argument("--egress-journal", type=Path, help=EGRESS_HELP)
-    _arms_arguments(panel)
 
 
 def selected(ids: Sequence[str]) -> tuple[Task, ...]:
@@ -428,22 +440,6 @@ def egress_counter(
     return lambda now: egress_counts(journal, sites, now)
 
 
-def panel(arguments: argparse.Namespace) -> int:
-    targets = approved_targets(arguments.target)
-    arms = public_arms(arguments)
-    store = RunStore(arguments.run_dir)
-    record_arms(store, arms)
-    executable_dir = Path(sys.executable).parent
-    outcome = Panel(
-        panel_rounds(targets, arguments.rounds),
-        store,
-        lambda visit: visit_page(visit.target, arms[visit.engine], executable_dir),
-        egress_counter(arguments.egress_journal, targets),
-    ).run()
-    print(outcome, file=sys.stderr)
-    return 0
-
-
 def known_targets() -> tuple[Target, ...]:
     approved = {target.key for target in APPROVED_TARGETS}
     return APPROVED_TARGETS + tuple(
@@ -451,18 +447,117 @@ def known_targets() -> tuple[Target, ...]:
     )
 
 
-def _public_targets(keys: Sequence[str]) -> tuple[Target, ...]:
-    try:
-        return approved_targets(keys)
-    except TargetApprovalError as error:
-        raise SystemExit(str(error)) from error
+def public_ledger() -> PublicLedger:
+    return PublicLedger(PUBLIC_ROOT)
 
 
 def _public_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--target", action="append", default=[])
     parser.add_argument("--egress-journal", type=Path, help=EGRESS_HELP)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="check approval, identity and the shared record, print the schedule, "
+        "and start no broker",
+    )
     _arms_arguments(parser)
+
+
+def describe_state(run: PublicRun) -> list[str]:
+    state = run.state()
+    now = run.clock.now()
+    lines = [
+        f"shared record: {run.ledger.path}",
+        f"loads used: {state.loads_used} of {LOAD_BUDGET}",
+    ]
+    held = state.rules.held_until(now)
+    if held is not None:
+        lines.append(f"held until {held.isoformat(timespec='seconds')}")
+    lines += [
+        f"retired: {site}"
+        + ("" if until is None else f" until {until.isoformat(timespec='seconds')}")
+        for site, until in sorted(state.rules.retired.items())
+        if state.rules.retired_site(site, now)
+    ]
+    lines += [
+        f"broker hold: {site} until {until.isoformat(timespec='seconds')}"
+        for site, until in sorted(state.holds.items())
+        if until > now
+    ]
+    lines += [
+        f"round 0: {failure}"
+        for failure in round_zero_failures(run.records(), run.approved)
+    ]
+    lines.append(
+        "next round from "
+        + earliest_round(state.rounds.values(), now).isoformat(timespec="seconds")
+    )
+    return lines
+
+
+def dry_run(run: PublicRun, schedule_lines: Sequence[str]) -> RunResult:
+    for line in [*describe_state(run), *schedule_lines]:
+        print(line)
+    held = run.held_until()
+    if held is not None:
+        return RunResult.stopped(f"the stop rules hold every site until {held}")
+    return RunResult.complete("dry run: nothing was visited")
+
+
+def finish(result: RunResult) -> int:
+    print(result, file=sys.stderr)
+    return result.exit_code
+
+
+def start_public_run() -> None:
+    for path in sweep_stale_roots():
+        print(f"removed a stale broker root: {path}", file=sys.stderr)
+
+
+def panel(arguments: argparse.Namespace) -> int:
+    approved = approved_targets([])
+    targets = approved_targets(arguments.target)
+    plan = panel_rounds(targets, approved, arguments.rounds)
+    arms = public_arms(arguments)
+    clock = RealWallClock()
+    with public_ledger() as ledger:
+        run = PublicRun(ledger, approved, PANEL_PART, clock)
+        if arguments.dry_run:
+            done = {
+                (
+                    record.get("round"),
+                    record.get("order"),
+                    record.get("target"),
+                    record.get("engine"),
+                )
+                for record in panel_visits(run.records())
+                if not record.get("sentinel")
+            }
+            return finish(
+                dry_run(
+                    run,
+                    [
+                        f"round {visit.round_index} order {visit.order} "
+                        f"{visit.target.key} on {visit.engine.value}"
+                        for visits in plan
+                        for visit in visits
+                        if visit.sentinel or visit.key not in done
+                    ],
+                )
+            )
+        start_public_run()
+        store = RunStore(arguments.run_dir)
+        record_arms(store, arms)
+        executable_dir = Path(sys.executable).parent
+        result = Panel(
+            plan,
+            run,
+            store,
+            lambda visit: visit_page(visit.target, arms[visit.engine], executable_dir),
+            egress_counter(arguments.egress_journal, targets),
+        ).run_panel()
+    return finish(result)
 
 
 def _hard_tasks_command(
@@ -489,29 +584,50 @@ def hard_tasks(arguments: argparse.Namespace) -> int:
         for task in HARD_TASKS
         if not arguments.target or task.target in arguments.target
     ]
-    targets = _public_targets([task.target for task in wanted])
-    clock = RealWallClock()
+    approved = approved_targets([])
+    targets = approved_targets([task.target for task in wanted])
     arms = dict(public_arms(arguments))
-    store = RunStore(arguments.run_dir)
-    now = clock.now()
-    record_egress(
-        store, "C", 0, now, egress_counter(arguments.egress_journal, targets)(now)
-    )
-    units = hard_units(arguments.harness, wanted, store, arguments.trials)
-    with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
-        harness = resolve_harness(arguments, write_generated_skill(Path(generated)))
-        write_manifest(store, arms, harness)
-        run_hard_tasks(
-            units,
-            {task.target: task for task in wanted},
-            {target.key: target for target in targets},
-            arms,
+    clock = RealWallClock()
+    with public_ledger() as ledger:
+        run = PublicRun(ledger, approved, HARD_PART, clock)
+        units = hard_units(arguments.harness, wanted, run.records(), arguments.trials)
+        by_key = {target.key: target for target in targets}
+        for unit in units[:1]:
+            run.guard(by_key[unit.task], TASK_LOAD_CAP)
+        if arguments.dry_run:
+            return finish(
+                dry_run(
+                    run,
+                    [
+                        f"trial {unit.trial} {unit.task} on {unit.engine.value}"
+                        for unit in units
+                    ],
+                )
+            )
+        start_public_run()
+        store = RunStore(arguments.run_dir)
+        now = clock.now()
+        record_egress(
             store,
-            lambda task, target, arm: run_attempt(task, target, arm, harness),
-            clock,
-            lambda text: print(text, file=sys.stderr),
+            HARD_PART,
+            0,
+            now,
+            egress_counter(arguments.egress_journal, targets)(now),
         )
-    return 0
+        with tempfile.TemporaryDirectory(prefix="lwb-skill-") as generated:
+            harness = resolve_harness(arguments, write_generated_skill(Path(generated)))
+            write_manifest(store, arms, harness)
+            result = run_hard_tasks(
+                units,
+                {task.target: task for task in wanted},
+                by_key,
+                arms,
+                store,
+                run,
+                lambda task, target, arm: run_attempt(task, target, arm, harness),
+                lambda text: print(text, file=sys.stderr),
+            )
+    return finish(result)
 
 
 def _real_pages_command(
@@ -525,23 +641,51 @@ def _real_pages_command(
 
 
 def real_pages(arguments: argparse.Namespace) -> int:
-    targets = efficiency_targets(_public_targets(arguments.target))
+    if arguments.rounds > REAL_PAGE_ROUNDS:
+        raise SafetyError(f"part D runs at most {REAL_PAGE_ROUNDS} rounds")
+    approved = approved_targets([])
+    targets = efficiency_targets(approved_targets(arguments.target))
     if not targets:
         raise SystemExit("no approved target is marked for real-page efficiency")
-    clock = RealWallClock()
     arms = public_arms(arguments)
-    store = RunStore(arguments.run_dir)
-    now = clock.now()
-    record_egress(
-        store, "D", 0, now, egress_counter(arguments.egress_journal, targets)(now)
-    )
-    record_arms(store, arms)
-    executable_dir = Path(sys.executable).parent
-    RealPageRun(store, targets, arms, clock, lambda text: print(text, file=sys.stderr))(
-        range(1, arguments.rounds + 1),
-        lambda arm: BrowserSession(arm, executable_dir),
-    )
-    return 0
+    clock = RealWallClock()
+    with public_ledger() as ledger:
+        run = PublicRun(ledger, approved, REAL_PART, clock)
+        for target in targets:
+            run.guard(target)
+        if arguments.dry_run:
+            done = real_page_sessions(run.records())
+            return finish(
+                dry_run(
+                    run,
+                    [
+                        f"round {round_index} {engine.value}: "
+                        + ", ".join(target.key for target in page_sequence(targets))
+                        for round_index in range(1, arguments.rounds + 1)
+                        for engine in round_order(round_index)
+                        if (round_index, engine.value) not in done
+                    ],
+                )
+            )
+        start_public_run()
+        store = RunStore(arguments.run_dir)
+        now = clock.now()
+        record_egress(
+            store,
+            REAL_PART,
+            0,
+            now,
+            egress_counter(arguments.egress_journal, targets)(now),
+        )
+        record_arms(store, arms)
+        executable_dir = Path(sys.executable).parent
+        result = RealPageRun(
+            store, targets, arms, run, lambda text: print(text, file=sys.stderr)
+        )(
+            range(1, arguments.rounds + 1),
+            lambda arm: BrowserSession(arm, executable_dir),
+        )
+    return finish(result)
 
 
 def public_findings(store: RunStore) -> tuple[list[Finding], list[Finding]]:
@@ -559,16 +703,13 @@ def report(arguments: argparse.Namespace) -> int:
     explanations = Explanations.load(arguments.explanations)
     trials = list(store.records(TRIALS_FILE))
     measured = measure_findings(store.records(MEASURES_FILE))
-    visits = list(store.records(VISITS_FILE))
-    targets = known_targets()
+    shared = public_ledger().records()
     hard, real = public_findings(store)
     analysis = analyse(
         trials,
         explanations,
-        safety=safety_evidence(
-            visits, {target.key: target.vendor for target in targets}
-        ),
-        hard_sites=hard_site_evidence(visits, targets),
+        safety=safety_evidence(shared, APPROVED_TARGETS),
+        hard_sites=hard_site_evidence(shared, known_targets()),
         extra_agentic=measured.agentic,
         extra_efficiency=(*measured.efficiency, *real),
         extra_hard_sites=hard,

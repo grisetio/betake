@@ -7,38 +7,52 @@ import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlsplit
 
 from benchmark.broker import IsolatedBroker
 from benchmark.claude_stream import parse_claude_events
+from benchmark.pi_stream import parse_events
 from benchmark.runner import (
     claude_command,
     install_project_skill,
     pi_command,
-    run_pi,
     without_claude_session,
 )
 from benchmark.switch.agentic import Harness
 from benchmark.switch.arms import BASELINE, CANDIDATE, Arm
 from benchmark.switch.client import Client
-from benchmark.switch.decision import Finding
-from benchmark.switch.plan import Unit, pending, schedule
-from benchmark.switch.public import (
-    WallClock,
-    load_outcome,
-    pacing_history,
-    record_load,
-    replay_rules,
-    wait_for_slot,
-    worst_outcome,
+from benchmark.switch.confine import (
+    API_ENDPOINTS,
+    TASK_LOAD_CAP,
+    AllowlistProxy,
+    JournalWatcher,
+    StopReason,
+    confined_command,
+    proxy_environment,
+    run_confined,
+    sandbox_profile,
 )
-from benchmark.switch.safety import Outcome, Stop, public_record
+from benchmark.switch.decision import Finding
+from benchmark.switch.ledger import Kind, moment, of_kind, parse_moment
+from benchmark.switch.plan import Unit, pending, schedule
+from benchmark.switch.public import PublicRun, RunResult, classify_visit
+from benchmark.switch.safety import Outcome, SafetyError, Stop, public_record
 from benchmark.switch.store import RunStore
 from benchmark.switch.targets import Target
-from benchmark.switch.trace import Attribution, Trace, attribute, read_rows, summarize
+from benchmark.switch.trace import (
+    Attribution,
+    Trace,
+    attribute,
+    breaker_holds,
+    read_rows,
+    summarize,
+)
 from live_web.installation import BrokerEngine
+from live_web.page_classifier import registrable_site
 from live_web.session import DEFAULT_SESSION_ID
 
 HARD_TASKS_FILE: Final = "hard-tasks.jsonl"
@@ -66,6 +80,9 @@ class TaskOutcome(StrEnum):
     AGENT = "agent"
     TOOL = "tool"
     TIMEOUT = "timeout"
+    OFF_LIST = "off_list"
+    UNKNOWN = "unknown"
+    LOAD_CAP = "load_cap"
 
 
 @dataclass(frozen=True)
@@ -178,10 +195,7 @@ def matches(kind: AnswerKind, answer: str, truth: object) -> bool:
             return False
         return abs(given - expected) <= max(0.01, abs(expected) * RELATIVE_TOLERANCE)
     expected_text = normalized_text(str(truth))
-    given_text = normalized_text(answer)
-    return bool(expected_text) and (
-        given_text == expected_text or f" {expected_text} " in f" {given_text} "
-    )
+    return bool(expected_text) and normalized_text(answer) == expected_text
 
 
 def _types(value: Mapping[str, object]) -> set[str]:
@@ -247,6 +261,25 @@ def data_sources(client: Client) -> list[object]:
     return found
 
 
+def on_approved_page(url: object, target: Target) -> bool:
+    if not isinstance(url, str):
+        return False
+    given, approved = urlsplit(url), urlsplit(target.url)
+    return (
+        given.scheme == approved.scheme
+        and registrable_site(url) == target.site
+        and given.path.rstrip("/") == approved.path.rstrip("/")
+    )
+
+
+def current_url(client: Client) -> object:
+    tabs = client("tab", "list").result.get("tabs")
+    if not isinstance(tabs, list):
+        return None
+    current = [tab for tab in tabs if isinstance(tab, Mapping) and tab.get("current")]
+    return current[0].get("url") if len(current) == 1 else None
+
+
 @dataclass(frozen=True)
 class Attempt:
     answer: str
@@ -255,17 +288,26 @@ class Attempt:
     trace: Trace
     usage: Mapping[str, object] = field(default_factory=dict)
     wall_seconds: float = 0.0
+    stopped: StopReason | None = None
+    breakers: Mapping[str, datetime] = field(default_factory=dict)
 
 
-def classify(task: HardTask, attempt: Attempt) -> TaskOutcome:
-    page = worst_outcome(
-        load_outcome(load.get("page_class"), load.get("challenge_outcome"))
-        for load in attempt.trace.page_loads
-    )
+def page_verdict(target: Target, attempt: Attempt) -> Outcome:
+    return classify_visit(attempt.trace.page_loads, target)[0]
+
+
+def classify(task: HardTask, target: Target, attempt: Attempt) -> TaskOutcome:
+    page = page_verdict(target, attempt)
+    if page is Outcome.OFF_LIST:
+        return TaskOutcome.OFF_LIST
     if page is Outcome.BLOCKED:
         return TaskOutcome.BLOCKED
-    if page is Outcome.CHALLENGE:
+    if page is Outcome.CHALLENGE or attempt.stopped is StopReason.CHALLENGE:
         return TaskOutcome.CHALLENGED
+    if page is Outcome.UNKNOWN:
+        return TaskOutcome.UNKNOWN
+    if attempt.stopped is StopReason.LOAD_CAP:
+        return TaskOutcome.LOAD_CAP
     answer = final_answer(attempt.answer)
     if (
         attempt.truth is not None
@@ -282,20 +324,17 @@ def classify(task: HardTask, attempt: Attempt) -> TaskOutcome:
     }.get(attributed, TaskOutcome.AGENT)
 
 
-def page_outcome(outcome: TaskOutcome) -> Outcome:
-    return {
-        TaskOutcome.BLOCKED: Outcome.BLOCKED,
-        TaskOutcome.CHALLENGED: Outcome.CHALLENGE,
-        TaskOutcome.DEGRADED: Outcome.DEGRADED,
-    }.get(outcome, Outcome.OK)
-
-
 def hard_record(
-    unit: Unit, task: HardTask, target: Target, attempt: Attempt, at: str
+    unit: Unit,
+    task: HardTask,
+    target: Target,
+    attempt: Attempt,
+    started: datetime,
+    ended: datetime,
 ) -> dict[str, object]:
-    outcome = classify(task, attempt)
+    outcome = classify(task, target, attempt)
     loads = attempt.trace.page_loads
-    first = loads[0] if loads else {}
+    final = loads[-1] if loads else {}
     return public_record(
         {
             "part": PART,
@@ -305,13 +344,17 @@ def hard_record(
             "target": target.key,
             "site": target.site,
             "engine": unit.engine.value,
-            "at": at,
+            "started": moment(started),
+            "ended": moment(ended),
             "success": outcome is TaskOutcome.SUCCESS,
             "attribution": outcome.value,
-            "outcome": page_outcome(outcome).value,
-            "page_class": first.get("page_class"),
-            "challenge_outcome": first.get("challenge_outcome"),
-            "vendor": first.get("vendor") or target.vendor,
+            "outcome": page_verdict(target, attempt).value,
+            "page_class": final.get("page_class"),
+            "challenge_outcome": final.get("challenge_outcome"),
+            "vendor": final.get("vendor"),
+            "listed_vendor": target.vendor,
+            "loads": len(loads),
+            "reason": None if attempt.stopped is None else attempt.stopped.value,
             "match": attempt.truth is not None and outcome is TaskOutcome.SUCCESS,
             "tool_calls": attempt.usage.get("tool_calls", 0),
             "model_calls": attempt.usage.get("model_calls", 0),
@@ -322,6 +365,12 @@ def hard_record(
             "error_codes": dict(attempt.trace.error_codes),
         }
     )
+
+
+def harness_command(harness: Harness, prompt: str) -> list[str]:
+    if harness.name == "claude":
+        return claude_command(harness.model, prompt, harness.executable)
+    return pi_command(harness.model, harness.skill_dir, prompt, harness.executable)
 
 
 def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> Attempt:
@@ -338,35 +387,39 @@ def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> A
                 Path(scratch) / "handoff.json", strict=True
             ),
         ) as broker,
+        AllowlistProxy(API_ENDPOINTS[harness.name]) as proxy,
     ):
         environment = broker.agent_environment()
-        prompt = task.prompt(target.url)
+        data_dir = Path(broker.variables["LIVE_WEB_DATA_DIR"])
         if harness.name == "claude":
             install_project_skill(harness.skill_dir, broker.work_dir)
-            run, elapsed, _code, timed_out = run_pi(
-                claude_command(harness.model, prompt, harness.executable),
-                without_claude_session(environment),
-                broker.work_dir,
-                harness.timeout_seconds,
-                parse_claude_events,
-            )
-        else:
-            run, elapsed, _code, timed_out = run_pi(
-                pi_command(
-                    harness.model, harness.skill_dir, prompt, harness.executable
+            environment = without_claude_session(environment)
+        watcher = JournalWatcher(data_dir, target)
+        run, elapsed, _code, timed_out = run_confined(
+            confined_command(
+                harness_command(harness, task.prompt(target.url)),
+                sandbox_profile(
+                    Path(broker.variables["LIVE_WEB_SOCKET_PATH"]), proxy.port
                 ),
-                environment,
-                broker.work_dir,
-                harness.timeout_seconds,
-            )
+            ),
+            proxy_environment(environment, proxy.port),
+            broker.work_dir,
+            harness.timeout_seconds,
+            parse_claude_events if harness.name == "claude" else parse_events,
+            watcher,
+        )
         client = Client(
-            harness.executable_dir / "live-web", environment, DEFAULT_SESSION_ID
+            harness.executable_dir / "live-web",
+            broker.agent_environment(),
+            DEFAULT_SESSION_ID,
         )
-        truth = truth_from_sources(task, data_sources(client))
-        trace = summarize(
-            read_rows(Path(broker.variables["LIVE_WEB_DATA_DIR"])),
-            keep_loads=True,
+        truth = (
+            truth_from_sources(task, data_sources(client))
+            if watcher.reason is None and on_approved_page(current_url(client), target)
+            else None
         )
+        trace = summarize(read_rows(data_dir), keep_loads=True)
+        breakers = breaker_holds(data_dir)
     usage = run.to_json()
     return Attempt(
         run.final_answer,
@@ -378,26 +431,50 @@ def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> A
             for name in ("tool_calls", "model_calls", "prompt_tokens", "output_tokens")
         },
         elapsed,
+        watcher.reason,
+        breakers,
     )
 
 
 def hard_units(
-    harness: str, tasks: Sequence[HardTask], store: RunStore, trials: int = HARD_TRIALS
+    harness: str,
+    tasks: Sequence[HardTask],
+    records: Iterable[Mapping[str, object]],
+    trials: int = HARD_TRIALS,
 ) -> list[Unit]:
+    if trials > HARD_TRIALS:
+        raise SafetyError(f"part C runs at most {HARD_TRIALS} trials")
     units = schedule(harness, [task.target for task in tasks], range(1, trials + 1))
     done = {
         (
             str(record["harness"]),
-            int(str(record["trial"])),
+            int(str(record["round"])),
             str(record["target"]),
             str(record["engine"]),
         )
-        for record in store.records(HARD_TASKS_FILE)
+        for record in hard_attempts(records)
     }
     return pending(units, done)
 
 
+def hard_attempts(
+    records: Iterable[Mapping[str, object]],
+) -> list[Mapping[str, object]]:
+    return [
+        record for record in of_kind(records, Kind.VISIT) if record.get("part") == PART
+    ]
+
+
 Attempter = Callable[[HardTask, Target, Arm], Attempt]
+
+
+def task_ended(attempt: Attempt, started: datetime) -> datetime:
+    moments = [
+        parse_moment(load["at"])
+        for load in attempt.trace.page_loads
+        if load.get("at") is not None
+    ]
+    return max([started, *moments])
 
 
 def run_hard_tasks(
@@ -406,43 +483,47 @@ def run_hard_tasks(
     targets: Mapping[str, Target],
     arms: Mapping[BrokerEngine, Arm],
     store: RunStore,
+    run: PublicRun,
     attempt: Attempter,
-    clock: WallClock,
     progress: Callable[[str], None] = lambda _message: None,
-) -> Stop:
-    history = pacing_history(store)
-    rules = replay_rules(store.records(HARD_TASKS_FILE), targets)
+) -> RunResult:
     for unit in units:
         target = targets[unit.task]
-        if not rules.available(target, clock.now()):
+        if run.held_until() is not None:
+            return RunResult.stopped("the stop rules hold every site")
+        run.guard(target, TASK_LOAD_CAP)
+        if not run.available(target):
             progress(f"skip {unit.task} {unit.engine.value}: held by a stop rule")
             continue
-        started = wait_for_slot(history, target, clock)
+        run.open_round(unit.trial)
+        started = run.slot(target)
+        if started is None:
+            progress(f"skip {unit.task} {unit.engine.value}: held by a stop rule")
+            continue
         progress(f"hard {unit.trial} {unit.task} {unit.engine.value}")
         result = attempt(tasks[unit.task], target, arms[unit.engine])
-        at = started.isoformat(timespec="seconds")
-        loads = result.trace.page_loads or ({},)
-        for load in loads:
-            record_load(
-                store,
-                history,
-                part=PART,
-                target=target,
-                engine=unit.engine.value,
-                round_index=unit.trial,
-                at=started,
-                load=load or None,
-            )
-        record = hard_record(unit, tasks[unit.task], target, result, at)
+        ended = task_ended(result, started)
+        stop, _record = run.record_visit(
+            target=target,
+            engine=unit.engine.value,
+            round_index=unit.trial,
+            started=started,
+            ended=ended,
+            loads=result.trace.page_loads,
+            outcome=page_verdict(target, result),
+            harness=unit.harness,
+        )
+        run.record_holds(result.breakers, result.trace.page_loads)
+        record = hard_record(unit, tasks[unit.task], target, result, started, ended)
         store.append(HARD_TASKS_FILE, record)
         progress(f"  {record['attribution']}")
-        stop = rules.record(
-            target, unit.trial, Outcome(str(record["outcome"])), clock.now()
-        )
-        if stop in (Stop.END_DAY, Stop.STOP_RUN):
-            progress(f"stopping: {stop.value} after {target.key}")
-            return stop
-    return Stop.CONTINUE
+        if stop is Stop.END_DAY:
+            return RunResult.stopped(f"ended the day after {target.key}")
+        if stop is Stop.STOP_RUN:
+            return RunResult.stopped(
+                "stopped for 48 hours: a control site blocked; tell the user"
+            )
+    return RunResult.complete("hard tasks complete")
 
 
 def hard_task_findings(records: Iterable[Mapping[str, object]]) -> list[Finding]:

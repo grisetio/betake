@@ -1019,6 +1019,8 @@ class FirefoxDriver(
             self._opened_reports[tab_id] = url
         if self._navigation_handler is not None:
             self._navigation_handler(tab_id, url)
+        if self._document_changed_handler is not None:
+            self._document_changed_handler(tab_id)
 
     async def _report_opened(self, opened: DriverPageOpened) -> None:
         tab_id = opened.tab.tab_id

@@ -8,7 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from benchmark.switch.targets import Role, Target
+from benchmark.switch.targets import Role
 
 HOURLY_LOAD_LIMIT: Final = 60
 SAME_SITE_GAP: Final = timedelta(seconds=150)
@@ -18,8 +18,19 @@ ROUND_GAP: Final = timedelta(hours=3)
 SENTINEL_WAIT: Final = timedelta(minutes=45)
 SENTINEL_WAITS_PER_DAY: Final = 3
 BLOCK_RETIREMENT: Final = timedelta(hours=24)
+DAY_HOLD: Final = timedelta(hours=24)
 CONTROL_BLOCK_STOP: Final = timedelta(hours=48)
-UNVENDORED: Final = frozenset({"none", "unattributed", "consent"})
+GENERIC_VENDORS: Final = frozenset(
+    {
+        "none",
+        "unattributed",
+        "consent",
+        "origin",
+        "origin_or_waf",
+        "unidentified",
+        "account",
+    }
+)
 
 
 class SafetyError(RuntimeError):
@@ -28,175 +39,284 @@ class SafetyError(RuntimeError):
 
 @dataclass(frozen=True)
 class Visit:
-    at: datetime
+    started: datetime
+    ended: datetime
     site: str
     vendor: str
-    round_index: int
 
 
-def vendored(vendor: str) -> bool:
-    return vendor not in UNVENDORED
+def vendored(vendor: str | None) -> bool:
+    return vendor is not None and vendor not in GENERIC_VENDORS
+
+
+def vendor_key(vendor: str | None, site: str) -> str:
+    return vendor if vendor is not None and vendored(vendor) else f"site:{site}"
+
+
+def _hourly_slot(loads: Sequence[datetime], earliest: datetime) -> datetime:
+    while True:
+        window = [at for at in loads if earliest - timedelta(hours=1) < at <= earliest]
+        if len(window) < HOURLY_LOAD_LIMIT:
+            return earliest
+        earliest = min(window) + timedelta(hours=1)
 
 
 def earliest_visit(
-    history: Sequence[Visit], site: str, vendor: str, now: datetime
+    visits: Sequence[Visit],
+    loads: Sequence[datetime],
+    site: str,
+    vendor: str,
+    now: datetime,
+    holds: Mapping[str, datetime] | None = None,
 ) -> datetime:
     earliest = now
-    for visit in history:
-        earliest = max(earliest, visit.at + AFTER_VISIT_GAP)
+    for visit in visits:
+        earliest = max(earliest, visit.ended + AFTER_VISIT_GAP)
         if visit.site == site:
-            earliest = max(earliest, visit.at + SAME_SITE_GAP)
+            earliest = max(earliest, visit.ended + SAME_SITE_GAP)
         if vendored(vendor) and visit.vendor == vendor:
-            earliest = max(earliest, visit.at + SAME_VENDOR_GAP)
-    while True:
-        window = [
-            visit
-            for visit in history
-            if earliest - timedelta(hours=1) < visit.at <= earliest
-        ]
-        if len(window) < HOURLY_LOAD_LIMIT:
-            return earliest
-        earliest = min(visit.at for visit in window) + timedelta(hours=1)
+            earliest = max(earliest, visit.ended + SAME_VENDOR_GAP)
+    hold = (holds or {}).get(site)
+    if hold is not None:
+        earliest = max(earliest, hold)
+    return _hourly_slot(loads, earliest)
 
 
-def earliest_round(rounds_started: Sequence[datetime], now: datetime) -> datetime:
-    same_day = [start for start in rounds_started if start.date() == now.date()]
-    if not same_day:
+def earliest_round(rounds_started: Iterable[datetime], now: datetime) -> datetime:
+    started = list(rounds_started)
+    if not started:
         return now
-    return max(now, max(same_day) + ROUND_GAP)
+    return max(now, max(started) + ROUND_GAP)
 
 
 class Outcome(StrEnum):
     OK = "ok"
-    CONSENT = "consent"
     CHALLENGE = "challenge"
     BLOCKED = "blocked"
     DEGRADED = "degraded"
     ERROR = "error"
+    UNKNOWN = "unknown"
+    OFF_LIST = "off_list"
 
 
 class Stop(StrEnum):
     CONTINUE = "continue"
     RETIRE_SITE = "retire_site"
+    SENTINEL_WAIT = "sentinel_wait"
     END_DAY = "end_day"
     STOP_RUN = "stop_run"
 
 
+@dataclass(frozen=True)
+class Observation:
+    part: str
+    round_index: int
+    site: str
+    role: Role
+    outcome: Outcome
+    vendor: str | None
+    at: datetime
+    sentinel: bool = False
+
+
 @dataclass
 class StopRules:
-    retired: dict[str, datetime] = field(default_factory=dict)
-    challenged_vendors: dict[int, set[str]] = field(default_factory=dict)
+    retired: dict[str, datetime | None] = field(default_factory=dict)
+    challenged_vendors: dict[tuple[str, int], set[str]] = field(default_factory=dict)
     day_ended: datetime | None = None
     run_stopped_until: datetime | None = None
-    sentinel_waits: dict[str, int] = field(default_factory=dict)
+    sentinel_challenges: list[datetime] = field(default_factory=list)
 
-    def available(self, target: Target, now: datetime) -> bool:
+    def held_until(self, now: datetime) -> datetime | None:
+        holds = []
         if self.run_stopped_until is not None and now < self.run_stopped_until:
-            return False
-        if self.day_ended is not None and self.day_ended.date() == now.date():
-            return False
-        until = self.retired.get(target.key)
-        return until is None or now >= until
-
-    def record(
-        self, target: Target, round_index: int, outcome: Outcome, now: datetime
-    ) -> Stop:
-        if outcome is Outcome.BLOCKED and target.role is Role.CONTROL:
-            self.run_stopped_until = now + CONTROL_BLOCK_STOP
-            return Stop.STOP_RUN
-        if outcome is Outcome.BLOCKED:
-            self.retired[target.key] = now + BLOCK_RETIREMENT
-            return Stop.RETIRE_SITE
-        if outcome is Outcome.CHALLENGE:
-            if target.role is Role.SEARCH:
-                self.day_ended = now
-                return Stop.END_DAY
-            vendors = self.challenged_vendors.setdefault(round_index, set())
-            vendors.add(target.vendor)
-            if len(vendors) >= 2:
-                self.day_ended = now
-                return Stop.END_DAY
-        return Stop.CONTINUE
+            holds.append(self.run_stopped_until)
+        if self.day_ended is not None and now < self.day_ended + DAY_HOLD:
+            holds.append(self.day_ended + DAY_HOLD)
+        return max(holds) if holds else None
 
     def held(self, now: datetime) -> bool:
-        if self.run_stopped_until is not None and now < self.run_stopped_until:
-            return True
-        return self.day_ended is not None and self.day_ended.date() == now.date()
+        return self.held_until(now) is not None
 
-    def sentinel(self, outcome: Outcome, now: datetime) -> timedelta | None:
-        if outcome is not Outcome.CHALLENGE and outcome is not Outcome.BLOCKED:
-            return timedelta(0)
-        day = now.date().isoformat()
-        waits = self.sentinel_waits.get(day, 0)
-        if waits >= SENTINEL_WAITS_PER_DAY:
-            self.day_ended = now
-            return None
-        self.sentinel_waits[day] = waits + 1
-        return SENTINEL_WAIT
+    def retired_site(self, site: str, now: datetime) -> bool:
+        if site not in self.retired:
+            return False
+        until = self.retired[site]
+        return until is None or now < until
+
+    def available(self, site: str, now: datetime) -> bool:
+        return not self.held(now) and not self.retired_site(site, now)
+
+    def _retire(self, site: str, until: datetime) -> None:
+        if site in self.retired and self.retired[site] is None:
+            return
+        self.retired[site] = max(self.retired.get(site) or until, until)
+
+    def record(self, observed: Observation) -> Stop:
+        at, site = observed.at, observed.site
+        if observed.outcome is Outcome.BLOCKED and observed.role is Role.CONTROL:
+            self.run_stopped_until = at + CONTROL_BLOCK_STOP
+            return Stop.STOP_RUN
+        if observed.outcome in (Outcome.OFF_LIST, Outcome.UNKNOWN):
+            self.retired[site] = None
+            return Stop.RETIRE_SITE
+        if observed.outcome is Outcome.BLOCKED:
+            self._retire(site, at + BLOCK_RETIREMENT)
+            if observed.sentinel:
+                self.day_ended = at
+                return Stop.END_DAY
+            return Stop.RETIRE_SITE
+        if observed.outcome is not Outcome.CHALLENGE:
+            return Stop.CONTINUE
+        if observed.sentinel:
+            recent = [when for when in self.sentinel_challenges if at - when < DAY_HOLD]
+            self.sentinel_challenges = [*recent, at]
+            if len(self.sentinel_challenges) > SENTINEL_WAITS_PER_DAY:
+                self.day_ended = at
+                return Stop.END_DAY
+            return Stop.SENTINEL_WAIT
+        if observed.role is Role.SEARCH:
+            self.day_ended = at
+            return Stop.END_DAY
+        vendors = self.challenged_vendors.setdefault(
+            (observed.part, observed.round_index), set()
+        )
+        vendors.add(vendor_key(observed.vendor, site))
+        if len(vendors) >= 2:
+            self.day_ended = at
+            return Stop.END_DAY
+        return Stop.CONTINUE
 
 
-VISIT_FIELDS: Final = frozenset(
-    {
-        "part",
-        "target",
-        "site",
-        "engine",
-        "round",
-        "order",
-        "at",
-        "outcome",
-        "page_class",
-        "challenge_kind",
-        "challenge_outcome",
-        "vendor",
-        "marker",
-        "match",
-        "settle_seconds",
-        "open_seconds",
-        "read_seconds",
-        "read_chars",
-        "tree_bytes",
-        "named_controls",
-        "refs",
-        "media",
-        "stop",
-        "trial",
-        "harness",
-        "success",
-        "tool_calls",
-        "model_calls",
-        "prompt_tokens",
-        "output_tokens",
-        "tool_seconds",
-        "wall_seconds",
-        "attribution",
-        "error_codes",
-    }
+class Shape(StrEnum):
+    SITE = "site"
+    CODE = "code"
+    KEY = "key"
+    MOMENT = "moment"
+    PART = "part"
+    INTEGER = "integer"
+    NUMBER = "number"
+    FLAG = "flag"
+    CODE_COUNTS = "code_counts"
+    CODES = "codes"
+
+
+SITE_TEXT: Final = re.compile(r"[a-z0-9.-]+")
+CODE_TEXT: Final = re.compile(r"[a-z_:]+")
+KEY_TEXT: Final = re.compile(r"[a-z0-9-]+")
+MOMENT_TEXT: Final = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\+00:00"
 )
+PART_NAMES: Final = frozenset({"A", "B", "C", "D"})
+FORBIDDEN_TEXT: Final = re.compile(r"[/?=@&]")
 FREE_TEXT_LIMIT: Final = 64
-URL_TEXT: Final = re.compile(r"[a-z][a-z0-9+.-]*://|www\.", re.IGNORECASE)
+FIELD_SHAPES: Final[Mapping[str, Shape]] = {
+    "kind": Shape.CODE,
+    "part": Shape.PART,
+    "target": Shape.KEY,
+    "engine": Shape.KEY,
+    "harness": Shape.KEY,
+    "site": Shape.SITE,
+    "vendor": Shape.CODE,
+    "listed_vendor": Shape.CODE,
+    "role": Shape.CODE,
+    "round": Shape.INTEGER,
+    "order": Shape.INTEGER,
+    "trial": Shape.INTEGER,
+    "loads": Shape.INTEGER,
+    "at": Shape.MOMENT,
+    "started": Shape.MOMENT,
+    "ended": Shape.MOMENT,
+    "until": Shape.MOMENT,
+    "outcome": Shape.CODE,
+    "page_class": Shape.CODE,
+    "challenge_kind": Shape.CODE,
+    "challenge_outcome": Shape.CODE,
+    "attribution": Shape.CODE,
+    "stop": Shape.CODE,
+    "reason": Shape.CODE,
+    "measure": Shape.CODE,
+    "journal": Shape.CODE,
+    "match": Shape.FLAG,
+    "success": Shape.FLAG,
+    "sentinel": Shape.FLAG,
+    "settle_seconds": Shape.NUMBER,
+    "open_seconds": Shape.NUMBER,
+    "read_seconds": Shape.NUMBER,
+    "tool_seconds": Shape.NUMBER,
+    "wall_seconds": Shape.NUMBER,
+    "read_chars": Shape.INTEGER,
+    "tree_bytes": Shape.INTEGER,
+    "named_controls": Shape.INTEGER,
+    "refs": Shape.INTEGER,
+    "media": Shape.INTEGER,
+    "tool_calls": Shape.INTEGER,
+    "model_calls": Shape.INTEGER,
+    "prompt_tokens": Shape.INTEGER,
+    "output_tokens": Shape.INTEGER,
+    "window_hours": Shape.INTEGER,
+    "page_loads": Shape.INTEGER,
+    "protected_site_loads": Shape.INTEGER,
+    "pushback_by_vendor": Shape.CODE_COUNTS,
+    "error_codes": Shape.CODES,
+}
+VISIT_FIELDS: Final = frozenset(FIELD_SHAPES)
+
+
+def _text(value: object, pattern: re.Pattern[str]) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= FREE_TEXT_LIMIT
+        and pattern.fullmatch(value) is not None
+        and FORBIDDEN_TEXT.search(value) is None
+    )
+
+
+def _integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _code_counts(value: object) -> bool:
+    return isinstance(value, Mapping) and all(
+        _text(key, CODE_TEXT) and _integer(count) for key, count in value.items()
+    )
+
+
+def fits(shape: Shape, value: object) -> bool:
+    match shape:
+        case Shape.SITE:
+            return _text(value, SITE_TEXT)
+        case Shape.CODE:
+            return _text(value, CODE_TEXT)
+        case Shape.KEY:
+            return _text(value, KEY_TEXT)
+        case Shape.MOMENT:
+            return _text(value, MOMENT_TEXT)
+        case Shape.PART:
+            return value in PART_NAMES
+        case Shape.INTEGER:
+            return _integer(value)
+        case Shape.NUMBER:
+            return _integer(value) or isinstance(value, float)
+        case Shape.FLAG:
+            return isinstance(value, bool)
+        case Shape.CODE_COUNTS:
+            return _code_counts(value)
+        case Shape.CODES:
+            return _code_counts(value) or (
+                isinstance(value, list)
+                and all(_text(item, CODE_TEXT) for item in value)
+            )
 
 
 def public_record(record: Mapping[str, object]) -> dict[str, object]:
-    unknown = sorted(set(record) - VISIT_FIELDS)
+    unknown = sorted(str(name) for name in record if name not in FIELD_SHAPES)
     if unknown:
         raise SafetyError("public results may not store " + ", ".join(unknown))
     for name, value in record.items():
-        for text in _strings(value):
-            if len(text) > FREE_TEXT_LIMIT or URL_TEXT.search(text):
-                raise SafetyError(f"{name} looks like page data")
+        if value is not None and not fits(FIELD_SHAPES[name], value):
+            raise SafetyError(f"{name} does not fit its public shape")
     return dict(record)
-
-
-def _strings(value: object) -> Iterable[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, Mapping):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _strings(item)
 
 
 REPOSITORY: Final = Path(__file__).resolve().parents[2]

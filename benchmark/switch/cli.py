@@ -112,6 +112,11 @@ def _arms_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--camoufox", type=Path, required=True)
     parser.add_argument("--patched", type=Path, required=True)
     parser.add_argument("--addon", type=Path, action="append", default=[])
+    parser.add_argument(
+        "--phishing-list",
+        type=Path,
+        help="a local copy of uBlock Origin's curben-phishing list for the patched build",
+    )
 
 
 def _agentic_arguments(parser: argparse.ArgumentParser) -> None:
@@ -268,7 +273,14 @@ def write_manifest(
 
 def agentic(arguments: argparse.Namespace) -> int:
     store = RunStore(arguments.run_dir)
-    arms = dict(arms_from(arguments.camoufox, arguments.patched, arguments.addon))
+    arms = dict(
+        arms_from(
+            arguments.camoufox,
+            arguments.patched,
+            arguments.addon,
+            phishing_list=arguments.phishing_list,
+        )
+    )
     units = planned_units(arguments, store)
     if arguments.max_units is not None:
         units = units[: arguments.max_units]
@@ -337,7 +349,12 @@ def run(arguments: argparse.Namespace) -> int:
 
 
 def ordered_arms(arguments: argparse.Namespace, store: RunStore) -> list[Arm]:
-    arms = arms_from(arguments.camoufox, arguments.patched, arguments.addon)
+    arms = arms_from(
+        arguments.camoufox,
+        arguments.patched,
+        arguments.addon,
+        phishing_list=arguments.phishing_list,
+    )
     record_arms(store, arms)
     return [arms[engine] for engine in ENGINES]
 
@@ -369,7 +386,13 @@ def read_public_identity() -> MachineIdentity:
 def public_arms(arguments: argparse.Namespace) -> Mapping[BrokerEngine, Arm]:
     identity = read_public_identity()
     require_public_identity(identity)
-    return arms_from(arguments.camoufox, arguments.patched, arguments.addon, identity)
+    return arms_from(
+        arguments.camoufox,
+        arguments.patched,
+        arguments.addon,
+        identity,
+        arguments.phishing_list,
+    )
 
 
 def egress_counter(
@@ -542,7 +565,14 @@ def detectors(arguments: argparse.Namespace) -> int:
         for finding in compare_detectors(list(store.records(DETECTORS_FILE))):
             print(f"{finding.key}: {finding.summary}")
         return 0
-    arms = dict(arms_from(arguments.camoufox, arguments.patched, arguments.addon))
+    arms = dict(
+        arms_from(
+            arguments.camoufox,
+            arguments.patched,
+            arguments.addon,
+            phishing_list=arguments.phishing_list,
+        )
+    )
     run_detectors(
         arms,
         load_bundles(arguments.bundles),

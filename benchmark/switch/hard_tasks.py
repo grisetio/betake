@@ -333,6 +333,7 @@ def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> A
             executable_dir=harness.executable_dir,
             engine=arm.engine,
             machine_identity=arm.machine_identity,
+            phishing_list=arm.phishing_list,
             broker_command=arm.broker_command(
                 Path(scratch) / "handoff.json", strict=True
             ),

@@ -759,6 +759,7 @@ def run_once(
             executable_dir=executable_dir,
             engine=arm.engine,
             machine_identity=arm.machine_identity,
+            phishing_list=arm.phishing_list,
         ) as broker:
             environment = {**broker.agent_environment(), "LIVE_WEB_SESSION": SESSION}
 

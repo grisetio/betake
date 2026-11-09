@@ -9,6 +9,7 @@ from live_web.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
+    PHISHING_LIST_ENV,
     BrokerEngine,
 )
 
@@ -49,6 +50,7 @@ def isolated_variables(
     browser_dir: Path,
     addon_path: str | None,
     engine: BrokerEngine = BrokerEngine.CAMOUFOX,
+    phishing_list: Path | None = None,
 ) -> dict[str, str]:
     variables = {
         "LIVE_WEB_DATA_DIR": str(root / "data"),
@@ -62,6 +64,8 @@ def isolated_variables(
         variables[
             ADDON_PATH_ENV if engine is BrokerEngine.CAMOUFOX else ADDON_PATHS_ENV
         ] = addon_path
+    if phishing_list is not None:
+        variables[PHISHING_LIST_ENV] = str(phishing_list)
     return variables
 
 

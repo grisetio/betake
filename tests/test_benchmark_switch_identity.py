@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from benchmark.switch.arms import (
     BASELINE,
     CANDIDATE,
     Arm,
+    ArmError,
+    arms_from,
     require_public_identity,
 )
 from benchmark.switch.broker_main import camoufox_config
@@ -24,6 +28,8 @@ from benchmark.switch.system_identity import (
     read_system_values,
     system_identity,
 )
+from live_web.installation import BrokerEngine
+from live_web.ublock_policy import UBLOCK_ID
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import DISPLAYS_COMMAND
 
@@ -183,6 +189,37 @@ class CamoufoxIdentityTests(unittest.TestCase):
             int(str(config["window.screenY"])) + int(str(config["window.outerHeight"])),
             32 + 950,
         )
+
+
+class PhishingListTests(unittest.TestCase):
+    def build(self, root: Path, phishing_list: Path | None) -> dict[BrokerEngine, Arm]:
+        engines = {root / "camoufox": BASELINE, root / "patched": CANDIDATE}
+        with mock.patch(
+            "benchmark.switch.arms.detect_engine", lambda path: engines[path]
+        ):
+            return dict(
+                arms_from(
+                    root / "camoufox",
+                    root / "patched",
+                    [root / "ublock"],
+                    phishing_list=phishing_list,
+                )
+            )
+
+    def test_ublock_without_a_phishing_list_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "ublock").mkdir()
+            (root / "ublock" / "manifest.json").write_text(
+                json.dumps({"browser_specific_settings": {"gecko": {"id": UBLOCK_ID}}})
+            )
+
+            with self.assertRaises(ArmError):
+                self.build(root, None)
+            arms = self.build(root, root / "phishing-filter.txt")
+
+        self.assertIsNone(arms[BASELINE].phishing_list)
+        self.assertEqual(root / "phishing-filter.txt", arms[CANDIDATE].phishing_list)
 
 
 if __name__ == "__main__":

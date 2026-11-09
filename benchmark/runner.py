@@ -46,6 +46,7 @@ class RunConfig:
     agent: str = "pi"
     engine: BrokerEngine = BrokerEngine.CAMOUFOX
     machine_identity: MachineIdentity | None = None
+    phishing_list: Path | None = None
 
 
 def counted_wrong_picks(task: Task, submissions: Sequence[Submission]) -> int | None:
@@ -172,6 +173,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         executable_dir=config.executable_dir,
         engine=config.engine,
         machine_identity=config.machine_identity,
+        phishing_list=config.phishing_list,
     ) as broker:
         prompt = task.render_prompt(server.base_url)
         for name, content in task.files:

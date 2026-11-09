@@ -348,6 +348,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
             executable_dir=executable_dir,
             engine=arm.engine,
             machine_identity=arm.machine_identity,
+            phishing_list=arm.phishing_list,
             broker_command=broker_command(handoff_file),
         )
         try:

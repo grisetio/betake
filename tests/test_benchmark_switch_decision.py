@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
+from benchmark.switch import cli
 from benchmark.switch.analysis import analyse
 from benchmark.switch.cli import (
     agentic_arguments,
@@ -241,6 +244,44 @@ class PlanFromStoreTests(unittest.TestCase):
             self.assertEqual(
                 str(getattr(arguments, name)), str(getattr(chunk, name)), name
             )
+
+    def test_chunks_leave_the_lock_free_between_them(self) -> None:
+        events: list[str] = []
+
+        def ran(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            events.append("chunk")
+            return subprocess.CompletedProcess([], 0)
+
+        with tempfile.TemporaryDirectory() as directory:
+            arguments = build_parser().parse_args(
+                [
+                    "run",
+                    "--run-dir",
+                    directory,
+                    "--harness",
+                    "pi",
+                    "--model",
+                    "m",
+                    "--executable",
+                    "pi",
+                    "--camoufox",
+                    "/c",
+                    "--patched",
+                    "/p",
+                ]
+            )
+            with (
+                mock.patch.object(cli, "planned_units", side_effect=[[1], [1], []]),
+                mock.patch.object(cli.subprocess, "run", ran),
+                mock.patch.object(
+                    cli.time, "sleep", lambda seconds: events.append(f"gap {seconds}")
+                ),
+                mock.patch.object(cli, "report", return_value=0),
+            ):
+                cli.run(arguments)
+
+        self.assertEqual(["chunk", f"gap {cli.CHUNK_GAP_SECONDS}", "chunk"], events)
+        self.assertGreater(cli.CHUNK_GAP_SECONDS, cli.LOCK_POLL_SECONDS)
 
     def test_the_parity_set_has_no_public_task(self) -> None:
         tasks = parity_tasks()

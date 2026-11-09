@@ -173,6 +173,20 @@ def path_points(paths: list[PointerPath]) -> list[DriverPoint]:
     return [sample.point for path in paths for sample in path.points]
 
 
+def queued_together(
+    paths: list[PointerPath], runs: list[ForwardedInput]
+) -> list[list[PointerPath]]:
+    queued = iter(paths)
+    groups: list[list[PointerPath]] = []
+    for run in runs:
+        count = len(run.points) if isinstance(run, PointerPath) else 0
+        group: list[PointerPath] = []
+        while sum(len(each.points) for each in group) < count:
+            group.append(next(queued))
+        groups.append(group)
+    return groups
+
+
 def forwarded_items(run: ForwardedInput) -> list[object]:
     match run:
         case PointerMove(point=point):
@@ -472,7 +486,16 @@ class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
             self.assertLess(
                 path.points[-1].at_ms - path.points[0].at_ms, MAX_PATH_SPAN_MS
             )
-        self.assertEqual([motion_run([path]) for path in paths[sent:]], target_runs)
+        groups = queued_together(paths[sent:], target_runs)
+        self.assertEqual(paths[sent:], [path for group in groups for path in group])
+        self.assertEqual([motion_run(group) for group in groups], target_runs)
+        for group, run in zip(groups, target_runs, strict=True):
+            stamps = [sample.at_ms for path in group for sample in path.points]
+            if stamps[-1] - stamps[0] <= MAX_PATH_SPAN_MS:
+                self.assertEqual(
+                    [round(stamp - stamps[0], 3) for stamp in stamps],
+                    [sample.at_ms for sample in cast("PointerPath", run).points],
+                )
         self.assertEqual(sorted(forwarded, key=lambda point: point.x), forwarded)
         landed = page_points(received)
         self.assertEqual(len(forwarded), len(landed), received)

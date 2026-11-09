@@ -120,9 +120,7 @@ class PatchedEngineVariableTests(unittest.TestCase):
     def test_the_resolved_installation_matches_the_chosen_engine(self) -> None:
         for engine in BrokerEngine:
             with self.subTest(engine=engine):
-                variables = isolated_variables(
-                    Path("/tmp/x"), Path("/b"), "/a", engine
-                )
+                variables = isolated_variables(Path("/tmp/x"), Path("/b"), "/a", engine)
 
                 paths = InstallationPaths.from_environment(variables)
 

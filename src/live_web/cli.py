@@ -83,6 +83,7 @@ def _parse_positionals(
     arguments: Sequence[Argument], raw_values: Sequence[str]
 ) -> dict[str, object]:
     matches: list[dict[str, object]] = []
+    refused_urls: list[str] = []
 
     def visit(argument_index: int, value_index: int, parsed: dict[str, object]) -> None:
         if argument_index == len(arguments):
@@ -93,8 +94,9 @@ def _parse_positionals(
         if value_index < len(raw_values):
             try:
                 value = argument.parse_cli_value(raw_values[value_index])
-            except ValueError:
-                pass
+            except ValueError as error:
+                if argument.kind is ArgumentType.URL:
+                    refused_urls.append(str(error))
             else:
                 parsed[argument.name] = value
                 visit(argument_index + 1, value_index + 1, parsed)
@@ -103,6 +105,8 @@ def _parse_positionals(
             visit(argument_index + 1, value_index, parsed)
 
     visit(0, 0, {})
+    if not matches and refused_urls:
+        raise ValueError(refused_urls[0])
     if not matches:
         raise ValueError("positional arguments do not match the command syntax")
     return matches[0]

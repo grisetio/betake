@@ -236,6 +236,7 @@ from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
+from .web_addresses import UnsafeUrl, canonical_url
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -2494,7 +2495,9 @@ class Broker:
                 request = Request(
                     request.request_id,
                     request.operation,
-                    command.arguments_with_defaults(request.arguments),
+                    command.arguments_with_defaults(
+                        command.canonical_wire_arguments(request.arguments)
+                    ),
                     debug=request.debug,
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
@@ -4073,6 +4076,14 @@ class Broker:
         received = await self._driver.received_media(tab_id, url)
         if received is not None:
             return received, False
+        try:
+            url = canonical_url(url)
+        except UnsafeUrl:
+            raise ProtocolError(
+                NOT_FOUND,
+                "the media's web address could reach another site than it names, "
+                "so it is not fetched; save another image on the page",
+            ) from None
         async with self._paced_navigation(url):
             return await self._driver.request_media(tab_id, url), True
 

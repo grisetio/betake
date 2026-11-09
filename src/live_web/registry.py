@@ -5,10 +5,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
-from urllib.parse import urlsplit
 
 from .data_paths import parse_path
 from .uploads import is_upload
+from .web_addresses import UnsafeUrl, canonical_url
 
 _DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
 _REF = re.compile(r"@e[1-9]\d*")
@@ -138,8 +138,7 @@ class Argument:
                 raise ValueError(f"{label} must be a broker ref such as @e1")
             return value
         if self.kind is ArgumentType.URL:
-            _validate_url(self, value)
-            return value
+            return _canonical_url(self, value)
         if self.kind is ArgumentType.IDENTIFIER:
             if not _IDENTIFIER.fullmatch(value):
                 raise ValueError(f"{label} is not a valid identifier")
@@ -189,6 +188,13 @@ class Argument:
             return pair
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
+    def canonical_wire_value(self, value: object) -> object:
+        if self.kind is not ArgumentType.URL:
+            return value
+        if isinstance(value, list):
+            return [_canonical_url(self, cast("str", item)) for item in value]
+        return _canonical_url(self, cast("str", value))
+
     def validate_wire_value(self, value: object) -> None:
 
         if self.max_items is not None:
@@ -212,12 +218,8 @@ class Argument:
             if not isinstance(value, str):
                 valid = False
             else:
-                try:
-                    _validate_url(self, value)
-                except ValueError:
-                    valid = False
-                else:
-                    valid = True
+                _canonical_url(self, value)
+                valid = True
         elif self.kind is ArgumentType.IDENTIFIER:
             valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
         elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
@@ -252,21 +254,12 @@ class Argument:
         return valid
 
 
-def _validate_url(argument: Argument, value: str) -> None:
-    label = argument.metavar or argument.name.upper()
+def _canonical_url(argument: Argument, value: str) -> str:
     try:
-        parsed = urlsplit(value)
-        hostname = parsed.hostname
-        _port = parsed.port
-    except ValueError as error:
-        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL") from error
-    if (
-        parsed.scheme.lower() not in {"http", "https"}
-        or not parsed.netloc
-        or hostname is None
-        or any(character.isspace() for character in value)
-    ):
-        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL")
+        return canonical_url(value)
+    except UnsafeUrl as error:
+        label = argument.metavar or argument.name.upper()
+        raise ValueError(f"{label} refused: {error}") from None
 
 
 COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
@@ -379,6 +372,15 @@ class Command:
             for option in self.accepted_common_options
             if option not in {CommonOption.JSON, CommonOption.DEBUG}
         )
+
+    def canonical_wire_arguments(
+        self, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        by_name = {argument.name: argument for argument in self._semantic_arguments()}
+        return {
+            name: by_name[name].canonical_wire_value(value)
+            for name, value in values.items()
+        }
 
     def arguments_with_defaults(
         self, values: Mapping[str, object]

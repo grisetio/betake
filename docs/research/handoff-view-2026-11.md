@@ -187,14 +187,14 @@ PNG at 3024×1964 costs 40 ms and 1.6 MB, once per settle **[M]**. That is cheap
 
 ### Plan for section 1
 
-- **Interim, on the current WebSocket** (issue (ii)):
+- **Interim, on the current WebSocket** (#399):
   - take the size limit from the machine identity's device screen, not Camoufox's constants;
   - size frames to the viewer;
   - add the presets, with rates up to the identity's refresh rate;
   - draw frames on a canvas sized in device pixels.
-- **Target** (issue (iii), on #388's capture): patch 0006, or its GPU-process successor, encodes H.264 with VideoToolbox and sends the lossless still on settle.
+- **Target** (#400, on #388's capture): patch 0006, or its GPU-process successor, encodes H.264 with VideoToolbox and sends the lossless still on settle.
   - Loopback: the WebSocket carries both, decoded with WebCodecs.
-  - Tailnet: WebRTC carries both (issue (v)).
+  - Tailnet: WebRTC carries both (#403).
 - **Camoufox** keeps JPEG from Juggler's screencast. It is not patched (`docs/decisions.md`, choosing the means).
 
 ## 2. Scrolling from the view
@@ -245,12 +245,12 @@ Two smaller defects in the viewer:
    - on Camoufox, the scroll finished 171 and 240 ms after the last send, and the click 102 and 107 ms after it;
    - on Firefox, almost nothing merges, as expected;
    - in every run the page scrolled exactly 688 px, and every wheel event reached it before the click.
-2. **Touch swipes as a native trackpad pan (D8 b), in the mobile work (issue (i)).**
+2. **Touch swipes as a native trackpad pan (D8 b), in the mobile work (#398).**
    - HeadlessWidget implements `SynthesizeNativeTouchpadPan` (`widget/headless/HeadlessWidget.cpp:730-763`), reachable as `nsIDOMWindowUtils.sendNativeTouchpadPan`. It sends begin, update and end phases into APZ as a `PanGestureInput`, the input a Mac trackpad gives Firefox.
    - The viewer sends begin, the moves, then momentum it computes itself, then end. HeadlessWidget's own momentum exists only behind the test pref `apz.test.headless.simulate_momentum` (`HeadlessWidget.cpp:763`), so it is not used.
    - Firefox on macOS may turn a horizontal pan into a back or forward swipe. A pan must never navigate the tab, and a test must show it doesn't.
    - Camoufox keeps wheel ticks.
-3. **Desktop trackpads (D8 c), decided by a side-by-side test (issue (viii)).** A DOM `wheel` event carries no phase, so the viewer could only guess that a run of small fractional deltas with no gap over about 100 ms is one gesture. The test compares that guess wrapped as a pan against merged wheel ticks.
+3. **Desktop trackpads (D8 c), decided by a side-by-side test (#405).** A DOM `wheel` event carries no phase, so the viewer could only guess that a run of small fractional deltas with no gap over about 100 ms is one gesture. The test compares that guess wrapped as a pan against merged wheel ticks.
 
 ## 3. Tailnet node, access and passkeys
 
@@ -517,7 +517,7 @@ Input runs the other way. The viewer's input data channel feeds the helper, whic
 
 **The main unknown** **[I]**. Does a phone browser send UDP to a `100.x` address through the Tailscale VPN?
 - libwebrtc gathers per network interface. It may skip VPN interfaces, or send from a socket bound to the Wi-Fi address, whose packets Tailscale would not carry.
-- It must be measured on iOS Safari, Android Chrome and the desktop browsers before the transport is built out (issue (v), first step).
+- It must be measured on iOS Safari, Android Chrome and the desktop browsers before the transport is built out (#403, first step).
 - If a platform fails, the options need a new decision:
   - ICE-TCP, as a passive candidate on the same tailnet address through `SetICETCPMux` (`settingengine.go:370`) and tsnet `Listen`, still with no public servers;
   - or frames over the signaling WebSocket.
@@ -533,7 +533,7 @@ The result is layered: DTLS-SRTP inside WireGuard. Nothing is written to disk.
 
 ### 5.5 Pre-encoded H.264 into RTP
 
-**What the capture patch emits** (issue (iii)):
+**What the capture patch emits** (#400):
 - one access unit per composite, in Annex-B, with SPS and PPS before each IDR frame;
 - no frame reordering, so no B-frames;
 - the composite timestamp and a key flag with each unit.
@@ -593,7 +593,7 @@ The helper reports the path kind and the region, never addresses, on `control`. 
 
 **Network changes.** The phone's tailnet address stays the same across Wi-Fi and mobile data, so the helper's candidate and the browser's view of it don't change **[I]**. If the connection stays `disconnected` for more than about 2 s, the viewer restarts ICE through the control WebSocket.
 
-**Measurement** (issue (viii)). Per run: the path kind, the round-trip time, bitrate, frame rate, glass-to-glass latency and freezes.
+**Measurement** (#405). Per run: the path kind, the round-trip time, bitrate, frame rate, glass-to-glass latency and freezes.
 
 ### 5.8 Which WebRTC stack
 
@@ -626,18 +626,18 @@ The same PR edits the handoff section; the PR description lists each sentence be
 
 ## Implementation issues
 
-Opened from this report; #390 links them.
+Opened from this report as sub-issues of #390.
 
-| | Issue | Depends on |
+| Issue | Scope | Depends on |
 | --- | --- | --- |
-| (i) | Mobile input in the viewer and broker: touch, keyboard, zoom and pan, Fit | — |
-| (ii) | Quality presets and stream sizing to the viewer, on the current transport | — |
-| (iii) | H.264 with VideoToolbox in the capture patch, and the lossless still | #388 |
-| (iv) | The tsnet helper: sign-in, node lifecycle, identity checks | — |
-| (v) | WebRTC over the tsnet node | (iii), (iv), (vi) |
-| (vi) | Passkey registration and assertion, and `live-web setup` | (iv) |
-| (vii) | nix-hosts packaging, specified here | (iv) |
-| (viii) | Phone measurements over direct and DERP paths, and the desktop-trackpad pan test for D8 (c) | (i); (v) for the phone runs |
+| #398 | Mobile input in the viewer and broker: touch, keyboard, zoom and pan, Fit | — |
+| #399 | Quality presets and stream sizing to the viewer, on the current transport | — |
+| #400 | H.264 with VideoToolbox in the capture patch, and the lossless still | #388 |
+| #401 | The tsnet helper: sign-in, node lifecycle, identity checks | — |
+| #402 | Passkey registration and assertion, and `live-web setup` | #401 |
+| #403 | WebRTC over the tsnet node | #400, #401, #402 |
+| #404 | nix-hosts packaging, specified here | #401 |
+| #405 | Phone measurements over direct and DERP paths, and the desktop-trackpad pan test for D8 (c) | #398; #402 and #403 for the phone runs |
 
 ## Reproduction
 

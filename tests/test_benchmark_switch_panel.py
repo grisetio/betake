@@ -20,6 +20,7 @@ from benchmark.switch.ledger import (
     ledger_violations,
     moment,
     of_kind,
+    orphan_intents,
 )
 from benchmark.switch.panel import (
     GENTLE_ROUND,
@@ -161,7 +162,7 @@ class ClassifyTests(unittest.TestCase):
         ]
 
         self.assertIs(Outcome.BLOCKED, classify(loads, SHOP, True)[0])
-        self.assertIs(Outcome.ERROR, classify([], SHOP, True)[0])
+        self.assertIs(Outcome.UNKNOWN, classify([], SHOP, True)[0])
 
     def test_a_load_off_the_targets_site_or_vendor_is_off_the_list(self) -> None:
         elsewhere = [
@@ -395,7 +396,7 @@ class PanelRunTests(unittest.TestCase):
             sentinels[1] - (sentinels[0] + timedelta(seconds=10)), SENTINEL_WAIT
         )
 
-    def test_the_sentinel_wait_survives_a_restart(self) -> None:
+    def test_a_launch_without_its_visit_retires_the_site_on_restart(self) -> None:
         calls = Counter[str]()
 
         def second_sentinel(visit: PlannedVisit) -> bool:
@@ -408,13 +409,23 @@ class PanelRunTests(unittest.TestCase):
         )
         with self.assertRaises(Interrupted):
             self.panel(visitor).run_panel()
-        challenged_end = self.visited[-1][0] + timedelta(seconds=10)
 
-        self.panel().run_panel()
+        result = self.panel().run_panel()
 
         sentinels = [at for at, visit in self.visited if visit.sentinel]
-        self.assertEqual(3, len(sentinels))
-        self.assertGreaterEqual(sentinels[1], challenged_end + SENTINEL_WAIT)
+        self.assertEqual(1, len(sentinels))
+        self.assertIs(Status.STOPPED, result.status)
+        state = PublicRun(self.ledger, TARGETS, "B", self.clock).state()
+        sentinel = next(target for target in TARGETS if target.sentinel)
+        self.assertTrue(state.rules.retired_site(str(sentinel.site), self.clock.now()))
+        orphans = orphan_intents(self.ledger.records())
+        self.assertEqual([True], [record.get("sentinel") for record in orphans])
+        self.assertTrue(
+            any(
+                "without recording its visit" in violation
+                for violation in ledger_violations(self.ledger.records(), TARGETS)
+            )
+        )
 
     def test_a_sentinel_that_passed_this_round_is_not_visited_again(self) -> None:
         def first_scored(visit: PlannedVisit) -> bool:
@@ -565,6 +576,8 @@ class PanelCommandTests(unittest.TestCase):
             "panel",
             "--run-dir",
             directory,
+            "--window",
+            "w1",
             "--camoufox",
             "/nonexistent",
             "--patched",
@@ -623,8 +636,9 @@ class PanelCommandTests(unittest.TestCase):
                 mock.patch("benchmark.switch.cli.record_arms"),
                 mock.patch(
                     "benchmark.switch.cli.sweep_stale_roots",
-                    lambda: calls.append("sweep") or [],
+                    lambda _directory: calls.append("sweep") or [],
                 ),
+                mock.patch("benchmark.switch.cli.live_roots", lambda *_args: []),
                 mock.patch(
                     "benchmark.switch.cli.visit_page",
                     mock.Mock(side_effect=SafetyError("no browser in this test")),

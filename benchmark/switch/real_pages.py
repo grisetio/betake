@@ -22,7 +22,13 @@ from benchmark.switch.public import (
     WallClock,
     classify_visit,
 )
-from benchmark.switch.safety import Outcome, SafetyError, Stop, public_record
+from benchmark.switch.safety import (
+    CONTROL_BLOCK_MESSAGE,
+    Outcome,
+    SafetyError,
+    Stop,
+    public_record,
+)
 from benchmark.switch.store import MEASURES_FILE, RunStore
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import breaker_holds, read_rows, summarize
@@ -149,9 +155,12 @@ class RealPageRun:
                 if self.run.held_until() is not None:
                     return RunResult.stopped("the stop rules hold every site")
                 self.run.guard(target)
-                started = self.run.slot(target)
-                if started is None:
+                launch = self.run.launch(
+                    target, engine.value, round_index, 1, order=order
+                )
+                if launch is None:
                     continue
+                started = launch.started
                 opening = ("open",) if order > 1 else ("tab", "new")
                 opened = browser.command(*opening, target.url)
                 read = browser.command("read", "--full")
@@ -171,6 +180,7 @@ class RealPageRun:
                     loads=new,
                     outcome=outcome,
                     order=order,
+                    intent=launch.intent,
                 )
                 self.store.append(
                     MEASURES_FILE,
@@ -205,9 +215,7 @@ class RealPageRun:
                 if stop is Stop.END_DAY:
                     return RunResult.stopped(f"ended the day after {target.key}")
                 if stop is Stop.STOP_RUN:
-                    return RunResult.stopped(
-                        "stopped for 48 hours: a control site blocked; tell the user"
-                    )
+                    return RunResult.stopped(CONTROL_BLOCK_MESSAGE)
         finally:
             self.run.record_holds(browser.breakers(), every)
         self.store.append(

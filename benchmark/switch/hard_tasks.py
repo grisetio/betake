@@ -40,7 +40,13 @@ from benchmark.switch.decision import Finding
 from benchmark.switch.ledger import Kind, moment, of_kind, parse_moment
 from benchmark.switch.plan import Unit, pending, schedule
 from benchmark.switch.public import PublicRun, RunResult, classify_visit
-from benchmark.switch.safety import Outcome, SafetyError, Stop, public_record
+from benchmark.switch.safety import (
+    CONTROL_BLOCK_MESSAGE,
+    Outcome,
+    SafetyError,
+    Stop,
+    public_record,
+)
 from benchmark.switch.store import RunStore
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import (
@@ -92,6 +98,7 @@ class HardTask:
     path: tuple[str | int, ...]
     kind: AnswerKind
     question: str
+    needs_account: bool = False
 
     def prompt(self, url: str) -> str:
         return (
@@ -436,6 +443,14 @@ def run_attempt(task: HardTask, target: Target, arm: Arm, harness: Harness) -> A
     )
 
 
+def refuse_account_tasks(tasks: Sequence[HardTask]) -> None:
+    signed_in = [task.target for task in tasks if task.needs_account]
+    if signed_in:
+        raise SafetyError(
+            "nothing signs in, so these hard tasks are refused: " + ", ".join(signed_in)
+        )
+
+
 def hard_units(
     harness: str,
     tasks: Sequence[HardTask],
@@ -496,10 +511,13 @@ def run_hard_tasks(
             progress(f"skip {unit.task} {unit.engine.value}: held by a stop rule")
             continue
         run.open_round(unit.trial)
-        started = run.slot(target)
-        if started is None:
+        launch = run.launch(
+            target, unit.engine.value, unit.trial, TASK_LOAD_CAP, harness=unit.harness
+        )
+        if launch is None:
             progress(f"skip {unit.task} {unit.engine.value}: held by a stop rule")
             continue
+        started = launch.started
         progress(f"hard {unit.trial} {unit.task} {unit.engine.value}")
         result = attempt(tasks[unit.task], target, arms[unit.engine])
         ended = task_ended(result, started)
@@ -512,6 +530,7 @@ def run_hard_tasks(
             loads=result.trace.page_loads,
             outcome=page_verdict(target, result),
             harness=unit.harness,
+            intent=launch.intent,
         )
         run.record_holds(result.breakers, result.trace.page_loads)
         record = hard_record(unit, tasks[unit.task], target, result, started, ended)
@@ -520,9 +539,7 @@ def run_hard_tasks(
         if stop is Stop.END_DAY:
             return RunResult.stopped(f"ended the day after {target.key}")
         if stop is Stop.STOP_RUN:
-            return RunResult.stopped(
-                "stopped for 48 hours: a control site blocked; tell the user"
-            )
+            return RunResult.stopped(CONTROL_BLOCK_MESSAGE)
     return RunResult.complete("hard tasks complete")
 
 

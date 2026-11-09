@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import time
+import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Final, Protocol
@@ -11,7 +12,9 @@ from benchmark.switch.ledger import (
     Kind,
     PublicLedger,
     SharedState,
+    in_window,
     moment,
+    of_kind,
     parse_moment,
     replay,
     require_budget,
@@ -21,6 +24,7 @@ from benchmark.switch.safety import (
     SITE_TEXT,
     Observation,
     Outcome,
+    SafetyError,
     Stop,
     earliest_round,
     earliest_visit,
@@ -136,7 +140,7 @@ def classify_visit(
     loads: Sequence[Load], target: Target, match: bool | None = None
 ) -> tuple[Outcome, Load]:
     if not loads:
-        return Outcome.ERROR, {}
+        return Outcome.UNKNOWN, {}
     final = loads[-1]
     if any(off_list(load, target) for load in loads):
         return Outcome.OFF_LIST, final
@@ -165,23 +169,54 @@ def load_moment(load: Load, fallback: datetime) -> datetime:
     return fallback if at is None else parse_moment(at)
 
 
+@dataclass(frozen=True)
+class Launch:
+    started: datetime
+    intent: str
+
+
+def sentinel_passed(
+    records: Sequence[Mapping[str, object]], window: str | None
+) -> bool:
+    return any(
+        record.get("sentinel") is True
+        and record.get("outcome") == Outcome.OK.value
+        and in_window(record, window)
+        for record in of_kind(records, Kind.VISIT)
+    )
+
+
 @dataclass
 class PublicRun:
     ledger: PublicLedger
     approved: Sequence[Target]
     part: str
     clock: WallClock
+    window: str | None = None
+    pending: set[str] = field(default_factory=set)
 
     def records(self) -> list[dict[str, object]]:
         return self.ledger.records()
 
     def state(self) -> SharedState:
-        return replay(self.records())
+        return replay(self.records(), self.window, self.pending)
 
     def guard(self, target: Target, loads: int = 1) -> None:
         records = self.records()
-        require_round_zero(records, self.approved, target)
-        require_budget(replay(records), loads)
+        require_round_zero(records, self.approved, target, self.window)
+        require_budget(replay(records, self.window, self.pending), loads)
+
+    def require_sentinel_pass(self) -> None:
+        if not sentinel_passed(self.records(), self.window):
+            raise SafetyError(
+                f"part {self.part} waits until the sentinel passes in this run window"
+            )
+
+    def acknowledge(self, site: str) -> None:
+        self.ledger.append(
+            Kind.ACKNOWLEDGE,
+            {"site": site, "at": moment(self.clock.now()), "window": self.window},
+        )
 
     def held_until(self) -> datetime | None:
         return self.state().rules.held_until(self.clock.now())
@@ -220,11 +255,54 @@ class PublicRun:
         started = state.rounds.get((self.part, round_index))
         if started is not None:
             return started
-        at = self.wait_until(earliest_round(state.rounds.values(), self.clock.now()))
+        at = self.wait_until(earliest_round(state.round_starts, self.clock.now()))
         self.ledger.append(
-            Kind.ROUND, {"part": self.part, "round": round_index, "at": moment(at)}
+            Kind.ROUND,
+            {
+                "part": self.part,
+                "round": round_index,
+                "at": moment(at),
+                "window": self.window,
+            },
         )
         return at
+
+    def launch(
+        self,
+        target: Target,
+        engine: str,
+        round_index: int,
+        reserved: int,
+        *,
+        sentinel: bool = False,
+        order: int | None = None,
+        harness: str | None = None,
+    ) -> Launch | None:
+        started = self.slot(target)
+        if started is None:
+            return None
+        intent = uuid.uuid4().hex
+        self.ledger.append(
+            Kind.INTENT,
+            {
+                "part": self.part,
+                "target": target.key,
+                "site": str(target.site),
+                "role": target.role.value,
+                "listed_vendor": target.vendor,
+                "engine": engine,
+                "round": round_index,
+                "order": order,
+                "started": moment(started),
+                "reserved": reserved,
+                "sentinel": sentinel,
+                "harness": harness,
+                "window": self.window,
+                "intent": intent,
+            },
+        )
+        self.pending.add(intent)
+        return Launch(started, intent)
 
     def record_visit(
         self,
@@ -240,6 +318,7 @@ class PublicRun:
         order: int | None = None,
         harness: str | None = None,
         match: bool | None = None,
+        intent: str | None = None,
     ) -> tuple[Stop, dict[str, object]]:
         rules = self.state().rules
         for load in loads:
@@ -256,6 +335,7 @@ class PublicRun:
                     "page_class": load.get("page_class"),
                     "challenge_outcome": load.get("challenge_outcome"),
                     "outcome": load_verdict(load, target).value,
+                    "window": self.window,
                 },
             )
         vendor = loads[-1].get("vendor") if loads else None
@@ -292,8 +372,12 @@ class PublicRun:
                 "stop": stop.value,
                 "harness": harness,
                 "match": match,
+                "window": self.window,
+                "intent": intent,
             },
         )
+        if intent is not None:
+            self.pending.discard(intent)
         return stop, record
 
     def record_holds(

@@ -3,7 +3,10 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from collections.abc import Iterable, Mapping, Sequence
+import pwd
+import shlex
+import sys
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -29,8 +32,25 @@ from benchmark.switch.safety import (
 )
 from benchmark.switch.targets import Role, Target
 
-PUBLIC_ROOT: Final = Path.home() / ".local" / "state" / "live-web-benchmark" / "public"
-PRODUCT_DATA: Final = Path.home() / ".local" / "share" / "live-web"
+
+def account_home() -> Path:
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def require_account_home() -> Path:
+    home = account_home()
+    if Path.home().resolve() != home.resolve():
+        raise SafetyError(
+            f"HOME is {Path.home()}, not this account's home {home}; the shared "
+            "public record and the sandbox rules use the account's home"
+        )
+    return home
+
+
+PUBLIC_ROOT: Final = (
+    account_home() / ".local" / "state" / "live-web-benchmark" / "public"
+)
+PRODUCT_DATA: Final = account_home() / ".local" / "share" / "live-web"
 LEDGER_FILE: Final = "public.jsonl"
 LOCK_FILE: Final = "public.lock"
 LOAD_BUDGET: Final = 300
@@ -46,6 +66,48 @@ class Kind(StrEnum):
     HOLD = "hold"
     ROUND = "round"
     EGRESS = "egress"
+    INTENT = "intent"
+    ACKNOWLEDGE = "acknowledge"
+    REAP = "reap"
+
+
+class TornLedger(SafetyError):
+    pass
+
+
+def recovery_command(path: Path, offset: int) -> str:
+    return shlex.join(
+        [
+            sys.executable,
+            "-c",
+            f"import os; os.truncate({str(path)!r}, {offset})",
+        ]
+    )
+
+
+def parse_ledger(path: Path) -> list[dict[str, object]]:
+    data = path.read_bytes()
+    records: list[dict[str, object]] = []
+    offset = 0
+    for line in data.splitlines(keepends=True):
+        start, offset = offset, offset + len(line)
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError as error:
+            if offset == len(data) and not line.endswith(b"\n"):
+                raise TornLedger(
+                    f"the last line of {path} is torn, so a run ended mid-write; "
+                    "read it, then drop it with: " + recovery_command(path, start)
+                ) from error
+            raise SafetyError(
+                f"{path} has an unreadable line at byte {start}; repair it by hand"
+            ) from error
+        if not isinstance(record, dict):
+            raise SafetyError(f"{path} has a line at byte {start} that is not a record")
+        records.append(record)
+    return records
 
 
 def ledger_root(root: Path) -> Path:
@@ -103,8 +165,7 @@ class PublicLedger:
     def records(self) -> list[dict[str, object]]:
         if not self.path.is_file():
             return []
-        with self.path.open(encoding="utf-8") as handle:
-            return [json.loads(line) for line in handle if line.strip()]
+        return parse_ledger(self.path)
 
     def append(self, kind: Kind, record: Mapping[str, object]) -> dict[str, object]:
         if self._lock is None:
@@ -146,14 +207,83 @@ def history_visit(record: Mapping[str, object]) -> Visit:
     )
 
 
-def load_moments(records: Sequence[Mapping[str, object]]) -> list[datetime]:
-    moments = [parse_moment(record["at"]) for record in of_kind(records, Kind.LOAD)]
-    moments += [
-        parse_moment(record["started"])
+def in_window(record: Mapping[str, object], window: str | None) -> bool:
+    return window is None or record.get("window") == window
+
+
+def orphan_intents(
+    records: Sequence[Mapping[str, object]], pending: Collection[str] = ()
+) -> list[Mapping[str, object]]:
+    finished = {
+        str(record["intent"])
         for record in of_kind(records, Kind.VISIT)
-        if not record.get("loads")
+        if record.get("intent") is not None
+    }
+    return [
+        record
+        for record in of_kind(records, Kind.INTENT)
+        if str(record["intent"]) not in finished
+        and str(record["intent"]) not in pending
     ]
+
+
+def orphan_visit(record: Mapping[str, object]) -> dict[str, object]:
+    return {
+        **record,
+        "kind": Kind.VISIT.value,
+        "ended": record["started"],
+        "outcome": Outcome.UNKNOWN.value,
+        "loads": record.get("reserved"),
+        "vendor": None,
+    }
+
+
+def settled_visits(
+    records: Sequence[Mapping[str, object]], pending: Collection[str] = ()
+) -> list[Mapping[str, object]]:
+    return sorted(
+        [
+            *of_kind(records, Kind.VISIT),
+            *(orphan_visit(record) for record in orphan_intents(records, pending)),
+        ],
+        key=lambda item: str(item["ended"]),
+    )
+
+
+def load_moments(
+    records: Sequence[Mapping[str, object]], pending: Collection[str] = ()
+) -> list[datetime]:
+    moments = [parse_moment(record["at"]) for record in of_kind(records, Kind.LOAD)]
+    for record in of_kind(records, Kind.VISIT):
+        if not record.get("loads"):
+            moments.append(parse_moment(record["started"]))
+    for record in orphan_intents(records, pending):
+        moments += [parse_moment(record["started"])] * max(
+            1, int(str(record.get("reserved") or 0))
+        )
     return sorted(moments)
+
+
+def stop_rules(
+    records: Sequence[Mapping[str, object]],
+    pending: Collection[str] = (),
+    before: datetime | None = None,
+) -> StopRules:
+    events: list[tuple[str, int, Mapping[str, object]]] = [
+        (str(record["ended"]), 0, record) for record in settled_visits(records, pending)
+    ]
+    events += [
+        (str(record["at"]), 1, record) for record in of_kind(records, Kind.ACKNOWLEDGE)
+    ]
+    rules = StopRules()
+    for at, _order, record in sorted(events, key=lambda item: item[:2]):
+        if before is not None and parse_moment(at) > before:
+            break
+        if record.get("kind") == Kind.ACKNOWLEDGE.value:
+            rules.acknowledge(str(record["site"]))
+        else:
+            rules.record(observation(record))
+    return rules
 
 
 @dataclass(frozen=True)
@@ -164,33 +294,42 @@ class SharedState:
     rounds: Mapping[tuple[str, int], datetime] = field(default_factory=dict)
     rules: StopRules = field(default_factory=StopRules)
     loads_used: int = 0
+    round_starts: tuple[datetime, ...] = ()
 
     @property
     def budget_left(self) -> int:
         return LOAD_BUDGET - self.loads_used
 
 
-def replay(records: Sequence[Mapping[str, object]]) -> SharedState:
-    visits = sorted(of_kind(records, Kind.VISIT), key=lambda item: str(item["ended"]))
-    rules = StopRules()
-    for record in visits:
-        rules.record(observation(record))
+def replay(
+    records: Sequence[Mapping[str, object]],
+    window: str | None = None,
+    pending: Collection[str] = (),
+) -> SharedState:
+    visits = settled_visits(records, pending)
     holds: dict[str, datetime] = {}
     for record in of_kind(records, Kind.HOLD):
         site, until = str(record["site"]), parse_moment(record["until"])
         holds[site] = max(holds.get(site, until), until)
     rounds: dict[tuple[str, int], datetime] = {}
     for record in of_kind(records, Kind.ROUND):
-        rounds.setdefault(
-            (str(record["part"]), int(str(record["round"]))), parse_moment(record["at"])
-        )
+        if in_window(record, window):
+            rounds.setdefault(
+                (str(record["part"]), int(str(record["round"]))),
+                parse_moment(record["at"]),
+            )
     return SharedState(
         tuple(history_visit(record) for record in visits),
-        tuple(load_moments(records)),
+        tuple(load_moments(records, pending)),
         holds,
         rounds,
-        rules,
-        sum(max(1, int(str(record.get("loads") or 0))) for record in visits),
+        stop_rules(records, pending),
+        sum(
+            max(1, int(str(record.get("loads") or 0)))
+            for record in visits
+            if in_window(record, window)
+        ),
+        tuple(parse_moment(record["at"]) for record in of_kind(records, Kind.ROUND)),
     )
 
 
@@ -203,12 +342,15 @@ def gentle_targets(approved: Iterable[Target]) -> list[Target]:
 
 
 def round_zero_failures(
-    records: Iterable[Mapping[str, object]], approved: Sequence[Target]
+    records: Iterable[Mapping[str, object]],
+    approved: Sequence[Target],
+    window: str | None = None,
 ) -> list[str]:
     latest: dict[tuple[str, str], Mapping[str, object]] = {}
     for record in of_kind(records, Kind.VISIT):
         if (
-            record.get("part") == GENTLE_PART
+            in_window(record, window)
+            and record.get("part") == GENTLE_PART
             and record.get("round") == GENTLE_ROUND
             and not record.get("sentinel")
         ):
@@ -230,7 +372,9 @@ def round_zero_failures(
 
 
 def round_zero_passed_at(
-    records: Sequence[Mapping[str, object]], approved: Sequence[Target]
+    records: Sequence[Mapping[str, object]],
+    approved: Sequence[Target],
+    window: str | None = None,
 ) -> datetime | None:
     seen: list[Mapping[str, object]] = []
     for record in sorted(
@@ -238,20 +382,24 @@ def round_zero_passed_at(
     ):
         seen.append(record)
         if (
-            record.get("part") == GENTLE_PART
+            in_window(record, window)
+            and record.get("part") == GENTLE_PART
             and record.get("round") == GENTLE_ROUND
-            and not round_zero_failures(seen, approved)
+            and not round_zero_failures(seen, approved, window)
         ):
             return parse_moment(record["ended"])
     return None
 
 
 def require_round_zero(
-    records: Sequence[Mapping[str, object]], approved: Sequence[Target], target: Target
+    records: Sequence[Mapping[str, object]],
+    approved: Sequence[Target],
+    target: Target,
+    window: str | None = None,
 ) -> None:
     if target.role not in GUARDED_ROLES:
         return
-    failures = round_zero_failures(records, approved)
+    failures = round_zero_failures(records, approved, window)
     if failures:
         raise SafetyError(
             "protected and search targets wait until round 0 passes on both "
@@ -309,12 +457,12 @@ def _held_visits(records: Sequence[Mapping[str, object]]) -> list[str]:
     found = []
     for record in visits:
         started, site = parse_moment(record["started"]), str(record["site"])
-        rules = StopRules()
-        for earlier in sorted(
-            (item for item in visits if parse_moment(item["ended"]) <= started),
-            key=lambda item: str(item["ended"]),
-        ):
-            rules.record(observation(earlier))
+        own = record.get("intent")
+        rules = stop_rules(
+            [item for item in records if item is not record],
+            () if own is None else (str(own),),
+            before=started,
+        )
         label = f"{record['part']} {record['target']} at {record['started']}"
         if rules.held(started):
             found.append(f"{label} ran while the stop rules held every site")
@@ -344,15 +492,23 @@ def ledger_violations(
     found = _pacing_violations(visits, load_moments(records))
     found += _held_visits(records)
     found += [
+        f"{record['part']} {record['target']} at {record['started']} launched "
+        "without recording its visit, so it counts as unknown"
+        for record in orphan_intents(records)
+    ]
+    found += [
         f"{record['part']} {record['target']} at {record['started']} loaded a page "
         "off the list"
         for record in visits
         if record.get("outcome") == Outcome.OFF_LIST.value
     ]
-    passed = round_zero_passed_at(records, approved)
     for record in visits:
         if record.get("role") not in {role.value for role in GUARDED_ROLES}:
             continue
+        window = record.get("window")
+        passed = round_zero_passed_at(
+            records, approved, None if window is None else str(window)
+        )
         if passed is None or parse_moment(record["started"]) < passed:
             found.append(
                 f"{record['part']} {record['target']} at {record['started']} "

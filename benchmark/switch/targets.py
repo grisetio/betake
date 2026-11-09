@@ -38,6 +38,7 @@ class Target:
     real_page_efficiency: bool = False
     url: str = ""
     marker: Marker | None = None
+    needs_account: bool = False
 
 
 PROPOSED_TARGETS: Final[tuple[Target, ...]] = (
@@ -72,6 +73,7 @@ PROPOSED_TARGETS: Final[tuple[Target, ...]] = (
 )
 
 EXCLUDED_SITES: Final[frozenset[str]] = frozenset({"amazon.com", "amazon.fr"})
+ACCOUNT_VENDOR: Final = "account"
 
 APPROVED_TARGETS: Final[tuple[Target, ...]] = ()
 
@@ -90,6 +92,18 @@ def check_approved_entry(target: Target) -> None:
         raise TargetApprovalError(f"{target.key} needs a content marker")
 
 
+def refuse_accounts(targets: Sequence[Target]) -> None:
+    signed_in = [
+        target.key
+        for target in targets
+        if target.needs_account or target.vendor == ACCOUNT_VENDOR
+    ]
+    if signed_in:
+        raise TargetApprovalError(
+            "nothing signs in, so these targets are refused: " + ", ".join(signed_in)
+        )
+
+
 def approved_targets(
     keys: Sequence[str], approved: Sequence[Target] = APPROVED_TARGETS
 ) -> tuple[Target, ...]:
@@ -102,6 +116,12 @@ def approved_targets(
         raise TargetApprovalError(
             "the approved list needs a control target for round 0"
         )
+    sentinels = [target.key for target in approved if target.sentinel]
+    if len(sentinels) != 1:
+        raise TargetApprovalError(
+            f"the approved list needs exactly one sentinel, not {len(sentinels)}"
+        )
+    refuse_accounts(approved)
     by_key = {target.key: target for target in approved}
     unknown = [key for key in keys if key not in by_key]
     if unknown:

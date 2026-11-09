@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -20,6 +20,11 @@ SENTINEL_WAITS_PER_DAY: Final = 3
 BLOCK_RETIREMENT: Final = timedelta(hours=24)
 DAY_HOLD: Final = timedelta(hours=24)
 CONTROL_BLOCK_STOP: Final = timedelta(hours=48)
+UNACKNOWLEDGED: Final = datetime.max.replace(tzinfo=UTC)
+CONTROL_BLOCK_MESSAGE: Final = (
+    "stopped for at least 48 hours: a control site blocked; tell the user, who "
+    "acknowledges it with the acknowledge command before anything runs again"
+)
 GENERIC_VENDORS: Final = frozenset(
     {
         "none",
@@ -125,10 +130,17 @@ class StopRules:
     challenged_vendors: dict[tuple[str, int], set[str]] = field(default_factory=dict)
     day_ended: datetime | None = None
     run_stopped_until: datetime | None = None
+    control_blocked: str | None = None
     sentinel_challenges: list[datetime] = field(default_factory=list)
+
+    def acknowledge(self, site: str) -> None:
+        if site == self.control_blocked:
+            self.control_blocked = None
 
     def held_until(self, now: datetime) -> datetime | None:
         holds = []
+        if self.control_blocked is not None:
+            holds.append(UNACKNOWLEDGED)
         if self.run_stopped_until is not None and now < self.run_stopped_until:
             holds.append(self.run_stopped_until)
         if self.day_ended is not None and now < self.day_ended + DAY_HOLD:
@@ -156,6 +168,7 @@ class StopRules:
         at, site = observed.at, observed.site
         if observed.outcome is Outcome.BLOCKED and observed.role is Role.CONTROL:
             self.run_stopped_until = at + CONTROL_BLOCK_STOP
+            self.control_blocked = site
             return Stop.STOP_RUN
         if observed.outcome in (Outcome.OFF_LIST, Outcome.UNKNOWN):
             self.retired[site] = None
@@ -259,6 +272,11 @@ FIELD_SHAPES: Final[Mapping[str, Shape]] = {
     "protected_site_loads": Shape.INTEGER,
     "pushback_by_vendor": Shape.CODE_COUNTS,
     "error_codes": Shape.CODES,
+    "window": Shape.KEY,
+    "intent": Shape.KEY,
+    "reserved": Shape.INTEGER,
+    "roots": Shape.INTEGER,
+    "processes": Shape.INTEGER,
 }
 VISIT_FIELDS: Final = frozenset(FIELD_SHAPES)
 

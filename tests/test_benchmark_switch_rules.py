@@ -3,10 +3,12 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from benchmark.switch.arms import BASELINE, CANDIDATE
+from benchmark.switch.hard_tasks import HARD_TASKS, refuse_account_tasks
 from benchmark.switch.plan import EXTRA_TRIALS, extension, pair_order, pending, schedule
 from benchmark.switch.safety import (
     HOURLY_LOAD_LIMIT,
@@ -186,7 +188,7 @@ class TargetTests(unittest.TestCase):
         self,
     ) -> None:
         control = target("control", Role.CONTROL, "none")
-        good = target("shop")
+        good = replace(target("shop"), sentinel=True)
         self.assertEqual((control, good), approved_targets([], (control, good)))
         self.assertEqual((good,), approved_targets(["shop"], (control, good)))
         with self.assertRaises(TargetApprovalError):
@@ -205,11 +207,44 @@ class TargetTests(unittest.TestCase):
             ),
         ):
             with self.subTest(bad=bad), self.assertRaises(TargetApprovalError):
-                approved_targets([], (bad,))
+                approved_targets([], (bad, good))
 
     def test_an_approved_list_without_a_control_is_refused(self) -> None:
         with self.assertRaises(TargetApprovalError):
-            approved_targets(["shop"], (target("shop"),))
+            approved_targets(["shop"], (replace(target("shop"), sentinel=True),))
+
+    def test_an_approved_list_needs_exactly_one_sentinel(self) -> None:
+        control = target("control", Role.CONTROL, "none")
+        for sentinels in (0, 2):
+            listed = (
+                control,
+                *(
+                    replace(target(f"s{index}"), sentinel=True)
+                    for index in range(sentinels)
+                ),
+            )
+            with (
+                self.subTest(sentinels=sentinels),
+                self.assertRaises(TargetApprovalError),
+            ):
+                approved_targets([], listed)
+
+    def test_nothing_that_needs_an_account_is_approved(self) -> None:
+        control = target("control", Role.CONTROL, "none")
+        sentinel = replace(target("shop"), sentinel=True)
+        for signed_in in (
+            replace(target("mail"), needs_account=True),
+            target("verify", vendor="account"),
+        ):
+            with (
+                self.subTest(target=signed_in.key),
+                self.assertRaises(TargetApprovalError),
+            ):
+                approved_targets([], (control, sentinel, signed_in))
+        task = replace(HARD_TASKS[0], needs_account=True)
+        with self.assertRaises(SafetyError):
+            refuse_account_tasks([HARD_TASKS[0], task])
+        refuse_account_tasks(HARD_TASKS)
 
 
 def visit(started: datetime, site: str, vendor: str, seconds: float = 0) -> Visit:
@@ -362,13 +397,17 @@ class StopRuleTests(unittest.TestCase):
             rules.record(observed("s", VisitOutcome.CHALLENGE, role=Role.SEARCH)),
         )
 
-    def test_a_control_block_stops_the_run_for_two_days(self) -> None:
+    def test_a_control_block_holds_until_acknowledged_and_two_days_pass(self) -> None:
         rules = StopRules()
 
         self.assertIs(
             Stop.STOP_RUN,
             rules.record(observed("c", VisitOutcome.BLOCKED, role=Role.CONTROL)),
         )
+        self.assertFalse(rules.available("x.example", NOW + timedelta(days=30)))
+        rules.acknowledge("elsewhere.example")
+        self.assertFalse(rules.available("x.example", NOW + timedelta(days=30)))
+        rules.acknowledge("c.example")
         self.assertFalse(rules.available("x.example", NOW + timedelta(hours=47)))
         self.assertTrue(rules.available("x.example", NOW + timedelta(hours=48)))
 

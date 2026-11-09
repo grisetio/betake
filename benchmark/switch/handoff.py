@@ -71,6 +71,7 @@ REPORTER: Final = (
     "const report=(value)=>fetch('/event?value='+encodeURIComponent(value));"
     "addEventListener('pointerdown',(event)=>report('down:'+event.isTrusted));"
     "addEventListener('keydown',(event)=>report('key:'+event.isTrusted));"
+    "addEventListener('input',(event)=>report('filled:'+event.target.value.length+':'));"
 )
 
 
@@ -307,15 +308,20 @@ def scripted_user(viewer: ScriptedViewer, site: SignInSite) -> list[float]:
         if arrived is not None:
             latencies.append(arrived - sent)
 
+    def typed(text: str) -> None:
+        since = len(site.events)
+        viewer.send({"type": "text", "text": text})
+        site.wait_for(f"filled:{len(text)}:", since)
+
     clicked(FIELDS["user"])
-    viewer.send({"type": "text", "text": USER})
+    typed(USER)
     clicked(FIELDS["password"])
-    viewer.send({"type": "text", "text": PASSWORD})
+    typed(PASSWORD)
     since = len(site.events)
     clicked(FIELDS["submit"])
     site.wait_for("ready:code", since)
     clicked(FIELDS["code"])
-    viewer.send({"type": "text", "text": totp(TOTP_SECRET, time.time())})
+    typed(totp(TOTP_SECRET, time.time()))
     since = len(site.events)
     viewer.send({"type": "keydown", "key": "Enter"})
     viewer.send({"type": "keyup", "key": "Enter"})

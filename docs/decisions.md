@@ -16,6 +16,8 @@ Camoufox remains the engine until its replacement passes the same tests. Keep it
 
 The October engine experiments (research pull requests #262 to #275) support this choice. Patched Chromium used less memory, 1640 against 2090 MiB for 20 tabs at a pixel ratio of 2, and streamed the handoff faster. Without Google's Widevine licence it can honestly present only as Chromium, which removes its larger crowd of real visitors. Its driver protocol is the surface detection research studies most. Firefox reached a steady 120 Hz with one small patch, needs about an hour to build, and matches the Firefox family the user already browses with. Unpatched Google Chrome was ruled out: it holds gigabytes of graphics memory for windows opened during a session and needs a patch to keep its headless label out of workers.
 
+The patched Firefox engine runs uBlock Origin with the lists it ships on, plus its Phishing URL Blocklist, selected through uBlock Origin's managed storage so that no other setting changes. The build has no Google Safe Browsing key, so Firefox's own phishing and malware protection has no lists to check. Camoufox stays as shipped until it is retired (#394).
+
 ## Rendering mode
 
 The browser runs headless. A headed browser opens windows that take focus and compete with the user's screen, which makes it unusable as a background service. Hidden headed windows also stall pointer input. A person who must finish a step does so through a handoff, which shows the headless tab in their own browser instead of making the browser visible.

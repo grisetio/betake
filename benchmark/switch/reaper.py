@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from benchmark.switch.safety import SafetyError
 from benchmark.switch.sandbox import SandboxMark
 
 PROCESS_TABLE: Final = ("/bin/ps", "-axww", "-o", "pid=,ppid=,stat=,command=")
@@ -133,9 +134,11 @@ def marked_processes(
     processes: Callable[[], Sequence[int]] = _own_processes,
 ) -> set[int]:
     present = [mark for mark in marks if mark.marker.is_file() and mark.decoy.is_file()]
-    check = SandboxCheck.load() if present else None
-    if check is None:
+    if not present:
         return set()
+    check = SandboxCheck.load()
+    if check is None:
+        raise SafetyError("this Mac cannot tell which processes a sandbox confines")
     return {
         pid
         for pid in processes()

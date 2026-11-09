@@ -589,7 +589,7 @@ class Scenario:
 def read_refs(content: str, labels: Iterable[str]) -> dict[str, str]:
     found = {}
     for label in labels:
-        match = re.search(rf"{re.escape(label)} \[(@e\d+)[^\]]*\]", content)
+        match = re.search(rf"{re.escape(label)}\s+\[(@e\d+)[^\]]*\]", content)
         if match:
             found[label] = match.group(1)
     return found

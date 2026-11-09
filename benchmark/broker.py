@@ -8,7 +8,7 @@ import socket
 import subprocess
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
 
@@ -27,6 +27,7 @@ READY_TIMEOUT_SECONDS = 30
 STOP_TIMEOUT_SECONDS = 20
 START_ATTEMPTS = 2
 ROOT_PREFIX = "lwb-"
+REPOSITORY = Path(__file__).resolve().parent.parent
 WARMUP_SESSION = "benchmark-warmup"
 
 
@@ -44,16 +45,16 @@ class IsolatedBroker:
         inherited: Mapping[str, str] | None = None,
         engine: BrokerEngine = BrokerEngine.CAMOUFOX,
         machine_identity: MachineIdentity | None = None,
+        broker_command: Sequence[str] | None = None,
     ) -> None:
         self.engine = engine
+        self._broker_command = None if broker_command is None else tuple(broker_command)
         self._browser_dir = browser_dir
         self._addon_path = addon_path
         self._executable_dir = executable_dir
         self._inherited = dict(os.environ if inherited is None else inherited)
         self.root = Path(tempfile.mkdtemp(prefix=ROOT_PREFIX)).resolve()
-        self.variables = isolated_variables(
-            self.root, browser_dir, addon_path, engine
-        )
+        self.variables = isolated_variables(self.root, browser_dir, addon_path, engine)
         self._process: subprocess.Popen[bytes] | None = None
         try:
             refuse_managed_paths(
@@ -77,6 +78,10 @@ class IsolatedBroker:
         ensure_private_directory(target.parent)
         payload = json.dumps(identity.record(), indent=2, sort_keys=True) + "\n"
         write_once(target, payload.encode())
+
+    @property
+    def pid(self) -> int | None:
+        return None if self._process is None else self._process.pid
 
     @property
     def work_dir(self) -> Path:
@@ -103,8 +108,12 @@ class IsolatedBroker:
         log = open(self.root / "broker.log", "ab")
         try:
             self._process = subprocess.Popen(
-                [str(self._executable_dir / "live-web-broker")],
+                list(
+                    self._broker_command
+                    or (str(self._executable_dir / "live-web-broker"),)
+                ),
                 env=environment,
+                cwd=REPOSITORY,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
@@ -159,6 +168,9 @@ class IsolatedBroker:
                 except ProcessLookupError:
                     pass
                 process.wait()
+
+    def stop(self) -> None:
+        self._stop_process()
 
     def close(self) -> None:
         self._stop_process()

@@ -10,6 +10,8 @@ import os
 import shlex
 import socket
 import stat
+import struct
+import sys
 import uuid
 from collections import deque
 from collections.abc import (
@@ -25,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, TypedDict, TypeVar, cast
+from typing import Any, Final, TypedDict, TypeVar, cast
 from urllib.parse import urlsplit
 
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
@@ -323,7 +325,15 @@ class BrowserState(StrEnum):
     FAILED = "failed"
 
 
+LINUX_PEER_CREDENTIALS: Final = struct.Struct("iII")
+
+
 def _peer_effective_uid(connection: socket.socket) -> int:
+    if sys.platform.startswith("linux"):
+        credentials = connection.getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, LINUX_PEER_CREDENTIALS.size
+        )
+        return LINUX_PEER_CREDENTIALS.unpack(credentials)[1]
     libc = ctypes.CDLL(None, use_errno=True)
     getpeereid = libc.getpeereid
     getpeereid.argtypes = [

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
-from live_web.broker import Broker
+from live_web.broker import Broker, _peer_effective_uid
 from live_web.protocol import encode_frame
 from tests.broker_test_support import (
     FakeDriver,
@@ -253,6 +253,11 @@ class GetUrlContractTests(unittest.TestCase):
                 error["detail"],
             )
             self.assertEqual([], driver.tab_ids)
+
+    def test_the_peer_is_this_user_on_any_platform(self) -> None:
+        first, second = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        with first, second:
+            self.assertEqual(os.geteuid(), _peer_effective_uid(first))
 
     def test_wrong_uid_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

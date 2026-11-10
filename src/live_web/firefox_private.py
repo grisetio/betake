@@ -13,7 +13,8 @@ from typing import Final, cast
 
 from .browser_processes import BrowserProcesses
 from .driver import DriverTab, LaunchConfiguration, invalid_target
-from .firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from .firefox_channel import FirefoxChannel
+from .firefox_driver import FirefoxDriver, FirefoxDriverConfig, MachineSource
 from .firefox_media_plugins import carry_media_plugins
 from .protected_fs import ensure_private_directory
 from .protocol import ProtocolError
@@ -49,8 +50,9 @@ class PrivateFirefoxDriver(FirefoxDriver):
         *,
         tab_numbers: Iterator[int] | None = None,
         scratch: Callable[[], Path] = scratch_directory,
+        machine: MachineSource | None = None,
     ) -> None:
-        super().__init__(config, tab_numbers=tab_numbers)
+        super().__init__(config, tab_numbers=tab_numbers, machine=machine)
         self._persistent_config = config
         self._new_scratch = scratch
         self._scratch: Path | None = None
@@ -70,6 +72,9 @@ class PrivateFirefoxDriver(FirefoxDriver):
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return None
+
+    async def _observe_machine(self, channel: FirefoxChannel) -> None:
+        return
 
     async def _claim_profile(self) -> None:
         scratch = self._new_scratch()

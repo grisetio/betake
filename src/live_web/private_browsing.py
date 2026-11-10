@@ -49,7 +49,7 @@ from .driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
-from .firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from .firefox_driver import FirefoxDriver, FirefoxDriverConfig, MachineSource
 from .firefox_private import PrivateFirefoxDriver
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
@@ -90,11 +90,12 @@ def firefox_browsing(
     config: FirefoxDriverConfig,
     *,
     idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS,
+    machine: MachineSource | None = None,
 ) -> PrivateBrowsing:
     tab_numbers = itertools.count(1)
     return PrivateBrowsing(
-        FirefoxDriver(config, tab_numbers=tab_numbers),
-        PrivateFirefoxDriver(config, tab_numbers=tab_numbers),
+        FirefoxDriver(config, tab_numbers=tab_numbers, machine=machine),
+        PrivateFirefoxDriver(config, tab_numbers=tab_numbers, machine=machine),
         idle_stop_seconds=idle_stop_seconds,
     )
 

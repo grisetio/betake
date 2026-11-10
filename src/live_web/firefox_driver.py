@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import configparser
 import contextlib
+import dataclasses
 import hashlib
 import importlib.resources
 import io
@@ -17,7 +18,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, cast
+from typing import Final, Protocol, cast
 
 from .browser_processes import BrowserProcesses, ShutdownPolicy
 from .deadlines import engine_timeout_ms
@@ -94,7 +95,7 @@ from .firefox_unsupported import UnsupportedPageOperations
 from .firefox_uploads import UPLOAD_EXPERIMENT_FILES, FirefoxUploads
 from .held_dialogs import HeldDialogs
 from .launch_failures import LaunchCheckError, LaunchFailureCause
-from .machine_identity import MachineIdentity
+from .machine_identity import Graphics, MachineIdentity, MachineIdentityError
 from .page_activity import PageActivityTracker
 from .profile_lock import ProfileLock
 from .protected_fs import ensure_private_directory
@@ -144,6 +145,7 @@ LAUNCH_TIMEOUT_SECONDS: Final = 90.0
 HANDSHAKE_TIMEOUT_SECONDS: Final = 10.0
 REFUSAL_POLL_SECONDS: Final = 0.1
 REQUEST_TIMEOUT_SECONDS: Final = 30.0
+WEBGL_RENDERER_COMMAND: Final = "webgl_renderer"
 STRIPPED_ENVIRONMENT_PREFIXES: Final = ("MOZ_", "XRE_")
 HOME_DIRECTORIES: Final = ("tmp", "Documents", "Downloads")
 ADDONS_IN_HOME: Final = "addons"
@@ -307,6 +309,25 @@ class FirefoxDriverConfig:
         if self.platform.policies_in_arguments:
             return self.app / self.platform.executable
         return launch_install(self.browser_home) / self.platform.executable
+
+
+class MachineSource(Protocol):
+    def current(self) -> MachineIdentity: ...
+
+    def observe_graphics(self, graphics: Graphics | None) -> None: ...
+
+
+def reported_graphics(report: object) -> Graphics | None:
+    if not isinstance(report, dict):
+        return None
+    found = cast("dict[str, object]", report)
+    vendor, renderer = found.get("vendor"), found.get("renderer")
+    if not isinstance(vendor, str) or not isinstance(renderer, str):
+        return None
+    try:
+        return Graphics(vendor, renderer)
+    except MachineIdentityError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -611,8 +632,10 @@ class FirefoxDriver(
         *,
         processes: BrowserProcesses | None = None,
         tab_numbers: Iterator[int] | None = None,
+        machine: MachineSource | None = None,
     ) -> None:
         self._config = config
+        self._machine = machine
         self._processes = (
             processes
             if processes is not None
@@ -678,6 +701,7 @@ class FirefoxDriver(
             )
         await self._claim_profile()
         try:
+            await self._present_machine()
             self._running = await self._launch()
         except BaseException as error:
             exited = await _finish_despite_cancellation(
@@ -692,6 +716,24 @@ class FirefoxDriver(
         await self._processes.adopt()
         self._running.channel.set_event_handler(self._on_event)
         self._running.channel.set_binary_handler(self._on_binary)
+
+    async def _present_machine(self) -> None:
+        if self._machine is not None:
+            identity = await asyncio.to_thread(self._machine.current)
+            self._config = dataclasses.replace(self._config, machine_identity=identity)
+
+    async def _observe_machine(self, channel: FirefoxChannel) -> None:
+        if self._machine is None:
+            return
+        try:
+            report = await channel.call(
+                WEBGL_RENDERER_COMMAND, timeout=REQUEST_TIMEOUT_SECONDS
+            )
+        except ProtocolError:
+            return
+        await asyncio.to_thread(
+            self._machine.observe_graphics, reported_graphics(report)
+        )
 
     async def _claim_profile(self) -> None:
         executable = str(self._config.executable)
@@ -739,6 +781,7 @@ class FirefoxDriver(
         patches = check_startup_report(
             report, self._config, process.pid, launch.web_serial
         )
+        await self._observe_machine(channel)
         await channel.call(
             DOWNLOAD_LIMIT_COMMAND,
             {"maxBytes": DOWNLOAD_MAX_BYTES},

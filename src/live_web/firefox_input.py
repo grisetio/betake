@@ -26,6 +26,7 @@ from .deadlines import DeadlineExpired, engine_timeout_ms
 from .driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
     UNROUTED_SCROLL_DETAIL,
+    DriverBox,
     DriverPoint,
     DriverScroll,
     ScrollDirection,
@@ -122,6 +123,8 @@ OUTSIDE_VIEW_DETAIL: Final = (
 )
 SCROLLED_SINCE_LOOK_DETAIL: Final = "the page scrolled since look; run look again"
 OUTSIDE_LOOK_DETAIL: Final = "the point is outside the look image"
+NOTHING_HELD_DETAIL: Final = "no drag holds the button; drag --hold starts one"
+LEAVES_VIEW_DETAIL: Final = "the drag would leave the viewport"
 PAGE_WHEEL_MISROUTED: Final = "page wheel did not reach the document scroller"
 CROWDED_LABEL_DETAIL: Final = (
     "the control's label is covered by links or other controls inside it, "
@@ -623,6 +626,7 @@ class InputState:
     pointers: dict[str, Point] = field(default_factory=dict)
     wheeled: dict[str, float] = field(default_factory=dict)
     pressed: tuple[float, Point] | None = None
+    held: dict[str, DriverPoint] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: asyncio.Task[object] | None = None
 
@@ -636,6 +640,8 @@ class FirefoxInputOperations:
         ) -> object: ...
 
         def _handle(self, tab_id: str) -> str: ...
+
+        async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None: ...
 
     @staticmethod
     def _target(target: object) -> FirefoxTarget:
@@ -753,6 +759,7 @@ class FirefoxInputOperations:
         check: Mapping[str, object] | None = None,
         *,
         dropdown: bool = False,
+        hold: bool = False,
     ) -> object:
         if not plan.steps:
             return None
@@ -771,6 +778,7 @@ class FirefoxInputOperations:
                         "deadline": time.time() * 1000 + budget_ms,
                         "check": dict(check) if check is not None else None,
                         "dropdown": dropdown,
+                        "hold": hold,
                     },
                 )
             except Exception as error:
@@ -785,6 +793,27 @@ class FirefoxInputOperations:
                 self._input.pointers[tab_id] = plan.pointer
             self._record_press(plan)
             return result
+
+    async def _send_holding(
+        self,
+        tab_id: str,
+        plan: Plan,
+        frames: Sequence[int] = (),
+        *,
+        holding: DriverPoint | None,
+    ) -> None:
+        try:
+            await self._send(tab_id, plan, frames, hold=True)
+        except BaseException:
+            self._input.held.pop(tab_id, None)
+            with contextlib.suppress(Exception):
+                async with self._exclusive():
+                    await self._call("input_release", {"tab": self._handle(tab_id)})
+            raise
+        if holding is None:
+            self._input.held.pop(tab_id, None)
+        else:
+            self._input.held[tab_id] = holding
 
     async def _ready(
         self,
@@ -1044,25 +1073,53 @@ class FirefoxInputOperations:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         view = await self._require_look_view(tab_id, scroll, (point,))
+        spot = view.on_screen(point)
         plan = Plan(self._input.rng)
-        self._plan_click(tab_id, plan, view.on_screen(point), view, GLIDE_AIM_WIDTH_PX)
+        if watch is None:
+            self._plan_click(tab_id, plan, spot, view, GLIDE_AIM_WIDTH_PX)
+            mark_visible_input()
+            await self._send(tab_id, plan)
+            return None
+        self._plan_glide(tab_id, plan, spot, view)
         mark_visible_input()
         await self._send(tab_id, plan)
+        loop = asyncio.get_running_loop()
+        settle_until = loop.time() + plan.rng.uniform(*SETTLE_DELAY_SECONDS)
+        before = await self.capture_pixels(tab_id, watch)
+        press = Plan(self._input.rng)
+        press.wait(max(0.0, settle_until - loop.time()))
+        press.press(spot)
+        await self._send(tab_id, press)
+        return before
 
     def _plan_drag(
-        self, tab_id: str, plan: Plan, start: Point, end: Point, view: View
+        self,
+        tab_id: str,
+        plan: Plan,
+        start: Point,
+        end: Point,
+        view: View,
+        *,
+        hold: bool = False,
     ) -> None:
         self._plan_glide(tab_id, plan, start, view)
         plan.wait(plan.rng.uniform(*SETTLE_DELAY_SECONDS))
         plan.add("down", x=start.x, y=start.y)
         plan.wait(plan.rng.uniform(*DRAG_HOLD_SECONDS))
+        self._plan_drag_along(plan, start, end, hold=hold)
+
+    @staticmethod
+    def _plan_drag_along(plan: Plan, start: Point, end: Point, *, hold: bool) -> None:
         plan.glide(start, end)
         plan.wait(POINTER_SPACING_MS / 1000)
         plan.move(Point(end.x + 1, end.y))
         plan.wait(POINTER_SPACING_MS / 1000)
         plan.move(end)
+        if hold:
+            return
         plan.wait(plan.rng.uniform(*DRAG_DROP_PAUSE_SECONDS))
         plan.add("up", x=end.x, y=end.y)
 
@@ -1074,12 +1131,65 @@ class FirefoxInputOperations:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         view = await self._require_look_view(tab_id, scroll, (start, end))
         plan = Plan(self._input.rng)
-        self._plan_drag(tab_id, plan, view.on_screen(start), view.on_screen(end), view)
+        self._plan_drag(
+            tab_id, plan, view.on_screen(start), view.on_screen(end), view, hold=hold
+        )
         mark_visible_input()
-        await self._send(tab_id, plan)
+        if hold:
+            await self._send_holding(tab_id, plan, holding=end)
+        else:
+            await self._send(tab_id, plan)
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        return self._input.held.get(tab_id)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        start = self.held_pointer(tab_id)
+        if start is None:
+            raise invalid_target(NOTHING_HELD_DETAIL)
+        if scroll is None:
+            view = await self._view(tab_id)
+            if not (0 <= end.x <= view.width - 1 and 0 <= end.y <= view.height - 1):
+                raise invalid_target(LEAVES_VIEW_DETAIL)
+        else:
+            view = await self._require_look_view(tab_id, scroll, (end,))
+        plan = Plan(self._input.rng)
+        self._plan_drag_along(
+            plan, view.on_screen(start), view.on_screen(end), hold=hold
+        )
+        mark_visible_input()
+        await self._send_holding(tab_id, plan, holding=end if hold else None)
+
+    async def release_drag(
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
+        held = self.held_pointer(tab_id)
+        if held is None:
+            raise invalid_target(NOTHING_HELD_DETAIL)
+        view = await self._view(tab_id)
+        mark_visible_input()
+        before = None if watch is None else await self.capture_pixels(tab_id, watch)
+        point = view.on_screen(held)
+        plan = Plan(self._input.rng)
+        plan.add("up", x=point.x, y=point.y)
+        await self._send_holding(tab_id, plan, holding=None)
+        return before
 
     async def _drag_ends(
         self,
@@ -1126,6 +1236,7 @@ class FirefoxInputOperations:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         source = self._target(target)
         drop = None if destination is None else self._target(destination)
@@ -1150,10 +1261,18 @@ class FirefoxInputOperations:
             if not top.box.contains(start):
                 raise invalid_target(OUTSIDE_VIEW_DETAIL)
         plan = Plan(self._input.rng)
-        self._plan_drag(tab_id, plan, start, end, top)
+        self._plan_drag(tab_id, plan, start, end, top, hold=hold)
         mark_visible_input()
         frames = (source.frame,) if drop is None else (source.frame, drop.frame)
-        await self._send(tab_id, plan, frames)
+        if hold:
+            await self._send_holding(
+                tab_id,
+                plan,
+                frames,
+                holding=DriverPoint(end.x - top.screen.x, end.y - top.screen.y),
+            )
+        else:
+            await self._send(tab_id, plan, frames)
 
     async def hover(
         self,

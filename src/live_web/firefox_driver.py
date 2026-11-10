@@ -813,6 +813,7 @@ class FirefoxDriver(
         self._input.pointers.clear()
         self._streams.reset()
         self._input.wheeled.clear()
+        self._input.held.clear()
         self._activity.reset()
         if (
             running is None
@@ -943,6 +944,7 @@ class FirefoxDriver(
         self._tap.forget(tab_id)
         self._input.pointers.pop(tab_id, None)
         self._input.wheeled.pop(tab_id, None)
+        self._input.held.pop(tab_id, None)
         self._activity.forget(handle, tab_id)
         self._dialogs.forget(tab_id)
         self._forget_downloads(tab_id)
@@ -1111,6 +1113,10 @@ class FirefoxDriver(
 
     async def close_tab(self, tab_id: str) -> None:
         handle = self._handle(tab_id)
+        if self._input.held.pop(tab_id, None) is not None:
+            with contextlib.suppress(Exception):
+                async with self._exclusive():
+                    await self._call("input_release", {"tab": handle})
         try:
             await self._call("close_tab", {"tab": handle})
         finally:

@@ -10,7 +10,12 @@ import unittest.mock
 from collections.abc import Mapping
 from typing import cast
 
-from live_web.challenge_input import PRESS_DELAY_SECONDS, TARGET_MARGIN, Point
+from live_web.challenge_input import (
+    PRESS_DELAY_SECONDS,
+    SETTLE_DELAY_SECONDS,
+    TARGET_MARGIN,
+    Point,
+)
 from live_web.deadlines import (
     Deadline,
     DeadlineExpired,
@@ -20,6 +25,7 @@ from live_web.deadlines import (
 from live_web.driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
     UNROUTED_SCROLL_DETAIL,
+    DriverBox,
     DriverPoint,
     ScrollDirection,
     ScrollStop,
@@ -32,7 +38,9 @@ from live_web.firefox_input import (
     DROPDOWN_MISSED_DETAIL,
     DROPDOWN_UNOPENED_DETAIL,
     GLIDE_LIMITS_SECONDS,
+    LEAVES_VIEW_DETAIL,
     NAMED_KEYS,
+    NOTHING_HELD_DETAIL,
     POINTER_SPACING_MS,
     PRINTABLE_KEYS,
     SAME_POINT_PX,
@@ -1312,3 +1320,190 @@ class DropdownSelectTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SHIFTED_VIEW = {**VIEW, "screenY": 85}
+
+
+class WatchingSender(Sender):
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        self.calls.append(("capture_pixels", {"tab": tab_id, "box": box}))
+        return b"before"
+
+
+def kinds(steps: list[Mapping[str, object]]) -> list[object]:
+    return [step["kind"] for step in steps]
+
+
+def runs(sender: Sender) -> list[Mapping[str, object]]:
+    return [params for method, params in sender.calls if method == "input_run"]
+
+
+class HeldDragTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_held_drag_keeps_the_button_down_until_a_later_drag_lets_go(
+        self,
+    ) -> None:
+        sender = Sender(4, reads={"viewport": [SHIFTED_VIEW] * 3})
+
+        await sender.drag_at(
+            "tab",
+            DriverPoint(100, 100),
+            DriverPoint(220, 100),
+            scroll=DriverPoint(0, 0),
+            mark_visible_input=unmarked,
+            hold=True,
+        )
+        held = sender.held_pointer("tab")
+        await sender.drag_held(
+            "tab", DriverPoint(180, 100), scroll=None, mark_visible_input=unmarked
+        )
+
+        first, second = runs(sender)
+        first_steps = cast("list[Mapping[str, object]]", first["steps"])
+        second_steps = cast("list[Mapping[str, object]]", second["steps"])
+        self.assertEqual(DriverPoint(220, 100), held)
+        self.assertEqual([True, True], [first["hold"], second["hold"]])
+        self.assertEqual(1, kinds(first_steps).count("down"))
+        self.assertNotIn("up", kinds(first_steps))
+        self.assertEqual((220, 185), (first_steps[-1]["x"], first_steps[-1]["y"]))
+        self.assertNotIn("down", kinds(second_steps))
+        self.assertEqual("up", second_steps[-1]["kind"])
+        self.assertEqual((180, 185), (second_steps[-1]["x"], second_steps[-1]["y"]))
+        self.assertIsNone(sender.held_pointer("tab"))
+
+    async def test_a_plain_drag_lets_go_in_the_same_run(self) -> None:
+        sender = Sender(4, reads={"viewport": [VIEW] * 2})
+
+        await sender.drag_at(
+            "tab",
+            DriverPoint(100, 100),
+            DriverPoint(220, 100),
+            scroll=DriverPoint(0, 0),
+            mark_visible_input=unmarked,
+        )
+
+        (run,) = runs(sender)
+        self.assertIs(False, run["hold"])
+        self.assertEqual(
+            "up", kinds(cast("list[Mapping[str, object]]", run["steps"]))[-1]
+        )
+        self.assertIsNone(sender.held_pointer("tab"))
+
+    async def test_a_release_lets_go_where_the_drag_stopped(self) -> None:
+        sender = WatchingSender(4, reads={"viewport": [SHIFTED_VIEW]})
+        sender._input.held["tab"] = DriverPoint(150, 90)
+        watched = DriverBox(0, 0, 800, 600)
+
+        before = await sender.release_drag(
+            "tab", mark_visible_input=unmarked, watch=watched
+        )
+
+        self.assertEqual(b"before", before)
+        self.assertEqual(
+            ["input_read", "capture_pixels", "input_run"],
+            [method for method, _ in sender.calls],
+        )
+        (run,) = runs(sender)
+        steps = cast("list[Mapping[str, object]]", run["steps"])
+        self.assertEqual(["up"], kinds(steps))
+        self.assertEqual((150, 175), (steps[0]["x"], steps[0]["y"]))
+        self.assertIs(True, run["hold"])
+        self.assertIsNone(sender.held_pointer("tab"))
+
+    async def test_continuing_or_releasing_without_a_held_button_is_refused(
+        self,
+    ) -> None:
+        sender = Sender(4)
+        with self.assertRaises(ProtocolError) as released:
+            await sender.release_drag("tab", mark_visible_input=unmarked)
+        with self.assertRaises(ProtocolError) as continued:
+            await sender.drag_held(
+                "tab", DriverPoint(1, 1), scroll=None, mark_visible_input=unmarked
+            )
+        for refused in (released.exception, continued.exception):
+            self.assertEqual(INVALID_TARGET, refused.code)
+            self.assertEqual(NOTHING_HELD_DETAIL, refused.detail)
+        self.assertEqual([], sender.calls)
+
+    async def test_a_held_step_that_would_leave_the_view_is_refused(self) -> None:
+        sender = Sender(4, reads={"viewport": [VIEW]})
+        sender._input.held["tab"] = DriverPoint(780, 90)
+
+        with self.assertRaises(ProtocolError) as refused:
+            await sender.drag_held(
+                "tab", DriverPoint(820, 90), scroll=None, mark_visible_input=unmarked
+            )
+
+        self.assertEqual(LEAVES_VIEW_DETAIL, refused.exception.detail)
+        self.assertEqual(DriverPoint(780, 90), sender.held_pointer("tab"))
+        self.assertEqual([], runs(sender))
+
+    async def test_a_failed_held_step_lets_go_of_everything_it_held(self) -> None:
+        sender = Sender(4, fails=True, reads={"viewport": [VIEW]})
+        sender._input.held["tab"] = DriverPoint(100, 90)
+
+        with self.assertRaises(RuntimeError):
+            await sender.drag_held(
+                "tab",
+                DriverPoint(140, 90),
+                scroll=None,
+                mark_visible_input=unmarked,
+                hold=True,
+            )
+
+        self.assertIn("input_release", [method for method, _ in sender.calls])
+        self.assertIsNone(sender.held_pointer("tab"))
+
+
+class WatchedClickTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_watched_click_reads_the_pixels_after_the_glide_and_before_the_press(
+        self,
+    ) -> None:
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                sender = WatchingSender(seed, reads={"viewport": [VIEW]})
+                watched = DriverBox(90, 90, 20, 20)
+
+                before = await sender.click_at(
+                    "tab",
+                    DriverPoint(100, 100),
+                    scroll=DriverPoint(0, 0),
+                    mark_visible_input=unmarked,
+                    watch=watched,
+                )
+
+                self.assertEqual(b"before", before)
+                self.assertEqual(
+                    ["input_read", "input_run", "capture_pixels", "input_run"],
+                    [method for method, _ in sender.calls],
+                )
+                glide, press = (
+                    cast("list[Mapping[str, object]]", run["steps"])
+                    for run in runs(sender)
+                )
+                self.assertEqual({"move"}, set(kinds(glide)))
+                self.assertEqual(["down", "up"], kinds(press))
+                self.assertLessEqual(
+                    number(press[0], "at") / 1000, SETTLE_DELAY_SECONDS[1]
+                )
+
+    async def test_an_unwatched_click_glides_and_presses_in_one_run(self) -> None:
+        sender = WatchingSender(4, reads={"viewport": [VIEW]})
+
+        before = await sender.click_at(
+            "tab",
+            DriverPoint(100, 100),
+            scroll=DriverPoint(0, 0),
+            mark_visible_input=unmarked,
+        )
+
+        self.assertIsNone(before)
+        (run,) = runs(sender)
+        self.assertEqual(
+            ["down", "up"],
+            [
+                kind
+                for kind in kinds(cast("list[Mapping[str, object]]", run["steps"]))
+                if kind != "move"
+            ],
+        )

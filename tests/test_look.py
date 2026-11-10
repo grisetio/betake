@@ -614,7 +614,7 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
-    def test_a_held_step_measures_parts_against_the_pointers_travel(self) -> None:
+    def test_letting_go_right_after_a_part_moved_out_of_step_says_so(self) -> None:
         driver = GearedDriver()
         scripted, handle, tile = self.scripted_driver()
         driver.page_snapshot = scripted.page_snapshot
@@ -628,7 +628,13 @@ class LookContractTests(unittest.TestCase):
             with RunningBroker(broker(root, driver)):
                 self.assertIn("result", cli_json(root, "look"))
                 held = cli_json(root, *press)
+                unchecked = cli_json(root, "drag", "--release")
+                self.assertIn("result", cli_json(root, *press))
+                self.assertIn("result", cli_json(root, "look"))
+                looked = cli_json(root, "drag", "--release")
+                self.assertIn("result", cli_json(root, *press))
                 corrected = cli_json(root, "drag", "--by", "-6,0", "--hold")
+                after_correction = cli_json(root, "drag", "--release")
 
         self.assertEqual(
             [
@@ -642,7 +648,10 @@ class LookContractTests(unittest.TestCase):
             ],
             result_of(held)["out_of_step"],
         )
+        self.assertEqual(["@e2"], result_of(unchecked)["released_out_of_step"])
         self.assertNotIn("out_of_step", result_of(corrected))
+        for released in (looked, after_correction):
+            self.assertNotIn("released_out_of_step", result_of(released))
 
     def test_letting_go_says_whether_the_pages_pixels_changed(self) -> None:
         driver, _link, _hidden = self.scripted_driver()

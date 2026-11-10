@@ -382,6 +382,12 @@ def _change_fields(change: Change, page_pixels_per_pixel: float) -> dict[str, ob
 
 
 @dataclass(frozen=True)
+class _UncheckedHold:
+    refs: tuple[str, ...]
+    look: _LookFrame | None
+
+
+@dataclass(frozen=True)
 class _LookFrame:
     target: object | None
     origin: DriverPoint
@@ -641,6 +647,7 @@ class Broker:
         )
         self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
         self._look_history: dict[tuple[str, str], list[_LookFrame]] = {}
+        self._unchecked_holds: dict[tuple[str, str], _UncheckedHold] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -740,6 +747,8 @@ class Broker:
             del self._look_frames[key]
         for key in [key for key in self._look_history if key[1] == tab_id]:
             del self._look_history[key]
+        for key in [key for key in self._unchecked_holds if key[1] == tab_id]:
+            del self._unchecked_holds[key]
 
     def _page_closed(self, tab_id: str) -> None:
         self._end_handoffs(lambda key: key.tab_id == tab_id)
@@ -2131,8 +2140,11 @@ class Broker:
         return latest
 
     def _latest_look_scale(self, key: tuple[str, str]) -> float:
-        frames = self._look_frames.get(key, {})
-        return next(reversed(frames.values())).scale if frames else 1.0
+        latest = self._latest_look(key)
+        return 1.0 if latest is None else latest.scale
+
+    def _latest_look(self, key: tuple[str, str]) -> _LookFrame | None:
+        return next(reversed(self._look_frames.get(key, {}).values()), None)
 
     def _held_travel(self, tab_id: str, driven: _DrivenInput) -> DriverPoint | None:
         held = self._driver.held_pointer(tab_id)
@@ -2142,6 +2154,24 @@ class Broker:
         return (
             None if start is None else DriverPoint(held.x - start.x, held.y - start.y)
         )
+
+    def _with_unchecked_release(
+        self, key: tuple[str, str], report: Mapping[str, object], *, releasing: bool
+    ) -> Mapping[str, object]:
+        unchecked = self._unchecked_holds.pop(key, None)
+        lagged = cast("list[dict[str, object]]", report.get("out_of_step", []))
+        if lagged and self._driver.held_pointer(key[1]) is not None:
+            self._unchecked_holds[key] = _UncheckedHold(
+                tuple(cast("str", row["ref"]) for row in lagged),
+                self._latest_look(key),
+            )
+        elif (
+            releasing
+            and unchecked is not None
+            and unchecked.look is self._latest_look(key)
+        ):
+            return {**report, "released_out_of_step": list(unchecked.refs)}
+        return report
 
     def _store_look(
         self,
@@ -5392,6 +5422,10 @@ class Broker:
                 report = {**report, "nudged": True}
             if self._driver.held_pointer(tab_id) is not None:
                 report = {**report, "holding": True}
+            if operation == "page.drag":
+                report = self._with_unchecked_release(
+                    (workspace_id, tab_id), report, releasing=releasing
+                )
             if measuring is not None and not {"navigated", "dialog"} & report.keys():
                 measured = await self._measured(tab_id, arguments, *measuring)
                 if measured is not None:

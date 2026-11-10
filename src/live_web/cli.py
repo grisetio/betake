@@ -1162,6 +1162,17 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
             else "let go; the page's pixels did not change in the "
             f"{RELEASE_WATCH_SECONDS:g} s after\n"
         )
+    released = result.get("released_out_of_step")
+    if released is not None:
+        if not isinstance(released, list) or not all(
+            isinstance(ref, str) for ref in cast("list[object]", released)
+        ):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            "let go with no look or correction since "
+            f"{' '.join(cast('list[str]', released))} moved out of step with the "
+            "pointer\n"
+        )
     if result.get("nudged") is True:
         out.write(
             "part of the offset was under one page pixel, the smallest step the "

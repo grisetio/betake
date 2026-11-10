@@ -45,6 +45,7 @@ class RoundPart:
     y: float
     radius: float
     turns: tuple[Turn, ...]
+    lead: float = 0.0
 
 
 @dataclass(frozen=True)

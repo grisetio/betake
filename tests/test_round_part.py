@@ -12,7 +12,7 @@ if TYPE_CHECKING or HAS_NUMPY:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
 
-    from live_web.image_measure import round_part
+    from live_web.image_measure import ROUND_CLEAR_LEAD, round_part
     from tests.test_loose_match import photo
 
 SIDE = 300
@@ -132,6 +132,22 @@ class RoundPartTests(unittest.TestCase):
         )
 
         self.assertGreaterEqual(listed, 5)
+
+    def test_a_leader_that_stands_out_is_the_answer(self) -> None:
+        verdicts = []
+        for ring in (0, 4):
+            for seed in range(8):
+                png, box, wanted = turned_part(seed, ring=ring)
+                part = round_part(png, box, 3)
+                verdicts.append(
+                    (
+                        part.lead >= ROUND_CLEAR_LEAD,
+                        miss(part.turns[0].degrees, wanted) <= 5,
+                    )
+                )
+
+        self.assertGreaterEqual(sum(clear for clear, _right in verdicts), 10)
+        self.assertTrue(all(right for clear, right in verdicts if clear))
 
     def test_the_outline_is_found_from_a_rough_box(self) -> None:
         png, box, _wanted = turned_part(3, ring=4)

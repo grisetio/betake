@@ -5202,16 +5202,24 @@ class Broker:
             )
             frame = self._look_frame((workspace_id, tab.tab_id), None, None)
             box = self._pixel_box(frame, arguments.get("box"), "the box")
-            from .image_measure import round_part
+            from .image_measure import ROUND_CLEAR_LEAD, round_part
 
             part = await asyncio.to_thread(round_part, frame.png, box, MATCH_LIMIT)
             return {
-                "centre": [round(part.x, 1), round(part.y, 1)],
-                "radius": round(part.radius, 1),
+                "centre": [round(part.x), round(part.y)],
+                "radius": round(part.radius),
                 "turns": [
                     {"turned": round(turn.degrees), "score": round(turn.score, 2)}
                     for turn in part.turns
                 ],
+                **(
+                    {}
+                    if not part.turns
+                    else {
+                        "lead": round(part.lead, 2),
+                        "stands_out": part.lead >= ROUND_CLEAR_LEAD,
+                    }
+                ),
             }
         if operation == "page.measure":
             workspace_id, tab = await self._workspace_tab(

@@ -829,13 +829,18 @@ def _render_round_turns(result: Mapping[str, object], out: TextIO) -> None:
             "no picture around the part to compare; box the round part snugly "
             "where picture surrounds it\n"
         )
+        return
+    stands_out = result.get("stands_out")
+    if not isinstance(stands_out, bool):
+        raise RuntimeError("broker returned an invalid orient result")  # noqa: TRY004
     for rank, turn in enumerate(turns, start=1):
-        degrees, score = turn.get("turned"), turn.get("score")
-        if type(degrees) not in (int, float) or type(score) not in (int, float):
+        degrees = turn.get("turned")
+        if type(degrees) not in (int, float):
             raise RuntimeError("broker returned an invalid orient result")
         turned = cast("float", degrees)
         direction = "clockwise" if turned >= 0 else "anticlockwise"
-        out.write(f"{rank}. turn {abs(turned):g}° {direction}, score {score:g}\n")
+        verdict = "" if rank > 1 else ", stands out" if stands_out else ", close call"
+        out.write(f"{rank}. turn {abs(turned):g}° {direction}{verdict}\n")
 
 
 def _change_text(result: Mapping[str, object]) -> str:

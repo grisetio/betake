@@ -105,11 +105,6 @@ from benchmark.switch.sweep import (
     process_commands,
     sweep_stale_roots,
 )
-from benchmark.switch.system_identity import (
-    SystemIdentityError,
-    read_system_values,
-    system_identity,
-)
 from benchmark.switch.targets import (
     APPROVED_TARGETS,
     PROPOSED_TARGETS,
@@ -121,6 +116,7 @@ from benchmark.switch.targets import (
 from benchmark.tasks import KNOWN_TASKS, Task
 from live_web.installation import BrokerEngine
 from live_web.machine_identity import MachineIdentity
+from live_web.machine_measure import MachineMeasureError, measure_machine
 
 REPOSITORY: Final = Path(__file__).resolve().parents[2]
 EGRESS_HELP: Final = (
@@ -433,7 +429,7 @@ def handoff(arguments: argparse.Namespace) -> int:
 
 
 def read_public_identity() -> MachineIdentity:
-    return system_identity(read_system_values())
+    return measure_machine().identity(None)
 
 
 def public_arms(arguments: argparse.Namespace) -> Mapping[BrokerEngine, Arm]:
@@ -872,7 +868,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     try:
         return commands[arguments.command](arguments)
-    except (TargetApprovalError, SafetyError, SystemIdentityError) as error:
+    except (TargetApprovalError, SafetyError, MachineMeasureError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 2
     except Exception as error:  # noqa: BLE001

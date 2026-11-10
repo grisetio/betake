@@ -204,3 +204,9 @@ with its license, source repository, pinned version, and local changes.
   `fQtI09gRSESya9FVjkfH-A` (`generate-profile-macosx64-aarch64-shippable/opt`)
   and checks the hash recorded in `engine/firefox/PGO_PROFILE`. The profile is
   not stored in the repository.
+- `engine/firefox/LINUX_PGO_PROFILE` pins the profile of Mozilla's
+  `build-linux64-aarch64-shippable/opt` task for 159.0, which Mozilla builds
+  with the x86-64 profile from task `XOsxCnIOTCKoiePC_-JQPQ`
+  (`generate-profile-linux64-shippable/opt`), cross-language ThinLTO and
+  `--enable-profile-use=cross`. Linux packaging reads it instead of
+  `PGO_PROFILE`. The profile is not stored in the repository.

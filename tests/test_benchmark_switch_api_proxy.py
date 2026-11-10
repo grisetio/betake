@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 import unittest
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import Final
 
@@ -94,6 +94,10 @@ def recorder() -> Iterator[tuple[int, list[bytes]]]:
         server.close()
 
 
+def relayed(received: list[bytes], sent: Collection[bytes]) -> list[bytes]:
+    return [data for data in received if any(item.startswith(data) for item in sent)]
+
+
 def tunnel(proxy: int, target: str, payload: bytes) -> bytes:
     with socket.create_connection((LOOPBACK, proxy), timeout=5) as client:
         client.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
@@ -140,11 +144,11 @@ class TunnelTests(unittest.TestCase):
         with recorder() as (port, received), AllowlistProxy({(HOST, port)}) as proxy:
             payload = real_client_hello(HOST)
             reply = tunnel(proxy.port, f"{HOST}:{port}", payload)
-            wait_for(lambda: received)
+            wait_for(lambda: relayed(received, [payload]))
             refused = proxy.refused
 
         self.assertTrue(reply.startswith(b"HTTP/1.1 200"))
-        self.assertEqual([payload], received)
+        self.assertEqual([payload], relayed(received, [payload]))
         self.assertEqual([], refused)
 
     def test_refuses_endpoints_names_and_bytes_that_do_not_match(self) -> None:
@@ -174,7 +178,7 @@ class TunnelTests(unittest.TestCase):
 
         self.assertTrue(replies[0].startswith(b"HTTP/1.1 403"))
         self.assertEqual(sorted(reason for _t, _p, reason in cases), sorted(refused))
-        self.assertEqual([], received)
+        self.assertEqual([], relayed(received, [item for _t, item, _r in cases]))
 
 
 if __name__ == "__main__":

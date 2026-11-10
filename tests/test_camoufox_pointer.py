@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 import re
 import unittest
 from pathlib import Path
@@ -234,6 +235,19 @@ HELD = FREE.replace(
     "document.addEventListener('pointerup',(event)=>{held=null;"
     "document.getElementById('status').textContent="
     "'released at '+event.clientX+','+event.clientY;});",
+)
+
+TRACED = (
+    HELD.replace('<p id="status">', '<p id="press">idle</p><p id="status">')
+    .replace(
+        "document.getElementById('status').textContent='pressed';",
+        "document.getElementById('press').textContent="
+        "'pressed at '+event.clientX+','+event.clientY;",
+    )
+    .replace(
+        "tile.addEventListener('pointerdown',()=>{",
+        "tile.addEventListener('pointerdown',(event)=>{",
+    )
 )
 
 PARTLY = FREE.replace("top:200px", "top:calc(100vh - 54px)").replace(
@@ -663,6 +677,51 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertAlmostEqual(expected, moved[0]["by"][0], delta=1)
         self.assertAlmostEqual(x + 80, box[0], delta=1)
         self.assertEqual(y, box[1])
+
+    def test_small_held_nudges_move_by_the_pixels_asked_and_say_so(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("traced.html", TRACED)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
+            )
+            x, y, width, height = tile["box"]
+            start = f"{x + width // 2},{y + height // 2}"
+            self.session_result(
+                session, "drag", "--from", start, "--by", "40,0", "--hold"
+            )
+            self.session_result(session, "wait", "--text", "pressed at")
+            steps = ((40, 0), (1, 0), (-1, 0), (3, 0), (0, 2), (4, 0))
+            nudges = [
+                self.session_result(session, "drag", "--by", f"{dx},{dy}", "--hold")
+                for dx, dy in steps[1:]
+            ]
+            self.session_result(session, "drag", "--release")
+            self.session_result(session, "wait", "--text", "released at")
+            read = self.session_result(session, "read")
+
+        scale = WINDOW_WIDTH / cast("int", looked["width"])
+        pressed, released = (
+            [float(value) for value in match.groups()]
+            for match in re.finditer(
+                r"(?:pressed|released) at ([\d.]+),([\d.]+)", str(read)
+            )
+        )
+        self.assertEqual(
+            [
+                sum(math.copysign(round(abs(dx * scale)), dx) for dx, _dy in steps),
+                sum(math.copysign(round(abs(dy * scale)), dy) for _dx, dy in steps),
+            ],
+            [released[0] - pressed[0], released[1] - pressed[1]],
+        )
+        for (dx, dy), report in zip(steps[1:], nudges, strict=True):
+            self.assertNotIn("no_effect", report)
+            self.assertEqual(
+                [{"ref": tile["ref"], "by": [dx, dy]}], report["moved"], report
+            )
 
     def test_closing_a_tab_whose_drag_holds_the_button_lets_go_of_it(
         self,

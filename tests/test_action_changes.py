@@ -1270,6 +1270,39 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("partly_in_view", report)
 
+    async def test_a_drag_reports_any_move_that_shows_in_the_look(self) -> None:
+        tile = object()
+        fixture = Fixture(page(button("Home")))
+        fixture.driver.placements[tile] = placed(300, 200, 160, 90)
+
+        nudged = await fixture.act(
+            subject=tile,
+            drag=True,
+            placements={tile: placed(301, 200, 161, 90)},
+            scale=1.125,
+        )
+        unseen = await fixture.act(
+            subject=tile,
+            drag=True,
+            placements={tile: placed(301.4, 200, 161, 90)},
+            scale=1.125,
+        )
+        clicked = await fixture.act(
+            subject=tile, placements={tile: placed(302.4, 200, 162, 90)}, scale=1.125
+        )
+
+        self.assertEqual(
+            {
+                "changed": True,
+                "moved": [{"ref": "@e1", "by": [1, 0]}],
+                "resized": [{"ref": "@e1", "from": [142, 80], "to": [143, 80]}],
+                "zoom": 0.89,
+            },
+            nudged,
+        )
+        self.assertEqual({"changed": False, "no_effect": True}, unseen)
+        self.assertEqual({"changed": False}, clicked)
+
     async def test_a_drag_that_set_a_slider_is_not_called_ineffective(self) -> None:
         volume = object()
         fixture = Fixture(

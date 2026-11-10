@@ -357,7 +357,7 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(0, after_page.returncode, after_page.stdout)
         self.assertEqual(0, after_ref.returncode, after_ref.stdout)
         self.assertEqual(
-            [DriverPoint(-10, 0), DriverPoint(-1.25, 0)],
+            [DriverPoint(-10, 0), DriverPoint(-1, 0)],
             [call[6] for call in driver.action_calls],
         )
         self.assertEqual([link, link], [call[2] for call in driver.action_calls])
@@ -588,6 +588,41 @@ class LookContractTests(unittest.TestCase):
         self.assertIs(True, result_of(left)["nudged"])
         self.assertEqual(DriverPoint(moved.x - 1, moved.y), shifted)
         self.assertNotIn("nudged", result_of(coarse))
+
+    def test_held_steps_land_on_whole_page_pixels_that_read_back_as_asked(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(1440, 900)
+        driver.view_size = (1440, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "101,51", "--by", "40,0", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                for step in ("1,0", "3,0", "-2,1"):
+                    self.assertIn(
+                        "result", cli_json(root, "drag", "--by", step, "--hold")
+                    )
+                self.assertIn("result", cli_json(root, "drag", "--release"))
+
+        self.assertEqual(
+            [
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(114, 57),
+                    DriverPoint(159, 57),
+                    DriverPoint(0, 0),
+                ),
+                ("drag_held", "tab-1", DriverPoint(160, 57), None, True),
+                ("drag_held", "tab-1", DriverPoint(163, 57), None, True),
+                ("drag_held", "tab-1", DriverPoint(161, 58), None, True),
+                ("release_drag", "tab-1"),
+            ],
+            driver.action_calls,
+        )
 
     def test_a_point_click_says_whether_the_pixels_around_it_changed(self) -> None:
         driver, _link, _hidden = self.scripted_driver()

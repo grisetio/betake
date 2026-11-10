@@ -406,13 +406,17 @@ class _DrivenInput:
 
 def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
     x, y = cast("list[int]", value)
-    widened = [
-        math.copysign(max(abs(step * scale), 1.0), step) if step else 0.0
+    whole = [
+        math.copysign(max(round(abs(step * scale)), 1), step) if step else 0.0
         for step in (x, y)
     ]
-    return DriverPoint(widened[0], widened[1]), any(
+    return DriverPoint(whole[0], whole[1]), any(
         step and abs(step * scale) < 1.0 for step in (x, y)
     )
+
+
+def _whole(point: DriverPoint) -> DriverPoint:
+    return DriverPoint(round(point.x), round(point.y))
 
 
 class _VisibleInputCall(TypedDict):
@@ -3961,9 +3965,10 @@ class Broker:
                 offset, nudged = _page_offset(
                     self._latest_look_scale(key), arguments.get("by")
                 )
+                start = _whole(held)
                 await self._driver.drag_held(
                     tab_id,
-                    DriverPoint(held.x + offset.x, held.y + offset.y),
+                    DriverPoint(start.x + offset.x, start.y + offset.y),
                     scroll=None,
                     mark_visible_input=mark_visible_input,
                     hold=hold,
@@ -3972,7 +3977,7 @@ class Broker:
             page_look = self._look_frame(key, None, None)
             await self._driver.drag_held(
                 tab_id,
-                self._image_point(page_look, arguments.get("to_point")),
+                _whole(self._image_point(page_look, arguments.get("to_point"))),
                 scroll=page_look.scroll,
                 mark_visible_input=mark_visible_input,
                 hold=hold,
@@ -4006,13 +4011,13 @@ class Broker:
             return _DrivenInput(frame)
         elif operation == "page.drag" and target is None:
             page_look = self._look_frame(key, None, None)
-            start = self._image_point(page_look, arguments.get("from_point"))
+            start = _whole(self._image_point(page_look, arguments.get("from_point")))
             nudged = False
             if arguments.get("to_point") is None:
                 offset, nudged = _page_offset(page_look.scale, arguments.get("by"))
                 end = DriverPoint(start.x + offset.x, start.y + offset.y)
             else:
-                end = self._image_point(page_look, arguments.get("to_point"))
+                end = _whole(self._image_point(page_look, arguments.get("to_point")))
             await self._driver.drag_at(
                 tab_id,
                 start,

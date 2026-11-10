@@ -122,7 +122,7 @@ from .look_image import (
     Match,
     PixelBox,
 )
-from .machine_setup import MachineSetup, MachineSetupError
+from .machine_setup import MachineSetup, MachineSetupError, setup_text
 from .modals import (
     Modal,
     ModalCheck,
@@ -186,6 +186,7 @@ from .protocol.errors import (
     BROWSER_STATE_CHANGED,
     BROWSER_UNAVAILABLE,
     COVERED_BY_MODAL,
+    IDENTITY_INCOMPATIBLE,
     INVALID_HANDSHAKE,
     INVALID_TARGET,
     JOURNAL_FAILED,
@@ -944,7 +945,7 @@ class Broker:
         self._record_event(event)
 
     def _record_machine_reports(
-        self, base: EventContext | None, generation: int
+        self, base: EventContext | None, generation: int, *, notify: bool = True
     ) -> None:
         if self._machine_setup is None:
             return
@@ -956,7 +957,7 @@ class Broker:
                 self._record_event(
                     MachineIdentityEvent(context, change.field, change.old, change.new)
                 )
-            if report.notice is not None:
+            if notify and report.notice is not None:
                 self._machine_notices.append(
                     {
                         "code": MACHINE_IDENTITY_SET_UP
@@ -965,6 +966,19 @@ class Broker:
                         "detail": report.notice,
                     }
                 )
+
+    async def _machine_setup_report(self) -> str:
+        setup = self._machine_setup
+        if setup is None:
+            return "this browser engine presents no measured machine identity"
+        stopped = self._browser_state is BrowserState.STOPPED
+        try:
+            report = await asyncio.to_thread(setup.apply if stopped else setup.pending)
+        except MachineSetupError as error:
+            raise ProtocolError(IDENTITY_INCOMPATIBLE, str(error)) from error
+        if stopped:
+            self._record_machine_reports(None, self._browser_generation, notify=False)
+        return setup_text(report, applied=stopped)
 
     def _deliver_machine_notices(self, workspace_id: str | None) -> None:
         if workspace_id is None or not self._machine_notices:
@@ -5025,6 +5039,8 @@ class Broker:
                 "active": self._capture_operation is not None,
                 "operation": self._capture_operation,
             }
+        if operation == "machine.setup":
+            return {"report": await self._machine_setup_report()}
         if operation == "security.status":
             if self._security_hold is None:
                 return {"applies": False}

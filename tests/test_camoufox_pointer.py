@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import itertools
 import re
 import unittest
+from pathlib import Path
 from typing import TypedDict, cast
 
 from live_web.device_identity import WINDOW_WIDTH
@@ -10,7 +12,8 @@ from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     looked_refs,
 )
-from tests.live_engines import engine_neutral
+from tests.firefox_live_support import FIREFOX_ENGINES
+from tests.live_engines import engine_neutral, engine_specific
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"
@@ -314,6 +317,31 @@ DIAL = (
     "knob.style.left=300+angle*2+'px';});"
     "document.addEventListener('pointerup',()=>{held=null;});"
     "</script></body></html>"
+)
+
+BUTTONS = (
+    "<html><head><title>Buttons</title><style>"
+    "body{margin:0;height:100vh;background:#eee}</style></head><body>"
+    '<p id="status">idle</p>'
+    "<script>"
+    "const seen=new Set();"
+    "document.addEventListener('pointermove',(event)=>{seen.add(event.buttons);});"
+    "document.addEventListener('pointerdown',()=>{"
+    "document.getElementById('status').textContent="
+    "'buttons '+JSON.stringify([...seen]);});"
+    "</script></body></html>"
+)
+
+STRIPES = (
+    "<html><head><title>Stripes</title><style>body{margin:0}"
+    "#fine{position:absolute;left:0;top:0;width:400px;height:200px;"
+    "background:repeating-linear-gradient(90deg,#000 0 0.25px,#fff 0.25px 0.5px)}"
+    '</style></head><body><div id="fine"></div></body></html>'
+)
+
+REGION_COVER = (
+    "tests.test_camoufox_pointer.CamoufoxPointerTests."
+    "test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows"
 )
 
 
@@ -636,6 +664,44 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertAlmostEqual(x + 80, box[0], delta=1)
         self.assertEqual(y, box[1])
 
+    def test_closing_a_tab_whose_drag_holds_the_button_lets_go_of_it(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            holding_tab = str(
+                self.session_result(
+                    session, "tab", "new", self.fixture_url("held.html", HELD)
+                )["tab_id"]
+            )
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            x, y, width, height = next(
+                listed["box"]
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
+            )
+            held = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "80,0",
+                "--hold",
+            )
+            self.session_result(session, "wait", "--text", "pressed")
+            self.session_result(session, "tab", "close", holding_tab)
+            self.session_result(
+                session, "tab", "new", self.fixture_url("buttons.html", BUTTONS)
+            )
+            self.session_result(session, "look")
+            self.session_result(session, "click", "--at", "300,300")
+            self.session_result(session, "wait", "--text", "buttons [0]")
+
+        self.assertIs(True, held["holding"])
+
     def test_a_drag_from_an_empty_point_says_it_had_no_effect(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             session = self.opened("free.html", FREE)
@@ -933,3 +999,34 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         self.assertEqual("invalid_target", refused["code"])
         self.assertIn("run look again", str(refused["detail"]))
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=REGION_COVER)
+class FirefoxRegionTests(CamoufoxLiveHarness, unittest.TestCase):
+    def test_a_region_is_rendered_at_its_enlargement_not_scaled_up(self) -> None:
+        from PIL import Image
+
+        (self.root / "fixture-pages" / "stripes.html").write_text(
+            STRIPES, encoding="utf-8"
+        )
+        url = self.pages.index_url.rsplit("/", 1)[0] + "/stripes.html"
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "look")
+            region = self.session_result(session, "look", "--region", "0,0,40,20")
+            with Image.open(Path(str(region["path"]))) as opened:
+                image = opened.convert("L")
+
+        width = cast("int", region["width"])
+        self.assertEqual(4, region["zoom"])
+        self.assertEqual((width, region["height"]), image.size)
+        row = [
+            cast("int", image.getpixel((column, image.height // 2)))
+            for column in range(width)
+        ]
+        flips = sum(
+            (left < 128) != (right < 128) for left, right in itertools.pairwise(row)
+        )
+        self.assertGreater(flips, width // 3, row)

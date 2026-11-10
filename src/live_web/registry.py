@@ -1421,6 +1421,15 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.DETECTION_REPORT,
     ),
     _maintenance(
+        ("setup",),
+        "machine.setup",
+        "Show the machine identity the browser presents, measured from this "
+        "machine, and apply a change while the browser is stopped.",
+        ACT,
+        plain_result=PlainResult.FIELD,
+        plain_result_field="report",
+    ),
+    _maintenance(
         ("security", "status"),
         "security.status",
         "Show the patched Firefox version, the newest Firefox release on its "

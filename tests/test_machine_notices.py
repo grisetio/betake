@@ -8,7 +8,7 @@ from unittest import mock
 
 from live_web.broker import Broker
 from live_web.journal import MachineIdentityEvent
-from live_web.machine_identity import IdentityField
+from live_web.machine_identity import IdentityField, load_machine_identity
 from live_web.machine_setup import MachineSetup, MachineSetupError
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import IDENTITY_INCOMPATIBLE
@@ -20,6 +20,7 @@ from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
     RunningBroker,
+    result_of,
 )
 from tests.test_browser_supervision import _SupervisionTestCase
 from tests.test_machine_setup import SERVER
@@ -67,6 +68,11 @@ class MachineNoticeTests(_SupervisionTestCase):
         self.enterContext(mock.patch.object(broker, "_record_event", record))
         return RunningBroker(broker, start_browser=False)
 
+    def report(self, who: str = FIRST_SESSION) -> str:
+        return cast(
+            "str", result_of(self.request(self.root, who, "machine.setup"))["report"]
+        )
+
     def test_the_first_start_tells_only_the_triggering_workspace_once(self) -> None:
         with self.running():
             first = self.request(self.root, FIRST_SESSION, "page.get_url")
@@ -101,13 +107,53 @@ class MachineNoticeTests(_SupervisionTestCase):
             [(event.field, event.old, event.new) for event in self.events],
         )
 
+    def test_setup_applies_a_change_while_the_browser_is_stopped(self) -> None:
+        self.setup.apply()
+        self.setup.take_reports()
+        self.machine = dataclasses.replace(SERVER, logical_cores=8)
+
+        with self.running():
+            report = self.report()
+            started = self.request(self.root, FIRST_SESSION, "page.get_url")
+
+        self.assertIn("changed: logical cores 4 -> 8", report)
+        self.assertIn("applied", report)
+        self.assertEqual(8, load_machine_identity(self.setup.path).logical_cores)
+        self.assertEqual(
+            [(IdentityField.LOGICAL_CORES, "4", "8")],
+            [(event.field, event.old, event.new) for event in self.events],
+        )
+        self.assertEqual([], warnings_of(started))
+
+    def test_setup_leaves_a_running_browser_on_its_identity(self) -> None:
+        with self.running():
+            self.request(self.root, FIRST_SESSION, "page.get_url")
+            self.machine = dataclasses.replace(SERVER, logical_cores=8)
+            report = self.report()
+            repeated = self.report(SECOND_SESSION)
+
+        self.assertIn("applies at its next start", report)
+        self.assertIn("running sessions keep the current identity", repeated)
+        self.assertEqual(4, load_machine_identity(self.setup.path).logical_cores)
+
+    def test_an_unchanged_machine_reports_itself_unchanged(self) -> None:
+        with self.running():
+            self.request(self.root, FIRST_SESSION, "page.get_url")
+            report = self.report()
+
+        self.assertIn("graphics: measured when the browser starts", report)
+        self.assertIn("this machine is unchanged", report)
+        self.assertNotIn("changed:", report)
+
     def test_an_unusable_identity_names_its_next_step_to_the_caller(self) -> None:
         self.setup.apply()
         self.setup.path.write_text("{}", encoding="utf-8")
 
         with self.running():
             refused = self.request(self.root, FIRST_SESSION, "page.get_url")
+            asked = self.request(self.root, FIRST_SESSION, "machine.setup")
 
-        self.assertEqual("identity_incompatible", self.error_code(refused))
-        self.assertIn("remove that file", self.error_detail(refused))
-        self.assertIn("live-web setup", self.error_detail(refused))
+        for response in (refused, asked):
+            self.assertEqual("identity_incompatible", self.error_code(response))
+            self.assertIn("remove that file", self.error_detail(response))
+            self.assertIn("live-web setup", self.error_detail(response))

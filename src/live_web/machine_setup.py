@@ -149,6 +149,34 @@ def identity_changes(
     return tuple(changes)
 
 
+def setup_text(report: SetupReport, *, applied: bool) -> str:
+    graphics = report.identity.graphics
+    lines = [
+        describe(report.identity) + (BUILT_IN_NOTE if report.built_in_display else ""),
+        "graphics: measured when the browser starts"
+        if graphics is None
+        else f"graphics: {_graphics(graphics)}",
+    ]
+    if not report.changes:
+        lines.append("this machine is unchanged")
+    else:
+        lines.append(
+            "changed: "
+            + "; ".join(
+                f"{change.field.value.replace('_', ' ')}"
+                f"{'' if change.old is None else f' {change.old} ->'} {change.new}"
+                for change in report.changes
+            )
+        )
+        lines.append(
+            "applied; the browser presents it from its next start"
+            if applied
+            else "the browser is running, so this applies at its next start;"
+            " running sessions keep the current identity"
+        )
+    return "\n".join(lines)
+
+
 class MachineSetupError(MachineIdentityError):
     pass
 

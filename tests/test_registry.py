@@ -73,6 +73,7 @@ AGENT_SYNTAXES = {
 MAINTENANCE_SYNTAXES = {
     "live-web detection report [--since DURATION] [--by-launch] [--full]",
     "live-web security status",
+    "live-web setup",
     "live-web diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
     "live-web diagnostics capture status",
     "live-web diagnostics capture stop",
@@ -86,6 +87,7 @@ MAINTENANCE_PATHS = {
     ("diagnostics", "capture", "status"),
     ("diagnostics", "capture", "stop"),
     ("diagnostics", "capture", "purge"),
+    ("setup",),
 }
 
 
@@ -130,6 +132,7 @@ class RegistryContractTests(unittest.TestCase):
         self.assertEqual(
             {
                 "detection.report",
+                "machine.setup",
                 "security.status",
                 "diagnostics.capture.start",
                 "diagnostics.capture.status",
@@ -530,6 +533,7 @@ class RegistryContractTests(unittest.TestCase):
                 "logs.export": (PlainResult.LOG_EXPORT, "content"),
                 "detection.report": (PlainResult.DETECTION_REPORT, None),
                 "security.status": (PlainResult.SECURITY_STATUS, None),
+                "machine.setup": (PlainResult.FIELD, "report"),
                 "diagnostics.capture.start": (PlainResult.FIELD, "warning"),
                 "diagnostics.capture.status": (PlainResult.CAPTURE_STATUS, None),
             },
@@ -625,6 +629,7 @@ class RegistryContractTests(unittest.TestCase):
             "logs.list",
             "logs.export",
             "detection.report",
+            "machine.setup",
             "security.status",
             "diagnostics.capture.start",
             "diagnostics.capture.status",

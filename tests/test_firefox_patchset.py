@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from live_web.firefox_driver import PATCH_MANIFEST_IN_APP
+from live_web.firefox_driver import PATCH_MANIFEST
+from live_web.firefox_install import LINUX, MACOS
 from tests.firefox_build_support import ENGINE_DIR, REPOSITORY, load_patchset
 
 patchset = load_patchset()
@@ -308,15 +309,31 @@ class TreeManifestTests(unittest.TestCase):
         self.assertIn(f"does not carry {Path(self.second).stem}", result.stderr)
         self.assertFalse(patchset.manifest_path(self.app_dir / "Nightly.app").exists())
 
+    def test_a_linux_install_gets_the_manifest_beside_its_executable(self) -> None:
+        self.unpack_with(self.first, self.second)
+        shutil.rmtree(self.app_dir)
+        self.app_dir.mkdir()
+        (self.app_dir / "firefox").write_bytes(b"")
+
+        result = self.write()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.strip(), str(self.app_dir / patchset.MANIFEST_NAME)
+        )
+
     def test_the_driver_reads_the_manifest_the_build_writes(self) -> None:
         experiment = (
             REPOSITORY / "src" / "live_web" / "firefox_experiment" / "parent.js"
         ).read_text()
 
-        self.assertEqual(
-            PATCH_MANIFEST_IN_APP,
-            patchset.manifest_path(Path()),
-        )
+        for platform, app in ((MACOS, Path("Nightly.app")), (LINUX, Path("firefox"))):
+            with self.subTest(app=app):
+                self.assertEqual(
+                    app / platform.resources / PATCH_MANIFEST,
+                    patchset.manifest_path(app),
+                )
+        self.assertEqual(PATCH_MANIFEST, patchset.MANIFEST_NAME)
         self.assertIn(f'"{patchset.MANIFEST_NAME}"', experiment)
 
 

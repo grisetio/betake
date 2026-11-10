@@ -25,6 +25,8 @@ SOURCE_RAW_URL = (
 PRODUCT_DETAILS_URL = "https://product-details.mozilla.org/1.0/firefox_versions.json"
 MANIFEST_NAME = "live-web-patches.json"
 MANIFEST_FORMAT = 1
+LINUX_EXECUTABLE = "firefox"
+MACOS_BUNDLE_SUFFIX = ".app"
 GATE_TRAILER = "Live-Web-Gate"
 BUGZILLA_TRAILER = "Bugzilla"
 DIFF_HEADER = re.compile(r"^diff --git a/(\S+) b/(\S+)$")
@@ -380,6 +382,8 @@ def manifest_document(
 
 
 def app_bundle(app_dir: Path) -> Path:
+    if (app_dir / LINUX_EXECUTABLE).is_file():
+        return app_dir
     bundles = sorted(app_dir.glob("*.app"))
     if len(bundles) != 1:
         raise PatchSetError(
@@ -389,7 +393,9 @@ def app_bundle(app_dir: Path) -> Path:
 
 
 def manifest_path(app: Path) -> Path:
-    return app / "Contents" / "Resources" / MANIFEST_NAME
+    if app.suffix == MACOS_BUNDLE_SUFFIX:
+        return app / "Contents" / "Resources" / MANIFEST_NAME
+    return app / MANIFEST_NAME
 
 
 def write_manifest(

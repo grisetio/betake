@@ -8,6 +8,7 @@ import sys
 import zoneinfo
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Final, cast
 
@@ -45,6 +46,20 @@ HDR_QUERY: Final = "(video-dynamic-range: high)"
 
 class MachineIdentityError(ValueError):
     pass
+
+
+class IdentityField(StrEnum):
+    SCREEN = "screen"
+    AVAILABLE = "available"
+    PIXEL_RATIO = "pixel_ratio"
+    COLOUR_DEPTH = "colour_depth"
+    HDR = "hdr"
+    REFRESH_RATE = "refresh_rate"
+    GRAPHICS = "graphics"
+    FONTS = "fonts"
+    LOGICAL_CORES = "logical_cores"
+    TIME_ZONE = "time_zone"
+    LANGUAGES = "languages"
 
 
 def _whole(value: object, name: str, allowed: range) -> int:
@@ -305,7 +320,7 @@ def read_capture(capture: Path) -> Mapping[str, object]:
     return cast("dict[str, object]", record)
 
 
-def _encoded(identity: MachineIdentity) -> bytes:
+def encoded_identity(identity: MachineIdentity) -> bytes:
     return (json.dumps(identity.record(), indent=2, sort_keys=True) + "\n").encode()
 
 
@@ -337,7 +352,7 @@ def import_capture(
         )
     identity = MachineIdentity.from_capture(read_capture(capture))
     target = identity_path(data_dir)
-    payload = _encoded(identity)
+    payload = encoded_identity(identity)
     try:
         ensure_private_directory(data_dir)
         ensure_private_directory(target.parent)

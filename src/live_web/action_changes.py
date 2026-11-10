@@ -199,6 +199,10 @@ def _image_size(placement: DriverPlacement, scale: float) -> list[int]:
     return [round(placement.box.width / scale), round(placement.box.height / scale)]
 
 
+def _shown_move(before: DriverPoint, after: DriverPoint, scale: float) -> bool:
+    return _shift(before, after, scale) != [0, 0]
+
+
 def _origin(placement: DriverPlacement) -> DriverPoint:
     return DriverPoint(placement.box.x, placement.box.y)
 
@@ -785,14 +789,22 @@ class ActionChangeReporter:
             pinned = (page_scrolled or area_scrolled) and not _moved(
                 before.view, after.view
             )
-            if not pinned and _moved(_origin(before), _origin(after)):
+            if not pinned and (
+                _shown_move(_origin(before), _origin(after), scale)
+                if baseline.drag
+                else _moved(_origin(before), _origin(after))
+            ):
                 moved.append(
                     {
                         "ref": tracked.ref,
                         "by": _shift(_origin(before), _origin(after), scale),
                     }
                 )
-            if _moved(_size(before), _size(after)):
+            if (
+                _image_size(before, scale) != _image_size(after, scale)
+                if baseline.drag
+                else _moved(_size(before), _size(after))
+            ):
                 resized.append(
                     {
                         "ref": tracked.ref,

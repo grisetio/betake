@@ -394,6 +394,30 @@ class _LookFrame:
     png: bytes = dataclasses.field(default=b"", repr=False, compare=False)
 
 
+def _region_box(
+    base: _LookFrame, origin: DriverPoint, scale: float, width: int, height: int
+) -> list[int]:
+    return [
+        round((origin.x - base.origin.x) / base.scale),
+        round((origin.y - base.origin.y) / base.scale),
+        round(width * scale / base.scale),
+        round(height * scale / base.scale),
+    ]
+
+
+def _latest_image(frame: _LookFrame) -> str:
+    image = f"the latest look image, {frame.width}x{frame.height}"
+    if frame.base is None:
+        return image
+    x, y, width, height = _region_box(
+        frame.base, frame.origin, frame.scale, frame.width, frame.height
+    )
+    return (
+        f"{image}, which shows region {x},{y},{width},{height} of the plain look; "
+        "use that image's pixels, or look without --region for plain-look pixels"
+    )
+
+
 @dataclass(frozen=True)
 class _DrivenInput:
     frame: _LookFrame | None = None
@@ -1947,6 +1971,11 @@ class Broker:
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
         x, y = cast("list[int]", value)
+        if frame.target is None and (x >= frame.width or y >= frame.height):
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"point {x},{y} must lie inside {_latest_image(frame)}",
+            )
         return DriverPoint(
             frame.origin.x + x * frame.scale, frame.origin.y + y * frame.scale
         )
@@ -1972,9 +2001,7 @@ class Broker:
         x, y, width, height = cast("list[int]", value)
         if x + width > frame.width or y + height > frame.height:
             raise ProtocolError(
-                INVALID_TARGET,
-                f"{name} must lie inside the latest look image, "
-                f"{frame.width}x{frame.height}",
+                INVALID_TARGET, f"{name} must lie inside {_latest_image(frame)}"
             )
         if min(width, height) < MEASURE_MIN_SIDE:
             raise ProtocolError(
@@ -2133,14 +2160,14 @@ class Broker:
         if public_ref is not None:
             result["ref"] = public_ref
         if region_of is not None:
-            scale = region_of.scale
-            result["region"] = [
-                round((image.origin.x - region_of.origin.x) / scale),
-                round((image.origin.y - region_of.origin.y) / scale),
-                round(image.width * image.page_pixels_per_pixel / scale),
-                round(image.height * image.page_pixels_per_pixel / scale),
-            ]
-            result["enlarged"] = round(scale / image.page_pixels_per_pixel, 2)
+            result["region"] = _region_box(
+                region_of,
+                image.origin,
+                image.page_pixels_per_pixel,
+                image.width,
+                image.height,
+            )
+            result["enlarged"] = round(region_of.scale / image.page_pixels_per_pixel, 2)
         result["refs"] = [
             {
                 "ref": listed.ref,

@@ -28,7 +28,7 @@ DATA_DIR_ENV: Final = "LIVE_WEB_DATA_DIR"
 CAPTURE_SCHEMA: Final = 1
 HUMAN_CAPTURE: Final = "human"
 CAPTURE_MAX_BYTES: Final = 32 * 1024 * 1024
-MAC_PIXEL_RATIOS: Final = frozenset({1, 2})
+PIXEL_RATIOS: Final = frozenset({1, 2})
 SDR_COLOUR_DEPTH: Final = 24
 COLOUR_DEPTHS: Final = frozenset({SDR_COLOUR_DEPTH, 30})
 REFRESH_RATES: Final = range(24, 501)
@@ -38,7 +38,7 @@ SCREEN_EDGE_LIMIT: Final = 16384
 LANGUAGE_TAG: Final = re.compile(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*")
 LANGUAGE_LIMIT: Final = 16
 FONT_NAME: Final = re.compile(r"[^\x00-\x1f\x7f\"\\]{1,64}")
-FONT_LIMIT: Final = 512
+FONT_LIMIT: Final = 4096
 GRAPHICS_TEXT: Final = re.compile(r"[^\x00-\x1f\x7f]{1,256}")
 HDR_QUERY: Final = "(video-dynamic-range: high)"
 
@@ -49,7 +49,9 @@ class MachineIdentityError(ValueError):
 
 def _whole(value: object, name: str, allowed: range) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value not in allowed:
-        raise MachineIdentityError(f"the {name} is not a whole number a Mac presents")
+        raise MachineIdentityError(
+            f"the {name} is not a whole number a display presents"
+        )
     return value
 
 
@@ -126,23 +128,20 @@ class MachineIdentity:
     def __post_init__(self) -> None:
         if not self.available.inside(self.screen):
             raise MachineIdentityError("the available screen lies outside the screen")
-        if self.pixel_ratio not in MAC_PIXEL_RATIOS or isinstance(
-            self.pixel_ratio, bool
-        ):
+        if self.pixel_ratio not in PIXEL_RATIOS or isinstance(self.pixel_ratio, bool):
             raise MachineIdentityError(
-                "the pixel ratio is not one a Mac presents; the capture may have"
+                "the pixel ratio is not one live-web presents; the capture may have"
                 " been taken with the page zoomed"
             )
         if self.colour_depth not in COLOUR_DEPTHS or isinstance(
             self.colour_depth, bool
         ):
-            raise MachineIdentityError("the colour depth is not one a Mac presents")
+            raise MachineIdentityError("the colour depth is not one a display presents")
         if not isinstance(self.hdr, bool) or (
             self.hdr and self.colour_depth <= SDR_COLOUR_DEPTH
         ):
             raise MachineIdentityError(
-                "HDR needs a colour depth above 24 on a Mac, and the capture"
-                " reports both from one display"
+                "HDR needs a colour depth above 24, and both come from one display"
             )
         _whole(self.refresh_rate, "refresh rate", REFRESH_RATES)
         _whole(self.logical_cores, "logical core count", LOGICAL_CORES)
@@ -162,6 +161,7 @@ class MachineIdentity:
             or len(set(self.fonts)) != len(self.fonts)
         ):
             raise MachineIdentityError("the fonts are not distinct font names")
+        object.__setattr__(self, "fonts", tuple(sorted(self.fonts)))
 
     @property
     def device_screen(self) -> Size:

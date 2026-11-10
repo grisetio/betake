@@ -40,6 +40,8 @@
   ],
   "stable_warning_codes": [
     "browser_restarted",
+    "machine_identity_changed",
+    "machine_identity_set_up",
     "popup_closed_tab_limit",
     "tabs_reclaimed"
   ],
@@ -103,6 +105,8 @@
     "v1.0/requests/request.json",
     "v1.0/requests/succeeded.json",
     "v1.0/warnings/browser_restarted.json",
+    "v1.0/warnings/machine_identity_changed.json",
+    "v1.0/warnings/machine_identity_set_up.json",
     "v1.0/warnings/popup_closed_tab_limit.json",
     "v1.0/warnings/tabs_reclaimed.json"
   ]

@@ -14,6 +14,7 @@ from unittest import mock
 
 from benchmark.switch.frozen_code import frozen_module
 from benchmark.switch.urls import site_url
+from benchmark.synthetic_identity import measured_as
 from live_web import camoufox_driver, installation
 from live_web.broker import Broker
 from live_web.challenges import ChallengeHandler
@@ -33,6 +34,7 @@ from live_web.firefox_driver import (
 )
 from live_web.firefox_signals import FirefoxPageLoads
 from live_web.handoff_notice import HandoffNotice
+from live_web.installation import BROKER_ENGINE_ENV, BrokerEngine
 from live_web.journal import JournalEvent, PageLoadEvent
 from live_web.machine_identity import (
     DATA_DIR_ENV,
@@ -316,6 +318,18 @@ def patched(
         )
 
 
+def pin_machine(stack: ExitStack, environ: Mapping[str, str]) -> None:
+    if environ.get(BROKER_ENGINE_ENV) != BrokerEngine.FIREFOX_PATCHED.value:
+        return
+    stored = identity_path(Path(environ[DATA_DIR_ENV]))
+    if not stored.exists():
+        return
+    machine = measured_as(load_machine_identity(stored))
+    stack.enter_context(
+        mock.patch.object(installation, "measure_machine", lambda: machine)
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m benchmark.switch.broker_main")
     parser.add_argument("--handoff-file", type=Path)
@@ -339,6 +353,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.handoff_viewer_file,
         )
         watch_loads(stack, frozenset(arguments.site), arguments.load_file)
+        pin_machine(stack, os.environ)
         return installation.serve_installation_from_environment()
 
 

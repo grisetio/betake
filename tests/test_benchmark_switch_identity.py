@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -16,9 +17,12 @@ from benchmark.switch.arms import (
     arms_from,
     require_public_identity,
 )
-from benchmark.switch.broker_main import camoufox_config
+from benchmark.switch.broker_main import camoufox_config, pin_machine
 from benchmark.switch.safety import SafetyError
-from live_web.installation import BrokerEngine
+from live_web import installation
+from live_web.installation import BROKER_ENGINE_ENV, BrokerEngine
+from live_web.machine_identity import DATA_DIR_ENV, encoded_identity, identity_path
+from live_web.machine_measure import measure_machine
 from live_web.ublock_policy import UBLOCK_ID
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.test_machine_measure import MAC_IDENTITY
@@ -50,6 +54,27 @@ class PublicIdentityTests(unittest.TestCase):
         self.assertIsNone(camoufox.machine_identity)
         self.assertIs(SYNTHETIC_IDENTITY, patched.machine_identity)
         self.assertNotIn("--camoufox-identity", camoufox.broker_command())
+
+    def test_the_patched_broker_keeps_presenting_the_imported_identity(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            data_dir = Path(directory)
+            stored = identity_path(data_dir)
+            stored.parent.mkdir()
+            stored.write_bytes(encoded_identity(SYNTHETIC_IDENTITY))
+            environ = {DATA_DIR_ENV: directory}
+            pin_machine(stack, {**environ, BROKER_ENGINE_ENV: "camoufox"})
+            self.assertIs(measure_machine, installation.measure_machine)
+            pin_machine(
+                stack,
+                {**environ, BROKER_ENGINE_ENV: BrokerEngine.FIREFOX_PATCHED.value},
+            )
+
+            self.assertEqual(
+                SYNTHETIC_IDENTITY,
+                installation.measure_machine().identity(SYNTHETIC_IDENTITY.graphics),
+            )
 
     def test_public_arms_give_both_engines_this_macs_identity(self) -> None:
         identity = MAC_IDENTITY

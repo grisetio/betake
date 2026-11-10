@@ -42,12 +42,9 @@ from .firefox_releases import (
 from .handoff_notice import desktop_handoff_notifier
 from .journal import JournalError, SQLiteJournal
 from .launch_failures import LaunchCheckError, LaunchFailureCause
-from .machine_identity import (
-    MachineIdentity,
-    MachineIdentityError,
-    identity_path,
-    load_machine_identity,
-)
+from .machine_identity import identity_path
+from .machine_measure import measure_machine
+from .machine_setup import MachineSetup, MachineSetupError
 from .page_classifier import registrable_site
 from .private_browsing import camoufox_browsing, firefox_browsing
 from .protected_fs import ProtectedPathError, ensure_private_directory
@@ -311,16 +308,6 @@ def setup_installation(paths: InstallationPaths) -> None:
     prepare_browser_artifacts(paths.browser_dir)
 
 
-def _imported_identity(paths: InstallationPaths) -> MachineIdentity:
-    try:
-        return load_machine_identity(paths.machine_identity_path)
-    except MachineIdentityError as error:
-        raise RuntimeError(
-            f"the patched Firefox build presents the machine identity imported at "
-            f"{paths.machine_identity_path}, which cannot be loaded: {error}"
-        ) from error
-
-
 def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
     return FirefoxDriverConfig(
         profile_dir=paths.firefox_profile_dir,
@@ -331,7 +318,6 @@ def firefox_driver_config(paths: InstallationPaths) -> FirefoxDriverConfig:
         addon_paths=paths.addon_paths,
         disable_addons=paths.disable_addons,
         phishing_list=paths.phishing_list,
-        machine_identity=_imported_identity(paths),
     )
 
 
@@ -373,25 +359,18 @@ def check_patched_build(config: FirefoxDriverConfig, line: ReleaseLine) -> None:
 
 
 def setup_firefox_installation(
-    paths: InstallationPaths, config: FirefoxDriverConfig
+    paths: InstallationPaths, config: FirefoxDriverConfig, machine: MachineSetup
 ) -> None:
     _check_addon_directories(paths)
     enabled_addons(config.addon_paths, disabled=config.disable_addons)
     _ensure_private_directories(
         paths.data_dir, paths.runtime_dir, paths.firefox_profile_dir
     )
-    try:
-        identity = load_machine_identity(paths.machine_identity_path)
-    except MachineIdentityError as error:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE, "the imported machine identity cannot be loaded"
-        ) from error
-    if identity != config.machine_identity:
-        raise ProtocolError(
-            IDENTITY_INCOMPATIBLE,
-            "the imported machine identity changed since the broker started",
-        )
     check_patched_build(config, paths.release_line)
+    try:
+        machine.apply()
+    except MachineSetupError as error:
+        raise ProtocolError(IDENTITY_INCOMPATIBLE, str(error)) from error
 
 
 def remove_leftover_credentials(data_dir: Path) -> None:
@@ -443,14 +422,23 @@ def create_production_broker(
     *,
     transport: CamoufoxTransport | None = None,
     private_transport: PrivateCamoufoxTransport | None = None,
+    machine_setup: MachineSetup | None = None,
 ) -> Broker:
     prepare_launch: Callable[[], None]
     security_hold: SecurityHold | None = None
+    machine: MachineSetup | None = None
     if paths.engine is BrokerEngine.FIREFOX_PATCHED:
+        machine = (
+            MachineSetup(paths.data_dir, measure=measure_machine)
+            if machine_setup is None
+            else machine_setup
+        )
         config = firefox_driver_config(paths)
-        driver = firefox_browsing(config)
+        driver = firefox_browsing(config, machine=machine)
         security_hold = patched_build_hold(config, paths.data_dir, paths.release_line)
-        prepare_launch = functools.partial(setup_firefox_installation, paths, config)
+        prepare_launch = functools.partial(
+            setup_firefox_installation, paths, config, machine
+        )
     else:
         driver = camoufox_browsing(
             CamoufoxDriverConfig(
@@ -477,4 +465,5 @@ def create_production_broker(
         protected_paths=(paths.data_dir, paths.runtime_dir),
         handoff_notifier=desktop_handoff_notifier(),
         security_hold=security_hold,
+        machine_setup=machine,
     )

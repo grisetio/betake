@@ -45,16 +45,16 @@ from live_web.installation import (
     setup_installation,
 )
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
-from live_web.machine_identity import MachineIdentity
+from live_web.machine_identity import IdentityField, load_machine_identity
+from live_web.machine_setup import MachineSetup
 from live_web.private_browsing import PrivateBrowsing
-from live_web.protected_fs import ensure_private_directory, replace_private_file
 from live_web.protocol import ProtocolError
 from live_web.protocol.errors import IDENTITY_INCOMPATIBLE
 from live_web.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
 from live_web.security_hold import watch_state_path
 from tests import live_engines
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
-from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
 from tests.test_camoufox_driver import VALID_IDENTITY, FakeTransport, make_browser_dir
 
 PATCHED_VERSION = "159.0"
@@ -80,14 +80,6 @@ def make_patched_build(
 def write_patch_manifest(browser_dir: Path, manifest: object) -> None:
     (browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).write_text(
         json.dumps(manifest), encoding="utf-8"
-    )
-
-
-def import_identity(data_dir: Path, identity: MachineIdentity) -> None:
-    ensure_private_directory(data_dir)
-    replace_private_file(
-        data_dir / "profile" / "machine-identity.json",
-        json.dumps(identity.record()).encode("utf-8"),
     )
 
 
@@ -807,24 +799,34 @@ class FirefoxInstallationTests(unittest.TestCase):
             phishing_list=self.root / "phishing-filter.txt",
             engine=BrokerEngine.FIREFOX_PATCHED,
         )
-        import_identity(self.paths.data_dir, SYNTHETIC_IDENTITY)
+        self.measured = measured_as(SYNTHETIC_IDENTITY)
+        self.machine = MachineSetup(
+            self.paths.data_dir,
+            measure=lambda: self.measured,
+            repository=self.root / "repository",
+        )
 
     def setup(self, paths: InstallationPaths | None = None) -> None:
         chosen = self.paths if paths is None else paths
-        setup_firefox_installation(chosen, firefox_driver_config(chosen))
+        setup_firefox_installation(chosen, firefox_driver_config(chosen), self.machine)
+
+    def broker(self) -> Broker:
+        return create_production_broker(
+            self.root / "broker.sock", self.paths, machine_setup=self.machine
+        )
 
     def assert_refused(
         self, cause: LaunchFailureCause, paths: InstallationPaths
     ) -> None:
         config = firefox_driver_config(paths)
         with self.assertRaises(LaunchCheckError) as refused:
-            setup_firefox_installation(paths, config)
+            setup_firefox_installation(paths, config, self.machine)
         self.assertIs(cause, refused.exception.cause)
 
     def test_the_broker_drives_the_patched_build_on_a_profile_of_its_own(
         self,
     ) -> None:
-        broker = create_production_broker(self.root / "broker.sock", self.paths)
+        broker = self.broker()
 
         driving = broker._driver
         assert isinstance(driving, PrivateBrowsing)
@@ -840,17 +842,30 @@ class FirefoxInstallationTests(unittest.TestCase):
         )
         self.assertEqual(self.paths.addon_paths, config.addon_paths)
         self.assertEqual(self.paths.phishing_list, config.phishing_list)
-        self.assertEqual(SYNTHETIC_IDENTITY, config.machine_identity)
+        self.assertIs(self.machine, main._machine)
+        self.assertIs(self.machine, broker._machine_setup)
         hold = broker._security_hold
         assert hold is not None
         self.assertEqual(watch_state_path(self.paths.data_dir), hold.state_path)
         self.assertIs(ReleaseLine.RAPID, hold.line)
 
-    def test_the_broker_refuses_to_start_without_an_imported_identity(self) -> None:
-        (self.paths.machine_identity_path).unlink()
+    def test_the_broker_starts_before_any_identity_exists(self) -> None:
+        self.broker()
 
-        with self.assertRaisesRegex(RuntimeError, "machine identity imported at"):
-            create_production_broker(self.root / "broker.sock", self.paths)
+        self.assertFalse(self.paths.machine_identity_path.exists())
+
+    def test_setup_measures_this_machine_into_an_owner_only_identity(self) -> None:
+        self.setup()
+
+        self.assertEqual(
+            dataclasses.replace(SYNTHETIC_IDENTITY, graphics=None),
+            load_machine_identity(self.paths.machine_identity_path),
+        )
+        self.assertEqual(
+            0o600, stat.S_IMODE(self.paths.machine_identity_path.stat().st_mode)
+        )
+        (report,) = self.machine.take_reports()
+        self.assertTrue(report.set_up)
 
     def test_setup_accepts_a_complete_build_and_leaves_camoufox_state_alone(
         self,
@@ -862,14 +877,18 @@ class FirefoxInstallationTests(unittest.TestCase):
         )
         self.assertFalse(self.paths.identity_path.exists())
 
-    def test_setup_refuses_a_missing_build(self) -> None:
+    def test_setup_refuses_a_missing_build_before_measuring_the_machine(
+        self,
+    ) -> None:
         config = firefox_driver_config(self.paths)
         (self.paths.browser_dir / "Nightly.app" / EXECUTABLE_IN_APP).unlink()
 
         with self.assertRaises(LaunchCheckError) as refused:
-            setup_firefox_installation(self.paths, config)
+            setup_firefox_installation(self.paths, config, self.machine)
 
         self.assertIs(LaunchFailureCause.FILE_MISSING, refused.exception.cause)
+
+        self.assertFalse(self.paths.machine_identity_path.exists())
 
     def test_setup_refuses_a_patch_manifest_that_is_missing_or_another_builds(
         self,
@@ -939,24 +958,38 @@ class FirefoxInstallationTests(unittest.TestCase):
             )
         )
 
-    def test_setup_refuses_an_identity_that_changed_or_vanished(self) -> None:
-        config = firefox_driver_config(self.paths)
-        changed = dataclasses.replace(
-            SYNTHETIC_IDENTITY, logical_cores=SYNTHETIC_IDENTITY.logical_cores + 1
+    def test_setup_replaces_the_identity_of_a_machine_that_changed(self) -> None:
+        self.setup()
+        self.machine.take_reports()
+        self.measured = dataclasses.replace(
+            self.measured, logical_cores=SYNTHETIC_IDENTITY.logical_cores + 1
         )
-        import_identity(self.paths.data_dir, changed)
 
-        with self.assertRaisesRegex(ProtocolError, "changed") as refused:
-            setup_firefox_installation(self.paths, config)
-        self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
+        self.setup()
 
-        self.paths.machine_identity_path.unlink()
-        with self.assertRaisesRegex(ProtocolError, "cannot be loaded") as refused:
-            setup_firefox_installation(self.paths, config)
+        self.assertEqual(
+            SYNTHETIC_IDENTITY.logical_cores + 1,
+            load_machine_identity(self.paths.machine_identity_path).logical_cores,
+        )
+        (report,) = self.machine.take_reports()
+        self.assertEqual(
+            [IdentityField.LOGICAL_CORES], [change.field for change in report.changes]
+        )
+
+    def test_an_unusable_identity_refuses_the_launch_with_its_next_step(
+        self,
+    ) -> None:
+        self.setup()
+        self.paths.machine_identity_path.write_text("{}", encoding="utf-8")
+
+        with self.assertRaisesRegex(ProtocolError, "remove that file") as refused:
+            self.setup()
+
         self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
+        self.assertIn("live-web setup", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
-        broker = create_production_broker(self.root / "broker.sock", self.paths)
+        broker = self.broker()
         (self.paths.browser_dir / "Nightly.app" / PATCH_MANIFEST_IN_APP).unlink()
 
         with (

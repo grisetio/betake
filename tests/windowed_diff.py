@@ -22,12 +22,6 @@ from pathlib import Path
 from types import FrameType
 from typing import Any, Final
 
-from benchmark.display_values import (
-    DISPLAYS_COMMAND,
-    LOCAL_TIME,
-    main_display,
-    zone_name,
-)
 from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.usage import MacUsageReader
 from live_web.firefox_driver import (
@@ -52,6 +46,12 @@ from live_web.machine_identity import (
     inside_repository,
     load_machine_identity,
     source_repository,
+)
+from live_web.machine_measure import (
+    DISPLAYS_COMMAND,
+    LOCAL_TIME,
+    main_display,
+    zone_name,
 )
 from live_web.protocol import ProtocolError
 from tests.firefox_build_support import (

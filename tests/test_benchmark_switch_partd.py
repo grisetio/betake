@@ -51,7 +51,7 @@ from benchmark.switch.soak import (
 from live_web import installation
 from live_web.browser_processes import ProcessRecord
 from live_web.challenges import ChallengeHandler
-from live_web.handoff_notice import HandoffNotice
+from live_web.handoff_notice import HandoffNotice, desktop_handoff_notifier
 from tests.handoff_viewer_support import ScriptedViewer
 
 A = "camoufox"
@@ -336,7 +336,8 @@ class BrokerMainTests(unittest.TestCase):
             path.parent.mkdir()
             viewer.parent.mkdir()
             broker_main.patched(stack, path, strict=False, viewer_file=viewer)
-            notifier = installation.MacAlert()
+            notifier = installation.desktop_handoff_notifier()
+            assert notifier is not None
             asyncio.run(notifier(HandoffNotice("example.test", "r", 60, "http://v/")))
 
             self.assertEqual(
@@ -344,7 +345,7 @@ class BrokerMainTests(unittest.TestCase):
             )
             self.assertEqual({"url": "http://v/"}, json.loads(viewer.read_text()))
             self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
-        self.assertIsNot(broker_main.FileNotice, installation.MacAlert)
+        self.assertIs(desktop_handoff_notifier, installation.desktop_handoff_notifier)
 
     def test_strict_mode_never_clicks_a_challenge(self) -> None:
         original = ChallengeHandler._click

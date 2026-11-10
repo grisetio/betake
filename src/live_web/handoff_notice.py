@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Protocol
@@ -65,3 +66,7 @@ class MacAlert:
                 with contextlib.suppress(ProcessLookupError):
                     process.kill()
                 await process.wait()
+
+
+def desktop_handoff_notifier(platform: str = sys.platform) -> HandoffNotifier | None:
+    return MacAlert() if platform == "darwin" else None

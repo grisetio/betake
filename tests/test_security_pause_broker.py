@@ -115,7 +115,7 @@ def make_firefox_app(root: Path, version: str) -> Path:
     app = browser_dir / "Firefox.app"
     (app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
     (app / EXECUTABLE_IN_APP).write_bytes(b"")
-    (app / APPLICATION_INI_IN_APP).parent.mkdir(parents=True)
+    (app / APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
     (app / APPLICATION_INI_IN_APP).write_text(
         f"[App]\nVersion={version}\nBuildID={BUILD_ID}\n", encoding="utf-8"
     )

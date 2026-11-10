@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 
 from live_web.camoufox_driver import CamoufoxProxy
-from live_web.firefox_driver import EXECUTABLE_IN_APP, FirefoxBuild
+from live_web.firefox_driver import (
+    APPLICATION_INI_IN_APP,
+    EXECUTABLE_IN_APP,
+    FirefoxBuild,
+)
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.live_engines import (
     PROXY_PORT_PREFS,
@@ -169,8 +173,8 @@ class LiveProfileTests(unittest.TestCase):
         app = self.root / "browser" / "Firefox.app"
         (app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
         (app / EXECUTABLE_IN_APP).touch()
-        (app / "Contents" / "Resources").mkdir()
-        (app / "Contents" / "Resources" / "application.ini").write_text(
+        (app / APPLICATION_INI_IN_APP).parent.mkdir(parents=True, exist_ok=True)
+        (app / APPLICATION_INI_IN_APP).write_text(
             "[App]\nVersion=159.0\nBuildID=20261101031749\n"
         )
 

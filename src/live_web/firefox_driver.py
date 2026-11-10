@@ -693,7 +693,7 @@ class FirefoxDriver(
             raise RuntimeError("firefox driver is already started")
         if self._profile_lock is not None or self._processes.tracking:
             await self._teardown(shutdown_failure_detail=None, require_exit=True)
-        found = read_release(self._config.app)
+        found = read_release(self._config.app, self._config.platform)
         if found != self._config.release:
             raise LaunchCheckError(
                 LaunchFailureCause.BROWSER_VERSION_MISMATCH,

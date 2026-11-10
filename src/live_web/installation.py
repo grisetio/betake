@@ -331,7 +331,7 @@ def _tag_release(tag: object) -> tuple[FirefoxVersion, ReleaseLine] | None:
 
 def check_patched_build(config: FirefoxDriverConfig, line: ReleaseLine) -> None:
     try:
-        app = find_app(config.browser_dir)
+        app = find_app(config.browser_dir, config.platform)
     except ProtocolError as error:
         raise LaunchCheckError(
             LaunchFailureCause.FILE_MISSING,

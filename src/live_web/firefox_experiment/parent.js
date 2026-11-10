@@ -13,6 +13,7 @@ const ERROR_PAGE_GRACE_MS = 2000;
 const DOWNLOAD_START_GRACE_MS = 2000;
 const BLANK_PAGE = "about:blank";
 const BROWSER_WINDOW_TYPE = "navigator:browser";
+const XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const WINDOW_READY_TOPIC = "browser-delayed-startup-finished";
 const WINDOW_ACTIVATED_EVENT = "activate";
 const USER_CONTEXT_ARGUMENT = 5;
@@ -648,6 +649,24 @@ async function startupReport() {
   };
 }
 
+function webglRenderer() {
+  const win =
+    Services.wm.getMostRecentWindow(BROWSER_WINDOW_TYPE) ??
+    Services.appShell.hiddenDOMWindow;
+  const canvas = win.document.createElementNS(XHTML_NAMESPACE, "canvas");
+  const gl = canvas.getContext("webgl");
+  const info = gl?.getExtension("WEBGL_debug_renderer_info");
+  if (!info) {
+    return null;
+  }
+  const found = {
+    vendor: gl.getParameter(info.UNMASKED_VENDOR_WEBGL),
+    renderer: gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
+  };
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return found;
+}
+
 function startedUp(win) {
   if (win.gBrowserInit?.delayedStartupFinished) {
     return Promise.resolve();
@@ -682,6 +701,7 @@ function commandsFor(tabs) {
   const browserOf = id => tabs.get(id).tab.linkedBrowser;
   return {
     startup_report: startupReport,
+    webgl_renderer: webglRenderer,
     async ping() {
       return {
         tabs: tabs.entries.size,

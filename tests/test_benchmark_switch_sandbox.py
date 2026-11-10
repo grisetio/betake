@@ -69,6 +69,7 @@ import sys
 from live_web.cli import main
 sys.exit(main())
 """
+PROBE_GREETING: Final = b"live-web-probe"
 PROBE: Final = r"""
 import json, os, socket, subprocess, sys
 
@@ -93,10 +94,11 @@ def write(path):
 def unix(path):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.connect(path)
+        client.sendall(b"live-web-probe")
 
 def tcp(port):
-    with socket.create_connection(("127.0.0.1", port), timeout=5):
-        pass
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
+        client.sendall(b"live-web-probe")
 
 def udp(port):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
@@ -176,8 +178,14 @@ def listener(
             try:
                 if kind == socket.SOCK_STREAM:
                     connection, _address = server.accept()
-                    received.append(b"connected")
-                    connection.close()
+                    with connection:
+                        connection.settimeout(1.0)
+                        try:
+                            greeting = connection.recv(len(PROBE_GREETING))
+                        except OSError:
+                            greeting = b""
+                    if greeting == PROBE_GREETING:
+                        received.append(b"connected")
                 else:
                     received.append(server.recv(512))
             except TimeoutError:

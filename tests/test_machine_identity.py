@@ -1,31 +1,21 @@
 from __future__ import annotations
 
-import contextlib
-import io
 import json
-import os
-import socket
-import stat
 import tempfile
 import unittest
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from live_web.device_identity import IDENTITY_VERSION
 from live_web.machine_identity import (
-    DATA_DIR_ENV,
     MACHINE_IDENTITY_VERSION,
     Area,
     Graphics,
     MachineIdentity,
     MachineIdentityError,
     Size,
-    identity_path,
-    import_capture,
+    encoded_identity,
     load_machine_identity,
-    main,
     source_repository,
 )
 from tests.machine_identity_fixtures import (
@@ -52,40 +42,8 @@ MACHINE_FIELDS = frozenset(
 )
 
 
-@contextlib.contextmanager
-def no_network() -> Iterator[None]:
-    def refuse(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the import opened a socket")
-
-    with (
-        mock.patch.object(socket, "socket", refuse),
-        mock.patch.object(socket, "create_connection", refuse),
-        mock.patch.object(socket, "getaddrinfo", refuse),
-    ):
-        yield
-
-
-class CaptureImportTests(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.data_dir = self.root / "data"
-
-    def write_capture(self, record: dict[str, Any], name: str = "capture") -> Path:
-        path = self.root / f"{name}.json"
-        path.write_text(json.dumps(record))
-        return path
-
-    def imported(self, record: dict[str, Any] | None = None) -> MachineIdentity:
-        capture = self.write_capture(synthetic_capture() if record is None else record)
-        with no_network():
-            return import_capture(capture, self.data_dir)
-
-    def stored(self) -> dict[str, Any]:
-        return json.loads(identity_path(self.data_dir).read_text())
-
-    def test_the_import_reads_the_machine_values_of_the_capture(self) -> None:
+class CaptureTests(unittest.TestCase):
+    def test_a_capture_gives_the_machine_values_it_holds(self) -> None:
         self.assertEqual(
             MachineIdentity(
                 screen=Size(1440, 900),
@@ -100,92 +58,46 @@ class CaptureImportTests(unittest.TestCase):
                 time_zone="Pacific/Chatham",
                 languages=("en-NZ", "mi"),
             ),
-            self.imported(),
+            MachineIdentity.from_capture(synthetic_capture()),
         )
 
-    def test_only_machine_values_are_stored(self) -> None:
-        self.imported()
-        text = identity_path(self.data_dir).read_text()
+    def test_only_machine_values_are_encoded(self) -> None:
+        text = encoded_identity(SYNTHETIC_IDENTITY).decode()
 
-        self.assertEqual(MACHINE_FIELDS, set(self.stored()))
+        self.assertEqual(MACHINE_FIELDS, set(json.loads(text)))
         for captured in CAPTURED_ONLY:
             self.assertNotIn(captured, text)
 
-    def test_fields_the_import_does_not_know_are_ignored(self) -> None:
+    def test_fields_a_capture_does_not_know_are_ignored(self) -> None:
         record = synthetic_capture()
         record["device"]["screen"]["SYNTHETIC-EXTRA"] = "SYNTHETIC-EXTRA-VALUE"
         record["device"]["SYNTHETIC-EXTRA"] = {"value": "SYNTHETIC-EXTRA-VALUE"}
         record["SYNTHETIC-EXTRA"] = "SYNTHETIC-EXTRA-VALUE"
 
-        self.assertEqual(SYNTHETIC_IDENTITY, self.imported(record))
-        self.assertNotIn("SYNTHETIC-EXTRA", identity_path(self.data_dir).read_text())
+        identity = MachineIdentity.from_capture(record)
 
-    def test_the_identity_is_owner_only_under_the_data_directory(self) -> None:
-        self.imported()
-        path = identity_path(self.data_dir)
-
-        self.assertEqual(self.data_dir / "profile" / "machine-identity.json", path)
-        self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
-        for directory in (self.data_dir, path.parent):
-            self.assertEqual(0o700, stat.S_IMODE(directory.stat().st_mode))
-        self.assertEqual(
-            [path],
-            [entry for entry in self.data_dir.rglob("*") if entry.is_file()],
-        )
-
-    def test_the_stored_identity_loads_back(self) -> None:
-        self.imported()
-
-        self.assertEqual(
-            SYNTHETIC_IDENTITY, load_machine_identity(identity_path(self.data_dir))
-        )
-        self.assertEqual(MACHINE_IDENTITY_VERSION, self.stored()["version"])
+        self.assertEqual(SYNTHETIC_IDENTITY, identity)
+        self.assertNotIn(b"SYNTHETIC-EXTRA", encoded_identity(identity))
 
     def test_the_machine_identity_is_one_version_after_the_generated_one(
         self,
     ) -> None:
         self.assertEqual(IDENTITY_VERSION + 1, MACHINE_IDENTITY_VERSION)
-
-    def test_a_data_directory_inside_the_repository_is_refused(self) -> None:
-        repository = self.root / "repository"
-        (repository / ".git").mkdir(parents=True)
-        capture = self.write_capture(synthetic_capture())
-
-        with self.assertRaisesRegex(MachineIdentityError, "repository"):
-            import_capture(capture, repository / "data", repository=repository)
-        self.assertFalse((repository / "data").exists())
+        self.assertEqual(
+            MACHINE_IDENTITY_VERSION,
+            json.loads(encoded_identity(SYNTHETIC_IDENTITY))["version"],
+        )
 
     def test_the_repository_is_the_checkout_holding_the_module(self) -> None:
-        repository = self.root / "repository"
-        module = repository / "src" / "live_web" / "machine_identity.py"
-        module.parent.mkdir(parents=True)
-        (repository / ".git").write_text("gitdir: elsewhere\n")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "repository"
+            module = repository / "src" / "live_web" / "machine_identity.py"
+            module.parent.mkdir(parents=True)
+            (repository / ".git").write_text("gitdir: elsewhere\n")
 
-        self.assertEqual(repository.resolve(), source_repository(module))
-        self.assertIsNone(source_repository(self.root / "installed" / "module.py"))
-
-    def test_importing_the_same_capture_again_changes_nothing(self) -> None:
-        self.imported()
-        before = identity_path(self.data_dir).stat().st_mtime_ns
-
-        self.assertEqual(SYNTHETIC_IDENTITY, self.imported())
-        self.assertEqual(before, identity_path(self.data_dir).stat().st_mtime_ns)
-
-    def test_another_machine_replaces_the_identity_only_when_asked(self) -> None:
-        self.imported()
-        record = synthetic_capture()
-        record["device"]["navigator"]["hardwareConcurrency"] = 14
-        capture = self.write_capture(record, "other")
-
-        with self.assertRaisesRegex(MachineIdentityError, "already imported"):
-            import_capture(capture, self.data_dir)
-        self.assertEqual(10, self.stored()["logical_cores"])
-
-        import_capture(capture, self.data_dir, replace=True)
-        self.assertEqual(14, self.stored()["logical_cores"])
-        self.assertEqual(
-            0o600, stat.S_IMODE(identity_path(self.data_dir).stat().st_mode)
-        )
+            self.assertEqual(repository.resolve(), source_repository(module))
+            self.assertIsNone(source_repository(root / "installed" / "module.py"))
 
 
 class ImpossibleCaptureTests(unittest.TestCase):
@@ -287,56 +199,17 @@ class StoredIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(MachineIdentityError, "other fields"):
             load_machine_identity(self.path)
 
+    def test_an_encoded_identity_loads_back(self) -> None:
+        self.path.write_bytes(encoded_identity(SYNTHETIC_IDENTITY))
+        self.path.chmod(0o600)
+
+        self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(self.path))
+
     def test_a_stored_identity_of_another_version_is_refused(self) -> None:
         self.write({**SYNTHETIC_IDENTITY.record(), "version": IDENTITY_VERSION})
 
         with self.assertRaisesRegex(MachineIdentityError, "version"):
             load_machine_identity(self.path)
-
-
-class ImportCommandTests(unittest.TestCase):
-    def setUp(self) -> None:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.capture = self.root / "capture.json"
-        self.capture.write_text(json.dumps(synthetic_capture()))
-
-    def run_main(self, *arguments: str, data_dir: Path | None) -> tuple[int, str, str]:
-        environment = {} if data_dir is None else {DATA_DIR_ENV: str(data_dir)}
-        out, err = io.StringIO(), io.StringIO()
-        with (
-            mock.patch.dict(os.environ, environment, clear=True),
-            contextlib.redirect_stdout(out),
-            contextlib.redirect_stderr(err),
-            no_network(),
-        ):
-            code = main(list(arguments))
-        return code, out.getvalue(), err.getvalue()
-
-    def test_the_command_imports_into_the_configured_data_directory(self) -> None:
-        data_dir = self.root / "data"
-
-        code, out, _ = self.run_main(str(self.capture), data_dir=data_dir)
-
-        self.assertEqual(0, code)
-        self.assertIn("1440x900 at pixel ratio 2", out)
-        self.assertEqual(
-            SYNTHETIC_IDENTITY, load_machine_identity(identity_path(data_dir))
-        )
-
-    def test_the_command_says_why_a_capture_is_refused(self) -> None:
-        self.capture.write_text("{}")
-
-        code, out, err = self.run_main(str(self.capture), data_dir=self.root / "data")
-
-        self.assertEqual((1, ""), (code, out))
-        self.assertIn("not a capture record", err)
-        self.assertFalse((self.root / "data").exists())
-
-    def test_the_command_needs_a_data_directory(self) -> None:
-        with self.assertRaises(SystemExit):
-            self.run_main(str(self.capture), data_dir=None)
 
 
 if __name__ == "__main__":

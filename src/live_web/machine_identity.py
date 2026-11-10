@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import argparse
 import json
-import os
 import re
-import sys
 import zoneinfo
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -15,11 +12,8 @@ from typing import Final, cast
 from .device_identity import IDENTITY_VERSION
 from .protected_fs import (
     ProtectedPathError,
-    ensure_private_directory,
-    replace_private_file,
     verify_private_directory,
     verify_private_file,
-    write_once,
 )
 
 MACHINE_IDENTITY_VERSION: Final = IDENTITY_VERSION + 1
@@ -28,7 +22,6 @@ PROFILE_DIRECTORY: Final = "profile"
 DATA_DIR_ENV: Final = "LIVE_WEB_DATA_DIR"
 CAPTURE_SCHEMA: Final = 1
 HUMAN_CAPTURE: Final = "human"
-CAPTURE_MAX_BYTES: Final = 32 * 1024 * 1024
 PIXEL_RATIOS: Final = frozenset({1, 2})
 SDR_COLOUR_DEPTH: Final = 24
 COLOUR_DEPTHS: Final = frozenset({SDR_COLOUR_DEPTH, 30})
@@ -308,18 +301,6 @@ def inside_repository(path: Path, repository: Path | None) -> bool:
     )
 
 
-def read_capture(capture: Path) -> Mapping[str, object]:
-    try:
-        with capture.open("rb") as handle:
-            payload = handle.read(CAPTURE_MAX_BYTES + 1)
-        record = json.loads(payload)
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        raise MachineIdentityError("the capture cannot be read") from error
-    if len(payload) > CAPTURE_MAX_BYTES or not isinstance(record, dict):
-        raise MachineIdentityError("the file is not a capture record")
-    return cast("dict[str, object]", record)
-
-
 def encoded_identity(identity: MachineIdentity) -> bytes:
     return (json.dumps(identity.record(), indent=2, sort_keys=True) + "\n").encode()
 
@@ -331,78 +312,8 @@ def load_machine_identity(path: Path) -> MachineIdentity:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError, ProtectedPathError) as error:
         raise MachineIdentityError(
-            "the imported identity cannot be read safely"
+            "the stored identity cannot be read safely"
         ) from error
     if not isinstance(record, dict):
-        raise MachineIdentityError("the imported identity is malformed")
+        raise MachineIdentityError("the stored identity is malformed")
     return MachineIdentity.from_record(cast("dict[str, object]", record))
-
-
-def import_capture(
-    capture: Path,
-    data_dir: Path,
-    *,
-    replace: bool = False,
-    repository: Path | None = None,
-) -> MachineIdentity:
-    if inside_repository(data_dir, repository or source_repository()):
-        raise MachineIdentityError(
-            "the data directory lies inside the live-web repository, so the"
-            " identity could enter version control"
-        )
-    identity = MachineIdentity.from_capture(read_capture(capture))
-    target = identity_path(data_dir)
-    payload = encoded_identity(identity)
-    try:
-        ensure_private_directory(data_dir)
-        ensure_private_directory(target.parent)
-        if write_once(target, payload):
-            return identity
-    except (OSError, ProtectedPathError) as error:
-        raise MachineIdentityError("the identity cannot be stored safely") from error
-    if load_machine_identity(target) == identity:
-        return identity
-    if not replace:
-        raise MachineIdentityError(
-            "another machine identity is already imported; replacing it changes"
-            " the device every signed-in site sees"
-        )
-    try:
-        replace_private_file(target, payload)
-    except (OSError, ProtectedPathError) as error:
-        raise MachineIdentityError("the identity cannot be stored safely") from error
-    return identity
-
-
-def summary(identity: MachineIdentity) -> str:
-    return (
-        f"screen {identity.screen.width}x{identity.screen.height} at pixel ratio"
-        f" {identity.pixel_ratio}, colour depth {identity.colour_depth}"
-        f"{' with HDR' if identity.hdr else ''}, {identity.refresh_rate} Hz"
-    )
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="live-web-import-machine",
-        description="Import this machine's display, locale and fonts from a capture.",
-    )
-    parser.add_argument("capture", type=Path)
-    parser.add_argument("--data-dir", type=Path, default=os.environ.get(DATA_DIR_ENV))
-    parser.add_argument("--replace", action="store_true")
-    arguments = parser.parse_args(argv)
-    if arguments.data_dir is None:
-        parser.error(f"set {DATA_DIR_ENV} or pass --data-dir")
-    try:
-        identity = import_capture(
-            arguments.capture, arguments.data_dir, replace=arguments.replace
-        )
-    except MachineIdentityError as error:
-        print(f"live-web-import-machine: {error}", file=sys.stderr)
-        return 1
-    print(f"imported {summary(identity)}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

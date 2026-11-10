@@ -61,8 +61,9 @@ class PublicIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             data_dir = Path(directory)
             stored = identity_path(data_dir)
-            stored.parent.mkdir()
+            stored.parent.mkdir(mode=0o700)
             stored.write_bytes(encoded_identity(SYNTHETIC_IDENTITY))
+            stored.chmod(0o600)
             environ = {DATA_DIR_ENV: directory}
             pin_machine(stack, {**environ, BROKER_ENGINE_ENV: "camoufox"})
             self.assertIs(measure_machine, installation.measure_machine)

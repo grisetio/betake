@@ -25,6 +25,27 @@ class ActionReportRenderingTests(unittest.TestCase):
             render("click", "@e1", result={"changed": False}),
         )
 
+    def test_changed_pixels_are_not_also_called_no_change(self) -> None:
+        released = render(
+            "drag", "--release", result={"changed": False, "redrawn_on_release": True}
+        )
+        drawn = render(
+            "click", "--at", "4,4", result={"changed": False, "drawn_at_point": True}
+        )
+        still = render(
+            "drag", "--release", result={"changed": False, "redrawn_on_release": False}
+        )
+
+        self.assertEqual(
+            (
+                0,
+                "let go; the page's pixels changed, so look to see what the drop did\n",
+            ),
+            released[:2],
+        )
+        self.assertEqual((0, "the page's pixels around the point changed\n"), drawn[:2])
+        self.assertIn("no interactive changes\n", still[1])
+
     def test_every_change_kind_has_its_own_line(self) -> None:
         code, out, err = render(
             "click",

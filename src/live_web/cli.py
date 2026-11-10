@@ -1102,7 +1102,10 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     if result.get("observed") is False:
         out.write("page changes not observed\n")
     elif (
-        not changed and result.get("no_effect") is not True and unobserved_near is None
+        not changed
+        and result.get("no_effect") is not True
+        and unobserved_near is None
+        and True not in (result.get("drawn_at_point"), result.get("redrawn_on_release"))
     ):
         out.write("no interactive changes\n")
     drawn = result.get("drawn_at_point")

@@ -697,6 +697,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertIs(True, nudged["holding"])
         self.assertNotIn("out_of_step", held)
         self.assertNotIn("holding", released)
+        self.assertNotIn("released_out_of_step", released)
         self.assertIs(True, released["redrawn_on_release"])
         self.assertEqual("invalid_target", refused["code"])
         self.assertIn("drag --release", str(refused["detail"]))
@@ -736,7 +737,24 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 for listed in looked_refs(relooked)
                 if listed["ref"] == piece["ref"]
             )
-            self.session_result(session, "drag", "--release")
+            checked = self.session_result(session, "drag", "--release")
+            final = self.session_result(session, "look")
+            assert isinstance(final, dict)
+            x, y, width, height = next(
+                listed["box"]
+                for listed in looked_refs(final)
+                if listed["ref"] == handle["ref"]
+            )
+            self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "-60,0",
+                "--hold",
+            )
+            unchecked = self.session_result(session, "drag", "--release")
 
         self.assertEqual([piece["ref"]], [row["ref"] for row in lagged])
         self.assertEqual([120, 0], lagged[0]["pointer"])
@@ -746,6 +764,8 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         self.assertEqual(0, correction[1])
         self.assertNotIn("out_of_step", corrected)
         self.assertAlmostEqual(piece["box"][0] + 120, placed[0], delta=1)
+        self.assertNotIn("released_out_of_step", checked)
+        self.assertEqual([piece["ref"]], unchecked["released_out_of_step"])
 
     def test_small_held_nudges_move_by_the_pixels_asked_and_say_so(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

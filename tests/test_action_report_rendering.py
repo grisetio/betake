@@ -73,6 +73,16 @@ class ActionReportRenderingTests(unittest.TestCase):
                 "holding": True,
             },
         )
+        released = render(
+            "drag",
+            "--release",
+            result={
+                "changed": False,
+                "redrawn_on_release": True,
+                "released_out_of_step": ["@e3"],
+            },
+        )
+
         self.assertEqual(
             (
                 0,
@@ -86,6 +96,18 @@ class ActionReportRenderingTests(unittest.TestCase):
                 "",
             ),
             held,
+        )
+        self.assertEqual(
+            (
+                0,
+                (
+                    "let go; the page's pixels changed, so look to see what the drop "
+                    "did\nlet go with no look or correction since @e3 moved out of "
+                    "step with the pointer\n"
+                ),
+                "",
+            ),
+            released,
         )
 
     def test_every_change_kind_has_its_own_line(self) -> None:

@@ -76,6 +76,19 @@ class LookImage:
     refs: tuple[ImageRef, ...] = ()
 
 
+def look_zoom(
+    width: float,
+    height: float,
+    *,
+    max_edge: int,
+    max_zoom: float = 1.0,
+    zoom_edge: int | None = None,
+) -> float:
+    page_edge = max(width, height)
+    enlarged = min(max_zoom, (max_edge if zoom_edge is None else zoom_edge) / page_edge)
+    return min(max_edge / page_edge, max(1.0, enlarged))
+
+
 def scale_view(
     view: DriverView,
     *,
@@ -88,8 +101,13 @@ def scale_view(
     image = Image.open(BytesIO(view.png)).convert("RGB")
     long_edge = max(image.width, image.height)
     page_edge = max(view.width, view.height)
-    enlarged = min(max_zoom, (max_edge if zoom_edge is None else zoom_edge) / page_edge)
-    scale = min(max_edge / page_edge, max(1.0, enlarged)) * (page_edge / long_edge)
+    scale = look_zoom(
+        view.width,
+        view.height,
+        max_edge=max_edge,
+        max_zoom=max_zoom,
+        zoom_edge=zoom_edge,
+    ) * (page_edge / long_edge)
     if scale != 1.0:
         image = image.resize(
             (max(1, round(image.width * scale)), max(1, round(image.height * scale))),

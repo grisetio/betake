@@ -40,10 +40,12 @@ from .camoufox_driver import (
     _UNCOVERED_SCRIPT,
     _VALUE_CARRYING_ROLES,
     _VALUE_SCRIPT,
+    _VIEWPORT_ORIGIN_BOX,
     _VIEWPORT_SCRIPT,
     _VISIBILITY_SCRIPT,
     _inertness,
     _intersect,
+    _pixel_aligned,
     _placement,
     _scroll_point,
     _viewport_box,
@@ -75,6 +77,7 @@ from .driver import (
     parse_observation_lookup_kind,
 )
 from .firefox_channel import browser_page
+from .look_image import look_zoom
 from .observation import (
     INTERACTIVE_ROLES,
     ObservationAdapterError,
@@ -92,7 +95,12 @@ from .observation import (
 from .output_bounds import normalize_rendered_text, render_page_text
 from .protocol import ProtocolError
 from .protocol.errors import NOT_FOUND, OBSERVATION_FAILED, STALE_REF, WAIT_TIMEOUT
-from .registry import LOOK_CLICKABLE_LIMIT
+from .registry import (
+    LOOK_CLICKABLE_LIMIT,
+    LOOK_MAX_EDGE,
+    LOOK_MAX_ZOOM,
+    LOOK_ZOOM_EDGE,
+)
 
 PAGE_EXPERIMENT_FILES: Final = (
     "page_schema.json",
@@ -105,6 +113,7 @@ WAIT_POLL_SECONDS: Final = 0.1
 REPLACEMENT_POLL_SECONDS: Final = 0.02
 FRAME_READY_SECONDS: Final = 1.0
 CHOICE_ROLES: Final = frozenset({"checkbox", "radio"})
+CSS_PIXEL_SCALE: Final = 1.0
 PAGE_TEXT_FAILURE_DETAIL: Final = "rendered page text could not be read"
 
 OBSERVE_SOURCE: Final = "(spec) => liveWebPage.observe(spec)"
@@ -1666,10 +1675,17 @@ class FirefoxPageReads:
                 saveable[index] = shown is True
         return tuple(saveable)
 
-    async def _image(self, tab_id: str, area: DriverBox) -> bytes:
+    async def _device_scale(self, tab_id: str) -> float:
         scale = await self._run(tab_id, TOP_FRAME, SCALE_SOURCE)
         if not _number(scale) or cast("float", scale) <= 0:
             raise _Malformed
+        return float(cast("float", scale))
+
+    async def _image(
+        self, tab_id: str, area: DriverBox, scale: float | None = None
+    ) -> bytes:
+        if scale is None:
+            scale = await self._device_scale(tab_id)
         captured = await self._call(
             "page_image",
             {
@@ -1695,6 +1711,32 @@ class FirefoxPageReads:
         except (binascii.Error, ValueError):
             raise _Malformed from None
 
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        try:
+            viewport = _viewport_box(
+                await self._run(tab_id, TOP_FRAME, _VIEWPORT_SCRIPT)
+            )
+            area = _intersect(_pixel_aligned(_VIEWPORT_ORIGIN_BOX, box), viewport)
+            if area is None:
+                return None
+            return await self._image(tab_id, area, CSS_PIXEL_SCALE)
+        except DeadlineExpired:
+            raise
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def _region_scale(self, tab_id: str, area: DriverBox) -> float:
+        return max(
+            await self._device_scale(tab_id),
+            look_zoom(
+                area.width,
+                area.height,
+                max_edge=LOOK_MAX_EDGE,
+                max_zoom=LOOK_MAX_ZOOM,
+                zoom_edge=LOOK_ZOOM_EDGE,
+            ),
+        )
+
     async def capture_view(
         self,
         tab_id: str,
@@ -1702,6 +1744,7 @@ class FirefoxPageReads:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         scoped_target = None if target is None else _scoped(target)
         mark_targets = tuple(_scoped(mark) for mark in marks)
@@ -1730,6 +1773,10 @@ class FirefoxPageReads:
                 if visible is None or measured is None:
                     raise ProtocolError(NOT_FOUND, "the ref has no visible area")
                 area, target_box = visible, measured
+            if region is not None:
+                area = _intersect(_pixel_aligned(target_box, region), area)
+                if area is None:
+                    raise ProtocolError(NOT_FOUND, "the region has no visible area")
             boxes = list(
                 await asyncio.gather(
                     *(self._uncovered_box(tab_id, mark, area) for mark in mark_targets)
@@ -1815,7 +1862,11 @@ class FirefoxPageReads:
                 await self._uncovered_box(tab_id, item, area) if shown else None
                 for item, shown in zip(media_targets, saveable, strict=True)
             ]
-            png = await self._image(tab_id, area)
+            png = await self._image(
+                tab_id,
+                area,
+                None if region is None else await self._region_scale(tab_id, area),
+            )
         except ProtocolError:
             raise
         except Exception as error:  # noqa: BLE001

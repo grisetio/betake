@@ -36,6 +36,7 @@ from live_web.journal import (
     JournalEvent,
     JournalQuery,
     JournalValidationError,
+    MachineIdentityEvent,
     OwnershipEvent,
     OwnershipKind,
     QueryScope,
@@ -55,6 +56,7 @@ from live_web.journal import (
     _event_size,
     project_record,
 )
+from live_web.machine_identity import IdentityField
 from live_web.session import session_identity
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
@@ -509,6 +511,32 @@ class JournalContractTests(unittest.TestCase):
         self.assertEqual(
             expected_workspace, tuple(item.event for item in workspace_records)
         )
+
+    def test_a_machine_identity_change_keeps_its_old_and_new_values(self) -> None:
+        system = EventContext(BROKER_ID, EventScope.system())
+        events = (
+            MachineIdentityEvent(system, IdentityField.TIME_ZONE, None, "UTC"),
+            MachineIdentityEvent(
+                system, IdentityField.TIME_ZONE, "UTC", "Europe/Paris"
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "journal"
+            journal = SQLiteJournal.open(directory, clock=lambda: NOW)
+            committed = [journal.append(event) for event in events]
+            journal.close()
+            stored_records = stored_events(directory)
+
+        self.assertEqual(
+            tuple(reversed(events)), tuple(item.event for item in stored_records)
+        )
+        projected = project_record(committed[1])
+        self.assertEqual("machine_identity.time_zone", projected["event_type"])
+        self.assertEqual("UTC", projected["state_from"])
+        self.assertEqual("Europe/Paris", projected["state_to"])
+        self.assertNotIn("state_from", project_record(committed[0]))
+        with self.assertRaises(JournalValidationError):
+            MachineIdentityEvent(system, cast("IdentityField", "tz"), None, "UTC")
 
     def test_capture_completion_projects_only_opaque_artifact_metadata(self) -> None:
         context = EventContext(BROKER_ID, EventScope.workspace(WORKSPACE_ID))

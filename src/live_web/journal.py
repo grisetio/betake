@@ -14,6 +14,7 @@ from uuid import UUID
 
 from .diagnostics import DiagnosticStage, SanitizedCause
 from .driver import BrowserMode, LaunchConfiguration
+from .machine_identity import IdentityField
 from .page_classifier import (
     FLAG_NAMES,
     MAX_SITE_LENGTH,
@@ -748,6 +749,28 @@ class LaunchEvent:
         return "launch.configured"
 
 
+@dataclass(frozen=True, slots=True)
+class MachineIdentityEvent:
+    context: EventContext
+    field: IdentityField
+    old: str | None
+    new: str
+
+    def __post_init__(self) -> None:
+        if type(self.context) is not EventContext:
+            raise JournalValidationError("event context must be typed")
+        if type(self.field) is not IdentityField:
+            raise JournalValidationError("identity field must be a declared value")
+        if not isinstance(self.new, str) or not (
+            self.old is None or isinstance(self.old, str)
+        ):
+            raise JournalValidationError("identity values must be text")
+
+    @property
+    def event_type(self) -> str:
+        return f"machine_identity.{self.field.value}"
+
+
 JournalEvent = (
     RequestEvent
     | DriverFailureEvent
@@ -761,6 +784,7 @@ JournalEvent = (
     | CaptureEvent
     | PageLoadEvent
     | LaunchEvent
+    | MachineIdentityEvent
 )
 
 _TransitionEvent = (
@@ -1133,6 +1157,19 @@ _EVENT_CODECS: Final[dict[type[JournalEvent], _EventCodec[Any]]] = {
         operation=lambda event: None,
         outcome=lambda event: None,
         name="launch.configured",
+    ),
+    MachineIdentityEvent: _EventCodec[MachineIdentityEvent](
+        fields=lambda event: {"state_from": event.old, "state_to": event.new},
+        payload=lambda event: (event.old or "", event.new),
+        decode=lambda context, row, discriminator: MachineIdentityEvent(
+            context=context,
+            field=IdentityField(discriminator),
+            old=row["state_from"],
+            new=row["state_to"],
+        ),
+        operation=lambda event: None,
+        outcome=lambda event: None,
+        prefix="machine_identity.",
     ),
 }
 

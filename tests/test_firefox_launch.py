@@ -11,13 +11,12 @@ import unittest
 import zipfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from live_web.browser_processes import CloseOutcome
 from live_web.firefox_channel import CHANNEL_ENV
 from live_web.firefox_driver import (
     DRIVER_PREFS,
-    EXECUTABLE_IN_APP,
     EXPERIMENT_FILES,
     EXTENSION_ID,
     NONLOCAL_CONNECTIONS_ENV,
@@ -37,6 +36,7 @@ from live_web.firefox_driver import (
     read_release,
 )
 from live_web.firefox_identity import IDENTITY_PREFS, TIME_ZONE_ENV, WINDOW_ENV
+from live_web.firefox_install import LINUX, MACOS
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
@@ -112,8 +112,8 @@ class LaunchPlanTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.app = self.root / "browser" / "Firefox.app"
-        (self.app / EXECUTABLE_IN_APP).parent.mkdir(parents=True)
-        (self.app / EXECUTABLE_IN_APP).touch()
+        (self.app / MACOS.executable).parent.mkdir(parents=True)
+        (self.app / MACOS.executable).touch()
         resources = self.app / "Contents" / "Resources"
         resources.mkdir()
         (resources / "application.ini").write_text(
@@ -128,21 +128,22 @@ class LaunchPlanTests(unittest.TestCase):
             release=RELEASE,
             profile_authority_path=self.root / "authority.json",
             extra_prefs={"media.navigator.streams.fake": True},
+            platform=MACOS,
         )
 
     def test_the_browser_directory_or_the_app_itself_names_the_build(self) -> None:
-        executable = str(self.app / EXECUTABLE_IN_APP)
+        executable = str(self.app / MACOS.executable)
 
-        self.assertEqual(executable, executable_path(self.root / "browser"))
-        self.assertEqual(executable, executable_path(self.app))
-        self.assertEqual(RELEASE, read_release(self.app))
+        self.assertEqual(executable, executable_path(self.root / "browser", MACOS))
+        self.assertEqual(executable, executable_path(self.app, MACOS))
+        self.assertEqual(RELEASE, read_release(self.app, MACOS))
 
     def test_the_browser_starts_headless_on_its_profile_with_no_remote(self) -> None:
         launch = plan_launch(self.config(), self.root / "channel", {})
 
         self.assertEqual(
             (
-                str(self.app / EXECUTABLE_IN_APP),
+                str(self.app / MACOS.executable),
                 "-headless",
                 "-no-remote",
                 "-profile",
@@ -152,20 +153,20 @@ class LaunchPlanTests(unittest.TestCase):
         )
         self.assertNotIn("-marionette", launch.arguments)
         self.assertNotIn("--remote-debugging-port", launch.arguments)
-        if sys.platform == "darwin":
-            self.assertEqual(
-                (
-                    "-EnterprisePoliciesEnabled",
-                    "true",
-                    "-DisableAppUpdate",
-                    "true",
-                    "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
-                    "true",
-                    "-ASWebAuthSessionBrokerRefreshed",
-                    "true",
-                ),
-                launch.arguments[5:],
-            )
+        self.assertEqual(
+            (
+                "-EnterprisePoliciesEnabled",
+                "true",
+                "-DisableAppUpdate",
+                "true",
+                "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
+                "true",
+                "-ASWebAuthSessionBrokerRefreshed",
+                "true",
+            ),
+            launch.arguments[5:],
+        )
+        self.assertIsNone(launch.policies)
 
     def test_the_environment_carries_the_channel_and_a_scratch_home(self) -> None:
         environ = {
@@ -203,7 +204,6 @@ class LaunchPlanTests(unittest.TestCase):
                 ).environment
                 self.assertEqual("1", environment["MOZ_DISABLE_SAFE_MODE_KEY"])
 
-    @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
     def test_both_builds_start_with_the_authentication_broker_already_refreshed(
         self,
     ) -> None:
@@ -231,7 +231,6 @@ class LaunchPlanTests(unittest.TestCase):
         else:
             manifest.write_text(text)
 
-    @unittest.skipUnless(sys.platform == "darwin", "a macOS user-defaults argument")
     def test_web_serial_is_switched_on_only_where_its_block_gate_applies(
         self,
     ) -> None:
@@ -433,6 +432,102 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("marionette", user_js)
         self.assertNotIn("remote.", user_js)
         self.assertEqual(0o700, config.profile_dir.stat().st_mode & 0o777)
+
+
+class LinuxLaunchPlanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.app = self.root / "lib" / "firefox"
+        (self.app / "distribution" / "extensions").mkdir(parents=True)
+        (self.app / "firefox").write_bytes(b"launcher")
+        (self.app / "libxul.so").write_bytes(b"xul")
+        (self.app / "application.ini").write_text(
+            f"[App]\nVersion={RELEASE.version}\nBuildID={RELEASE.build_id}\n"
+        )
+
+    def config(self, build: FirefoxBuild = FirefoxBuild.PATCHED) -> FirefoxDriverConfig:
+        return FirefoxDriverConfig(
+            profile_dir=self.root / "profile",
+            browser_dir=self.app,
+            build=build,
+            release=RELEASE,
+            profile_authority_path=self.root / "authority.json",
+            platform=LINUX,
+        )
+
+    def test_the_browser_starts_from_a_private_install_carrying_the_policies(
+        self,
+    ) -> None:
+        config = self.config()
+        launch = plan_launch(config, self.root / "channel", {})
+        install = self.root / "profile-home" / "install"
+
+        self.assertEqual(
+            (
+                str(install / "firefox"),
+                "-headless",
+                "-no-remote",
+                "-profile",
+                str(self.root / "profile"),
+            ),
+            launch.arguments,
+        )
+        self.assertEqual(install / "firefox", config.executable)
+        self.assertEqual(RELEASE, read_release(config.app, LINUX))
+        self.assertEqual(
+            {
+                "policies": {
+                    "DisableAppUpdate": True,
+                    "ExtensionSettings": {
+                        EXTENSION_ID: {"updates_disabled": True},
+                    },
+                }
+            },
+            launch.policies,
+        )
+
+        prepare_profile(config, launch)
+
+        policies = install / "distribution" / "policies.json"
+        self.assertEqual(launch.policies, json.loads(policies.read_text()))
+        self.assertFalse((install / "firefox").is_symlink())
+        self.assertEqual(b"launcher", (install / "firefox").read_bytes())
+        self.assertEqual(self.app / "libxul.so", (install / "libxul.so").readlink())
+
+    def test_web_serial_is_guarded_by_policy_where_its_block_gate_applies(
+        self,
+    ) -> None:
+        (self.app / "live-web-patches.json").write_text(
+            json.dumps(SERIAL_PATCH_MANIFEST)
+        )
+
+        patched = plan_launch(self.config(), self.root / "c", {})
+        signed = plan_launch(self.config(FirefoxBuild.SIGNED), self.root / "c", {})
+
+        assert patched.policies is not None and signed.policies is not None
+        self.assertTrue(patched.web_serial)
+        self.assertEqual(
+            3,
+            cast("dict[str, object]", patched.policies["policies"])[
+                "DefaultSerialGuardSetting"
+            ],
+        )
+        self.assertFalse(signed.web_serial)
+        self.assertNotIn(
+            "DefaultSerialGuardSetting",
+            cast("dict[str, object]", signed.policies["policies"]),
+        )
+
+    def test_a_machine_identity_sets_the_headless_frame_rate_on_linux(self) -> None:
+        prefs = plan_launch(
+            dataclasses.replace(self.config(), machine_identity=SYNTHETIC_IDENTITY),
+            self.root / "c",
+            {},
+        ).prefs
+
+        self.assertEqual(SYNTHETIC_IDENTITY.refresh_rate, prefs["layout.frame_rate"])
 
 
 class DrmContentPrefTests(unittest.TestCase):

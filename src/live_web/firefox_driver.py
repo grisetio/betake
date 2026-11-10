@@ -11,7 +11,6 @@ import json
 import os
 import re
 import socket
-import sys
 import time
 import zipfile
 from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -77,6 +76,13 @@ from .firefox_handoff import (
 )
 from .firefox_identity import firefox_presentation
 from .firefox_input import DOUBLE_CLICK_SECONDS, InputState
+from .firefox_install import (
+    FirefoxPlatform,
+    firefox_platform,
+    launch_install,
+    policies_document,
+    prepare_launch_install,
+)
 from .firefox_page import PAGE_EXPERIMENT_FILES
 from .firefox_signals import (
     PAGE_LOAD_EVENT,
@@ -125,9 +131,12 @@ EXPERIMENT_FILES: Final = (
     "clickable.js",
     "input_content.js",
 )
-EXECUTABLE_IN_APP: Final = Path("Contents") / "MacOS" / "firefox"
-APPLICATION_INI_IN_APP: Final = Path("Contents") / "Resources" / "application.ini"
-PATCH_MANIFEST_IN_APP: Final = Path("Contents") / "Resources" / "live-web-patches.json"
+PLATFORM: Final = firefox_platform()
+EXECUTABLE_IN_APP: Final = PLATFORM.executable
+APPLICATION_INI: Final = "application.ini"
+PATCH_MANIFEST: Final = "live-web-patches.json"
+APPLICATION_INI_IN_APP: Final = PLATFORM.resources / APPLICATION_INI
+PATCH_MANIFEST_IN_APP: Final = PLATFORM.resources / PATCH_MANIFEST
 PATCH_MANIFEST_FORMAT: Final = 1
 TERMS_OF_USE_VERSION: Final = 4
 BROWSER_MODE: Final = BrowserMode.HEADLESS
@@ -220,13 +229,13 @@ class FirefoxRelease:
     build_id: str
 
 
-def find_app(browser_dir: Path) -> Path:
-    if (browser_dir / EXECUTABLE_IN_APP).is_file():
+def find_app(browser_dir: Path, platform: FirefoxPlatform = PLATFORM) -> Path:
+    if (browser_dir / platform.executable).is_file():
         return browser_dir
     apps = sorted(
         candidate
-        for candidate in browser_dir.glob("*.app")
-        if (candidate / EXECUTABLE_IN_APP).is_file()
+        for candidate in browser_dir.glob(platform.pattern)
+        if (candidate / platform.executable).is_file()
     )
     if len(apps) != 1:
         raise ProtocolError(
@@ -235,14 +244,15 @@ def find_app(browser_dir: Path) -> Path:
     return apps[0]
 
 
-def executable_path(browser_dir: Path) -> str:
-    return str(find_app(browser_dir) / EXECUTABLE_IN_APP)
+def executable_path(browser_dir: Path, platform: FirefoxPlatform = PLATFORM) -> str:
+    return str(find_app(browser_dir, platform) / platform.executable)
 
 
-def read_release(app: Path) -> FirefoxRelease:
+def read_release(app: Path, platform: FirefoxPlatform = PLATFORM) -> FirefoxRelease:
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        parser.read_string((app / APPLICATION_INI_IN_APP).read_text(encoding="utf-8"))
+        ini = app / platform.resources / APPLICATION_INI
+        parser.read_string(ini.read_text(encoding="utf-8"))
         return FirefoxRelease(parser["App"]["Version"], parser["App"]["BuildID"])
     except (OSError, UnicodeError, KeyError, configparser.Error) as error:
         raise ProtocolError(
@@ -269,6 +279,7 @@ class FirefoxDriverConfig:
     phishing_list: Path | None = None
     browser_output: Path | None = None
     machine_identity: MachineIdentity | None = None
+    platform: FirefoxPlatform = PLATFORM
 
     def __post_init__(self) -> None:
         for name in self.patch_gates:
@@ -279,7 +290,7 @@ class FirefoxDriverConfig:
 
     @property
     def app(self) -> Path:
-        return find_app(self.browser_dir)
+        return find_app(self.browser_dir, self.platform)
 
     @property
     def addons(self) -> dict[str, Path]:
@@ -291,6 +302,12 @@ class FirefoxDriverConfig:
             return self.home_dir
         return self.profile_dir.with_name(f"{self.profile_dir.name}-home")
 
+    @property
+    def executable(self) -> Path:
+        if self.platform.policies_in_arguments:
+            return self.app / self.platform.executable
+        return launch_install(self.browser_home) / self.platform.executable
+
 
 @dataclass(frozen=True)
 class FirefoxLaunch:
@@ -298,6 +315,7 @@ class FirefoxLaunch:
     environment: Mapping[str, str] = field(repr=False)
     prefs: Mapping[str, object]
     web_serial: bool = False
+    policies: Mapping[str, object] | None = None
 
 
 def pref_line(name: str, value: object) -> str:
@@ -310,7 +328,11 @@ def launch_prefs(config: FirefoxDriverConfig) -> dict[str, object]:
         **DRIVER_PREFS,
         "termsofuse.acceptedDate": str(int(time.time() * 1000)),
         **config.extra_prefs,
-        **({} if identity is None else firefox_presentation(identity).prefs),
+        **(
+            {}
+            if identity is None
+            else firefox_presentation(identity, config.platform.frame_rate_pref).prefs
+        ),
     }
 
 
@@ -338,7 +360,9 @@ def launch_environment(
     if config.build is FirefoxBuild.PATCHED:
         environment.update(config.patch_gates)
     if config.machine_identity is not None:
-        presentation = firefox_presentation(config.machine_identity)
+        presentation = firefox_presentation(
+            config.machine_identity, config.platform.frame_rate_pref
+        )
         environment.update(presentation.patch_gates)
         environment.update(presentation.environment)
     if config.refuse_nonlocal_connections:
@@ -346,9 +370,12 @@ def launch_environment(
     return environment
 
 
-def read_patch_manifest(app: Path) -> Mapping[str, object] | None:
+def read_patch_manifest(
+    app: Path, platform: FirefoxPlatform = PLATFORM
+) -> Mapping[str, object] | None:
     try:
-        manifest = json.loads((app / PATCH_MANIFEST_IN_APP).read_text("utf-8"))
+        manifest_path = app / platform.resources / PATCH_MANIFEST
+        manifest = json.loads(manifest_path.read_text("utf-8"))
     except (OSError, ValueError):
         return None
     return cast("dict[str, object]", manifest) if isinstance(manifest, dict) else None
@@ -370,35 +397,36 @@ def plan_launch(
     channel: Path,
     environ: Mapping[str, str] = os.environ,
 ) -> FirefoxLaunch:
-    web_serial = sys.platform == "darwin" and serial_blocked(
+    web_serial = serial_blocked(
         config,
-        read_patch_manifest(config.app)
+        read_patch_manifest(config.app, config.platform)
         if config.build is FirefoxBuild.PATCHED
         else None,
     )
-    macos_arguments = (
-        (
-            *POLICY_ARGUMENTS,
-            *(SERIAL_POLICY_ARGUMENTS if web_serial else ()),
-            *addon_policy_arguments(config.addons),
-            *ublock_policy_arguments(config.addons),
-            *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
-        )
-        if sys.platform == "darwin"
-        else ()
+    policy_arguments = (
+        *POLICY_ARGUMENTS,
+        *(SERIAL_POLICY_ARGUMENTS if web_serial else ()),
+        *addon_policy_arguments(config.addons),
+        *ublock_policy_arguments(config.addons),
     )
+    in_arguments = config.platform.policies_in_arguments
     return FirefoxLaunch(
         arguments=(
-            str(config.app / EXECUTABLE_IN_APP),
+            str(config.executable),
             "-headless",
             "-no-remote",
             "-profile",
             str(config.profile_dir),
-            *macos_arguments,
+            *(
+                (*policy_arguments, *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS)
+                if in_arguments
+                else ()
+            ),
         ),
         environment=launch_environment(config, channel, environ),
         prefs=launch_prefs(config),
         web_serial=web_serial,
+        policies=None if in_arguments else policies_document(policy_arguments),
     )
 
 
@@ -459,6 +487,13 @@ def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
         f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
     )
     _write_if_changed(config.profile_dir / "user.js", prefs.encode("utf-8"))
+    if launch.policies is not None:
+        prepare_launch_install(
+            config.app,
+            launch_install(config.browser_home),
+            launch.policies,
+            config.platform,
+        )
 
 
 def _check(condition: bool, cause: LaunchFailureCause, detail: str) -> None:
@@ -659,7 +694,7 @@ class FirefoxDriver(
         self._running.channel.set_binary_handler(self._on_binary)
 
     async def _claim_profile(self) -> None:
-        executable = executable_path(self._config.browser_dir)
+        executable = str(self._config.executable)
         profile_lock = ProfileLock(
             self._config.profile_dir, self._config.profile_authority_path
         )

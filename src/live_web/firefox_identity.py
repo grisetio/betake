@@ -31,7 +31,9 @@ def window_placement(identity: MachineIdentity) -> tuple[int, int, int, int]:
     )
 
 
-def firefox_presentation(identity: MachineIdentity) -> FirefoxPresentation:
+def firefox_presentation(
+    identity: MachineIdentity, frame_rate_pref: str | None = None
+) -> FirefoxPresentation:
     device = identity.device_screen
     return FirefoxPresentation(
         patch_gates={
@@ -44,6 +46,11 @@ def firefox_presentation(identity: MachineIdentity) -> FirefoxPresentation:
         prefs={
             PIXEL_RATIO_PREF: str(float(identity.pixel_ratio)),
             LANGUAGES_PREF: ", ".join(identity.languages),
+            **(
+                {}
+                if frame_rate_pref is None
+                else {frame_rate_pref: identity.refresh_rate}
+            ),
         },
         environment={
             TIME_ZONE_ENV: identity.time_zone,

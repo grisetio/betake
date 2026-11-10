@@ -71,6 +71,17 @@ def media_config(
     )
 
 
+async def idle_past_the_fetch(started: float) -> bool:
+    deadline = started + IDLE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        idle = await asyncio.to_thread(read_input_idle_seconds)
+        uptime = time.monotonic() - started
+        if idle is not None and min(idle, uptime) >= IDLE_FETCH_SECONDS:
+            return True
+        await asyncio.sleep(PREFS_POLL_SECONDS)
+    return False
+
+
 def openh264_files(profile: Path) -> list[str]:
     return sorted(
         path.relative_to(profile).as_posix()
@@ -147,6 +158,7 @@ class EmeOffTests(FirefoxCase):
             FixtureServer() as site,
         ):
             config = media_config(self.config(), recorder)
+            started = time.monotonic()
             main = await self.started(FirefoxDriver(config))
             private = PrivateFirefoxDriver(config)
             await self.started(private)
@@ -158,6 +170,7 @@ class EmeOffTests(FirefoxCase):
                     private, site, PRIVATE_RUN, PRIVATE_JAR
                 ),
             }
+            idle = await idle_past_the_fetch(started)
             plugins = dict(
                 zip(
                     reports,
@@ -171,6 +184,7 @@ class EmeOffTests(FirefoxCase):
             await private.stop()
             await main.stop()
 
+        self.assertTrue(idle, "the Mac never sat idle long enough for the fetch")
         for browser, report in reports.items():
             with self.subTest(browser=browser):
                 self.assertEqual(
@@ -193,16 +207,6 @@ class PrivateOpenH264Tests(FirefoxCase):
             await asyncio.sleep(PREFS_POLL_SECONDS)
         return None
 
-    async def idle_past_the_fetch(self, started: float) -> bool:
-        deadline = started + IDLE_WAIT_SECONDS
-        while time.monotonic() < deadline:
-            idle = await asyncio.to_thread(read_input_idle_seconds)
-            uptime = time.monotonic() - started
-            if idle is not None and min(idle, uptime) >= IDLE_FETCH_SECONDS:
-                return True
-            await asyncio.sleep(PREFS_POLL_SECONDS)
-        return False
-
     async def test_a_private_browser_reuses_the_main_profiles_openh264(self) -> None:
         with OutsideRequestRecorder((*GMP_SERVICE_HOSTS, OPENH264_HOST)) as recorder:
             config = media_config(self.config(), recorder)
@@ -215,7 +219,7 @@ class PrivateOpenH264Tests(FirefoxCase):
             await self.started(private)
             assert private.scratch is not None
             private_profile = private.scratch / PROFILE_NAME
-            idle = await self.idle_past_the_fetch(started)
+            idle = await idle_past_the_fetch(started)
             await asyncio.sleep(GMP_INSTALL_SETTLE_SECONDS)
             requests = recorder.take()
             carried = openh264_files(private_profile)

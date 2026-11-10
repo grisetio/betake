@@ -5,7 +5,7 @@ import stat
 import tempfile
 import tomllib
 import unittest
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -16,12 +16,15 @@ from live_web.driver import (
     DriverBox,
     DriverClickable,
     DriverControlMark,
+    DriverGeometry,
     DriverPageSnapshot,
+    DriverPlacement,
     DriverPoint,
     DriverRenderedText,
     DriverSnapshotDocument,
     DriverTextChunk,
     DriverView,
+    VisibleInputMarker,
 )
 from live_web.look_image import (
     PINNED_NUMPY_VERSION,
@@ -70,6 +73,54 @@ def control(role: str, name: str, target: object) -> DriverAccessibilityNode:
 def cli_json(root: Path, *arguments: str) -> dict[str, object]:
     completed = run_cli(root, (*arguments, "--json"))
     return json.loads(completed.stdout)
+
+
+class GearedDriver(FakeDriver):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: dict[object, float] = {}
+        self.pressed: DriverPoint | None = None
+
+    async def drag_at(
+        self,
+        tab_id: str,
+        start: DriverPoint,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        self.pressed = start
+        await super().drag_at(
+            tab_id,
+            start,
+            end,
+            scroll=scroll,
+            mark_visible_input=mark_visible_input,
+            hold=hold,
+        )
+
+    async def geometry(
+        self, tab_id: str, targets: Sequence[object], *, shown: bool = False
+    ) -> DriverGeometry:
+        held = self.held_pointers.get(tab_id)
+        travel = (
+            0.0 if held is None or self.pressed is None else held.x - self.pressed.x
+        )
+
+        def placed(target: object) -> DriverPlacement | None:
+            times = self.parts.get(target)
+            if times is None:
+                return None
+            x = 40 + times * travel
+            return DriverPlacement(
+                DriverBox(x, 60, 80, 20), DriverPoint(x, 60), DriverPoint(0, 0)
+            )
+
+        return DriverGeometry(
+            DriverPoint(0, 0), tuple(placed(target) for target in targets)
+        )
 
 
 class LookDependencyTests(unittest.TestCase):
@@ -562,6 +613,36 @@ class LookContractTests(unittest.TestCase):
             ],
             driver.action_calls,
         )
+
+    def test_a_held_step_measures_parts_against_the_pointers_travel(self) -> None:
+        driver = GearedDriver()
+        scripted, handle, tile = self.scripted_driver()
+        driver.page_snapshot = scripted.page_snapshot
+        driver.rendered_text = scripted.rendered_text
+        driver.view_png, driver.view_size = scripted.view_png, scripted.view_size
+        driver.mark_boxes = {**scripted.mark_boxes, tile: DriverBox(40, 100, 80, 20)}
+        driver.parts = {handle: 1.0, tile: 1.06}
+        press = ("drag", "--from", "10,20", "--by", "100,0", "--hold")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                held = cli_json(root, *press)
+                corrected = cli_json(root, "drag", "--by", "-6,0", "--hold")
+
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e2",
+                    "by": [106, 0],
+                    "pointer": [100, 0],
+                    "times": 1.06,
+                    "correct_by": [-6, 0],
+                }
+            ],
+            result_of(held)["out_of_step"],
+        )
+        self.assertNotIn("out_of_step", result_of(corrected))
 
     def test_letting_go_says_whether_the_pages_pixels_changed(self) -> None:
         driver, _link, _hidden = self.scripted_driver()

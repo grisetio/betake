@@ -46,6 +46,48 @@ class ActionReportRenderingTests(unittest.TestCase):
         self.assertEqual((0, "the page's pixels around the point changed\n"), drawn[:2])
         self.assertIn("no interactive changes\n", still[1])
 
+    def test_a_part_out_of_step_with_the_pointer_says_how_to_correct_it(
+        self,
+    ) -> None:
+        held = render(
+            "drag",
+            "--by",
+            "107,0",
+            "--hold",
+            result={
+                "changed": True,
+                "moved": [
+                    {"ref": "@e4", "by": [107, 0]},
+                    {"ref": "@e3", "by": [115, 0]},
+                ],
+                "out_of_step": [
+                    {
+                        "ref": "@e3",
+                        "by": [115, 0],
+                        "pointer": [107, 0],
+                        "times": 1.07,
+                        "correct_by": [-7, 0],
+                    }
+                ],
+                "zoom": 0.89,
+                "holding": True,
+            },
+        )
+        self.assertEqual(
+            (
+                0,
+                (
+                    "@e4 moved by +107,+0 image px\n"
+                    "@e3 moved +115,+0 image px, 1.07 times the pointer's +107,+0; "
+                    "drag --by -7,+0 --hold to make that +107,+0\n"
+                    "the button is still down; look, then drag --to X,Y or --by "
+                    "DX,DY to move on, or drag --release to let go\n"
+                ),
+                "",
+            ),
+            held,
+        )
+
     def test_every_change_kind_has_its_own_line(self) -> None:
         code, out, err = render(
             "click",

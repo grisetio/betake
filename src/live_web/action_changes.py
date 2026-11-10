@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import math
 from collections import Counter
 from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,6 +20,9 @@ MIN_BUDGET_MS: Final[int] = 100
 ELLIPSIS: Final[str] = "…"
 GEOMETRY_TOLERANCE_PX: Final[float] = 2.0
 VALUE_ROLES: Final = frozenset({"slider"})
+FOLLOWING_TIMES: Final = (0.5, 2.0)
+OUT_OF_STEP_IMAGE_PX: Final[float] = 1.5
+OUT_OF_STEP_PAGE_PX: Final[float] = 1.0
 
 _Result = TypeVar("_Result")
 
@@ -81,6 +85,7 @@ class ActionBaseline:
     drag: bool = False
     subject: str | None = None
     start: DriverPoint | None = None
+    travel: DriverPoint | None = None
     viewport: DriverPoint | None = None
     hover: bool = False
     surroundings: tuple[Sighting, ...] | None = None
@@ -193,6 +198,33 @@ def _moved(before: DriverPoint, after: DriverPoint) -> bool:
 
 def _shift(before: DriverPoint, after: DriverPoint, scale: float = 1.0) -> list[int]:
     return [round((after.x - before.x) / scale), round((after.y - before.y) / scale)]
+
+
+def _out_of_step(
+    shift: DriverPoint, travel: DriverPoint, scale: float
+) -> dict[str, object] | None:
+    reach = travel.x**2 + travel.y**2
+    if reach < 1:
+        return None
+    times = (shift.x * travel.x + shift.y * travel.y) / reach
+    drift = math.hypot(shift.x - times * travel.x, shift.y - times * travel.y)
+    gap = math.hypot(shift.x - travel.x, shift.y - travel.y)
+    if (
+        not FOLLOWING_TIMES[0] <= times <= FOLLOWING_TIMES[1]
+        or drift > GEOMETRY_TOLERANCE_PX
+        or gap < OUT_OF_STEP_PAGE_PX
+        or gap / scale < OUT_OF_STEP_IMAGE_PX
+        or round(times, 2) == 1
+    ):
+        return None
+    correction = [round((step / times - step) / scale) for step in (travel.x, travel.y)]
+    if correction == [0, 0]:
+        return None
+    return {
+        "pointer": [round(travel.x / scale), round(travel.y / scale)],
+        "times": round(times, 2),
+        "correct_by": correction,
+    }
 
 
 def _image_size(placement: DriverPlacement, scale: float) -> list[int]:
@@ -775,6 +807,7 @@ class ActionChangeReporter:
             changes["scrolled"] = _shift(baseline.scroll, geometry.scroll)
         areas: dict[tuple[int, int], str] = {}
         moved: list[dict[str, object]] = []
+        out_of_step: list[dict[str, object]] = []
         resized: list[dict[str, object]] = []
         vanished = False
         for tracked, after in zip(baseline.tracked, geometry.placements, strict=True):
@@ -794,12 +827,21 @@ class ActionChangeReporter:
                 if baseline.drag
                 else _moved(_origin(before), _origin(after))
             ):
-                moved.append(
-                    {
-                        "ref": tracked.ref,
-                        "by": _shift(_origin(before), _origin(after), scale),
-                    }
+                by = _shift(_origin(before), _origin(after), scale)
+                moved.append({"ref": tracked.ref, "by": by})
+                lagged = (
+                    None
+                    if baseline.travel is None
+                    else _out_of_step(
+                        DriverPoint(
+                            after.box.x - before.box.x, after.box.y - before.box.y
+                        ),
+                        baseline.travel,
+                        scale,
+                    )
                 )
+                if lagged is not None:
+                    out_of_step.append({"ref": tracked.ref, "by": by, **lagged})
             if (
                 _image_size(before, scale) != _image_size(after, scale)
                 if baseline.drag
@@ -816,6 +858,8 @@ class ActionChangeReporter:
             changes["scrolled_within"] = [
                 {"ref": ref, "by": list(by)} for by, ref in list(areas.items())[:rows]
             ]
+        if out_of_step:
+            changes["out_of_step"] = out_of_step[:rows]
         for key, listed in (("moved", moved), ("resized", resized)):
             if listed:
                 changes[key] = listed[:rows]

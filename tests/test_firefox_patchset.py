@@ -442,6 +442,14 @@ class BuildScriptTests(unittest.TestCase):
         self.assertRegex(task, r"^[A-Za-z0-9_-]{22}$")
         self.assertRegex(sha256, r"^[0-9a-f]{64}$")
 
+    def test_each_profile_pin_names_a_task_and_a_sha256(self) -> None:
+        for name in ("PGO_PROFILE", "LINUX_PGO_PROFILE"):
+            with self.subTest(name):
+                task, sha256 = (ENGINE_DIR / name).read_text().split()
+
+                self.assertRegex(task, r"^[A-Za-z0-9_-]{22}$")
+                self.assertRegex(sha256, r"^[0-9a-f]{64}$")
+
     def test_a_comparison_build_with_another_hash_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -4,6 +4,7 @@ import copy
 from typing import Any, Final
 
 from live_web.machine_identity import MachineIdentity
+from live_web.machine_measure import MeasuredDisplay, MeasuredMachine
 
 CAPTURED_ONLY: Final = (
     "SYNTHETIC-USER-AGENT",
@@ -120,3 +121,20 @@ def synthetic_capture() -> dict[str, Any]:
 
 
 SYNTHETIC_IDENTITY: Final = MachineIdentity.from_capture(SYNTHETIC_CAPTURE)
+
+
+def measured_as(identity: MachineIdentity) -> MeasuredMachine:
+    return MeasuredMachine(
+        display=MeasuredDisplay(
+            screen=identity.screen,
+            available=identity.available,
+            pixel_ratio=identity.pixel_ratio,
+            colour_depth=identity.colour_depth,
+            hdr=identity.hdr,
+            refresh_rate=identity.refresh_rate,
+        ),
+        fonts=identity.fonts,
+        logical_cores=identity.logical_cores,
+        time_zone=identity.time_zone,
+        languages=identity.languages,
+    )

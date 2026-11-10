@@ -97,6 +97,7 @@ from .journal import (
     JournalEvent,
     JournalQuery,
     LaunchEvent,
+    MachineIdentityEvent,
     OperationalJournal,
     OwnershipEvent,
     OwnershipKind,
@@ -121,6 +122,7 @@ from .look_image import (
     Match,
     PixelBox,
 )
+from .machine_setup import MachineSetup, MachineSetupError
 from .modals import (
     Modal,
     ModalCheck,
@@ -203,6 +205,8 @@ from .protocol.framing import FrameTooLargeError
 from .protocol.requests import INVALID_REQUEST
 from .protocol.warning_codes import (
     BROWSER_RESTARTED,
+    MACHINE_IDENTITY_CHANGED,
+    MACHINE_IDENTITY_SET_UP,
     POPUP_CLOSED_TAB_LIMIT,
     TABS_RECLAIMED,
 )
@@ -603,9 +607,13 @@ class Broker:
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
         protected_paths: Iterable[Path] = (),
         security_hold: SecurityHold | None = None,
+        machine_setup: MachineSetup | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
         self._security_hold = security_hold
+        self._machine_setup = machine_setup
+        self._machine_notices: list[dict[str, object]] = []
+        self._machine_failure: ProtocolError | None = None
         self._security_stop: asyncio.Task[None] | None = None
         self._sessions: dict[str, SessionIdentity] = {}
         self._prepare_launch = prepare_launch
@@ -904,6 +912,7 @@ class Broker:
             self._browser_state = completed_state
             if completed_state is BrowserState.RUNNING:
                 self._launch_failure = None
+                self._machine_failure = None
                 self._running_since = self._clock.time()
                 self._last_session_activity = self._running_since
             self._record_browser_transition(
@@ -913,6 +922,7 @@ class Broker:
             )
             if completed_state is BrowserState.RUNNING:
                 self._record_launch_configuration(event_context, generation)
+                self._record_machine_reports(event_context, generation)
             self._browser_state_changed()
 
     def _record_launch_configuration(
@@ -932,6 +942,37 @@ class Broker:
             return
         self._page_loads.launch_config = configuration.config_id
         self._record_event(event)
+
+    def _record_machine_reports(
+        self, base: EventContext | None, generation: int
+    ) -> None:
+        if self._machine_setup is None:
+            return
+        for report in self._machine_setup.take_reports():
+            context = self._event_context(
+                EventScope.system(), base, browser_generation=generation
+            )
+            for change in report.changes:
+                self._record_event(
+                    MachineIdentityEvent(context, change.field, change.old, change.new)
+                )
+            if report.notice is not None:
+                self._machine_notices.append(
+                    {
+                        "code": MACHINE_IDENTITY_SET_UP
+                        if report.set_up
+                        else MACHINE_IDENTITY_CHANGED,
+                        "detail": report.notice,
+                    }
+                )
+
+    def _deliver_machine_notices(self, workspace_id: str | None) -> None:
+        if workspace_id is None or not self._machine_notices:
+            return
+        self._workspace_warnings.setdefault(workspace_id, deque()).extend(
+            self._machine_notices
+        )
+        self._machine_notices.clear()
 
     def _forget_dialog_baselines(
         self, matches: Callable[[tuple[str, str]], bool]
@@ -1211,6 +1252,12 @@ class Broker:
     def _note_launch_failed(self, error: BaseException) -> None:
         if not isinstance(error, Exception):
             return
+        self._machine_failure = (
+            error
+            if isinstance(error, ProtocolError)
+            and isinstance(error.__cause__, MachineSetupError)
+            else None
+        )
         previous = self._launch_failure
         self._launch_failure = LaunchFailure(
             cause=classify_launch_failure(error),
@@ -1268,6 +1315,8 @@ class Broker:
             self._browser_state in {BrowserState.FAILED, BrowserState.RECOVERING}
             and self._desired_running
         ):
+            if self._machine_failure is not None:
+                return self._machine_failure
             failure = self._launch_failure
             if failure is not None and self._supervision.needs_user(
                 failure.consecutive_failures
@@ -2276,7 +2325,7 @@ class Broker:
             ):
 
                 async def snapshot_fallback() -> tuple[bytes, str]:
-                    async with self._browser_request_turn(command):
+                    async with self._browser_request_turn(command, caller.workspace_id):
                         _, tab = await self._workspace_tab(
                             caller, arguments.get("tab_id")
                         )
@@ -2868,7 +2917,9 @@ class Broker:
                 pass
 
     @asynccontextmanager
-    async def _browser_request_turn(self, command: Command) -> AsyncIterator[None]:
+    async def _browser_request_turn(
+        self, command: Command, workspace_id: str | None = None
+    ) -> AsyncIterator[None]:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
@@ -2880,6 +2931,7 @@ class Broker:
             await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
             raise self._browser_gate_error()
+        self._deliver_machine_notices(workspace_id)
         self._active_browser_requests += 1
         self._browser_requests_idle.clear()
         try:
@@ -2903,7 +2955,7 @@ class Broker:
         self._note_session_activity()
         if self._journal_failed and command.operation not in _JOURNAL_FAILURE_ALLOWED:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
-        async with self._browser_request_turn(command):
+        async with self._browser_request_turn(command, caller.workspace_id):
             progress.browser_generation = self._browser_generation
             with engine_deadline(execution_deadline):
                 return await self._execute(

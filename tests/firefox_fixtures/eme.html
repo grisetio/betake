@@ -1,0 +1,178 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>E14 eme</title>
+<p id="state">running</p>
+<script>
+"use strict";
+const run = new URLSearchParams(location.search).get("run") || "unnamed";
+const budgetMs = Number(new URLSearchParams(location.search).get("budget") || "75000");
+const KID = new Uint8Array([0xe1, 0x4e, 0x14, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+const SYSTEMS = {
+  widevine: "edef8ba979d64acea3c827dcd51d21ed",
+  clearkey: "1077efecc0b24d02ace33c1e52e2fb4b",
+};
+const KEY_SYSTEMS = ["com.widevine.alpha", "org.w3.clearkey", "com.widevine.alpha.experiment", "com.microsoft.playready.recommendation", "com.apple.fps"];
+const MP4 = { audio: 'audio/mp4; codecs="mp4a.40.2"', video: 'video/mp4; codecs="avc1.42E01E"' };
+const WEBM = { audio: 'audio/webm; codecs="opus"', video: 'video/webm; codecs="vp9"' };
+
+function hex(text) { return Uint8Array.from(text.match(/../g), (pair) => parseInt(pair, 16)); }
+
+function pssh(systemHex, data) {
+  const size = 32 + data.length;
+  const box = new Uint8Array(size);
+  const view = new DataView(box.buffer);
+  view.setUint32(0, size);
+  box.set([0x70, 0x73, 0x73, 0x68], 4);
+  box.set(hex(systemHex), 12);
+  view.setUint32(28, data.length);
+  box.set(data, 32);
+  return box;
+}
+
+function initData(keySystem) {
+  if (keySystem.startsWith("org.w3.clearkey")) {
+    const box = new Uint8Array(32 + 16 + 4);
+    const view = new DataView(box.buffer);
+    view.setUint32(0, box.length);
+    box.set([0x70, 0x73, 0x73, 0x68, 1, 0, 0, 0], 4);
+    box.set(hex(SYSTEMS.clearkey), 12);
+    view.setUint32(28, 1);
+    box.set(KID, 32);
+    view.setUint32(48, 0);
+    return box;
+  }
+  return pssh(SYSTEMS.widevine, new Uint8Array([0x12, 0x10, ...KID]));
+}
+
+function config(container, robustness, extra = {}) {
+  const audio = { contentType: container.audio };
+  const video = { contentType: container.video };
+  if (robustness !== null) { audio.robustness = robustness; video.robustness = robustness; }
+  return { initDataTypes: ["cenc"], audioCapabilities: [audio], videoCapabilities: [video], ...extra };
+}
+
+const CASES = [
+  ["mp4", [config(MP4, null)]],
+  ["webm", [config(WEBM, null)]],
+  ["sw-crypto", [config(MP4, "SW_SECURE_CRYPTO")]],
+  ["sw-decode", [config(MP4, "SW_SECURE_DECODE")]],
+  ["hw-all", [config(MP4, "HW_SECURE_ALL")]],
+  ["persistent", [config(MP4, null, { persistentState: "required", sessionTypes: ["persistent-license"] })]],
+  ["distinctive", [config(MP4, null, { distinctiveIdentifier: "required" })]],
+];
+
+const started = performance.now();
+const report = { run, href: location.href, secure: isSecureContext, ua: navigator.userAgent, api: {}, systems: [], session: [], capabilities: [], notes: [] };
+
+function left() { return Math.max(0, budgetMs - (performance.now() - started)); }
+
+function timed(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise.then((value) => ({ ok: true, value }), (error) => ({ ok: false, name: error && error.name, message: String(error && error.message) })),
+    new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: false, name: "E14Timeout", message: `pending after ${ms} ms` }), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function post(suffix, body) {
+  try { await fetch(`/report/${run}-${suffix}`, { method: "POST", body: JSON.stringify(body) }); }
+  catch (error) { report.notes.push(String(error)); }
+}
+
+function describeApi() {
+  const native = (fn) => typeof fn === "function" && /\[native code\]/.test(Function.prototype.toString.call(fn));
+  report.api = {
+    requestMediaKeySystemAccess: native(navigator.requestMediaKeySystemAccess),
+    MediaKeys: typeof MediaKeys,
+    MediaKeySession: typeof MediaKeySession,
+    setMediaKeys: native(HTMLMediaElement.prototype.setMediaKeys),
+    getStatusForPolicy: typeof MediaKeys !== "undefined" && typeof MediaKeys.prototype.getStatusForPolicy,
+    mediaSource: typeof MediaSource !== "undefined" && [MP4.video, WEBM.video].map((type) => MediaSource.isTypeSupported(type)),
+    canPlayType: [MP4.video, WEBM.video].map((type) => document.createElement("video").canPlayType(type)),
+  };
+}
+
+async function probeSystem(keySystem, name, configs) {
+  const at = performance.now();
+  const outcome = await timed(navigator.requestMediaKeySystemAccess(keySystem, configs), Math.min(left(), 70000));
+  const entry = { keySystem, case: name, ms: Math.round(performance.now() - at), ok: outcome.ok, name: outcome.name || null, message: outcome.message || null };
+  if (outcome.ok) {
+    const access = outcome.value;
+    entry.reportedKeySystem = access.keySystem;
+    const granted = access.getConfiguration();
+    entry.configuration = {
+      initDataTypes: granted.initDataTypes,
+      distinctiveIdentifier: granted.distinctiveIdentifier,
+      persistentState: granted.persistentState,
+      sessionTypes: granted.sessionTypes,
+      audio: (granted.audioCapabilities || []).map((c) => [c.contentType, c.robustness, c.encryptionScheme ?? null]),
+      video: (granted.videoCapabilities || []).map((c) => [c.contentType, c.robustness, c.encryptionScheme ?? null]),
+    };
+  }
+  report.systems.push(entry);
+  return outcome.ok ? outcome.value : null;
+}
+
+async function probeSession(keySystem, access) {
+  const entry = { keySystem };
+  const at = performance.now();
+  const created = await timed(access.createMediaKeys(), Math.min(left(), 20000));
+  entry.createMediaKeys = { ms: Math.round(performance.now() - at), ok: created.ok, name: created.name || null, message: created.message || null };
+  if (!created.ok) { report.session.push(entry); return; }
+  const keys = created.value;
+  if (typeof keys.getStatusForPolicy === "function") {
+    const policy = await timed(keys.getStatusForPolicy({ minHdcpVersion: "1.0" }), 5000);
+    entry.statusForPolicy = policy.ok ? policy.value : `${policy.name}: ${policy.message}`;
+  }
+  const video = document.createElement("video");
+  const attached = await timed(video.setMediaKeys(keys), 5000);
+  entry.setMediaKeys = attached.ok ? "ok" : `${attached.name}: ${attached.message}`;
+  const session = keys.createSession("temporary");
+  const message = new Promise((resolve) => session.addEventListener("message", (event) => resolve({ type: event.messageType, bytes: event.message.byteLength }), { once: true }));
+  const requestAt = performance.now();
+  const generated = await timed(session.generateRequest("cenc", initData(keySystem)), Math.min(left(), 15000));
+  entry.generateRequest = { ms: Math.round(performance.now() - requestAt), ok: generated.ok, name: generated.name || null, message: generated.message || null };
+  if (generated.ok) {
+    const received = await timed(message, Math.min(left(), 10000));
+    entry.message = received.ok ? received.value : `${received.name}: ${received.message}`;
+    entry.sessionId = typeof session.sessionId === "string" ? session.sessionId.length : null;
+    entry.keyStatuses = session.keyStatuses.size;
+  }
+  const closed = await timed(session.close(), 5000);
+  entry.close = closed.ok ? "ok" : `${closed.name}: ${closed.message}`;
+  report.session.push(entry);
+}
+
+async function probeCapabilities() {
+  if (!navigator.mediaCapabilities) return;
+  for (const keySystem of KEY_SYSTEMS.slice(0, 2)) {
+    const query = {
+      type: "media-source",
+      video: { contentType: MP4.video, width: 1280, height: 720, bitrate: 2000000, framerate: 30 },
+      keySystemConfiguration: { keySystem, initDataType: "cenc", video: { robustness: "" } },
+    };
+    const outcome = await timed(navigator.mediaCapabilities.decodingInfo(query), Math.min(left(), 15000));
+    report.capabilities.push({ keySystem, ok: outcome.ok, supported: outcome.ok ? outcome.value.supported : null, smooth: outcome.ok ? outcome.value.smooth : null, keySystemAccess: outcome.ok ? Boolean(outcome.value.keySystemAccess) : null, name: outcome.name || null, message: outcome.message || null });
+  }
+}
+
+async function main() {
+  describeApi();
+  for (const keySystem of KEY_SYSTEMS) {
+    for (const [name, configs] of CASES) {
+      if (left() <= 0) { report.notes.push(`budget spent before ${keySystem} ${name}`); break; }
+      const access = await probeSystem(keySystem, name, configs);
+      await post("progress", { at: Math.round(performance.now() - started), last: report.systems.at(-1) });
+      if (access && name === "mp4" && left() > 0) await probeSession(keySystem, access);
+      if (keySystem !== KEY_SYSTEMS[0] && keySystem !== KEY_SYSTEMS[1] && name === "mp4") break;
+    }
+  }
+  if (left() > 0) await probeCapabilities();
+  report.elapsedMs = Math.round(performance.now() - started);
+  await post("eme", report);
+  document.getElementById("state").textContent = "done";
+  document.title = "E14 eme done";
+}
+
+main().catch(async (error) => { report.notes.push(`fatal ${error && error.stack}`); await post("eme", report); document.title = "E14 eme done"; });
+</script>

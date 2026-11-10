@@ -1,30 +1,52 @@
 from __future__ import annotations
 
-import os
+import asyncio
+import itertools
+import json
 import socket
+import threading
 import time
 import unittest
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import cast
+from collections.abc import Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Final, cast
 from unittest import mock
 
-from live_web.broker import Broker
-from live_web.driver import DriverFrame, FrameHandler
-from tests.broker_test_support import (
-    RunningBroker,
-    open_command_request,
-    receive_message,
-    result_of,
+import live_web.handoff as handoff_module
+from live_web.driver import (
+    DriverPoint,
+    ForwardedInput,
+    KeyPress,
+    PathPoint,
+    PointerMove,
+    PointerPath,
+    PointerPress,
 )
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from live_web.firefox_driver import FirefoxDriver
+from live_web.handoff import (
+    FAST_POINTER_GAP_MS,
+    MAX_PATH_SPAN_MS,
+    HandoffOutcome,
+    motion_run,
+)
+from live_web.private_browsing import PrivateBrowsing
+from tests.broker_test_support import RunningBroker, receive_message, result_of
+from tests.camoufox_live_support import snapshot_ref
+from tests.firefox_live_support import FIREFOX_ENGINES
+from tests.handoff_live_support import (
+    EVENT_TIMEOUT,
+    READY_PREFIX,
+    REASON,
+    HandoffLiveHarness,
+)
 from tests.handoff_viewer_support import (
-    RecordingNotifier,
     ScriptedViewer,
     authority_of,
     http_request,
     wait_until,
 )
+from tests.live_engines import Engine, engine_neutral, engine_specific
 
 SIGN_IN = (
     "<html><head><title>Sign in</title><style>"
@@ -52,90 +74,163 @@ SIGN_IN = (
     "if(event.key==='Enter')report('enter:'+event.isTrusted);});"
     "</script></body></html>"
 )
-EVENT_TIMEOUT = 10.0
-REASON = "Enter the code we texted you"
 
-
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox handoff tests",
+DOUBLE_CLICK = (
+    "<html><head><title>Rename</title><style>"
+    "body{margin:0}"
+    "#name{position:absolute;left:100px;top:100px;width:200px;height:60px;"
+    "background:#9ad}"
+    "</style></head><body><div id='name'></div><script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    "report('size:'+innerWidth+'x'+innerHeight);"
+    "const name=document.getElementById('name');"
+    "name.addEventListener('click',(event)=>report('click:'+event.detail));"
+    "name.addEventListener('dblclick',(event)=>"
+    "report('dblclick:'+event.isTrusted+':'+event.detail));"
+    "</script></body></html>"
 )
-class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.notifier = RecordingNotifier()
-        self.handoff_notifier = self.notifier
-        self.frames: list[DriverFrame] = []
 
-    def counted_broker(self) -> Broker:
-        broker = self.broker()
-        stream_tab = broker._driver.stream_tab
+POINTER_PREFIX: Final = "pointer:"
+POINTER: Final = (
+    "<html><head><title>Pointer</title><style>"
+    "body{margin:0;height:100vh;background:#eee}"
+    "</style></head><body><script>"
+    "const report=(value)=>fetch('/input-event?value='+encodeURIComponent(value));"
+    "let batch=[];let sent=0;let frame=0;"
+    "const tick=()=>{frame+=1;requestAnimationFrame(tick);};"
+    "requestAnimationFrame(tick);"
+    "const now=()=>performance.timeOrigin+performance.now();"
+    "addEventListener('pointermove',(event)=>batch.push(['move',frame,now(),"
+    "event.getCoalescedEvents().map((each)=>"
+    "[each.clientX,each.clientY,each.timeStamp])]),true);"
+    "for(const type of ['pointerdown','pointerup'])addEventListener(type,"
+    "(event)=>batch.push([type,frame,now(),event.button]),true);"
+    "for(const type of ['keydown','keyup'])addEventListener(type,"
+    "(event)=>batch.push([type,frame,now(),event.key]),true);"
+    "setInterval(()=>{if(batch.length){"
+    f"report('{POINTER_PREFIX}'+(sent++)+':'+JSON.stringify(batch));batch=[];}}}},50);"
+    f"setTimeout(()=>report('{READY_PREFIX}'),1000);"
+    "</script></body></html>"
+)
+BURST_POINTS: Final = 20
+BURST_SPACING_MS: Final = 2.0
+BURST_START: Final = DriverPoint(500, 400)
+POINT_TOLERANCE_PX: Final = 0.75
+MOVE_HZ: Final = 120
+LOADED_MOVES: Final = range(20, 140)
+PRESSED_AT: Final = 40
+KEYED_AT: Final = 80
+RELEASED_AT: Final = 120
+MOVES: Final = 180
+SLOW_FORWARD_SECONDS: Final = 0.04
+TIMER_PRECISION_MS: Final = 1.0
+POLL_SECONDS: Final = 0.001
+CATCH_UP_FRAMES: Final = 2
+FIREFOX_POINTER_TESTS: Final = (
+    "tests.test_handoff.HandoffBrokerTests"
+    ".test_moves_queued_behind_a_slow_forward_go_together_in_order"
+)
 
-        @asynccontextmanager
-        async def counted(tab_id: str, on_frame: FrameHandler) -> AsyncIterator[None]:
-            def count(frame: DriverFrame) -> None:
-                self.frames.append(frame)
-                on_frame(frame)
 
-            async with stream_tab(tab_id, count):
-                yield
+@dataclass(frozen=True)
+class PageInput:
+    kind: str
+    frame: int
+    at_ms: float
+    points: tuple[DriverPoint, ...]
+    stamps: tuple[float, ...]
 
-        patcher = mock.patch.object(broker._driver, "stream_tab", counted)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.running = broker
-        return broker
+
+def page_input(entry: list[object]) -> PageInput:
+    kind, frame, at_ms, detail = entry
+    assert isinstance(kind, str) and isinstance(frame, int), entry
+    assert isinstance(at_ms, (int, float)), entry
+    points = cast("list[list[float]]", detail) if kind == "move" else []
+    return PageInput(
+        kind,
+        frame,
+        float(at_ms),
+        tuple(DriverPoint(x, y) for x, y, _ in points),
+        tuple(stamp for _, _, stamp in points),
+    )
+
+
+def page_inputs(events: list[str]) -> list[PageInput]:
+    batches: dict[int, list[list[object]]] = {}
+    for event in events:
+        if event.startswith(POINTER_PREFIX):
+            number, batch = event.removeprefix(POINTER_PREFIX).split(":", 1)
+            batches[int(number)] = json.loads(batch)
+    return [
+        page_input(entry) for number in sorted(batches) for entry in batches[number]
+    ]
+
+
+def page_points(inputs: list[PageInput]) -> list[DriverPoint]:
+    return [point for each in inputs for point in each.points]
+
+
+def path_points(paths: list[PointerPath]) -> list[DriverPoint]:
+    return [sample.point for path in paths for sample in path.points]
+
+
+def queued_together(
+    paths: list[PointerPath], runs: list[ForwardedInput]
+) -> list[list[PointerPath]]:
+    queued = iter(paths)
+    groups: list[list[PointerPath]] = []
+    for run in runs:
+        count = len(run.points) if isinstance(run, PointerPath) else 0
+        group: list[PointerPath] = []
+        while sum(len(each.points) for each in group) < count:
+            group.append(next(queued))
+        groups.append(group)
+    return groups
+
+
+def planned_offsets(
+    runs: list[ForwardedInput],
+) -> dict[DriverPoint, tuple[int, float]]:
+    return {
+        sample.point: (index, sample.at_ms)
+        for index, run in enumerate(runs)
+        if isinstance(run, PointerPath)
+        for sample in run.points
+    }
+
+
+def forwarded_items(run: ForwardedInput) -> list[object]:
+    match run:
+        case PointerMove(point=point):
+            return [point]
+        case PointerPath(points=samples):
+            return [sample.point for sample in samples]
+        case PointerPress(pressed=pressed):
+            return ["pointerdown" if pressed else "pointerup"]
+        case KeyPress(pressed=pressed):
+            return ["keydown" if pressed else "keyup"]
+        case _:
+            return [run]
+
+
+def paced(index: int, start: float) -> None:
+    due = start + index / MOVE_HZ
+    while (left := due - time.monotonic()) > 0:
+        time.sleep(min(0.001, left))
+
+
+@engine_neutral
+class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
+    def opened_sign_in(self) -> tuple[str, str]:
+        return self.opened("sign-in.html", SIGN_IN, "size:")
 
     @property
     def sign_in_url(self) -> str:
-        return self.pages.index_url.rsplit("/", 1)[0] + "/sign-in.html"
-
-    def opened(self) -> tuple[str, str]:
-        (self.root / "fixture-pages" / "sign-in.html").write_text(
-            SIGN_IN, encoding="utf-8"
-        )
-        self.start_browser()
-        session = self.session_name()
-        opened = self.session_result(session, "tab", "new", self.sign_in_url)
-        wait_until(
-            lambda: any(
-                event.startswith("size:") for event in self.pages.input_events()
-            ),
-            EVENT_TIMEOUT,
-        )
-        return session, cast("str", opened["tab_id"])
+        return self.page_url("sign-in.html")
 
     def viewport(self) -> str:
         return next(
             event for event in self.pages.input_events() if event.startswith("size:")
-        )
-
-    def begin_handoff(
-        self, session: str, arguments: dict[str, object] | None = None
-    ) -> tuple[socket.socket, str]:
-        count = len(self.notifier.notices) + 1
-        connection = open_command_request(
-            self.root / "broker.sock",
-            session=session,
-            request_id=f"handoff-{count}",
-            operation="tab.handoff",
-            arguments={"reason": REASON, **(arguments or {})},
-            timeout=60,
-        )
-        self.addCleanup(connection.close)
-        self.assertEqual("accepted", receive_message(connection)["type"])
-        return connection, self.notifier.wait_for_url(count)
-
-    def viewer(self, url: str) -> ScriptedViewer:
-        viewer = ScriptedViewer.connect(url)
-        assert isinstance(viewer, ScriptedViewer), viewer
-        self.addCleanup(viewer.close)
-        return viewer
-
-    def viewing(self) -> bool:
-        server = self.running._handoff_server
-        return any(
-            server.viewing(handoff) for handoff in self.running._handoffs.values()
         )
 
     def click(self, viewer: ScriptedViewer, x: int, y: int) -> None:
@@ -143,17 +238,11 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
         for kind in ("down", "up"):
             viewer.send({"type": kind, "x": x, "y": y, "button": "left", "clicks": 1})
 
-    def assert_event(self, event: str) -> None:
-        self.assertTrue(
-            self.pages.wait_for_input_event(event, EVENT_TIMEOUT),
-            self.pages.input_events(),
-        )
-
     def test_the_user_drives_the_tab_through_a_checked_viewer_and_hands_it_back(
         self,
     ) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
-            session, tab_id = self.opened()
+            session, tab_id = self.opened_sign_in()
             snapshot = self.session_result(session, "snapshot", "-i")
             stale = snapshot_ref(str(snapshot["content"]), "Continue")
             connection, url = self.begin_handoff(session)
@@ -244,7 +333,7 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
 
     def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
-            session, tab_id = self.opened()
+            session, tab_id = self.opened_sign_in()
             connection, url = self.begin_handoff(session)
             viewer = self.viewer(url)
             viewer.receive_frame()
@@ -269,3 +358,310 @@ class CamoufoxHandoffTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(
                 "Sign in", self.session_result(session, "get", "title")["title"]
             )
+
+
+@engine_specific(
+    Engine.CAMOUFOX,
+    Engine.FIREFOX_PATCHED,
+    covered_by="the 0005 behaviour test on Mozilla's build",
+)
+class HandoffDoubleClickTests(HandoffLiveHarness, unittest.TestCase):
+    def test_a_persons_double_click_reaches_the_page_as_one(self) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _tab_id = self.opened("rename.html", DOUBLE_CLICK, "size:")
+            _connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send({"type": "move", "x": 200, "y": 130})
+            for clicks in (1, 2):
+                for kind in ("down", "up"):
+                    viewer.send(
+                        {
+                            "type": kind,
+                            "x": 200,
+                            "y": 130,
+                            "button": "left",
+                            "clicks": clicks,
+                        }
+                    )
+
+            self.assert_event("dblclick:true:2")
+            self.assertEqual(
+                ["click:1", "click:2"],
+                [
+                    event
+                    for event in self.pages.input_events()
+                    if event.startswith("click:")
+                ],
+            )
+            viewer.send({"type": "cancel"})
+            viewer.receive_message("ended")
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=FIREFOX_POINTER_TESTS)
+class HandoffPointerTests(HandoffLiveHarness, unittest.TestCase):
+    def opened_pointer(self) -> str:
+        session, _tab_id = self.opened("pointer.html", POINTER, READY_PREFIX)
+        return session
+
+    def inputs_since(self, start: int) -> list[PageInput]:
+        return page_inputs(self.pages.input_events())[start:]
+
+    def recording_runs(
+        self, runs: list[tuple[FirefoxDriver, ForwardedInput]]
+    ) -> AbstractContextManager[object]:
+        forward = FirefoxDriver.forward_input
+
+        async def forwarded_run(
+            driver: FirefoxDriver, tab_id: str, event: ForwardedInput
+        ) -> None:
+            runs.append((driver, event))
+            await forward(driver, tab_id, event)
+
+        return mock.patch.object(FirefoxDriver, "forward_input", forwarded_run)
+
+    def target_runs(
+        self, runs: list[tuple[FirefoxDriver, ForwardedInput]], start: int
+    ) -> list[ForwardedInput]:
+        target = cast("PrivateBrowsing", self.running._driver)._main
+        return [event for driver, event in runs[start:] if driver is target]
+
+    def cancel(self, connection: socket.socket, viewer: ScriptedViewer) -> None:
+        viewer.send({"type": "cancel"})
+        viewer.receive_message("ended")
+        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
+
+    def test_coalesced_points_from_the_viewer_page_reach_the_tab_in_order(
+        self,
+    ) -> None:
+        paths: list[PointerPath] = []
+        parse = handoff_module.parse_viewer_message
+
+        def recorded(payload: str) -> ForwardedInput | HandoffOutcome | None:
+            parsed = parse(payload)
+            if isinstance(parsed, PointerPath):
+                paths.append(parsed)
+            return parsed
+
+        runs: list[tuple[FirefoxDriver, ForwardedInput]] = []
+        with (
+            mock.patch.object(handoff_module, "parse_viewer_message", recorded),
+            self.recording_runs(runs),
+            RunningBroker(self.counted_broker(), start_browser=False),
+        ):
+            session = self.opened_pointer()
+            connection, url = self.begin_handoff(session)
+            with self.viewer_browser(url) as viewer:
+                wait_until(lambda: bool(self.frames), EVENT_TIMEOUT)
+                hover = 0
+
+                def hovered() -> bool:
+                    nonlocal hover
+                    hover += 1
+                    point = DriverPoint(BURST_START.x - 100 + hover, BURST_START.y)
+                    viewer.run(
+                        viewer.driver.forward_input(viewer.tab_id, PointerMove(point))
+                    )
+                    return any(each.kind == "move" for each in self.inputs_since(0))
+
+                wait_until(hovered, EVENT_TIMEOUT)
+                time.sleep(0.5)
+                start = len(page_inputs(self.pages.input_events()))
+                sent = len(paths)
+                ran = len(runs)
+                burst = PointerPath(
+                    tuple(
+                        PathPoint(
+                            DriverPoint(
+                                BURST_START.x + 3 * index, BURST_START.y + 2 * index
+                            ),
+                            index * BURST_SPACING_MS,
+                        )
+                        for index in range(BURST_POINTS)
+                    )
+                )
+                viewer.run(viewer.driver.forward_input(viewer.tab_id, burst))
+                wait_until(
+                    lambda: len(page_points(self.inputs_since(start))) >= BURST_POINTS,
+                    EVENT_TIMEOUT,
+                )
+                time.sleep(0.5)
+            forwarded = path_points(paths[sent:])
+            target_runs = self.target_runs(runs, ran)
+            received = self.inputs_since(start)
+            wait_until(lambda: not self.viewing())
+            self.cancel(connection, self.viewer(url))
+
+        self.assertEqual(BURST_POINTS, len(forwarded), paths[sent:])
+        self.assertLess(len(paths) - sent, BURST_POINTS, paths[sent:])
+        for path in paths[sent:]:
+            self.assertLess(
+                path.points[-1].at_ms - path.points[0].at_ms, MAX_PATH_SPAN_MS
+            )
+        groups = queued_together(paths[sent:], target_runs)
+        self.assertEqual(paths[sent:], [path for group in groups for path in group])
+        self.assertEqual([motion_run(group) for group in groups], target_runs)
+        for group, run in zip(groups, target_runs, strict=True):
+            stamps = [sample.at_ms for path in group for sample in path.points]
+            if stamps[-1] - stamps[0] <= MAX_PATH_SPAN_MS:
+                self.assertEqual(
+                    [round(stamp - stamps[0], 3) for stamp in stamps],
+                    [sample.at_ms for sample in cast("PointerPath", run).points],
+                )
+        self.assertEqual(sorted(forwarded, key=lambda point: point.x), forwarded)
+        landed = page_points(received)
+        self.assertEqual(len(forwarded), len(landed), received)
+        for expected, actual in zip(forwarded, landed, strict=True):
+            self.assertAlmostEqual(expected.x, actual.x, delta=POINT_TOLERANCE_PX)
+            self.assertAlmostEqual(expected.y, actual.y, delta=POINT_TOLERANCE_PX)
+        frames = [each.frame for each in received if each.kind == "move"]
+        self.assertEqual(len(set(frames)), len(frames), received)
+
+    def test_moves_held_up_by_slow_forwards_catch_up_in_order(self) -> None:
+        loaded = threading.Event()
+        unloaded = threading.Event()
+        call = FirefoxDriver._call
+
+        async def slowed(
+            driver: FirefoxDriver,
+            method: str,
+            params: Mapping[str, object] | None = None,
+        ) -> object:
+            result = await call(driver, method, params)
+            if method == "input_run":
+                if loaded.is_set():
+                    deadline = time.monotonic() + SLOW_FORWARD_SECONDS
+                    while time.monotonic() < deadline and not unloaded.is_set():
+                        await asyncio.sleep(POLL_SECONDS)
+                if unloaded.is_set() and not released:
+                    released.append((time.time() * 1000, len(runs)))
+            return result
+
+        points = [DriverPoint(100 + 2 * index, 300) for index in range(MOVES)]
+        caught_up = points[LOADED_MOVES.stop - 1]
+        expected: list[object] = []
+        runs: list[tuple[FirefoxDriver, ForwardedInput]] = []
+        released: list[tuple[float, int]] = []
+        with (
+            mock.patch.object(FirefoxDriver, "_call", slowed),
+            self.recording_runs(runs),
+            RunningBroker(self.counted_broker(), start_browser=False),
+        ):
+            session = self.opened_pointer()
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_message("handoff")
+            viewer.receive_frame()
+            viewer.send({"type": "move", "x": 50, "y": 300})
+            wait_until(lambda: bool(self.inputs_since(0)), EVENT_TIMEOUT)
+            time.sleep(0.5)
+            start = len(page_inputs(self.pages.input_events()))
+            ran = len(runs)
+            began = time.monotonic()
+            for index, point in enumerate(points):
+                if index == LOADED_MOVES.start:
+                    loaded.set()
+                if index == LOADED_MOVES.stop:
+                    loaded.clear()
+                    unloaded.set()
+                if index in (PRESSED_AT, RELEASED_AT):
+                    pressed = index == PRESSED_AT
+                    viewer.send(
+                        {
+                            "type": "down" if pressed else "up",
+                            "x": points[index - 1].x,
+                            "y": points[index - 1].y,
+                            "button": "left",
+                            "clicks": 1,
+                        }
+                    )
+                    expected.append("pointerdown" if pressed else "pointerup")
+                if index == KEYED_AT:
+                    for kind in ("keydown", "keyup"):
+                        viewer.send({"type": kind, "key": "a"})
+                        expected.append(kind)
+                paced(index, began)
+                viewer.send(
+                    {
+                        "type": "moves",
+                        "points": [
+                            {
+                                "x": point.x,
+                                "y": point.y,
+                                "t": (time.monotonic() - began) * 1000,
+                            }
+                        ],
+                    }
+                )
+                expected.append(point)
+            wait_until(
+                lambda: points[-1] in page_points(self.inputs_since(start)),
+                EVENT_TIMEOUT,
+            )
+            time.sleep(0.5)
+            received = self.inputs_since(start)
+            target_runs = self.target_runs(runs, ran)
+            released_ms, released_at = released[0]
+            drained = self.target_runs(runs, released_at)
+            self.cancel(connection, viewer)
+
+        self.assertEqual(
+            expected, [item for run in target_runs for item in forwarded_items(run)]
+        )
+        delivered = [
+            item
+            for each in received
+            for item in (each.points if each.kind == "move" else [each.kind])
+        ]
+        backlogs = [
+            run
+            for run in target_runs
+            if isinstance(run, PointerPath) and len(run.points) > 1
+        ]
+        compressible = {sample.point for run in backlogs for sample in run.points}
+        missing = set(points) - set(delivered)
+        self.assertLessEqual(missing, compressible, received)
+        self.assertEqual([item for item in expected if item not in missing], delivered)
+        moves = [each for each in received if each.kind == "move"]
+        frame_ms = (moves[-1].at_ms - moves[0].at_ms) / (
+            moves[-1].frame - moves[0].frame
+        )
+        for each in moves:
+            self.assertGreaterEqual(
+                each.stamps[-1] - each.stamps[0],
+                (len(each.stamps) - 1) * FAST_POINTER_GAP_MS - TIMER_PRECISION_MS,
+                each,
+            )
+        planned = planned_offsets(target_runs)
+        stamped = [
+            (*planned[point], stamp)
+            for each in moves
+            for point, stamp in zip(each.points, each.stamps, strict=True)
+        ]
+        for early, late in itertools.pairwise(stamped):
+            run, early_ms, early_stamp = early
+            later_run, late_ms, late_stamp = late
+            if run == later_run:
+                self.assertGreater(
+                    late_stamp - early_stamp,
+                    late_ms - early_ms - 2 * TIMER_PRECISION_MS,
+                    (run, early_ms, late_ms, received),
+                )
+        reached_ms = next(
+            each.at_ms
+            for each in moves
+            if any(point.x >= caught_up.x for point in each.points)
+        )
+        replay_ms = 0.0
+        for run in drained:
+            if isinstance(run, PointerPath):
+                offsets = {sample.point: sample.at_ms for sample in run.points}
+                if caught_up in offsets:
+                    replay_ms += offsets[caught_up]
+                    break
+                replay_ms += run.points[-1].at_ms
+        self.assertLessEqual(
+            reached_ms - released_ms,
+            replay_ms + CATCH_UP_FRAMES * frame_ms,
+            (frame_ms, received),
+        )

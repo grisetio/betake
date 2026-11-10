@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 REOPENS = "2026-03-01T12:10:00Z"
 
@@ -45,10 +45,7 @@ class ChallengeHarness(CamoufoxLiveHarness):
         ]
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox challenge tests",
-)
+@engine_neutral
 class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 3.0
 
@@ -229,10 +226,7 @@ class CamoufoxChallengeTests(ChallengeHarness, unittest.TestCase):
             self.stop_browser()
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox challenge tests",
-)
+@engine_neutral
 class CamoufoxTurnstileTests(ChallengeHarness, unittest.TestCase):
     challenge_wait_seconds = 8.0
 

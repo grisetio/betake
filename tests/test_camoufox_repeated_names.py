@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 ROWS = (
     "<html><head><title>Roles</title></head><body>"
@@ -72,10 +72,7 @@ ADDED_BENEATH = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox repeated-name tests",
-)
+@engine_neutral
 class CamoufoxRepeatedNameTests(CamoufoxLiveHarness, unittest.TestCase):
     def open_page(self, name: str, html: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")

@@ -115,6 +115,42 @@ class ActionReportRenderingTests(unittest.TestCase):
         self.assertNotEqual(0, code)
         self.assertIn("invalid action result", err)
 
+    def test_refused_outside_requests_say_what_live_web_did_instead(self) -> None:
+        self.assertEqual(
+            (
+                0,
+                (
+                    "the page asked another application to open a mailto: link; "
+                    "live-web did not open it\n"
+                    "the page asked to print; live-web closed the print preview "
+                    "without printing\n"
+                ),
+                "",
+            ),
+            render(
+                "click",
+                "@e1",
+                result={
+                    "changed": True,
+                    "external_apps": [{"scheme": "mailto", "opened": False}],
+                    "print": "cancelled",
+                },
+            ),
+        )
+
+    def test_an_opened_external_app_or_unknown_print_outcome_is_refused(
+        self,
+    ) -> None:
+        for result in (
+            {"changed": True, "external_apps": [{"scheme": "mailto", "opened": True}]},
+            {"changed": True, "print": "printed"},
+        ):
+            with self.subTest(result=result):
+                code, _out, err = render("click", "@e1", result=result)
+
+                self.assertNotEqual(0, code)
+                self.assertIn("invalid action result", err)
+
     def test_scrolls_moves_and_resizes_read_as_one_line_each(self) -> None:
         code, out, err = render(
             "drag",
@@ -378,8 +414,20 @@ class ActionReportRenderingTests(unittest.TestCase):
             ),
         )
 
+    def test_a_date_field_reports_the_value_it_took(self) -> None:
+        self.assertEqual(
+            (0, "value: 2026-11-02\nno interactive changes\n", ""),
+            render(
+                "fill",
+                "@e1",
+                "2026-11-02",
+                result={"changed": False, "value": "2026-11-02"},
+            ),
+        )
+
     def test_malformed_results_fail_loudly(self) -> None:
         malformed: tuple[dict[str, object], ...] = (
+            {"changed": False, "value": 20261102},
             {"appeared": "none"},
             {"changed": True, "moved": [{"ref": "@e8", "by": [0, 1], "onto": "@e4"}]},
             {"changed": False, "unobserved_near": 4},

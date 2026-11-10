@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Frame cadence</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 16px/1.4 system-ui, sans-serif; }
+  #pad { position: absolute; inset: 0; }
+  #spinner { position: absolute; left: 40px; top: 40px; width: 40px; height: 40px; background: #36c; }
+  main { position: absolute; left: 40px; top: 120px; max-width: 46em; }
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<div id="spinner"></div>
+<main><h1>Frame cadence</h1><p>This page records its own animation frames, pointer events and timer wakeups.</p></main>
+<script>
+(() => {
+  const idleMs = 4000;
+  const timerMs = 10;
+  const timerCount = 100;
+  const report = { frames: [], moves: [], raws: [], timeouts: [], marks: [] };
+  const mark = name => report.marks.push([name, performance.now()]);
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  if (new URLSearchParams(location.search).has("animate")) {
+    const spinner = document.getElementById("spinner");
+    let angle = 0;
+    const spin = () => {
+      angle = (angle + 3) % 360;
+      spinner.style.transform = `rotate(${angle}deg)`;
+      requestAnimationFrame(spin);
+    };
+    requestAnimationFrame(spin);
+    addEventListener("load", () => fetch("/report/animate", { method: "POST", body: "{}" }));
+    return;
+  }
+  const frame = time => {
+    report.frames.push([time, performance.now()]);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  document.addEventListener("pointermove", event => {
+    const coalesced = event.getCoalescedEvents ? event.getCoalescedEvents().length : 0;
+    report.moves.push([event.timeStamp, performance.now(), coalesced, event.isTrusted]);
+  });
+  document.addEventListener("pointerrawupdate", event => {
+    report.raws.push([event.timeStamp, performance.now(), event.isTrusted]);
+  });
+  document.addEventListener("pointerdown", event => report.marks.push(["pointerdown", event.timeStamp]));
+  document.addEventListener("pointerup", event => report.marks.push(["pointerup", event.timeStamp]));
+  const timers = () => new Promise(resolve => {
+    let last = performance.now();
+    let left = timerCount;
+    const tick = () => {
+      const now = performance.now();
+      report.timeouts.push(now - last);
+      last = now;
+      if (--left > 0) setTimeout(tick, timerMs);
+      else resolve();
+    };
+    setTimeout(tick, timerMs);
+  });
+  mark("load");
+  (async () => {
+    await sleep(1000);
+    mark("idle-start");
+    await sleep(idleMs);
+    mark("idle-end");
+    await timers();
+    mark("timers-end");
+    await fetch("/report/ready", { method: "POST", body: "{}" });
+    while ((await fetch("/await/driver", { cache: "no-store" })).status !== 200) {
+      await sleep(100);
+    }
+    await sleep(600);
+    await fetch("/report/cadence", { method: "POST", body: JSON.stringify(report) });
+  })();
+})();
+</script>
+</body>
+</html>

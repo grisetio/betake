@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import unittest
 from collections.abc import Callable
@@ -7,9 +8,16 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from live_web import camoufox_driver
+from live_web import camoufox_driver, challenge_input
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.driver import DriverScroll, ScrollDirection, ScrollStop
+from live_web.challenge_input import Point
+from live_web.driver import (
+    FIXED_OUT_OF_VIEW_DETAIL,
+    UNROUTED_SCROLL_DETAIL,
+    DriverScroll,
+    ScrollDirection,
+    ScrollStop,
+)
 from live_web.protocol import ProtocolError
 from tests.camoufox_fakes import ElementStub, HandleStub, MouseStub, PageStub
 
@@ -19,7 +27,10 @@ FAST_TIMING = {
     "_SCROLL_POLL_SECONDS": 0.001,
     "_SCROLL_QUIET_SECONDS": 0.005,
     "_SCROLL_PATIENCE_SECONDS": 0.02,
+    "SETTLE_DELAY_SECONDS": (0.0, 0.0),
 }
+TRANSACTION_SECONDS = 0.3
+PAGE_SPOT = [320, 240]
 
 
 class Scroller:
@@ -87,6 +98,7 @@ class FakePage(PageStub):
         self.mouse = FakeMouse(events, scroller)
         self.scroller = scroller
         self.routed = routed
+        self.aimed: list[object] = []
 
     def is_closed(self) -> bool:
         return False
@@ -101,7 +113,11 @@ class FakePage(PageStub):
                 raise RuntimeError(
                     "page has no visible point routed to the document scroller"
                 )
-            return [320, 240]
+            pointer = cast("dict[str, object]", arg)["pointer"]
+            self.aimed.append(pointer)
+            if pointer is not None:
+                return {"point": pointer, "still": True}
+            return {"point": PAGE_SPOT, "still": False}
         if expression == camoufox_driver._PAGE_SCROLL_STATE_SCRIPT:
             return self.scroller.state()
         raise AssertionError(f"unexpected page script {expression[:40]!r}")
@@ -113,7 +129,7 @@ class FakeScrollerElement(ElementStub):
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._SCROLL_ROUTE_SCRIPT:
-            return [30, 40, 10, 20]
+            return {"point": [130, 240], "still": False}
         if expression == camoufox_driver._SCROLL_STATE_SCRIPT:
             return self.scroller.state()
         raise AssertionError(f"unexpected scroller script {expression[:40]!r}")
@@ -135,10 +151,19 @@ class FakeHandle(HandleStub):
 
 class FakeElement(ElementStub):
     def __init__(
-        self, events: list[tuple[object, ...]], scroller: Scroller | None
+        self,
+        events: list[tuple[object, ...]],
+        scroller: Scroller | None,
+        *,
+        stranded: bool = False,
     ) -> None:
         self.events = events
         self.scroller = scroller
+        self.stranded = stranded
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        assert expression == camoufox_driver._STRANDED_SCRIPT
+        return self.stranded
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -173,12 +198,25 @@ def new_driver() -> CamoufoxDriver:
     )
 
 
+def moved_to(events: list[tuple[object, ...]], point: list[int]) -> bool:
+    moves = [event for event in events if event[0] == "move"]
+    first_wheel = next(i for i, event in enumerate(events) if event[0] == "wheel")
+    return (
+        bool(moves)
+        and moves[-1] == ("move", *point)
+        and all(events.index(move) < first_wheel for move in moves)
+    )
+
+
 class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         for name, value in FAST_TIMING.items():
             patcher = mock.patch.object(camoufox_driver, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(challenge_input, "STEP_DELAY_SECONDS", (0.0, 0.0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     async def scroll_page(
         self,
@@ -214,9 +252,8 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(DriverScroll(3000), result)
-        self.assertEqual(
-            [("page-scroll-point",), ("mark",), ("move", 320, 240)], events[:3]
-        )
+        self.assertEqual([("page-scroll-point",), ("mark",)], events[:2])
+        self.assertTrue(moved_to(events, PAGE_SPOT), events)
         steps = [dy for dx, dy in self.wheels(events) if dx == 0]
         self.assertEqual(len(steps), len(self.wheels(events)))
         self.assertEqual(-3000, sum(steps))
@@ -284,6 +321,48 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "page has no visible point routed"):
             await self.scroll_page(ScrollDirection.DOWN, 125, Scroller(), routed=False)
 
+    async def test_a_resting_pointer_that_routes_wheels_where_it_is(self) -> None:
+        events: list[tuple[object, ...]] = []
+        driver = new_driver()
+        page = FakePage(events, Scroller(position=500), routed=True)
+        tab_id = driver._register(page)
+        driver._pointers[tab_id] = Point(87.75, 61.5)
+
+        result = await driver.scroll(
+            tab_id, ScrollDirection.DOWN, 200, mark_visible_input=lambda: None
+        )
+
+        self.assertEqual(DriverScroll(200), result)
+        self.assertEqual([[87, 61]], page.aimed)
+        self.assertEqual([], [event for event in events if event[0] == "move"])
+
+    async def wheel_in_place_seconds(self, last: str | None) -> float:
+        events: list[tuple[object, ...]] = []
+        driver = new_driver()
+        tab_id = driver._register(FakePage(events, Scroller(position=500), routed=True))
+        driver._pointers[tab_id] = Point(87, 61)
+        loop = asyncio.get_running_loop()
+        driver._wheeled[tab_id] = (loop.time(), last)
+        begun = loop.time()
+        with mock.patch.object(
+            camoufox_driver, "_WHEEL_TRANSACTION_SECONDS", TRANSACTION_SECONDS
+        ):
+            await driver.scroll(
+                tab_id, ScrollDirection.DOWN, 100, mark_visible_input=lambda: None
+            )
+        return loop.time() - begun
+
+    async def test_a_wheel_in_place_outlasts_another_scrollers_transaction(
+        self,
+    ) -> None:
+        self.assertGreaterEqual(
+            await self.wheel_in_place_seconds(None), TRANSACTION_SECONDS
+        )
+        self.assertLess(
+            await self.wheel_in_place_seconds(camoufox_driver._PAGE_WHEEL),
+            TRANSACTION_SECONDS,
+        )
+
     async def scroll_element(
         self, scroller: Scroller | None, pixels: int = 400
     ) -> tuple[DriverScroll | None, list[tuple[object, ...]]]:
@@ -311,15 +390,11 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(DriverScroll(264, ScrollStop.EDGE), result)
         self.assertEqual(
-            [
-                ("wait", "visible"),
-                ("wait", "stable"),
-                ("into-view",),
-                ("mark",),
-                ("move", 130.0, 240.0),
-            ],
-            events[:5],
+            [("wait", "visible"), ("wait", "stable"), ("mark",)],
+            events[:3],
         )
+        self.assertNotIn(("into-view",), events)
+        self.assertTrue(moved_to(events, [130, 240]), events)
         self.assertEqual(264, sum(dy for _dx, dy in self.wheels(events)))
         self.assertEqual(("dispose",), events[-1])
 
@@ -335,7 +410,9 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(DriverScroll(0, ScrollStop.EDGE), result)
         self.assertEqual([], self.wheels(events))
 
-    async def test_an_unrouted_scroll_area_is_an_invalid_target(self) -> None:
+    async def unrouted_scroll(
+        self, *, stranded: bool
+    ) -> tuple[ProtocolError, list[tuple[object, ...]]]:
         class Unrouted(FakeScrollerElement):
             async def evaluate(
                 self, expression: str, arg: object | None = None
@@ -345,7 +422,7 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
                 return await super().evaluate(expression, arg)
 
         events: list[tuple[object, ...]] = []
-        element = FakeElement(events, Scroller())
+        element = FakeElement(events, Scroller(), stranded=stranded)
 
         async def unrouted_handle(
             expression: str, arg: object | None = None
@@ -366,9 +443,29 @@ class ScrollDriverTests(unittest.IsolatedAsyncioTestCase):
                 mark_visible_input=lambda: events.append(("mark",)),
             )
 
-        self.assertEqual("invalid_target", raised.exception.code)
+        return raised.exception, events
+
+    async def test_an_unrouted_scroll_area_is_revealed_then_refused(self) -> None:
+        refused, events = await self.unrouted_scroll(stranded=False)
+
+        self.assertEqual("invalid_target", refused.code)
+        self.assertEqual(UNROUTED_SCROLL_DETAIL, refused.detail)
         self.assertNotIn(("mark",), events)
-        self.assertIn(("dispose",), events)
+        self.assertEqual(
+            [("dispose",), ("into-view",), ("dispose",)],
+            [event for event in events if event[0] in {"dispose", "into-view"}],
+        )
+
+    async def test_a_ref_fixed_outside_the_viewport_is_refused_unrevealed(
+        self,
+    ) -> None:
+        refused, events = await self.unrouted_scroll(stranded=True)
+
+        self.assertEqual("invalid_target", refused.code)
+        self.assertEqual(FIXED_OUT_OF_VIEW_DETAIL, refused.detail)
+        self.assertNotIn(("mark",), events)
+        self.assertNotIn(("into-view",), events)
+        self.assertEqual([("dispose",)], [e for e in events if e[0] == "dispose"])
 
 
 if __name__ == "__main__":

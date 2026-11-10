@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -18,6 +17,7 @@ from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     open_command_request,
+    project_cli,
     receive_message,
     run_cli,
 )
@@ -69,9 +69,7 @@ class SemanticFindContractTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            executable = shutil.which("live-web")
-            if executable is None:
-                self.fail("live-web executable was not found")
+            executable = str(project_cli())
             environment = os.environ.copy()
             environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
             environment.pop("LIVE_WEB_CREDENTIAL_PATH", None)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -9,16 +8,13 @@ from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox detection tests",
-)
+@engine_neutral
 class CamoufoxDetectionTests(CamoufoxLiveHarness, unittest.TestCase):
     journaled = True
     challenge_wait_seconds = 2.0

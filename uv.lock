@@ -291,24 +291,26 @@ name = "live-web"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "numpy" },
+    { name = "pillow" },
     { name = "publicsuffixlist" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
 camoufox = [
     { name = "camoufox" },
-    { name = "numpy" },
-    { name = "pillow" },
     { name = "playwright" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "camoufox", marker = "extra == 'camoufox'", specifier = "==0.5.8" },
-    { name = "numpy", marker = "extra == 'camoufox'", specifier = "==2.5.3" },
-    { name = "pillow", marker = "extra == 'camoufox'", specifier = "==13.0.0" },
+    { name = "numpy", specifier = "==2.5.3" },
+    { name = "pillow", specifier = "==13.0.0" },
     { name = "playwright", marker = "extra == 'camoufox'", specifier = "==1.62.0" },
     { name = "publicsuffixlist", specifier = "==1.1.2.20261023" },
+    { name = "pyyaml", specifier = "==6.0.3" },
 ]
 provides-extras = ["camoufox"]
 

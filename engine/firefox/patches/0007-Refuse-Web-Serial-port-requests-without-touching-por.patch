@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Mon, 9 Nov 2026 00:09:24 +0100
+Subject: [PATCH] Refuse Web Serial port requests without touching ports when
+ MOZ_HEADLESS_SERIAL_BLOCKED is set.
+
+requestPort() makes the parent start IOKit monitoring, walk every
+serial device and enumerate ports, including IOBluetooth lookups for
+Bluetooth ports, before it consults the site's serial permission. When
+MOZ_HEADLESS_SERIAL_BLOCKED is 1 in the parent process, the serial
+manager never creates the platform service, a port request skips
+enumeration, and the permission request takes the branch a stored
+"Block" takes: it rejects as AddonDenied after the same randomized
+delay, so the page gets NotFoundError as for a user who blocked serial
+requests. navigator.serial and getPorts() are unchanged. Without the
+variable, Web Serial behaves as before.
+
+Live-Web-Gate: MOZ_HEADLESS_SERIAL_BLOCKED
+---
+ dom/webserial/SerialManagerParent.cpp     | 25 +++++++++++++++++++++++
+ dom/webserial/SerialPermissionRequest.cpp | 13 ++++++++++++
+ 2 files changed, 38 insertions(+)
+
+diff --git a/dom/webserial/SerialManagerParent.cpp b/dom/webserial/SerialManagerParent.cpp
+index ae3594f..7f8e8d4 100644
+--- a/dom/webserial/SerialManagerParent.cpp
++++ b/dom/webserial/SerialManagerParent.cpp
+@@ -133,11 +133,27 @@ SerialManagerParent::~SerialManagerParent() {
+   MOZ_ASSERT(!mProxy, "Proxy should have been cleared");
+ }
+ 
++static bool HeadlessSerialBlocked() {
++  static const bool sBlocked = [] {
++    const char* value = getenv("MOZ_HEADLESS_SERIAL_BLOCKED");
++    return value && atoi(value) != 0;
++  }();
++  return sBlocked;
++}
++
+ void SerialManagerParent::Init(uint64_t aBrowserId) {
+   AssertIsOnMainThread();
+   MOZ_ASSERT(CanSend(), "Actor should have already been initialized");
+   mBrowserId = aBrowserId;
+ 
++  if (HeadlessSerialBlocked()) {
++    MOZ_LOG(gWebSerialLog, LogLevel::Info,
++            ("SerialManagerParent[%p]::Init blocked by "
++             "MOZ_HEADLESS_SERIAL_BLOCKED",
++             this));
++    return;
++  }
++
+   RefPtr<SerialPlatformService> platformService =
+       SerialPlatformService::GetInstance();
+   if (!platformService) {
+@@ -361,6 +377,15 @@ mozilla::ipc::IPCResult SerialManagerParent::RecvRequestPort(
+   // is rejected.
+   mChooserRequestInFlight = true;
+ 
++  if (HeadlessSerialBlocked()) {
++    MOZ_LOG(gWebSerialLog, LogLevel::Info,
++            ("SerialManagerParent[%p]::RecvRequestPort blocked by "
++             "MOZ_HEADLESS_SERIAL_BLOCKED",
++             this));
++    StartChooserRequest(aAutoselect, {}, std::move(aResolver));
++    return IPC_OK();
++  }
++
+   // Enumerate on the IO thread; only primitive/thread-safe captures cross
+   // thread boundaries. Once the enumeration is done we hop back to the main
+   // thread to construct the SerialPermissionRequest (which holds main-
+diff --git a/dom/webserial/SerialPermissionRequest.cpp b/dom/webserial/SerialPermissionRequest.cpp
+index a46df35..e65b81d 100644
+--- a/dom/webserial/SerialPermissionRequest.cpp
++++ b/dom/webserial/SerialPermissionRequest.cpp
+@@ -65,11 +65,24 @@ bool SerialPermissionRequest::ShouldShowAddonGate() const {
+          !principal->SchemeIs("file");
+ }
+ 
++static bool HeadlessSerialRequestsBlocked() {
++  static const bool sBlocked = [] {
++    const char* value = getenv("MOZ_HEADLESS_SERIAL_BLOCKED");
++    return value && atoi(value) != 0;
++  }();
++  return sBlocked;
++}
++
+ RefPtr<SerialChooserPromise> SerialPermissionRequest::Run() {
+   AssertIsOnMainThread();
+ 
+   RefPtr<SerialChooserPromise> promise = mPromiseHolder.Ensure(__func__);
+ 
++  if (HeadlessSerialRequestsBlocked()) {
++    CancelWithRandomizedDelay(RequestPortReason::AddonDenied);
++    return promise;
++  }
++
+   if (!IsSitePermAllow()) {
+     if (IsSitePermDeny()) {
+       CancelWithRandomizedDelay(RequestPortReason::AddonDenied);

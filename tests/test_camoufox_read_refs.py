@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import cast
@@ -9,7 +8,8 @@ from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
 from live_web.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 CATALOG = (
     "<html><head><title>Catalog</title></head><body>"
@@ -154,10 +154,7 @@ def marker_ref(content: str, label: str) -> str:
     return match.group(1)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox read-ref tests",
-)
+@engine_neutral
 class CamoufoxReadRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

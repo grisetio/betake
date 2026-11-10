@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import time
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.live_engines import engine_neutral
 
 PAGES = {
     "home.html": (
@@ -32,10 +32,7 @@ PAGES = {
 }
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox tab list tests",
-)
+@engine_neutral
 class CamoufoxTabListTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str) -> str:
         return self.pages.index_url.rsplit("/", 1)[0] + "/" + name

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from collections.abc import Iterator
@@ -24,10 +23,10 @@ from benchmark.studio_fixtures import (
 from benchmark.tasks import KNOWN_TASKS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 RECEIPT = re.compile(r"REF-[0-9A-F]{6}")
 
@@ -65,6 +64,36 @@ EDITING = (
     "if(confirm('Delete this widget?')){editing.remove();"
     "status.textContent='widget deleted';}});"
 )
+CHOOSERS = (
+    "<html><head><title>Choosers</title></head><body>"
+    '<label>First file <input type="file" id="first"></label> '
+    '<label>Second file <input type="file" id="second"></label>'
+    '<p id="activation">activation idle</p><p id="log">events:</p>'
+    '<p id="files">first: none; second: none</p>'
+    "<script>"
+    "const log=[];const note=(name)=>{log.push(name);"
+    "document.getElementById('log').textContent='events: '+log.join(' ');};"
+    "const names=(id)=>[...document.getElementById(id).files]"
+    ".map((file)=>file.name).join(',')||'none';"
+    "let pressed=-Infinity;"
+    "for(const id of ['first','second']){"
+    "for(const kind of ['input','change','cancel']){"
+    "document.getElementById(id).addEventListener(kind,()=>{note(id+'-'+kind);"
+    "pressed=performance.now();"
+    "document.getElementById('files').textContent='first: '+names('first')"
+    "+'; second: '+names('second');});}}"
+    "for(const kind of ['pointerdown','mousedown','pointerup','mouseup','keydown']){"
+    "addEventListener(kind,(event)=>{if(event.isTrusted)pressed=performance.now();},"
+    "true);}"
+    "let active=false;"
+    "setInterval(()=>{const now=navigator.userActivation.isActive;"
+    "if(now&&!active&&performance.now()-pressed>__GRACE__)"
+    "note('activation-without-input');"
+    "active=now;document.getElementById('activation').textContent="
+    "now?'activation live':'activation idle';},10);"
+    "</script></body></html>"
+)
+CHOOSERS_ACTIVATION_GRACE_MS = 100
 NEWSLETTER = (
     "const offer=(again)=>cover('<h2 id=\"title\">Widgets has a newsletter</h2>',"
     "again?()=>setTimeout(()=>offer(false),400):null);"
@@ -72,10 +101,7 @@ NEWSLETTER = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox dialog and upload tests",
-)
+@engine_neutral
 class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
     @contextmanager
     def studio(self) -> Iterator[tuple[FixtureServer, str]]:
@@ -240,6 +266,49 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
 
             self.session_result(session, "wait", "--text", f"Chosen: {COVER_NAME}")
             self.assert_task_passes(server, session, "studio-cover", "Save cover")
+
+    def test_an_upload_past_an_unanswered_chooser_changes_only_its_own_control(
+        self,
+    ) -> None:
+        with self.studio() as (_server, session):
+            pages = self.root / "fixture-pages"
+            (pages / "choosers.html").write_text(
+                CHOOSERS.replace("__GRACE__", str(CHOOSERS_ACTIVATION_GRACE_MS)),
+                encoding="utf-8",
+            )
+            url = self.pages.index_url.rsplit("/", 1)[0] + "/choosers.html"
+            self.session_result(session, "tab", "new", url)
+            content = self.snapshot(session)
+            first, second = (
+                self.ref(content, "First file"),
+                self.ref(content, "Second file"),
+            )
+            uploads = self.root / "uploads"
+            uploads.mkdir(exist_ok=True)
+            files = {
+                name: uploads / name for name in ("one.txt", "two.txt", "three.txt")
+            }
+            for name, path in files.items():
+                path.write_text(name, encoding="utf-8")
+
+            self.session_result(session, "upload", first, str(files["one.txt"]))
+            self.session_result(session, "wait", "--text", "first: one.txt")
+            self.session_result(session, "click", first)
+            self.session_result(session, "wait", "--text", "activation idle")
+            self.session_result(session, "upload", second, str(files["two.txt"]))
+            self.session_result(session, "wait", "--text", "second: two.txt")
+            self.session_result(session, "click", second)
+            self.session_result(session, "wait", "--text", "activation idle")
+            self.session_result(session, "upload", second, str(files["three.txt"]))
+            self.session_result(session, "wait", "--text", "second: three.txt")
+
+            text = cast("str", self.session_result(session, "read")["content"])
+            self.assertIn(
+                "events: first-input first-change second-input second-change "
+                "second-input second-change\n",
+                text,
+            )
+            self.assertIn("first: one.txt; second: three.txt", text)
 
     def test_a_control_that_opens_no_file_chooser_is_refused(self) -> None:
         with self.studio() as (server, session):

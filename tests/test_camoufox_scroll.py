@@ -1,11 +1,19 @@
 from __future__ import annotations
 
-import os
+import dataclasses
+import json
+import threading
+import time
 import unittest
+from collections.abc import Sequence
+from http.server import ThreadingHTTPServer
 from typing import cast
 
+from live_web.driver import FIXED_OUT_OF_VIEW_DETAIL
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness, QuietHandler
+from tests.firefox_live_support import FIREFOX_ENGINES
+from tests.live_engines import BrowsingSettings, engine_neutral
 
 LONG = (
     "<html><head><title>Long</title><style>"
@@ -34,11 +42,253 @@ SHORT = (
     '<p id="status">long ready</p></body></html>'
 )
 
-
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox scroll tests",
+WHEELED = (
+    "<!doctype html><html><head><title>Wheeled</title><style>"
+    "body{margin:0;height:9000px;font-family:sans-serif}"
+    "#pane{position:fixed;left:40px;top:60px;width:300px;height:160px;"
+    "overflow:auto;background:#eef}#pane div{height:4000px}"
+    "</style></head><body>"
+    '<div id="pane" role="region" aria-label="Pane"><div>pane ready</div></div>'
+    "<script>(()=>{"
+    "let sequence=0,pending=[];"
+    "setInterval(()=>{if(!pending.length)return;const batch=pending;pending=[];"
+    "fetch('/events',{method:'POST',body:JSON.stringify(batch)});},50);"
+    "const pane=document.getElementById('pane');"
+    "const at=()=>({page:scrollY,pane:pane.scrollTop});"
+    "window.addEventListener('wheel',event=>pending.push({sequence:sequence++,"
+    "type:'wheel',mode:event.deltaMode,dx:event.deltaX,dy:event.deltaY,"
+    "inPane:pane.contains(event.target),ratio:devicePixelRatio,...at()}),"
+    "{capture:true,passive:true});"
+    "window.addEventListener('scroll',()=>pending.push({sequence:sequence++,"
+    "type:'scroll',...at()}),{capture:true,passive:true});"
+    "})();</script></body></html>"
 )
+CUT_OFF = (
+    "<!doctype html><html><head><title>Cut off</title><style>"
+    "body{margin:0;height:9000px;font-family:sans-serif}"
+    ".pane{width:240px;height:200px;overflow:auto;background:#eef}"
+    ".pane div{height:4000px}"
+    "#partly{position:fixed;left:20px;bottom:-60px}"
+    "#flowing{position:absolute;left:300px;top:calc(100vh - 80px)}"
+    "#below{position:fixed;left:300px;top:calc(100vh + 40px)}"
+    "</style></head><body>"
+    + "".join(
+        f'<div id="{name.lower()}" class="pane" role="region" aria-label="{name}">'
+        f"<div>{name.lower()} ready</div></div>"
+        for name in ("Partly", "Flowing", "Below")
+    )
+    + "<script>(()=>{"
+    "let sequence=0,pending=[];"
+    "setInterval(()=>{if(!pending.length)return;const batch=pending;pending=[];"
+    "fetch('/events',{method:'POST',body:JSON.stringify(batch)});},50);"
+    "const panes=[...document.querySelectorAll('.pane')];"
+    "const at=()=>({page:scrollY,"
+    "panes:Object.fromEntries(panes.map(pane=>[pane.id,pane.scrollTop]))});"
+    "window.addEventListener('wheel',event=>pending.push({sequence:sequence++,"
+    "type:'wheel',dy:event.deltaY,"
+    "pane:(panes.find(pane=>pane.contains(event.target))||{id:null}).id,"
+    "...at()}),{capture:true,passive:true});"
+    "window.addEventListener('scroll',()=>pending.push({sequence:sequence++,"
+    "type:'scroll',...at()}),{capture:true,passive:true});"
+    "})();</script></body></html>"
+)
+TWO_DEVICE_PIXELS = {"layout.css.devPixelsPerPx": "2"}
+PIXEL_DELTAS = 0
+QUIET_SECONDS = 0.5
+REFUSAL_SECONDS = 10.0
+RECORD_TIMEOUT_SECONDS = 20.0
+
+Event = dict[str, object]
+
+
+class WheelRecord:
+    def __init__(self, page: str = WHEELED) -> None:
+        self.events: list[Event] = []
+        self._arrived = threading.Condition()
+        self._last = time.monotonic()
+        record = self
+
+        class Handler(QuietHandler):
+            def do_GET(self) -> None:
+                body = page.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                _ = self.wfile.write(body)
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                batch = cast("list[Event]", json.loads(self.rfile.read(length)))
+                with record._arrived:
+                    record.events.extend(batch)
+                    record._last = time.monotonic()
+                    record._arrived.notify_all()
+                self.send_response(204)
+                self.end_headers()
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self._server.server_address[1]}/wheeled.html"
+
+    def settled(self) -> list[Event]:
+        deadline = time.monotonic() + RECORD_TIMEOUT_SECONDS
+        with self._arrived:
+            while (
+                time.monotonic() - self._last < QUIET_SECONDS
+                and time.monotonic() < deadline
+            ):
+                self._arrived.wait(QUIET_SECONDS)
+            return sorted(self.events, key=lambda event: cast("int", event["sequence"]))
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+@dataclasses.dataclass(frozen=True)
+class Turned:
+    report: dict[str, object]
+    wheels: list[Event]
+    page: float
+    pane: float
+
+    @property
+    def wheeled(self) -> float:
+        return sum(cast("float", wheel["dy"]) for wheel in self.wheels)
+
+    @property
+    def modes(self) -> set[object]:
+        return {wheel["mode"] for wheel in self.wheels}
+
+    @property
+    def ratios(self) -> set[object]:
+        return {wheel["ratio"] for wheel in self.wheels}
+
+
+class RecordedWheels(CamoufoxLiveHarness):
+    page = WHEELED
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.record = WheelRecord(self.page)
+        self.addCleanup(self.record.close)
+
+    def browsing_settings(self) -> BrowsingSettings:
+        settings = super().browsing_settings()
+        if self.engine.name not in FIREFOX_ENGINES:
+            return settings
+        return dataclasses.replace(settings, firefox_prefs=TWO_DEVICE_PIXELS)
+
+    def turned(self, session: str, *command: str) -> Turned:
+        start = len(self.record.settled())
+        report = self.session_result(session, *command)
+        events: Sequence[Event] = self.record.settled()
+        last = events[-1] if events else {"page": 0, "pane": 0}
+        return Turned(
+            report,
+            [event for event in events[start:] if event["type"] == "wheel"],
+            cast("float", last["page"]),
+            cast("float", last["pane"]),
+        )
+
+
+@engine_neutral
+class CamoufoxWheelDistanceTests(RecordedWheels, unittest.TestCase):
+    def test_a_wheel_of_n_css_pixels_moves_its_scroller_n_pixels(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.record.url)
+            self.session_result(session, "wait", "--text", "pane ready")
+            found = self.session_result(session, "find", "role", "region")
+            pane = str(cast("list[dict[str, object]]", found["matches"])[0]["ref"])
+
+            in_pane = self.turned(session, "scroll", pane, "down", "300")
+            on_page = self.turned(session, "scroll", "down", "600")
+
+        ratio = 2 if self.engine.name in FIREFOX_ENGINES else 1
+        for name, turned, scroller, asked in (
+            ("pane", in_pane, in_pane.pane, 300),
+            ("page", on_page, on_page.page, 600),
+        ):
+            with self.subTest(scroller=name):
+                self.assertEqual(
+                    {"direction": "down", "moved": asked}, turned.report["scroll"]
+                )
+                self.assertEqual(asked, scroller)
+                self.assertTrue(turned.wheels)
+                self.assertEqual(
+                    [], [w for w in turned.wheels if w["inPane"] != (name == "pane")]
+                )
+                self.assertEqual({PIXEL_DELTAS}, turned.modes)
+                self.assertEqual({ratio}, turned.ratios)
+                self.assertEqual(asked, turned.wheeled)
+
+
+@engine_neutral
+class CamoufoxCutOffScrollerTests(RecordedWheels, unittest.TestCase):
+    page = CUT_OFF
+
+    def pane(self, session: str, name: str) -> str:
+        found = self.session_result(session, "find", "role", "region", "--name", name)
+        matches = cast("list[dict[str, object]]", found["matches"])
+        self.assertEqual(1, len(matches), matches)
+        return str(matches[0]["ref"])
+
+    def recorded(
+        self, session: str, *command: str
+    ) -> tuple[dict[str, object], list[Event]]:
+        start = len(self.record.settled())
+        report = self.session_result(session, *command)
+        return report, self.record.settled()[start:]
+
+    def test_a_scroller_cut_off_by_the_viewport_wheels_over_its_visible_part(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", self.record.url)
+            self.session_result(session, "wait", "--text", "partly ready")
+            scrolled = {
+                name: self.recorded(
+                    session, "scroll", self.pane(session, name), "down", "300"
+                )
+                for name in ("Partly", "Flowing")
+            }
+            below = self.pane(session, "Below")
+            start = len(self.record.settled())
+            began = time.monotonic()
+            refused = self.session_error(session, "scroll", below, "down", "300")
+            refusing = time.monotonic() - began
+            after_refusal = self.record.settled()[start:]
+
+        for name, (report, events) in scrolled.items():
+            with self.subTest(pane=name):
+                wheels = [event for event in events if event["type"] == "wheel"]
+                last = events[-1] if events else {}
+                self.assertEqual({"direction": "down", "moved": 300}, report["scroll"])
+                self.assertTrue(wheels)
+                self.assertEqual({name.lower()}, {wheel["pane"] for wheel in wheels})
+                self.assertEqual(300, sum(cast("float", w["dy"]) for w in wheels))
+                self.assertEqual(
+                    300,
+                    cast("dict[str, float]", last.get("panes", {})).get(name.lower()),
+                )
+                self.assertEqual(0, last.get("page"))
+        self.assertEqual("invalid_target", refused["code"], refused)
+        self.assertEqual(FIXED_OUT_OF_VIEW_DETAIL, refused["detail"])
+        self.assertLess(refusing, REFUSAL_SECONDS)
+        self.assertEqual([], after_refusal)
+
+
+@engine_neutral
 class CamoufoxScrollTests(CamoufoxLiveHarness, unittest.TestCase):
     def opened(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

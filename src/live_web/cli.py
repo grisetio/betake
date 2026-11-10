@@ -35,6 +35,19 @@ from .uploads import read_upload
 HELP_COMMAND: Final = "help"
 HELP_FLAGS: Final = frozenset({"-h", "--help"})
 HELP_SYNTAX: Final = f"live-web {HELP_COMMAND} [COMMAND...]"
+SECURITY_STATUS_FIELDS: Final = (
+    "line",
+    "running_version",
+    "newest_version",
+    "behind_since",
+    "hours_behind",
+    "tolerance_hours_left",
+    "paused",
+    "pause_reason",
+    "exploited",
+    "unknown",
+    "checked_at",
+)
 
 
 class OperationError(Exception):
@@ -70,6 +83,7 @@ def _parse_positionals(
     arguments: Sequence[Argument], raw_values: Sequence[str]
 ) -> dict[str, object]:
     matches: list[dict[str, object]] = []
+    refused_urls: list[str] = []
 
     def visit(argument_index: int, value_index: int, parsed: dict[str, object]) -> None:
         if argument_index == len(arguments):
@@ -80,8 +94,9 @@ def _parse_positionals(
         if value_index < len(raw_values):
             try:
                 value = argument.parse_cli_value(raw_values[value_index])
-            except ValueError:
-                pass
+            except ValueError as error:
+                if argument.kind is ArgumentType.URL:
+                    refused_urls.append(str(error))
             else:
                 parsed[argument.name] = value
                 visit(argument_index + 1, value_index + 1, parsed)
@@ -90,6 +105,8 @@ def _parse_positionals(
             visit(argument_index + 1, value_index, parsed)
 
     visit(0, 0, {})
+    if not matches and refused_urls:
+        raise ValueError(refused_urls[0])
     if not matches:
         raise ValueError("positional arguments do not match the command syntax")
     return matches[0]
@@ -966,6 +983,25 @@ def _render_file_chooser(result: Mapping[str, object], out: TextIO) -> None:
     )
 
 
+def _render_outside_requests(result: Mapping[str, object], out: TextIO) -> None:
+    for request in _mappings(result, "external_apps"):
+        scheme = request.get("scheme")
+        if not isinstance(scheme, str) or request.get("opened") is not False:
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            f"the page asked another application to open a {scheme}: link; "
+            "live-web did not open it\n"
+        )
+    printed = result.get("print")
+    if printed is None:
+        return
+    if printed != "cancelled":
+        raise RuntimeError("broker returned an invalid action result")
+    out.write(
+        "the page asked to print; live-web closed the print preview without printing\n"
+    )
+
+
 _DOWNLOAD_FAILURES = MappingProxyType(
     {
         DownloadFailure.TOO_LARGE: (
@@ -1001,6 +1037,11 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
     if not isinstance(changed, bool):
         raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
     _render_modals(result, out)
+    value = result.get("value")
+    if value is not None:
+        if not isinstance(value, str):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(f"value: {value}\n")
     if result.get("no_effect") is True:
         out.write("the gesture had no effect: nothing moved\n")
     partly_in_view = result.get("partly_in_view")
@@ -1026,6 +1067,7 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         out.write(f"dialog: {kind}{_quoted(message)} (dismissed)\n")
     _render_open_dialog(result, out)
     _render_file_chooser(result, out)
+    _render_outside_requests(result, out)
     _render_downloads(result, out)
     for tab in _mappings(result, "new_tabs"):
         tab_id, url, title = tab.get("tab_id"), tab.get("url"), tab.get("title")
@@ -1204,6 +1246,23 @@ def _render_fetch_pages(result: Mapping[str, object], out: TextIO) -> None:
                 f"continue: {continuation}\n"
             )
         _render_downloads(page, out)
+
+
+def _render_security_status(result: Mapping[str, object], out: TextIO) -> None:
+    if result.get("applies") is False:
+        out.write("the security pause applies only to the patched Firefox engine\n")
+        return
+    for field in SECURITY_STATUS_FIELDS:
+        if field not in result:
+            raise RuntimeError("broker returned an invalid security status")
+        value = result[field]
+        if isinstance(value, list):
+            shown = ", ".join(str(item) for item in value) or "-"
+        elif isinstance(value, bool):
+            shown = "yes" if value else "no"
+        else:
+            shown = "unknown" if value is None else str(value)
+        out.write(f"{field}: {shown}\n")
 
 
 def _render_success(
@@ -1396,6 +1455,9 @@ def _render_success(
         return
     if parsed.command.plain_result is PlainResult.DETECTION_REPORT:
         _render_detection_report(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.SECURITY_STATUS:
+        _render_security_status(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.CAPTURE_STATUS:
         active = response.result.get("active")

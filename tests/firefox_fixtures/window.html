@@ -1,0 +1,125 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Window probe</title></head>
+<body style="margin:0;height:2000px">
+<h1>Window probe</h1>
+<script>
+(async () => {
+  const timeline = [];
+  const note = type => timeline.push([type, document.hasFocus(), document.visibilityState]);
+  for (const type of ["focus", "blur", "pageshow", "pagehide", "resize"]) {
+    addEventListener(type, () => note(type));
+  }
+  document.addEventListener("visibilitychange", () => note("visibilitychange"));
+  const events = [];
+  for (const type of ["pointerover", "pointermove", "pointerdown", "pointerup", "wheel"]) {
+    addEventListener(type, event => {
+      if (events.length < 400) {
+        events.push({
+          type, trusted: event.isTrusted, buttons: event.buttons, pressure: event.pressure,
+          offsetX: event.screenX - event.clientX, offsetY: event.screenY - event.clientY,
+        });
+      }
+    }, { capture: true, passive: true });
+  }
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  function frames(limitMs) {
+    return new Promise(resolve => {
+      const times = [];
+      const start = performance.now();
+      const tick = time => {
+        times.push(time);
+        if (performance.now() - start < limitMs) {
+          requestAnimationFrame(tick);
+        } else {
+          resolve(times.slice(1).map((value, index) => value - times[index]));
+        }
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  async function timers(count, ms) {
+    const late = [];
+    for (let i = 0; i < count; i++) {
+      const start = performance.now();
+      await sleep(ms);
+      late.push(performance.now() - start);
+    }
+    return late;
+  }
+
+  async function identityFonts() {
+    for (let i = 0; i < 40; i++) {
+      const response = await fetch("/await/identity-fonts", { cache: "no-store" });
+      if (response.status === 200) {
+        return response.json();
+      }
+      await sleep(50);
+    }
+    return null;
+  }
+
+  function fontPresence(names) {
+    const context = document.createElement("canvas").getContext("2d");
+    const sample = "mmmmmmmmmmlli1WQ@#";
+    const fallbacks = ["monospace", "serif", "sans-serif"];
+    const width = family => {
+      context.font = `72px ${family}`;
+      return context.measureText(sample).width;
+    };
+    const base = fallbacks.map(width);
+    const present = name => fallbacks.some((fallback, index) => width(`"${name}", ${fallback}`) !== base[index]);
+    return { checked: names.length, missing: names.filter(name => !present(name)) };
+  }
+
+  await sleep(300);
+  const idle = await frames(2000);
+  const timeouts = await timers(20, 10);
+  const ratio = devicePixelRatio;
+  const queries = [
+    `(resolution: ${ratio}dppx)`, "(min-resolution: 2dppx)", "(color: 8)", "(color: 10)",
+    "(color-gamut: srgb)", "(color-gamut: p3)", "(color-gamut: rec2020)",
+    "(dynamic-range: high)", "(video-dynamic-range: high)",
+    "(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)",
+    "(prefers-reduced-transparency: reduce)", "(prefers-contrast: more)",
+    "(forced-colors: active)", "(inverted-colors: inverted)",
+    "(hover: hover)", "(any-hover: hover)", "(pointer: fine)", "(any-pointer: fine)",
+    "(update: fast)", "(display-mode: browser)", "(orientation: landscape)",
+    "(-moz-platform: macos)",
+  ];
+  const fonts = await identityFonts();
+  await fetch("/report/window-ready", { method: "POST", body: "{}" });
+  while ((await fetch("/await/driver-window", { cache: "no-store" })).status !== 200) {
+    await sleep(100);
+  }
+  await sleep(300);
+  const report = {
+    screen: {
+      width: screen.width, height: screen.height, availWidth: screen.availWidth,
+      availHeight: screen.availHeight, availLeft: screen.availLeft, availTop: screen.availTop,
+      colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+      orientation: screen.orientation && screen.orientation.type,
+    },
+    window: {
+      screenX, screenY, screenLeft, screenTop, outerWidth, outerHeight, innerWidth, innerHeight,
+      mozInnerScreenX: window.mozInnerScreenX, mozInnerScreenY: window.mozInnerScreenY,
+      devicePixelRatio: ratio,
+      visualViewport: [visualViewport.width, visualViewport.height, visualViewport.scale],
+    },
+    media: Object.fromEntries(queries.map(query => [query, matchMedia(query).matches])),
+    focus: {
+      hasFocus: document.hasFocus(), visibilityState: document.visibilityState,
+      hidden: document.hidden, timeline,
+    },
+    frames: idle,
+    timers: timeouts,
+    events,
+    fonts: fonts === null ? null : fontPresence(fonts),
+  };
+  await fetch("/report/window", { method: "POST", body: JSON.stringify(report) });
+})();
+</script>
+</body>
+</html>

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
-from benchmark.broker import ROOT_PREFIX, IsolatedBroker
+from benchmark.broker import MACOS_CHMOD, ROOT_PREFIX, BrokerStartError, IsolatedBroker
 from benchmark.isolation import (
     ADDON_PATH_ENV,
     BROWSER_DIR_ENV,
@@ -19,6 +20,16 @@ from benchmark.isolation import (
     refuse_managed_paths,
     resolve_pi_executable,
 )
+from live_web.installation import (
+    ADDON_PATHS_ENV,
+    BROKER_ENGINE_ENV,
+    BROWSER_DIR_ENVS,
+    PHISHING_LIST_ENV,
+    BrokerEngine,
+    InstallationPaths,
+)
+from live_web.machine_identity import identity_path, load_machine_identity
+from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 PATH_VARIABLES = (
     "LIVE_WEB_DATA_DIR",
@@ -87,6 +98,56 @@ class VariableTests(unittest.TestCase):
 
         self.assertEqual(Path("/a"), paths[f"{ADDON_PATH_ENV}[0]"])
         self.assertEqual(Path("/c"), paths[f"{ADDON_PATH_ENV}[1]"])
+
+
+class PatchedEngineVariableTests(unittest.TestCase):
+    def test_the_patched_engine_is_chosen_with_its_own_browser_and_addon_variables(
+        self,
+    ) -> None:
+        variables = isolated_variables(
+            Path("/tmp/x"), Path("/b"), "/a:/c", BrokerEngine.FIREFOX_PATCHED
+        )
+
+        self.assertEqual("firefox-patched", variables[BROKER_ENGINE_ENV])
+        self.assertEqual(
+            "/b", variables[BROWSER_DIR_ENVS[BrokerEngine.FIREFOX_PATCHED]]
+        )
+        self.assertNotIn(BROWSER_DIR_ENV, variables)
+        self.assertEqual("/a:/c", variables[ADDON_PATHS_ENV])
+        self.assertNotIn(ADDON_PATH_ENV, variables)
+        paths = guarded_paths(variables)
+        self.assertNotIn(BROKER_ENGINE_ENV, paths)
+        self.assertEqual(Path("/c"), paths[f"{ADDON_PATHS_ENV}[1]"])
+
+    def test_a_given_phishing_list_reaches_the_installation(self) -> None:
+        variables = isolated_variables(
+            Path("/tmp/x"),
+            Path("/b"),
+            None,
+            BrokerEngine.FIREFOX_PATCHED,
+            Path("/lists/phishing-filter.txt"),
+        )
+
+        paths = InstallationPaths.from_environment(variables)
+
+        self.assertEqual(Path("/lists/phishing-filter.txt"), paths.phishing_list)
+        self.assertNotIn(
+            PHISHING_LIST_ENV,
+            isolated_variables(
+                Path("/tmp/x"), Path("/b"), None, BrokerEngine.FIREFOX_PATCHED
+            ),
+        )
+
+    def test_the_resolved_installation_matches_the_chosen_engine(self) -> None:
+        for engine in BrokerEngine:
+            with self.subTest(engine=engine):
+                variables = isolated_variables(Path("/tmp/x"), Path("/b"), "/a", engine)
+
+                paths = InstallationPaths.from_environment(variables)
+
+                self.assertIs(engine, paths.engine)
+                self.assertEqual(Path("/b"), paths.browser_dir)
+                self.assertEqual((Path("/a"),), paths.addon_paths)
 
 
 class ProcessEnvironmentTests(unittest.TestCase):
@@ -159,6 +220,54 @@ class IsolatedBrokerTests(unittest.TestCase):
             inherited={"PATH": "/usr/bin"},
         )
 
+    def test_the_patched_engine_presents_the_given_identity_privately(self) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = IsolatedBroker(
+                browser_dir=Path(browser),
+                addon_path=None,
+                executable_dir=Path("/venv/bin"),
+                inherited={"PATH": "/usr/bin"},
+                engine=BrokerEngine.FIREFOX_PATCHED,
+                machine_identity=SYNTHETIC_IDENTITY,
+            )
+            try:
+                stored = identity_path(Path(broker.variables["LIVE_WEB_DATA_DIR"]))
+
+                self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
+                self.assertEqual(0o600, stored.stat().st_mode & 0o777)
+            finally:
+                broker.close()
+
+    def test_camoufox_receives_a_given_identity_for_its_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = IsolatedBroker(
+                browser_dir=Path(browser),
+                addon_path=None,
+                executable_dir=Path("/venv/bin"),
+                inherited={"PATH": "/usr/bin"},
+                machine_identity=SYNTHETIC_IDENTITY,
+            )
+            try:
+                stored = identity_path(Path(broker.variables["LIVE_WEB_DATA_DIR"]))
+
+                self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
+            finally:
+                broker.close()
+
+    def test_the_patched_engine_refuses_to_start_without_an_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            before = set(Path(tempfile.gettempdir()).glob(f"{ROOT_PREFIX}*"))
+            with self.assertRaises(BrokerStartError):
+                IsolatedBroker(
+                    browser_dir=Path(browser),
+                    addon_path=None,
+                    executable_dir=Path("/venv/bin"),
+                    inherited={"PATH": "/usr/bin"},
+                    engine=BrokerEngine.FIREFOX_PATCHED,
+                )
+            after = set(Path(tempfile.gettempdir()).glob(f"{ROOT_PREFIX}*"))
+            self.assertEqual(before, after)
+
     def test_root_is_a_fresh_private_directory_removed_on_close(self) -> None:
         with tempfile.TemporaryDirectory() as browser:
             broker = self.build(Path(browser))
@@ -167,6 +276,23 @@ class IsolatedBrokerTests(unittest.TestCase):
             self.assertTrue(broker.work_dir.is_dir())
             self.assertEqual(0o700, broker.root.stat().st_mode & 0o777)
             broker.close()
+            self.assertFalse(broker.root.exists())
+
+    @unittest.skipUnless(MACOS_CHMOD.is_file(), "needs the macOS chmod for ACLs")
+    def test_close_removes_a_profile_home_that_macos_guards_with_an_acl(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as browser:
+            broker = self.build(Path(browser))
+            guarded = broker.root / "data" / "home" / "Library" / "Application Support"
+            guarded.mkdir(parents=True)
+            subprocess.run(
+                [str(MACOS_CHMOD), "+a", "group:everyone deny delete", str(guarded)],
+                check=True,
+            )
+
+            broker.close()
+
             self.assertFalse(broker.root.exists())
 
     def test_refuses_a_temporary_root_under_the_managed_install(self) -> None:

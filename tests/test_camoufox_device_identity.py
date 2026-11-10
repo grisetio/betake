@@ -23,11 +23,10 @@ from live_web.camoufox_driver import (
 )
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    BROWSER_DIR_ENV,
-    SMOKE_ENV,
     CamoufoxLiveHarness,
 )
 from tests.device_probe_script import PROBE_SCRIPT, RUN_PROBE_IN_PAGE
+from tests.live_engines import Engine, LiveEngineCase, engine_specific
 
 PAGE = b"<!doctype html><html><body>device probe</body></html>"
 STABLE_OUTPUTS = (
@@ -110,18 +109,12 @@ class LoopbackServer:
         self._thread.join(5)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox device identity tests",
-)
-class CamoufoxDeviceIdentityTests(unittest.IsolatedAsyncioTestCase):
+@engine_specific(Engine.CAMOUFOX, covered_by="#260")
+class CamoufoxDeviceIdentityTests(LiveEngineCase, unittest.IsolatedAsyncioTestCase):
     private = False
 
     def setUp(self) -> None:
-        browser_value = os.environ.get(BROWSER_DIR_ENV)
-        if browser_value is None:
-            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
-        self.browser_dir = Path(browser_value)
+        self.browser_dir = self.engine.browser_dir
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.server = LoopbackServer()
@@ -365,12 +358,25 @@ def browser_commands() -> list[str]:
     ]
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox device identity tests",
-)
+@engine_specific(Engine.CAMOUFOX, covered_by="#260")
 class CamoufoxIdentityUpgradeTests(CamoufoxLiveHarness, unittest.TestCase):
     disable_addons = True
+
+    def test_a_restart_reuses_the_persisted_identity(self) -> None:
+        identity_path = self.profile_dir / "identity.json"
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            self.assertTrue(identity_path.exists(), "setup must persist the identity")
+            identity_before = identity_path.read_bytes()
+            self.stop_browser()
+
+            self.start_browser()
+            self.assertEqual(
+                identity_before,
+                identity_path.read_bytes(),
+                "restart must reuse the persisted identity",
+            )
+            self.stop_browser()
 
     def test_broker_starts_the_browser_with_an_upgraded_identity(self) -> None:
         identity_path = self.profile_dir / "identity.json"

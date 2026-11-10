@@ -1,0 +1,860 @@
+from __future__ import annotations
+
+import copy
+import dataclasses
+import io
+import json
+import math
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest import mock
+
+from PIL import Image
+
+from benchmark.engine.__main__ import (
+    REPOSITORY,
+    TrackedOutputError,
+    default_output,
+    main,
+    parse_arguments,
+    refuse_tree_output,
+    render,
+)
+from benchmark.engine.extract import (
+    DETECT,
+    TELLS_STATIC,
+    TellRuns,
+    cadence_metrics,
+    click_latencies,
+    expectation_failures,
+    frames_per_second,
+    page_frame_rate,
+    recounted,
+    static_tells,
+    tells,
+    without,
+)
+from benchmark.engine.live import (
+    BENCHMARK_IDENTITY,
+    BenchmarkError,
+    Build,
+    frame_is_lit,
+    identify,
+    launch_identity,
+    opened_tabs,
+)
+from benchmark.engine.plan import mouse_plan
+from benchmark.engine.scoring import (
+    BASELINE,
+    CADENCE_MOVES,
+    CADENCE_PLAN_SPAN_MS,
+    CANDIDATE,
+    OBJECTIVE,
+    REFERENCE,
+    RESULTS_SCHEMA,
+    DisplayState,
+    IncomparableError,
+    ScoreError,
+    Summary,
+    Term,
+    Verdict,
+    compare,
+    display_state,
+    geometric_score,
+    samples,
+    score,
+    summary,
+    verdict,
+)
+from live_web.driver import DriverFrame
+from live_web.firefox_driver import PATCH_MANIFEST_IN_APP
+from tests.live_engines import Engine
+
+PERIOD_MS = 1000 / 120
+SAME_CADENCE = {
+    "cadence_idle_raf_p50": [8.34, 8.34, 8.35],
+    "cadence_idle_raf_p95": [8.38, 8.4, 8.39],
+    "cadence_idle_raf_near": [0.996, 0.99, 0.995],
+    "cadence_idle_raf_jitter": [0.31, 0.3, 0.33],
+    "cadence_pointermove": [70.0, 71.0, 70.0],
+    "cadence_one_move_frames": [0.84, 0.85, 0.83],
+    "cadence_coalesced_over_one": [0.014, 0.012, 0.015],
+    "cadence_rawupdate_gap_p95": [21.0, 20.0, 22.0],
+    "cadence_plan_span": [1380.0, 1390.0, 1385.0],
+    "cadence_timer_p50": [10.0, 10.1, 10.0],
+}
+OBJECTIVE_VALUES = {
+    "memory_20": [2090.0, 2100.0, 2080.0],
+    "memory_1": [788.0, 790.0, 785.0],
+    "cpu_idle_1": [3.9, 4.0, 3.95],
+    "cpu_idle_20": [0.58, 0.6, 0.55],
+    "cold_start_fresh": [1.3, 1.4, 1.5],
+    "stream_cpu_streaming": [72.0, 74.0, 73.0],
+    "stream_down_to_frame_p50": [24.0, 25.0, 23.0],
+}
+
+
+def record(
+    role: str, metric: str, value: float, *, asleep: bool | None = True
+) -> dict[str, Any]:
+    return {
+        "role": role,
+        "round": 0,
+        "metric": metric,
+        "value": value,
+        "conditions": {"displays_asleep": asleep, "load_average": [2.0, 2.0, 2.0]},
+    }
+
+
+def results_with(
+    candidate: dict[str, list[float]],
+    baseline: dict[str, list[float]],
+    *,
+    gate: bool | None = True,
+    tells_counts: tuple[int, int] = (1, 3),
+    asleep: bool | None = True,
+) -> dict[str, Any]:
+    records = [
+        record(role, metric, value, asleep=asleep)
+        for role, metrics in ((CANDIDATE, candidate), (BASELINE, baseline))
+        for metric, values in metrics.items()
+        for value in values
+    ]
+    return {
+        "schema": RESULTS_SCHEMA,
+        "identity": {"refresh_rate": 120, "pixel_ratio": 2},
+        "builds": {
+            CANDIDATE: {"engine": "firefox-patched", "version": "159.0"},
+            BASELINE: {"engine": "firefox-signed", "version": "159.0"},
+        },
+        "host": {"node": "host", "machine": "arm64", "mac_version": "26.5"},
+        "records": records,
+        "tells": {
+            CANDIDATE: {"count": tells_counts[0], "probes": {}},
+            BASELINE: {"count": tells_counts[1], "probes": {}},
+        },
+        "gate": None
+        if gate is None
+        else {"passed": gate, "summary": "firefox-patched: 10 passed"},
+    }
+
+
+def scaled(values: dict[str, list[float]], factor: float) -> dict[str, list[float]]:
+    return {name: [value * factor for value in got] for name, got in values.items()}
+
+
+class SummaryTests(unittest.TestCase):
+    def test_a_summary_keeps_the_median_and_the_range(self) -> None:
+        self.assertEqual(Summary(2.0, 1.0, 9.0, 3), summary([9.0, 1.0, 2.0]))
+
+    def test_ranges_that_touch_overlap(self) -> None:
+        self.assertTrue(summary([1.0, 2.0]).overlaps(summary([2.0, 3.0])))
+        self.assertFalse(summary([1.0, 2.0]).overlaps(summary([2.1, 3.0])))
+
+    def test_samples_group_finite_values_by_role_and_metric(self) -> None:
+        found = samples(
+            {
+                "records": [
+                    record(CANDIDATE, "memory_1", 700.0),
+                    record(CANDIDATE, "memory_1", 710.0),
+                    record(CANDIDATE, "memory_1", math.nan),
+                    record(BASELINE, "memory_1", 800.0),
+                ]
+            }
+        )
+        self.assertEqual(
+            {CANDIDATE: {"memory_1": [700.0, 710.0]}, BASELINE: {"memory_1": [800.0]}},
+            found,
+        )
+
+
+class NoiseTests(unittest.TestCase):
+    def test_a_change_inside_the_ranges_is_noise(self) -> None:
+        self.assertIs(Verdict.WITHIN_NOISE, verdict([10.0, 12.0], [11.0, 13.0]))
+
+    def test_a_lower_range_is_better_for_costs(self) -> None:
+        self.assertIs(Verdict.BETTER, verdict([10.0, 12.0], [7.0, 9.0]))
+        self.assertIs(Verdict.WORSE, verdict([7.0, 9.0], [10.0, 12.0]))
+
+    def test_frame_rate_is_better_higher(self) -> None:
+        term = Term("stream_fps", (20.0, 21.0), (29.9, 30.2))
+        self.assertIs(Verdict.BETTER, term.verdict)
+
+    def test_cadence_is_judged_by_its_distance_from_the_target(self) -> None:
+        nearer = Term("cadence_pointermove", (60.0, 62.0), (70.0, 71.0))
+        overshoot = Term("cadence_idle_raf_p50", (8.3, 8.4), (16.6, 16.7))
+        self.assertIs(Verdict.BETTER, nearer.verdict)
+        self.assertIs(Verdict.WORSE, overshoot.verdict)
+
+    def test_an_unmeasured_side_has_no_verdict(self) -> None:
+        self.assertIs(Verdict.UNMEASURED, Term("memory_1", (), (1.0,)).verdict)
+
+    def test_runs_with_one_display_state_have_that_state(self) -> None:
+        self.assertIs(
+            DisplayState.ASLEEP, display_state(results_with({"memory_1": [1.0]}, {}))
+        )
+        self.assertIs(
+            DisplayState.AWAKE,
+            display_state(results_with({"memory_1": [1.0]}, {}, asleep=False)),
+        )
+        self.assertIs(
+            DisplayState.UNKNOWN,
+            display_state(results_with({"memory_1": [1.0]}, {}, asleep=None)),
+        )
+
+    def test_a_tells_only_run_takes_its_state_from_the_tells_runs(self) -> None:
+        results = results_with({}, {})
+        results["tells_conditions"] = [
+            {"role": CANDIDATE, "displays_asleep": True, "load_average": [2.5, 2, 2]}
+        ]
+        self.assertIs(DisplayState.ASLEEP, display_state(results))
+        results["tells_conditions"].append(
+            {"role": REFERENCE, "displays_asleep": False}
+        )
+        self.assertIs(DisplayState.MIXED, display_state(results))
+
+    def test_a_run_whose_display_changed_is_mixed(self) -> None:
+        results = results_with({"memory_1": [1.0]}, {})
+        results["records"].append(record(BASELINE, "memory_1", 1.0, asleep=False))
+        self.assertIs(DisplayState.MIXED, display_state(results))
+
+
+class ScoreTests(unittest.TestCase):
+    def test_the_baseline_scores_one(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        scored = score(results_with(values, values))
+        self.assertIsNotNone(scored.score)
+        assert scored.score is not None
+        self.assertAlmostEqual(1.0, scored.score)
+        self.assertTrue(scored.counts)
+
+    def test_the_score_is_the_geometric_mean_of_baseline_over_current(self) -> None:
+        current = {**scaled(OBJECTIVE_VALUES, 0.5), **SAME_CADENCE}
+        current["memory_20"] = [value * 2 for value in OBJECTIVE_VALUES["memory_20"]]
+        baseline = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        scored = score(results_with(current, baseline))
+        expected = math.exp((6 * math.log(2) + math.log(0.5)) / len(OBJECTIVE))
+        assert scored.score is not None
+        self.assertAlmostEqual(expected, scored.score)
+
+    def test_an_unmeasured_objective_metric_leaves_no_score(self) -> None:
+        current = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        del current["stream_cpu_streaming"]
+        scored = score(results_with(current, {**OBJECTIVE_VALUES, **SAME_CADENCE}))
+        self.assertIsNone(scored.score)
+        self.assertFalse(scored.counts)
+
+    def test_a_baseline_the_driver_cannot_run_leaves_a_partial_score(self) -> None:
+        current = {**scaled(OBJECTIVE_VALUES, 0.5), **SAME_CADENCE}
+        baseline = {
+            name: values
+            for name, values in {**OBJECTIVE_VALUES, **SAME_CADENCE}.items()
+            if not name.startswith("stream")
+        }
+        results = results_with(current, baseline)
+        del results["tells"][BASELINE]
+        results["undriven"] = {BASELINE: ["stream", "commands", "tells"]}
+        scored = score(results)
+        self.assertIsNone(scored.score)
+        assert scored.partial is not None
+        self.assertAlmostEqual(2.0, scored.partial[0])
+        self.assertEqual(5, scored.partial[1])
+        tells_check = next(c for c in scored.constraints if c.name == "tells")
+        self.assertEqual("the baseline cannot be driven", tells_check.detail)
+        lines = "\n".join(render(results, scored))
+        self.assertIn(
+            "score: — (5 of 7 objective metrics are measured on both builds;"
+            " over those, 2.000) — the run does not count",
+            lines,
+        )
+        self.assertIn(
+            "baseline cannot be driven, so has no stream, commands, tells", lines
+        )
+
+    def test_geometric_score_needs_every_ratio(self) -> None:
+        self.assertIsNone(geometric_score([Term("memory_1", (1.0,), ())]))
+        self.assertIsNone(geometric_score([]))
+
+    def test_a_run_without_the_gate_does_not_count(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        scored = score(results_with(values, values, gate=None))
+        self.assertFalse(scored.counts)
+        gate = next(check for check in scored.constraints if check.name == "gate")
+        self.assertIsNone(gate.holds)
+
+    def test_a_failed_gate_does_not_count(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        self.assertFalse(score(results_with(values, values, gate=False)).counts)
+
+    def test_more_tells_than_the_baseline_do_not_count(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        scored = score(results_with(values, values, tells_counts=(4, 3)))
+        tells_check = next(c for c in scored.constraints if c.name == "tells")
+        self.assertFalse(tells_check.holds)
+        self.assertFalse(scored.counts)
+
+    def test_an_efficiency_gain_with_worse_cadence_does_not_count(self) -> None:
+        worse = dict(SAME_CADENCE, cadence_rawupdate_gap_p95=[40.0, 41.0, 42.0])
+        scored = score(
+            results_with(
+                {**scaled(OBJECTIVE_VALUES, 0.5), **worse},
+                {**OBJECTIVE_VALUES, **SAME_CADENCE},
+            )
+        )
+        cadence = next(c for c in scored.constraints if c.name == "cadence")
+        self.assertFalse(cadence.holds)
+        self.assertIn("cadence_rawupdate_gap_p95", cadence.detail)
+        self.assertFalse(scored.counts)
+
+    def test_cadence_noise_does_not_fail_the_constraint(self) -> None:
+        noisy = dict(SAME_CADENCE, cadence_rawupdate_gap_p95=[19.0, 23.0, 21.0])
+        scored = score(
+            results_with(
+                {**OBJECTIVE_VALUES, **noisy}, {**OBJECTIVE_VALUES, **SAME_CADENCE}
+            )
+        )
+        self.assertTrue(scored.counts)
+
+    def test_input_cadence_a_signed_baseline_cannot_measure_is_no_regression(
+        self,
+    ) -> None:
+        idle_only = {
+            name: values
+            for name, values in SAME_CADENCE.items()
+            if name.startswith(("cadence_idle", "cadence_timer"))
+        }
+        scored = score(
+            results_with(
+                {**OBJECTIVE_VALUES, **SAME_CADENCE}, {**OBJECTIVE_VALUES, **idle_only}
+            )
+        )
+        self.assertTrue(scored.counts)
+
+    def test_cadence_the_candidate_did_not_measure_does_not_count(self) -> None:
+        missing = dict(SAME_CADENCE)
+        del missing["cadence_pointermove"]
+        scored = score(
+            results_with(
+                {**OBJECTIVE_VALUES, **missing}, {**OBJECTIVE_VALUES, **SAME_CADENCE}
+            )
+        )
+        cadence = next(c for c in scored.constraints if c.name == "cadence")
+        self.assertIn("cadence_pointermove unmeasured", cadence.detail)
+        self.assertFalse(scored.counts)
+
+    def test_a_run_with_a_mixed_display_does_not_count(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        results = results_with(values, values)
+        results["records"][0]["conditions"]["displays_asleep"] = False
+        self.assertFalse(score(results).counts)
+
+    def test_score_refuses_other_files(self) -> None:
+        with self.assertRaises(ScoreError):
+            score({"schema": 99})
+
+
+class CompareTests(unittest.TestCase):
+    def test_runs_compare_metric_by_metric(self) -> None:
+        before = results_with({**OBJECTIVE_VALUES}, {})
+        after = results_with(scaled(OBJECTIVE_VALUES, 0.5), {}, tells_counts=(0, 3))
+        comparison = compare(before, after)
+        assert comparison.score is not None
+        self.assertAlmostEqual(2.0, comparison.score)
+        self.assertEqual((1, 0), comparison.tells)
+        self.assertEqual({Verdict.BETTER}, {term.verdict for term in comparison.terms})
+
+    def test_runs_with_different_display_states_never_compare(self) -> None:
+        asleep = results_with(OBJECTIVE_VALUES, {})
+        awake = results_with(OBJECTIVE_VALUES, {}, asleep=False)
+        with self.assertRaises(IncomparableError):
+            compare(asleep, awake)
+
+    def test_runs_with_an_unknown_display_state_never_compare(self) -> None:
+        unknown = results_with(OBJECTIVE_VALUES, {}, asleep=None)
+        with self.assertRaises(IncomparableError):
+            compare(unknown, unknown)
+
+    def test_runs_with_different_identities_never_compare(self) -> None:
+        before = results_with(OBJECTIVE_VALUES, {})
+        after = copy.deepcopy(before)
+        after["identity"]["pixel_ratio"] = 1
+        with self.assertRaises(IncomparableError):
+            compare(before, after)
+
+
+def cadence_report() -> dict[str, Any]:
+    frames = [
+        [1000 + PERIOD_MS * index, 1000.5 + PERIOD_MS * index] for index in range(900)
+    ]
+    start = 7000.0
+    moves = [
+        [start + 8 * index, start + 8 * index + 1, 1, True]
+        for index in range(CADENCE_MOVES)
+    ]
+    raws = [[start + 8 * index, start + 8 * index + 0.5, True] for index in range(71)]
+    return {
+        "frames": frames,
+        "moves": [*moves, [start, start, 3, False]],
+        "raws": raws,
+        "timeouts": [10.0, 10.2, 9.9, 10.1, 30.0],
+        "marks": [
+            ["idle-start", 1000.0],
+            ["idle-end", 5000.0],
+            ["pointerdown", start + 300],
+            ["pointerup", start + 600],
+            ["pointerup", start + 1300],
+        ],
+    }
+
+
+class CadenceTests(unittest.TestCase):
+    def test_a_steady_120_hz_page_reads_as_its_period(self) -> None:
+        found = cadence_metrics(cadence_report(), 120)
+        self.assertAlmostEqual(PERIOD_MS, found["cadence_idle_raf_p50"], places=6)
+        self.assertAlmostEqual(PERIOD_MS, found["cadence_idle_raf_p95"], places=6)
+        self.assertEqual(1.0, found["cadence_idle_raf_near"])
+        self.assertAlmostEqual(0.0, found["cadence_idle_raf_jitter"], places=6)
+
+    def test_only_trusted_moves_count(self) -> None:
+        found = cadence_metrics(cadence_report(), 120)
+        self.assertEqual(CADENCE_MOVES, found["cadence_pointermove"])
+        self.assertEqual(0.0, found["cadence_coalesced_over_one"])
+
+    def test_moves_sent_slower_than_frames_land_one_per_frame(self) -> None:
+        found = cadence_metrics(cadence_report(), 120)
+        self.assertGreater(found["cadence_one_move_frames"], 0.9)
+
+    def test_raw_gaps_timers_and_the_plan_span_are_read(self) -> None:
+        found = cadence_metrics(cadence_report(), 120)
+        self.assertAlmostEqual(8.0, found["cadence_rawupdate_gap_p95"])
+        self.assertEqual(10.1, found["cadence_timer_p50"])
+        self.assertEqual(1300.0, found["cadence_plan_span"])
+
+    def test_a_page_without_input_reports_only_idle_metrics(self) -> None:
+        report = cadence_report()
+        report["moves"] = []
+        self.assertNotIn("cadence_pointermove", cadence_metrics(report, 120))
+
+
+class PlanTests(unittest.TestCase):
+    def test_the_plan_has_e16s_75_steps_and_71_moves(self) -> None:
+        plan = mouse_plan()
+        self.assertEqual(75, len(plan))
+        self.assertEqual(CADENCE_MOVES, sum(step["type"] == "move" for step in plan))
+
+    def test_the_plan_lasts_1500_ms_and_its_page_span_is_1300(self) -> None:
+        delays = [float(str(step["delayMs"])) for step in mouse_plan()]
+        self.assertEqual(1500.0, sum(delays))
+        self.assertEqual(CADENCE_PLAN_SPAN_MS, sum(delays[1:]))
+
+
+class StreamTests(unittest.TestCase):
+    def test_each_click_is_timed_to_the_first_frame_showing_it(self) -> None:
+        clicks = click_latencies(
+            [(1000.0, True), (2000.0, False)],
+            [(990.0, True), (1020.0, False), (1030.0, True), (2025.0, False)],
+        )
+        self.assertEqual((30.0, 25.0), clicks.latencies_ms)
+        self.assertEqual(0, clicks.unseen)
+
+    def test_a_click_no_frame_shows_is_unseen(self) -> None:
+        clicks = click_latencies([(1000.0, True)], [(1010.0, False)])
+        self.assertEqual((), clicks.latencies_ms)
+        self.assertEqual(1, clicks.unseen)
+
+    def test_frames_per_second_spans_the_first_to_the_last_frame(self) -> None:
+        self.assertAlmostEqual(
+            30.0, frames_per_second([0.0 + 100 / 3 * i for i in range(31)])
+        )
+        self.assertEqual(0.0, frames_per_second([5.0]))
+
+    def test_the_page_frame_rate_is_read_inside_its_window(self) -> None:
+        counts = [(0.0, 0.0), (1000.0, 120.0), (2000.0, 240.0), (3000.0, 270.0)]
+        self.assertEqual(120.0, page_frame_rate(counts, 0.0, 2000.0))
+        self.assertEqual(30.0, page_frame_rate(counts, 2000.0, 3000.0))
+        self.assertIsNone(page_frame_rate(counts, 2500.0, 2900.0))
+
+    def test_a_white_probe_block_reads_as_lit(self) -> None:
+        def frame(colour: int) -> DriverFrame:
+            image = Image.new("L", (800, 450), 255 - colour)
+            image.paste(colour, (0, 0, 80, 80))
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=70)
+            return DriverFrame(out.getvalue(), 800, 450)
+
+        self.assertTrue(frame_is_lit(frame(255), (1600.0, 900.0)))
+        self.assertFalse(frame_is_lit(frame(0), (1600.0, 900.0)))
+
+
+def tells_static(**changes: Any) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "userAgent": "Mozilla/5.0 Firefox/159.0",
+        "webdriver": False,
+        "screen": {"width": 1440, "colorDepth": 30},
+        "media": {"(color-gamut: p3)": True, "(hover: hover)": True},
+        "timeZone": "Pacific/Chatham",
+        "historyLength": 1,
+        "navigationActivation": None,
+        "timing": {"ratio": 8.0},
+    }
+    report.update(changes)
+    return report
+
+
+def typed_static(**changes: Any) -> dict[str, Any]:
+    return tells_static(historyLength=2, navigationActivation="push", **changes)
+
+
+def dynamic(**changes: Any) -> dict[str, Any]:
+    report: dict[str, Any] = {
+        "events": [
+            {"type": "pointerdown", "trusted": True, "buttons": 1, "pressure": 0.5},
+            *(
+                {"type": "pointerrawupdate", "trusted": True, "t": 100.0 + 8 * i}
+                for i in range(20)
+            ),
+        ],
+        "addedGlobals": [],
+        "documentAttrs": [],
+        "stackHitCount": 0,
+        "stackHits": [],
+        "inspectorHits": [],
+        "debuggerPauses": [],
+    }
+    report.update(changes)
+    return report
+
+
+TYPED = {
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-User": "?1",
+    "Sec-Fetch-Dest": "document",
+}
+
+
+class TellsTests(unittest.TestCase):
+    def test_identity_values_are_not_tells(self) -> None:
+        driven = [tells_static(screen={"width": 2880}, timeZone="UTC")] * 2
+        reference = [tells_static()] * 2
+        self.assertEqual({}, static_tells(driven, reference, TELLS_STATIC))
+
+    def test_engine_values_the_reference_shares_are_not_tells(self) -> None:
+        driven = [tells_static(timing={"ratio": 2.0})] * 2
+        self.assertEqual({}, static_tells(driven, [tells_static()] * 2, TELLS_STATIC))
+
+    def test_eme_answers_are_not_tells(self) -> None:
+        driven = [{"eme": {"widevine": "granted"}, "hasFocus": True}] * 2
+        reference = [{"eme": {"widevine": "rejected"}, "hasFocus": True}] * 2
+        self.assertEqual({}, static_tells(driven, reference, DETECT))
+
+    def test_voices_read_in_the_first_seconds_of_a_launch_are_not_tells(self) -> None:
+        driven = [{"voices": 53, "hasFocus": True}] * 2
+        reference = [{"voices": 0, "hasFocus": True}] * 2
+        self.assertEqual({}, static_tells(driven, reference, DETECT))
+        self.assertEqual(
+            {"tells:voices": [0, 53]},
+            static_tells(
+                [tells_static(voices=0)] * 2,
+                [tells_static(voices=53)] * 2,
+                TELLS_STATIC,
+            ),
+        )
+
+    def test_a_saved_run_is_recounted_under_the_current_rules(self) -> None:
+        reference = TellRuns(
+            static=[tells_static()] * 2,
+            dynamic=[dynamic(events=[])] * 2,
+            detect=[{"voices": 0}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        driven = TellRuns(
+            static=[typed_static(webdriver=True)] * 2,
+            dynamic=[dynamic()] * 2,
+            detect=[{"voices": 53}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        saved = {
+            "identity": {"refresh_rate": 120},
+            "tells": {
+                CANDIDATE: {"count": 2, "probes": {}, "consistency": ["test_x"]},
+                "runs": {
+                    REFERENCE: dataclasses.asdict(reference),
+                    CANDIDATE: dataclasses.asdict(driven),
+                },
+            },
+        }
+        found = recounted(saved)
+        self.assertEqual(["tells:webdriver"], list(found[CANDIDATE]["probes"]))
+        self.assertEqual(2, found[CANDIDATE]["count"])
+        self.assertIn("runs", found)
+
+    def test_a_stable_difference_is_a_tell(self) -> None:
+        driven = [tells_static(webdriver=True, userAgent="Firefox/158.0")] * 3
+        self.assertEqual(
+            {
+                "tells:userAgent": ["Firefox/158.0", "Mozilla/5.0 Firefox/159.0"],
+                "tells:webdriver": [True, False],
+            },
+            static_tells(driven, [tells_static()] * 3, TELLS_STATIC),
+        )
+
+    def test_a_value_that_varies_between_runs_of_one_build_is_noise(self) -> None:
+        driven = [tells_static(webdriver=True), tells_static()]
+        self.assertEqual({}, static_tells(driven, [tells_static()] * 2, TELLS_STATIC))
+
+    def test_how_the_reference_was_opened_is_not_a_tell(self) -> None:
+        self.assertEqual(
+            {}, static_tells([typed_static()] * 2, [tells_static()] * 2, TELLS_STATIC)
+        )
+
+    def test_a_page_not_opened_like_a_typed_url_is_a_tell(self) -> None:
+        runs = TellRuns(
+            static=[tells_static()] * 2,
+            dynamic=[dynamic()] * 2,
+            detect=[{"a": 1}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        self.assertEqual(
+            {"navigation.historyLength": 1, "navigation.navigationActivation": None},
+            tells(runs, runs, 120).probes,
+        )
+
+    def test_without_drops_nested_paths_only(self) -> None:
+        self.assertEqual(
+            {"media": {"(hover: hover)": True}, "a": 1},
+            without(
+                {"media": {"(hover: hover)": True, "(color-gamut: p3)": False}, "a": 1},
+                (("media", "(color-gamut: p3)"),),
+            ),
+        )
+
+    def test_a_person_s_input_leaves_no_expectation_failure(self) -> None:
+        self.assertEqual(
+            {}, expectation_failures(dynamic(), dynamic(events=[]), TYPED, TYPED, 120)
+        )
+
+    def test_unpatched_presses_and_driver_navigations_are_tells(self) -> None:
+        unpatched = dynamic(
+            events=[
+                {"type": "pointerdown", "trusted": True, "buttons": 0, "pressure": 0},
+                {"type": "click", "trusted": False},
+            ]
+        )
+        driver_headers = {**TYPED, "Sec-Fetch-Site": "same-origin"}
+        del driver_headers["Sec-Fetch-User"]
+        failures = expectation_failures(
+            unpatched, dynamic(), driver_headers, TYPED, 120
+        )
+        self.assertEqual([(0, 0)], failures["input.press"])
+        self.assertEqual(["click"], failures["input.untrusted"])
+        self.assertEqual(
+            ["same-origin", "navigate", "-", "document"],
+            failures["navigation.sec_fetch"],
+        )
+
+    def test_slow_raw_updates_are_a_tell(self) -> None:
+        slow = dynamic(
+            events=[
+                {"type": "pointerdown", "trusted": True, "buttons": 1, "pressure": 0.5},
+                *(
+                    {"type": "pointerrawupdate", "trusted": True, "t": 100.0 + 21 * i}
+                    for i in range(20)
+                ),
+            ]
+        )
+        failures = expectation_failures(slow, dynamic(), TYPED, TYPED, 120)
+        self.assertEqual(21.0, failures["input.rawupdate_gap_p95"])
+
+    def test_driver_traces_on_the_page_are_tells(self) -> None:
+        traced = dynamic(
+            addedGlobals=["leak"],
+            stackHitCount=2,
+            stackHits=[{"foreign": ["moz-extension://x"]}],
+            inspectorHits=[{"kind": "proxy-traps"}],
+            debuggerPauses=[{"ms": 200}],
+            documentAttrs=["data-driver"],
+        )
+        self.assertEqual(
+            {
+                "page.added_globals",
+                "page.foreign_stack",
+                "page.inspector",
+                "page.debugger",
+                "page.document_attrs",
+            },
+            set(expectation_failures(traced, dynamic(), TYPED, TYPED, 120)),
+        )
+
+    def test_a_tell_counts_only_when_every_driven_run_shows_it(self) -> None:
+        pressed = dynamic(
+            events=[
+                {"type": "pointerdown", "trusted": True, "buttons": 0, "pressure": 0}
+            ]
+        )
+        driven = TellRuns(
+            static=[typed_static()] * 2,
+            dynamic=[pressed, dynamic(addedGlobals=["x"])],
+            detect=[{"a": 1}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        reference = TellRuns(
+            static=[tells_static()] * 2,
+            dynamic=[dynamic(events=[])] * 2,
+            detect=[{"a": 1}] * 2,
+            headers=[TYPED, TYPED],
+        )
+        found = tells(driven, reference, 120, ["test_window"])
+        self.assertEqual({}, found.probes)
+        self.assertEqual({"input.press", "page.added_globals"}, set(found.intermittent))
+        self.assertEqual(1, found.count)
+
+
+def fake_app(root: Path, name: str, executable: str, patched: bool) -> Path:
+    app = root / f"{name}.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "MacOS" / executable).write_text("")
+    resources = app / "Contents" / "Resources"
+    resources.mkdir()
+    (resources / "application.ini").write_text(
+        "[App]\nVersion=159.0\nBuildID=20261102114232\n"
+    )
+    if patched:
+        (app / PATCH_MANIFEST_IN_APP).write_text(
+            json.dumps({"format": 1, "patches": [{"name": "0001-Report"}]})
+        )
+    return app
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_a_build_with_a_patch_manifest_is_the_patched_build(self) -> None:
+        fake_app(self.root / "patched", "Nightly", "firefox", patched=True)
+        build = identify(CANDIDATE, self.root / "patched")
+        self.assertIs(Engine.FIREFOX_PATCHED, build.engine)
+        self.assertEqual(
+            {"format": 1, "patches": [{"name": "0001-Report"}]},
+            build.record()["patches"],
+        )
+
+    def test_a_build_without_one_is_mozilla_s(self) -> None:
+        fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
+        build = identify(BASELINE, self.root / "signed")
+        self.assertIs(Engine.FIREFOX_SIGNED, build.engine)
+        self.assertEqual("20261102114232", build.record()["build_id"])
+
+    def test_camoufox_is_recognised_by_its_executable(self) -> None:
+        fake_app(self.root / "camoufox", "Camoufox", "camoufox", patched=False)
+        self.assertIs(
+            Engine.CAMOUFOX, identify("camoufox", self.root / "camoufox").engine
+        )
+
+    def test_a_build_role_keeps_its_directory(self) -> None:
+        app = fake_app(self.root / "signed", "Firefox", "firefox", patched=False)
+        build = Build(BASELINE, (self.root / "signed").resolve(), Engine.FIREFOX_SIGNED)
+        self.assertEqual(app.resolve(), build.app.resolve())
+
+
+class IdentityTests(unittest.TestCase):
+    def test_every_launch_presents_the_benchmark_identity(self) -> None:
+        variables, prefs = launch_identity()
+        self.assertEqual("120", variables["MOZ_HEADLESS_REFRESH_RATE"])
+        self.assertEqual(
+            str(BENCHMARK_IDENTITY.screen.width * BENCHMARK_IDENTITY.pixel_ratio),
+            variables["MOZ_HEADLESS_WIDTH"],
+        )
+        self.assertEqual("2.0", prefs["layout.css.devPixelsPerPx"])
+        self.assertEqual(BENCHMARK_IDENTITY.time_zone, variables["TZ"])
+
+    def test_undriven_launches_keep_eme_off_as_the_driver_does(self) -> None:
+        _variables, prefs = launch_identity()
+        self.assertIs(False, prefs["media.eme.enabled"])
+
+    def test_undriven_launches_run_the_gpu_process_as_the_driver_does(self) -> None:
+        _variables, prefs = launch_identity()
+        self.assertIs(True, prefs["layers.gpu-process.allow-headless"])
+
+
+class CommandTests(unittest.TestCase):
+    def test_results_inside_the_repository_are_refused(self) -> None:
+        with self.assertRaises(TrackedOutputError):
+            refuse_tree_output(REPOSITORY / ".work" / "305" / "result.json")
+
+    def test_results_outside_the_repository_are_written(self) -> None:
+        outside = Path(tempfile.gettempdir()) / "engine.json"
+        self.assertEqual(outside.resolve(), refuse_tree_output(outside))
+
+    def test_the_default_output_lies_outside_the_repository(self) -> None:
+        out = default_output(datetime(2026, 11, 8, 12, 0, tzinfo=UTC))
+        self.assertEqual("engine-20261108T120000Z.json", out.name)
+        refuse_tree_output(out)
+
+    def test_score_reads_a_recorded_run_or_measures_a_build(self) -> None:
+        self.assertEqual(
+            Path("run.json"),
+            parse_arguments(["score", "--results", "run.json"]).results,
+        )
+        arguments = parse_arguments(["score", "--build", "/builds/patched"])
+        self.assertEqual(Path("/builds/patched"), arguments.build)
+        self.assertEqual(3, arguments.rounds)
+
+    def test_an_unreadable_results_file_is_an_error_not_a_crash(self) -> None:
+        missing = Path(tempfile.gettempdir()) / "no-such-engine-run.json"
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            self.assertEqual(2, main(["score", "--results", str(missing)]))
+        self.assertIn("no-such-engine-run.json", stderr.getvalue())
+
+    def test_the_printed_score_names_each_metric_and_constraint(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        results = results_with(values, values, gate=None)
+        lines = "\n".join(render(results, score(results)))
+        self.assertIn("score: 1.000 — the run does not count", lines)
+        self.assertIn("gate: unchecked", lines)
+        for metric in OBJECTIVE:
+            self.assertIn(metric, lines)
+        self.assertIn("display asleep", lines)
+
+    def test_the_printed_tells_show_how_long_the_detection_page_took(self) -> None:
+        values = {**OBJECTIVE_VALUES, **SAME_CADENCE}
+        results = results_with(values, values)
+        results["tells_conditions"] = [
+            {"role": CANDIDATE, "detect_seconds": 57.2},
+            {"role": CANDIDATE, "detect_seconds": 55.0},
+        ]
+        lines = "\n".join(render(results, score(results)))
+        self.assertIn("candidate detection page: 55.0–57.2 s", lines)
+
+
+class TabLaunchTests(unittest.TestCase):
+    def test_a_launch_that_never_loads_its_tabs_fails_with_the_log(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        app = Path(directory.name) / "Fake.app"
+        executable = app / "Contents" / "MacOS" / "firefox"
+        executable.parent.mkdir(parents=True)
+        executable.write_text("#!/bin/sh\necho fake browser started\nexec sleep 30\n")
+        executable.chmod(0o755)
+        site = SimpleNamespace(base_url="http://127.0.0.1:1", served=[])
+        with (
+            mock.patch("benchmark.engine.live.LAUNCH_TIMEOUT_SECONDS", 0.3),
+            self.assertRaisesRegex(
+                BenchmarkError, "2 of 2 tabs never loaded"
+            ) as raised,
+        ):
+            opened_tabs(
+                app,
+                site,  # pyright: ignore[reportArgumentType]
+                ["http://127.0.0.1:1/a.html?n=0", "http://127.0.0.1:1/b.html?n=1"],
+                {},
+                {},
+                dict,
+            )
+        self.assertIn("fake browser started", str(raised.exception))

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
 from live_web import camoufox_driver
 from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from live_web.challenge_input import Point
 from live_web.deadlines import (
     Deadline,
     DeadlineExpired,
@@ -60,6 +63,50 @@ class FakePage:
         raise AssertionError("an element input must not evaluate on the page")
 
 
+class SettlingPage(FakePage):
+    def __init__(self, events: list[tuple[object, ...]]) -> None:
+        super().__init__(events)
+        self.events = events
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        self.events.append(("settle",))
+        return None
+
+
+class FakeFrame:
+    def __init__(
+        self, events: list[tuple[object, ...]], navigations: Sequence[object] = ()
+    ) -> None:
+        self.events = events
+        self.url = "https://frame.test/"
+        self.parent_frame = object()
+        self.page: object = None
+        self.navigations = list(navigations)
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if expression == camoufox_driver._FRAME_NAVIGATION_WATCH_SCRIPT:
+            self.events.append(("watch",))
+            return None
+        if expression == camoufox_driver._FRAME_NAVIGATIONS_SCRIPT:
+            self.events.append(("navigations",))
+            outcome = self.navigations.pop(0) if self.navigations else 0
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        raise AssertionError(expression)
+
+
+class FakeRequest:
+    def __init__(self, frame: FakeFrame, failure: str | None = None) -> None:
+        self.frame = frame
+        self.url = "https://frame.test/next"
+        self.resource_type = "document"
+        self.failure = failure
+
+    def is_navigation_request(self) -> bool:
+        return True
+
+
 class FakeElement:
     def __init__(self, events: list[tuple[object, ...]]) -> None:
         self.events = events
@@ -67,6 +114,13 @@ class FakeElement:
         self.checked = False
         self.toggles = True
         self.hits: list[bool] = []
+        self.segments: dict[str, object] | None = None
+        self.box: dict[str, float] | None = {
+            "x": 40.0,
+            "y": 300.5,
+            "width": 101.0,
+            "height": 30.0,
+        }
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         if expression == camoufox_driver._HIDDEN_CHOICE_SCRIPT:
@@ -74,6 +128,8 @@ class FakeElement:
             return self.choice
         if expression == "e => e.checked":
             return self.checked
+        if expression == camoufox_driver._SEGMENTS_SCRIPT:
+            return self.segments
         if expression == camoufox_driver._UNCOVERED_SCRIPT:
             self.events.append(("hit",))
             return self.hits.pop(0) if self.hits else True
@@ -98,6 +154,9 @@ class FakeElement:
 
     async def scroll_into_view_if_needed(self, *, timeout: float | None = None) -> None:
         self.events.append(("scroll",))
+
+    async def bounding_box(self) -> dict[str, float] | None:
+        return self.box
 
     async def wait_for_element_state(
         self, state: str, *, timeout: float | None = None
@@ -124,7 +183,11 @@ class FakeElement:
 
 class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
     def driver_with_target(
-        self, element: FakeElement
+        self,
+        element: FakeElement,
+        *,
+        page: FakePage | None = None,
+        scope: FakeFrame | None = None,
     ) -> tuple[CamoufoxDriver, str, object]:
         root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
         driver = CamoufoxDriver(
@@ -136,10 +199,15 @@ class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
             )
         )
         tab_id = driver._register(
-            cast("camoufox_driver.CamoufoxPage", FakePage(element.events))
+            cast(
+                "camoufox_driver.CamoufoxPage",
+                FakePage(element.events) if page is None else page,
+            )
         )
         target = camoufox_driver._CamoufoxTarget(
-            cast("camoufox_driver.CamoufoxElement", element), "target"
+            cast("camoufox_driver.CamoufoxElement", element),
+            "target",
+            cast("camoufox_driver.CamoufoxFrame | None", scope),
         )
         return driver, tab_id, target
 
@@ -246,6 +314,44 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
                     ],
                     events,
                 )
+
+    async def test_pointer_presses_leave_the_pointer_where_playwright_put_it(
+        self,
+    ) -> None:
+        for method_name in ("click", "check", "uncheck", "hover"):
+            with self.subTest(method=method_name):
+                element = FakeElement([])
+                element.checked = method_name == "uncheck"
+                driver, tab_id, target = self.driver_with_target(element)
+                driver._pointers[tab_id] = Point(5, 5)
+
+                await getattr(driver, method_name)(
+                    tab_id, target=target, mark_visible_input=lambda: None
+                )
+
+                self.assertEqual(Point(90, 315), driver._pointers[tab_id])
+
+    async def test_a_press_on_a_boxless_target_forgets_the_pointer(self) -> None:
+        element = FakeElement([])
+        element.box = None
+        driver, tab_id, target = self.driver_with_target(element)
+        driver._pointers[tab_id] = Point(5, 5)
+
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+
+        self.assertNotIn(tab_id, driver._pointers)
+
+    async def test_a_choice_already_in_the_wanted_state_keeps_the_pointer(
+        self,
+    ) -> None:
+        element = FakeElement([])
+        element.checked = True
+        driver, tab_id, target = self.driver_with_target(element)
+        driver._pointers[tab_id] = Point(5, 5)
+
+        await driver.check(tab_id, target=target, mark_visible_input=lambda: None)
+
+        self.assertEqual(Point(5, 5), driver._pointers[tab_id])
 
     async def test_a_choice_already_in_the_wanted_state_needs_no_pointer(
         self,
@@ -408,6 +514,66 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             events,
         )
 
+    async def test_type_keys_each_date_segment_in_the_page_locale_order(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        order = ["day", "literal", "month", "literal", "year"]
+        element.segments = {
+            "type": "date",
+            "value": "",
+            "min": None,
+            "defaultValue": None,
+            "step": None,
+            "minutes": order,
+            "seconds": order,
+        }
+        driver, tab_id, target = self.driver_with_target(element)
+
+        await driver.type_text(
+            tab_id,
+            "2026-11-02",
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [
+                ("wait", "visible"),
+                ("wait", "enabled"),
+                ("wait", "editable"),
+                ("mark",),
+                ("type", "02112026"),
+            ],
+            events,
+        )
+
+    async def test_type_refuses_text_a_date_input_cannot_take_before_input(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        element.segments = {
+            "type": "date",
+            "value": "",
+            "min": None,
+            "defaultValue": None,
+            "step": None,
+            "minutes": ["month", "day", "year"],
+            "seconds": ["month", "day", "year"],
+        }
+        driver, tab_id, target = self.driver_with_target(element)
+
+        with self.assertRaises(DriverFailureError):
+            await driver.type_text(
+                tab_id,
+                "11/02/2026",
+                target=target,
+                mark_visible_input=lambda: events.append(("mark",)),
+            )
+        self.assertEqual([], events)
+
     async def test_press_waits_until_enabled_before_sending_the_key(self) -> None:
         events: list[tuple[object, ...]] = []
         element = FakeElement(events)
@@ -505,6 +671,156 @@ class CamoufoxInputDriverTests(DriverTargetFixture):
             [("choice",), *POINTER_READY, ("mark",), ("click",), ("evaluate",)],
             events,
         )
+
+
+class FrameNavigationWatchTests(DriverTargetFixture):
+    async def test_an_input_into_a_child_frame_first_watches_it_for_a_navigation(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events)
+        driver, tab_id, target = self.driver_with_target(element, scope=frame)
+
+        await driver.click(
+            tab_id,
+            target=target,
+            mark_visible_input=lambda: events.append(("mark",)),
+        )
+
+        self.assertEqual(
+            [("choice",), *POINTER_READY, ("watch",), ("mark",), ("click",)],
+            events,
+        )
+
+    async def test_settle_waits_until_a_navigation_the_input_started_commits(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(
+            events, [1, 1, PlaywrightError("Execution context was destroyed")]
+        )
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual(
+            [("navigations",)] * 3 + [("settle",), ("settle",)],
+            events,
+        )
+
+    async def test_settle_goes_on_when_the_input_started_no_frame_navigation(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events, [0])
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",), ("settle",)], events)
+
+    async def test_settle_gives_up_on_a_frame_navigation_at_its_timeout(
+        self,
+    ) -> None:
+        events: list[tuple[object, ...]] = []
+        element = FakeElement(events)
+        frame = FakeFrame(events, [1] * 100)
+        driver, tab_id, target = self.driver_with_target(
+            element, page=SettlingPage(events), scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+
+        started = asyncio.get_running_loop().time()
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=300)
+
+        self.assertLess(asyncio.get_running_loop().time() - started, 2.0)
+        self.assertIn(("navigations",), events)
+
+    async def test_settle_goes_on_once_the_frame_abandons_its_navigation_request(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame([1] * 100)
+        request = FakeRequest(frame, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",), ("settle",)], events)
+
+    async def test_settle_waits_on_a_failed_navigation_that_shows_an_error_page(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [1, 1, PlaywrightError("Execution context was destroyed")]
+        )
+        request = FakeRequest(frame, "NS_ERROR_CONNECTION_REFUSED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def test_settle_waits_for_a_navigation_that_replaced_an_abandoned_one(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [2, 2, PlaywrightError("Execution context was destroyed")]
+        )
+        request = FakeRequest(frame, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def test_an_abandoned_request_of_another_frame_does_not_end_the_wait(
+        self,
+    ) -> None:
+        events, driver, tab_id, frame = await self.clicked_into_frame(
+            [1, 1, PlaywrightError("Execution context was destroyed")]
+        )
+        other = FakeFrame(events)
+        other.page = frame.page
+        request = FakeRequest(other, "NS_BINDING_ABORTED")
+        driver._track_request(request, True)
+        driver._track_request(request, False)
+        driver._note_failed_navigation(request)
+
+        await driver.settle(tab_id, quiet_ms=50, timeout_ms=5_000)
+
+        self.assertEqual([("navigations",)] * 3 + [("settle",)], events)
+
+    async def clicked_into_frame(
+        self, navigations: Sequence[object]
+    ) -> tuple[list[tuple[object, ...]], CamoufoxDriver, str, FakeFrame]:
+        events: list[tuple[object, ...]] = []
+        page = SettlingPage(events)
+        frame = FakeFrame(events, navigations)
+        frame.page = page
+        driver, tab_id, target = self.driver_with_target(
+            FakeElement(events), page=page, scope=frame
+        )
+        await driver.click(tab_id, target=target, mark_visible_input=lambda: None)
+        del events[:]
+        return events, driver, tab_id, frame
 
 
 class NonSelectElement(FakeElement):

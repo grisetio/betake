@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sat, 31 Oct 2026 23:28:36 +0100
+Subject: [PATCH] Report held buttons on synthesized headless mouse events.
+
+Cocoa fills mButtons from the pressed-button state after each transition.
+Headless synthesized events left it zero, so pointer events reported
+buttons 0 and pressure 0 while a button was held. When
+MOZ_HEADLESS_MOUSE_BUTTONS is 1, the headless widget keeps the pressed
+buttons across synthesized events and reports them in mButtons.
+
+Live-Web-Gate: MOZ_HEADLESS_MOUSE_BUTTONS
+---
+ widget/headless/HeadlessWidget.cpp | 39 ++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/widget/headless/HeadlessWidget.cpp b/widget/headless/HeadlessWidget.cpp
+index e6c4d1ed2c..5f92b2d8f8 100644
+--- a/widget/headless/HeadlessWidget.cpp
++++ b/widget/headless/HeadlessWidget.cpp
+@@ -394,6 +394,42 @@ bool HeadlessWidget::GetEditCommands(NativeKeyBindingsType aType,
+   return true;
+ }
+ 
++static bool HeadlessTracksMouseButtons() {
++  static const bool sEnabled = [] {
++    const char* value = getenv("MOZ_HEADLESS_MOUSE_BUTTONS");
++    return value && atoi(value) != 0;
++  }();
++  return sEnabled;
++}
++
++static int16_t ButtonsFlagForSynthesizedButton(MouseButton aButton) {
++  switch (aButton) {
++    case MouseButton::ePrimary:
++      return MouseButtonsFlag::ePrimaryFlag;
++    case MouseButton::eMiddle:
++      return MouseButtonsFlag::eMiddleFlag;
++    case MouseButton::eSecondary:
++      return MouseButtonsFlag::eSecondaryFlag;
++    case MouseButton::eX1:
++      return MouseButtonsFlag::e4thFlag;
++    case MouseButton::eX2:
++      return MouseButtonsFlag::e5thFlag;
++    default:
++      return MouseButtonsFlag::eNoButtons;
++  }
++}
++
++static int16_t SynthesizedMouseButtonsAfter(EventMessage aMessage,
++                                            MouseButton aButton) {
++  static int16_t sPressedButtons = MouseButtonsFlag::eNoButtons;
++  if (aMessage == eMouseDown) {
++    sPressedButtons |= ButtonsFlagForSynthesizedButton(aButton);
++  } else if (aMessage == eMouseUp) {
++    sPressedButtons &= ~ButtonsFlagForSynthesizedButton(aButton);
++  }
++  return sPressedButtons;
++}
++
+ nsresult HeadlessWidget::SynthesizeNativeMouseEvent(
+     LayoutDeviceIntPoint aPoint, NativeMouseMessage aNativeMessage,
+     MouseButton aButton, nsIWidget::NativeModifiers aModifierFlags,
+@@ -417,6 +453,9 @@ nsresult HeadlessWidget::SynthesizeNativeMouseEvent(
+   }
+   WidgetMouseEvent event(true, msg, this, WidgetMouseEvent::eReal);
+   event.mRefPoint = aPoint - WidgetToScreenOffset();
++  if (HeadlessTracksMouseButtons()) {
++    event.mButtons = SynthesizedMouseButtonsAfter(msg, aButton);
++  }
+   if (msg == eMouseDown || msg == eMouseUp) {
+     event.mButton = aButton;
+   }

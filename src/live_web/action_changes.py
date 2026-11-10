@@ -318,6 +318,8 @@ class ActionChangeReporter:
         try:
             self._driver.take_dialogs(tab_id)
             self._driver.take_unanswered_file_chooser(tab_id)
+            self._driver.take_external_app_requests(tab_id)
+            self._driver.take_print_request(tab_id)
             tab_ids = await self._workspace_tab_ids(workspace_id)
             survey = await self._bounded(
                 self._observations.survey(workspace_id, tab_id), share=4
@@ -504,6 +506,13 @@ class ActionChangeReporter:
             ]
         if self._driver.take_unanswered_file_chooser(tab_id):
             changes["file_chooser"] = "unanswered"
+        external_apps = self._driver.take_external_app_requests(tab_id)
+        if external_apps:
+            changes["external_apps"] = [
+                {"scheme": scheme, "opened": False} for scheme in external_apps
+            ]
+        if self._driver.take_print_request(tab_id):
+            changes["print"] = "cancelled"
 
         opened = await self._opened_tabs(baseline)
         if opened:

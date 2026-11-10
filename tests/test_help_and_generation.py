@@ -64,11 +64,13 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("Maintenance", skill)
         self.assertNotIn("live-web diagnostics", skill)
         self.assertNotIn("live-web detection", skill)
+        self.assertNotIn("live-web security", skill)
 
     def test_maintenance_commands_are_not_model_commands(self) -> None:
         self.assertEqual(
             {
                 ("detection", "report"),
+                ("security", "status"),
                 ("diagnostics", "capture", "start"),
                 ("diagnostics", "capture", "status"),
                 ("diagnostics", "capture", "stop"),
@@ -246,6 +248,14 @@ class RecoveryContractTests(unittest.TestCase):
         self.assertEqual(
             f"browser_cannot_start: {detail}\n",
             format_recovery("browser_cannot_start", detail, "page.snapshot"),
+        )
+
+    def test_a_browser_page_offers_a_url_or_the_next_page(self) -> None:
+        detail = "this is a browser page that live-web cannot read or drive"
+
+        self.assertEqual(
+            f"browser_page: {detail}\nTry:\n  live-web open URL\n  live-web forward\n",
+            format_recovery("browser_page", detail, "page.scroll"),
         )
 
     def test_a_blocked_site_offers_no_continuation(self) -> None:

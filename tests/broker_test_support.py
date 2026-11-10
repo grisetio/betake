@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 import socket
 import struct
 import subprocess
+import sys
 import threading
 from collections import Counter
 from collections.abc import (
@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import ClassVar, Self, cast
 
 from live_web.broker import Broker
+from live_web.browser_processes import ShutdownPolicy
 from live_web.downloads import DownloadedFile
 from live_web.driver import (
     PAGE_ORIGIN,
@@ -74,6 +75,16 @@ from live_web.uploads import UploadFile
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
+_BROKER_CLOSE_MARGIN_SECONDS = 5.0
+
+
+def _broker_close_timeout(policy: ShutdownPolicy) -> float:
+    return (
+        policy.graceful_timeout
+        + 3 * policy.terminate_timeout
+        + policy.kill_timeout
+        + _BROKER_CLOSE_MARGIN_SECONDS
+    )
 
 
 def workspace_id_for(session: str) -> str:
@@ -199,6 +210,8 @@ class FakeDriver:
         self.pending_page_loads: dict[str, list[DriverPageLoad]] = {}
         self.pending_dialogs: dict[str, list[DriverDialog]] = {}
         self.unanswered_file_choosers: set[str] = set()
+        self.external_apps: dict[str, tuple[str, ...]] = {}
+        self.prints: set[str] = set()
         self.open_dialogs: dict[str, DriverDialog] = {}
         self.dialog_holds: Counter[str] = Counter()
         self.dialog_answers: list[tuple[str, bool, str | None]] = []
@@ -228,11 +241,13 @@ class FakeDriver:
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
+        self.forwarding = threading.Event()
+        self.forwarding.set()
 
     def launch_configuration(self) -> LaunchConfiguration | None:
         return self.launch
 
-    def queue_page_load(self, tab_id: str, url: str, status: int = 200) -> None:
+    def queue_page_load(self, tab_id: str, url: str, status: int | None = 200) -> None:
         self.pending_page_loads.setdefault(tab_id, []).append(
             DriverPageLoad(url, status)
         )
@@ -250,6 +265,14 @@ class FakeDriver:
         opened = tab_id in self.unanswered_file_choosers
         self.unanswered_file_choosers.discard(tab_id)
         return opened
+
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]:
+        return self.external_apps.pop(tab_id, ())
+
+    def take_print_request(self, tab_id: str) -> bool:
+        requested = tab_id in self.prints
+        self.prints.discard(tab_id)
+        return requested
 
     @contextmanager
     def holding_dialogs(self, tab_id: str) -> Iterator[None]:
@@ -572,6 +595,10 @@ class FakeDriver:
                 rendered_text=self.element_text[target],
             )
         if kind is ElementInspectionKind.VALUE:
+            if target not in self.element_values:
+                raise ProtocolError(
+                    NOT_FOUND, "the observed element has no current value"
+                )
             return DriverElementValueInspection(
                 input_type=input_type,
                 value=self.element_values[target],
@@ -912,6 +939,8 @@ class FakeDriver:
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         self.forwarded_inputs.append((tab_id, event))
+        if not self.forwarding.is_set():
+            await asyncio.to_thread(self.forwarding.wait)
 
     def _new_tab(self, url: str, title: str, tab_id: str | None = None) -> DriverTab:
         if tab_id is None:
@@ -961,7 +990,9 @@ class RunningBroker:
 
     def __exit__(self, *args: object) -> None:
         RunningBroker._entered.pop(id(self.broker), None)
-        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(5)
+        asyncio.run_coroutine_threadsafe(self.broker.close(), self.loop).result(
+            _broker_close_timeout(ShutdownPolicy())
+        )
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(5)
         self.loop.close()
@@ -1073,11 +1104,8 @@ def run_cli(
     environment.pop("LIVE_WEB_SESSION", None)
     if session is not None:
         environment["LIVE_WEB_SESSION"] = session
-    executable = shutil.which("live-web")
-    if executable is None:
-        raise RuntimeError("live-web executable was not found")
     return subprocess.run(
-        [executable, *arguments],
+        [project_cli(), *arguments],
         text=True,
         capture_output=True,
         env=environment,
@@ -1085,6 +1113,13 @@ def run_cli(
         start_new_session=start_new_session,
         timeout=timeout,
     )
+
+
+def project_cli() -> Path:
+    executable = Path(sys.executable).parent / "live-web"
+    if not executable.is_file():
+        raise RuntimeError(f"the project's live-web CLI is not at {executable}")
+    return executable
 
 
 def open_initial_tab(socket_path: Path, *, session: str | None = None) -> str:

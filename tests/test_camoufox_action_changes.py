@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import os
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 TILES = (
     "<html><head><title>Tiles</title><style>"
@@ -155,10 +154,7 @@ EXPERIENCE = (
 )
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox action change tests",
-)
+@engine_neutral
 class CamoufoxActionChangeTests(CamoufoxLiveHarness, unittest.TestCase):
     def open_fixture(self, name: str, source: str, ready: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

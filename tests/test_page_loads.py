@@ -35,6 +35,8 @@ from live_web.page_loads import (
     MAX_PENDING_LOADS_PER_TAB,
     PageLoadRecorder,
     PageLoadTracker,
+    landing_load,
+    on_the_web,
     read_current_signals,
     read_page_signals,
 )
@@ -71,7 +73,7 @@ def response(url: str, status: int, *, subframe: bool = False) -> Any:
     return SimpleNamespace(url=url, status=status, request=request)
 
 
-def signals(url: str, status: int, title: str = "") -> PageSignals:
+def signals(url: str, status: int | None, title: str = "") -> PageSignals:
     return PageSignals(url, title, status, (), (), AbckState.ABSENT, SECRET_BODY, 18)
 
 
@@ -152,6 +154,53 @@ class FakeSignalPage:
 
     async def evaluate(self, expression: str, arg: object | None = None) -> object:
         return [SECRET_BODY, 18, 3, 1, "text/plain"]
+
+
+class LandingPage:
+    def __init__(self, landing: object) -> None:
+        self.landing = landing
+
+    async def evaluate(self, expression: str, arg: object | None = None) -> object:
+        if isinstance(self.landing, Exception):
+            raise self.landing
+        return self.landing
+
+
+class LandingLoadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_landing_keeps_its_url_and_takes_only_its_own_status(
+        self,
+    ) -> None:
+        url = "http://127.0.0.1:1/a"
+        for landing, status in (
+            ([url, 203], 203),
+            ([url + "#top", 200], 200),
+            (["http://127.0.0.1:1/next", 200], None),
+            ([url, 0], None),
+            ([url, None], None),
+            ([url, True], None),
+            ([url, 600], None),
+            (RuntimeError("closed"), None),
+        ):
+            with self.subTest(landing=landing):
+                self.assertEqual(
+                    DriverPageLoad(url, status),
+                    await landing_load(LandingPage(landing), url),
+                )
+
+    def test_only_http_and_https_pages_have_landings(self) -> None:
+        self.assertEqual(
+            [True, True, False, False, False],
+            [
+                on_the_web(url)
+                for url in (
+                    "http://127.0.0.1:1/",
+                    "https://a.test/",
+                    "about:blank",
+                    "data:text/html,x",
+                    "",
+                )
+            ],
+        )
 
 
 class ReadPageSignalsTests(unittest.IsolatedAsyncioTestCase):
@@ -259,6 +308,19 @@ class PageLoadRecorderTests(RecorderHarness):
         self.assertEqual(
             (PageClass.OK, None, None, HEADED.config_id),
             (event.page_class, event.vendor, event.rule, event.launch_config),
+        )
+
+    async def test_a_landing_without_a_status_is_still_recorded(self) -> None:
+        async def plain(load: DriverPageLoad) -> PageSignals:
+            return signals(load.url, load.status, "Home")
+
+        self.driver.page_signals = plain
+        self.driver.queue_page_load("tab-1", "http://127.0.0.1:9/", None)
+        await self.recorder.record_pending(CONTEXT, "workspace-1")
+        (event,) = self.recorded()
+        self.assertEqual(
+            ("<loopback>", PageClass.OK, None),
+            (event.site, event.page_class, event.http_status),
         )
 
     async def test_a_read_that_exceeds_the_budget_records_unclassified(self) -> None:

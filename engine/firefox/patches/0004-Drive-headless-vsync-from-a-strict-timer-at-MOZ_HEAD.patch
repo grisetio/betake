@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: live-web <live-web@invalid>
+Date: Sat, 31 Oct 2026 20:12:53 +0100
+Subject: [PATCH] Drive headless vsync from a strict timer at
+ MOZ_HEADLESS_REFRESH_RATE.
+
+Headless Firefox on macOS takes vsync from CVDisplayLink, which follows
+the host display and slows to about 130 ms while the display sleeps.
+When MOZ_HEADLESS_REFRESH_RATE holds a rate from 1 to 1000 Hz, headless
+vsync comes from a strict dispatch timer at that rate instead. Without
+the variable, or with a window, nothing changes.
+
+Live-Web-Gate: MOZ_HEADLESS_REFRESH_RATE
+---
+ gfx/thebes/gfxPlatformMac.cpp | 77 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+
+diff --git a/gfx/thebes/gfxPlatformMac.cpp b/gfx/thebes/gfxPlatformMac.cpp
+index 61fb01d3dc..0e85a699d9 100644
+--- a/gfx/thebes/gfxPlatformMac.cpp
++++ b/gfx/thebes/gfxPlatformMac.cpp
+@@ -27,6 +27,7 @@
+ #include "nsIFile.h"
+ #include "nsThreadUtils.h"
+ #include "nsUnicodeProperties.h"
++#include "prenv.h"
+ #include "qcms.h"
+ 
+ #ifdef MOZ_BUNDLED_FONTS
+@@ -35,6 +36,7 @@
+ #endif
+ 
+ #include <CoreVideo/CoreVideo.h>
++#include <dispatch/dispatch.h>
+ #include <dlfcn.h>
+ 
+ #include "VsyncSource.h"
+@@ -1020,8 +1022,83 @@ static CVReturn VsyncCallback(CVDisplayLinkRef aDisplayLink,
+ }
+ #endif
+ 
++class HeadlessStrictVsyncSource final : public VsyncSource {
++ public:
++  explicit HeadlessStrictVsyncSource(int aHz)
++      : mRate(TimeDuration::FromSeconds(1.0 / aHz)),
++        mQueue(dispatch_queue_create("HeadlessStrictVsync",
++                                     DISPATCH_QUEUE_SERIAL)) {
++    dispatch_set_target_queue(
++        mQueue, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
++  }
++
++  void EnableVsync() override {
++    MOZ_ASSERT(NS_IsMainThread());
++    if (mTimer) {
++      return;
++    }
++    mTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0,
++                                    DISPATCH_TIMER_STRICT, mQueue);
++    const uint64_t interval = uint64_t(mRate.ToMicroseconds() * 1000);
++    dispatch_set_context(mTimer, this);
++    dispatch_source_set_event_handler_f(mTimer, &OnTimer);
++    dispatch_source_set_timer(mTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
++                              interval, 0);
++    dispatch_activate(mTimer);
++  }
++
++  void DisableVsync() override {
++    MOZ_ASSERT(NS_IsMainThread());
++    if (!mTimer) {
++      return;
++    }
++    dispatch_source_cancel(mTimer);
++    dispatch_release(mTimer);
++    mTimer = nullptr;
++    dispatch_sync_f(mQueue, nullptr, [](void*) {});
++  }
++
++  bool IsVsyncEnabled() override {
++    MOZ_ASSERT(NS_IsMainThread());
++    return !!mTimer;
++  }
++
++  TimeDuration GetVsyncRate() override { return mRate; }
++
++  void Shutdown() override { DisableVsync(); }
++
++ private:
++  virtual ~HeadlessStrictVsyncSource() {
++    DisableVsync();
++    dispatch_release(mQueue);
++  }
++
++  static void OnTimer(void* aContext) {
++    auto* self = static_cast<HeadlessStrictVsyncSource*>(aContext);
++    const TimeStamp now = TimeStamp::Now();
++    self->NotifyVsync(now, now + self->mRate);
++  }
++
++  const TimeDuration mRate;
++  dispatch_queue_t mQueue;
++  dispatch_source_t mTimer = nullptr;
++};
++
++static int HeadlessRefreshRateFromEnv() {
++  const char* value = PR_GetEnv("MOZ_HEADLESS_REFRESH_RATE");
++  if (!value || !gfxPlatform::IsHeadless()) {
++    return 0;
++  }
++  const int hz = atoi(value);
++  return hz > 0 && hz <= 1000 ? hz : 0;
++}
++
+ already_AddRefed<mozilla::gfx::VsyncSource>
+ gfxPlatformMac::CreateGlobalHardwareVsyncSource() {
++  if (const int hz = HeadlessRefreshRateFromEnv()) {
++    RefPtr<VsyncSource> strict = new HeadlessStrictVsyncSource(hz);
++    return strict.forget();
++  }
+ #ifdef MOZ_WIDGET_COCOA
+   RefPtr<VsyncSource> osxVsyncSource = new OSXVsyncSource();
+   osxVsyncSource->EnableVsync();

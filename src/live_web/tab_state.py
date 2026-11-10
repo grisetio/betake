@@ -5,7 +5,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum, auto
-from urllib.parse import urlsplit
 
 from .driver import DriverPageOpened, DriverTab, LoadState, SemanticDriver
 from .protocol import ProtocolError
@@ -14,6 +13,7 @@ from .protocol.errors import (
     NOT_FOUND,
     TAB_LIMIT_REACHED,
 )
+from .web_addresses import UnsafeUrl, canonical_url
 
 
 @dataclass(frozen=True)
@@ -80,8 +80,11 @@ class _TabRecord:
             self.last_url = self.tab.url
 
 
-def _restorable(url: str) -> bool:
-    return urlsplit(url).scheme.lower() in {"http", "https"}
+def _restorable_url(url: str) -> str | None:
+    try:
+        return canonical_url(url)
+    except UnsafeUrl:
+        return None
 
 
 class TabState:
@@ -225,10 +228,11 @@ class TabState:
                 await self._close_unassigned_tab(tab_id)
                 raise
         try:
-            if load is TabLoad.BLANK or not _restorable(url):
+            target = None if load is TabLoad.BLANK else _restorable_url(url)
+            if target is None:
                 record.restoring = False
                 return opened
-            return await self._restore_navigation(workspace_id, opened, url)
+            return await self._restore_navigation(workspace_id, opened, target)
         except BaseException:
             await self._abandon_reopen(record)
             raise

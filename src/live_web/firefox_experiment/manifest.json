@@ -1,0 +1,227 @@
+{
+  "manifest_version": 2,
+  "name": "live-web driver",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "driver@live-web.invalid"
+    }
+  },
+  "permissions": [
+    "<all_urls>",
+    "tabs",
+    "webNavigation"
+  ],
+  "incognito": "spanning",
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "experiment_apis": {
+    "liveweb": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "parent.js",
+        "paths": [
+          [
+            "liveweb"
+          ]
+        ]
+      }
+    },
+    "livewebPage": {
+      "schema": "page_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "page_parent.js",
+        "paths": [
+          [
+            "livewebPage"
+          ]
+        ]
+      }
+    },
+    "livewebSignals": {
+      "schema": "signals_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "signals_parent.js",
+        "paths": [
+          [
+            "livewebSignals"
+          ]
+        ]
+      }
+    },
+    "livewebAddons": {
+      "schema": "addons_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "addons_parent.js",
+        "paths": [
+          [
+            "livewebAddons"
+          ]
+        ]
+      }
+    },
+    "livewebJars": {
+      "schema": "jars_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "jars_parent.js",
+        "paths": [
+          [
+            "livewebJars"
+          ]
+        ]
+      }
+    },
+    "livewebDialogs": {
+      "schema": "dialogs_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "dialogs_parent.js",
+        "paths": [
+          [
+            "livewebDialogs"
+          ]
+        ]
+      }
+    },
+    "livewebUpload": {
+      "schema": "upload_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "upload_parent.js",
+        "paths": [
+          [
+            "livewebUpload"
+          ]
+        ]
+      }
+    },
+    "livewebDownloads": {
+      "schema": "downloads_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "downloads_parent.js",
+        "paths": [
+          [
+            "livewebDownloads"
+          ]
+        ]
+      }
+    },
+    "livewebPickers": {
+      "schema": "pickers_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "pickers_parent.js",
+        "paths": [
+          [
+            "livewebPickers"
+          ]
+        ]
+      }
+    },
+    "livewebOutside": {
+      "schema": "outside_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "outside_parent.js",
+        "paths": [
+          [
+            "livewebOutside"
+          ]
+        ]
+      }
+    },
+    "livewebData": {
+      "schema": "data_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "data_parent.js",
+        "paths": [
+          [
+            "livewebData"
+          ]
+        ]
+      }
+    },
+    "livewebStream": {
+      "schema": "stream_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "stream_parent.js",
+        "paths": [
+          [
+            "livewebStream"
+          ]
+        ]
+      }
+    }
+  }
+}

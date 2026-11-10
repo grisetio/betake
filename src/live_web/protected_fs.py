@@ -80,6 +80,16 @@ def write_once(path: Path, payload: bytes) -> bool:
         temporary_path.unlink(missing_ok=True)
 
 
+def replace_private_file(path: Path, payload: bytes) -> None:
+    ensure_private_directory(path.parent)
+    temporary_path = _stage_private_file(path, payload)
+    try:
+        os.replace(temporary_path, path)
+        _sync_directory(path.parent)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def replace_keeping_backup(path: Path, payload: bytes, backup_suffix: str) -> Path:
 
     verify_private_directory(path.parent)

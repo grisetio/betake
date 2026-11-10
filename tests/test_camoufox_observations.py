@@ -1,23 +1,19 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     snapshot_ref,
 )
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox observation tests",
-)
+@engine_neutral
 class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
     def test_observation_edge_cases_over_the_pinned_camoufox_core(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
@@ -40,6 +36,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
                 str(detach_snapshot["content"]), 'button "Remove me"'
             )
             hide_ref = snapshot_ref(str(detach_snapshot["content"]), 'button "Hide me"')
+            self.pages.release("detach")
             self.session_result(session, "wait", "--text", "changed")
             self.assertEqual(
                 {},
@@ -179,6 +176,7 @@ class CamoufoxObservationEdgeCaseTests(CamoufoxLiveHarness, unittest.TestCase):
             before_match = cast("list[dict[str, object]]", before["matches"])[0]
             self.assertEqual(self.pages.before_target_url, before_match["url"])
             before_ref = str(before_match["ref"])
+            self.pages.release("replacement")
             self.session_result(
                 session,
                 "wait",

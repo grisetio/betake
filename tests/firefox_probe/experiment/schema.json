@@ -1,0 +1,44 @@
+[
+  {
+    "namespace": "probe",
+    "functions": [
+      {
+        "name": "config",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "manifest",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "dialogs",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      },
+      {
+        "name": "capture",
+        "type": "function",
+        "async": true,
+        "parameters": [{ "name": "tabId", "type": "integer" }]
+      },
+      {
+        "name": "mouse",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabId", "type": "integer" },
+          {
+            "name": "steps",
+            "type": "array",
+            "items": { "type": "object", "additionalProperties": { "type": "any" } }
+          }
+        ]
+      }
+    ]
+  }
+]

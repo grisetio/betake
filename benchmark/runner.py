@@ -18,7 +18,10 @@ from benchmark.fixtures import Submission
 from benchmark.pi_stream import PiRun, parse_events
 from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
+from benchmark.switch.trace import read_rows, summarize
 from benchmark.tasks import Task
+from live_web.installation import BrokerEngine
+from live_web.machine_identity import MachineIdentity
 
 DEFAULT_TIMEOUT_SECONDS = 900
 
@@ -41,6 +44,9 @@ class RunConfig:
     include_public: bool = False
     include_visual: bool = False
     agent: str = "pi"
+    engine: BrokerEngine = BrokerEngine.CAMOUFOX
+    machine_identity: MachineIdentity | None = None
+    phishing_list: Path | None = None
 
 
 def counted_wrong_picks(task: Task, submissions: Sequence[Submission]) -> int | None:
@@ -165,6 +171,9 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         browser_dir=config.browser_dir,
         addon_path=config.addon_path,
         executable_dir=config.executable_dir,
+        engine=config.engine,
+        machine_identity=config.machine_identity,
+        phishing_list=config.phishing_list,
     ) as broker:
         prompt = task.render_prompt(server.base_url)
         for name, content in task.files:
@@ -188,11 +197,13 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
                 broker.work_dir,
                 config.timeout_seconds,
             )
+        trace = summarize(read_rows(Path(broker.variables["LIVE_WEB_DATA_DIR"])))
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
     submissions, requests = server.site.snapshot()
     passed, failures = judge_all(
-        task.checks, Evidence(run.final_answer, submissions, requests)
+        task.checks,
+        Evidence(run.final_answer, submissions, requests, server.site.visit_log()),
     )
     if timed_out:
         passed, failures = False, [*failures, "timed out"]
@@ -207,6 +218,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
         "timed_out": timed_out,
         "wrong_picks": counted_wrong_picks(task, submissions),
         "pi": run.to_json(),
+        "trace": trace.to_json(),
     }
 
 
@@ -220,6 +232,7 @@ def run_suite(
         "started_at": started.isoformat(timespec="seconds"),
         "model": config.model,
         "agent": config.agent,
+        "engine": config.engine.value,
         "skill": {
             "path": str(config.skill_dir),
             "revision": skill_revision(config.skill_dir),

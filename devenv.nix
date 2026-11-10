@@ -2,6 +2,7 @@
 
 {
   packages = [
+    pkgs._7zz
     pkgs.basedpyright
     pkgs.openssl
     pkgs.ruff
@@ -23,7 +24,7 @@
   env.UV_PYTHON_DOWNLOADS = "never";
 
   scripts.lint.exec = ''
-    ruff check src tests "$@"
+    ruff check src tests engine "$@"
   '';
 
   scripts.typecheck.exec = ''
@@ -34,11 +35,12 @@
 
   enterTest = ''
     uv lock --check
-    ruff format --check src tests
+    ruff format --check src tests engine
     lint
     typecheck
     uv run python -c "import live_web"
     uv run python -m unittest discover -s tests -v
+    UV_PROJECT_ENVIRONMENT=${config.devenv.state}/typecheck-venv uv run --no-sync python -m unittest -v tests.test_benchmark_switch_identity.CamoufoxIdentityTests
     python --version
     uv --version
   '';

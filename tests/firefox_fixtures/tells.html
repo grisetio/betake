@@ -1,0 +1,311 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>E14 tells</title>
+<script>
+window.__e14 = (() => {
+  const t0 = performance.now();
+  const ownScript = document.currentScript ? document.currentScript.src || location.href : location.href;
+  const state = {
+    firstScriptMs: t0,
+    initialGlobals: Object.getOwnPropertyNames(window),
+    initialDocumentAttrs: Array.from(document.documentElement.attributes).map(a => a.name),
+    stackHits: [],
+    inspectorHits: [],
+    events: [],
+    mutations: [],
+    raf: [],
+    debuggerPauses: [],
+    workers: {},
+    notes: [],
+  };
+  const pageOrigin = location.origin;
+  function foreignFrames(stack) {
+    return String(stack || "").split("\n").map(s => s.trim()).filter(line => {
+      if (!line || line.startsWith("Error")) return false;
+      if (line.includes(pageOrigin)) return false;
+      return true;
+    });
+  }
+  function stackProbe(source) {
+    const stack = new Error("probe").stack;
+    const foreign = foreignFrames(stack);
+    if (foreign.length) state.stackHits.push({ source, foreign: foreign.slice(0, 6), at: performance.now() });
+  }
+  function installInspectorTraps() {
+    let hits = 0;
+    const counted = (kind) => { hits += 1; };
+    const err = new Error("e14-inspector");
+    Object.defineProperty(err, "stack", { configurable: true, get() { counted(); return ""; } });
+    const NamedError = class extends Error {};
+    Object.defineProperty(NamedError.prototype, "name", { configurable: true, get() { counted(); return "NamedError"; } });
+    const named = new NamedError("e14-name");
+    const holder = {};
+    Object.defineProperty(holder, "probe", { enumerable: true, get() { counted(); return 1; } });
+    const proxy = new Proxy({}, { ownKeys(target) { counted(); return Reflect.ownKeys(target); }, getOwnPropertyDescriptor(target, key) { counted(); return Reflect.getOwnPropertyDescriptor(target, key); } });
+    const primitive = { [Symbol.toPrimitive]() { counted(); return "x"; }, toString() { counted(); return "x"; } };
+    const traps = { "own-stack-getter": err, "inherited-name-getter": named, "object-getter": holder, "proxy-traps": proxy, "to-primitive": primitive };
+    function tick() {
+      const at = performance.now();
+      for (const [kind, value] of Object.entries(traps)) {
+        hits = 0;
+        console.debug(value);
+        if (hits) state.inspectorHits.push({ kind, at, count: hits });
+      }
+      const previous = Error.prepareStackTrace;
+      let prepared = 0;
+      Error.prepareStackTrace = (e, frames) => { prepared += 1; return `${e}`; };
+      const plain = new Error("e14-plain");
+      console.debug(plain);
+      Error.prepareStackTrace = previous;
+      if (prepared) state.inspectorHits.push({ kind: "prepareStackTrace", at, count: prepared });
+    }
+    setInterval(tick, 250);
+    tick();
+  }
+  function debuggerProbe() {
+    setInterval(() => {
+      const start = performance.now();
+      debugger;
+      const paused = performance.now() - start;
+      if (paused > 50) state.debuggerPauses.push({ ms: paused, at: start });
+    }, 1000);
+  }
+  function eventFields(e) {
+    const out = {
+      type: e.type, t: e.timeStamp, handlerNow: performance.now(), trusted: e.isTrusted,
+      target: e.target && (e.target.id || e.target.nodeName),
+    };
+    if ("clientX" in e) Object.assign(out, {
+      clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+      pageX: e.pageX, offsetX: e.offsetX, movementX: e.movementX, movementY: e.movementY,
+      button: e.button, buttons: e.buttons, detail: e.detail, which: e.which,
+      mozInputSource: e.mozInputSource,
+      sourceCapabilities: e.sourceCapabilities === undefined ? "undefined" : e.sourceCapabilities === null ? null : { firesTouchEvents: e.sourceCapabilities.firesTouchEvents },
+    });
+    if ("pointerId" in e) Object.assign(out, {
+      pointerId: e.pointerId, pointerType: e.pointerType, width: e.width, height: e.height,
+      pressure: e.pressure, tangentialPressure: e.tangentialPressure, tiltX: e.tiltX, tiltY: e.tiltY,
+      twist: e.twist, altitudeAngle: e.altitudeAngle, azimuthAngle: e.azimuthAngle, isPrimary: e.isPrimary,
+      coalesced: e.getCoalescedEvents ? e.getCoalescedEvents().length : null,
+      predicted: e.getPredictedEvents ? e.getPredictedEvents().length : null,
+    });
+    if ("key" in e) Object.assign(out, {
+      key: e.key, code: e.code, keyCode: e.keyCode, charCode: e.charCode, which: e.which,
+      location: e.location, repeat: e.repeat, isComposing: e.isComposing,
+      caps: e.getModifierState ? e.getModifierState("CapsLock") : null,
+    });
+    if ("inputType" in e) Object.assign(out, { inputType: e.inputType, data: e.data });
+    if ("deltaY" in e) Object.assign(out, { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, wheelDeltaY: e.wheelDeltaY });
+    if (navigator.userActivation) out.activation = [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive];
+    return out;
+  }
+  const EVENTS = ["pointerover", "pointerenter", "pointerdown", "pointermove", "pointerrawupdate", "pointerup", "pointercancel",
+    "mouseover", "mouseenter", "mousedown", "mousemove", "mouseup", "click", "dblclick", "contextmenu", "auxclick",
+    "keydown", "keypress", "keyup", "beforeinput", "input", "wheel", "scroll", "focus", "blur", "focusin", "focusout",
+    "visibilitychange", "resize", "selectionchange", "dragstart", "drop"];
+  for (const type of EVENTS) {
+    window.addEventListener(type, e => {
+      stackProbe(`event:${type}`);
+      if (state.events.length < 6000) state.events.push(eventFields(e));
+    }, { capture: true, passive: true });
+  }
+  document.addEventListener("selectionchange", () => stackProbe("selectionchange"));
+  new MutationObserver(records => {
+    stackProbe("mutation");
+    for (const r of records) {
+      if (state.mutations.length < 200) state.mutations.push({ type: r.type, target: r.target.nodeName, attr: r.attributeName, added: r.addedNodes.length, at: performance.now() });
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  function rafLoop(t) { if (state.raf.length < 4000) state.raf.push(t); requestAnimationFrame(rafLoop); }
+  requestAnimationFrame(rafLoop);
+  installInspectorTraps();
+  debuggerProbe();
+  return { state, stackProbe };
+})();
+</script>
+<style>
+  body { font: 16px sans-serif; margin: 0; padding: 20px; height: 3000px; }
+  #target { position: absolute; left: 300px; top: 200px; width: 160px; height: 60px; }
+  #field { position: absolute; left: 300px; top: 320px; width: 240px; }
+  #link { position: absolute; left: 300px; top: 420px; }
+</style>
+</head>
+<body>
+<h1>E14 tells</h1>
+<button id="target">Target</button>
+<input id="field" name="field" aria-label="Field">
+<a id="link" href="/landing?via=link">Landing</a>
+<script>
+(() => {
+  const { state } = window.__e14;
+  const run = new URLSearchParams(location.search).get("run") || "default";
+  async function staticProbes() {
+    const out = {};
+    const nav = navigator;
+    out.webdriver = nav.webdriver;
+    out.webdriverDescriptor = (() => { const d = Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver"); return d ? Object.keys(d).sort().join(",") : null; })();
+    out.userAgent = nav.userAgent;
+    out.appVersion = nav.appVersion;
+    out.platform = nav.platform;
+    out.vendor = nav.vendor;
+    out.oscpu = nav.oscpu;
+    out.buildID = nav.buildID;
+    out.languages = nav.languages;
+    out.hardwareConcurrency = nav.hardwareConcurrency;
+    out.deviceMemory = nav.deviceMemory;
+    out.maxTouchPoints = nav.maxTouchPoints;
+    out.pdfViewerEnabled = nav.pdfViewerEnabled;
+    out.cookieEnabled = nav.cookieEnabled;
+    out.doNotTrack = nav.doNotTrack;
+    out.globalPrivacyControl = nav.globalPrivacyControl;
+    out.plugins = Array.from(nav.plugins || []).map(p => p.name);
+    out.mimeTypes = Array.from(nav.mimeTypes || []).map(m => m.type);
+    out.connection = nav.connection ? { rtt: nav.connection.rtt, downlink: nav.connection.downlink, effectiveType: nav.connection.effectiveType, saveData: nav.connection.saveData } : null;
+    if (nav.userAgentData) {
+      out.uaData = { brands: nav.userAgentData.brands, mobile: nav.userAgentData.mobile, platform: nav.userAgentData.platform };
+      try {
+        out.uaDataHigh = await nav.userAgentData.getHighEntropyValues(["architecture", "bitness", "fullVersionList", "model", "platformVersion", "uaFullVersion", "wow64", "formFactors"]);
+      } catch (e) { out.uaDataHigh = String(e); }
+    }
+    out.chromeKeys = window.chrome ? Object.keys(window.chrome).sort() : null;
+    out.chromeRuntime = window.chrome ? typeof window.chrome.runtime : null;
+    out.notificationPermission = typeof Notification === "undefined" ? null : Notification.permission;
+    out.permissions = {};
+    for (const name of ["notifications", "geolocation", "camera", "microphone", "clipboard-read", "persistent-storage", "midi"]) {
+      try { out.permissions[name] = (await nav.permissions.query({ name })).state; } catch (e) { out.permissions[name] = `error:${e.name}`; }
+    }
+    out.screen = {
+      width: screen.width, height: screen.height, availWidth: screen.availWidth, availHeight: screen.availHeight,
+      availLeft: screen.availLeft, availTop: screen.availTop, colorDepth: screen.colorDepth, pixelDepth: screen.pixelDepth,
+      isExtended: screen.isExtended, orientation: screen.orientation && screen.orientation.type,
+    };
+    out.window = {
+      innerWidth, innerHeight, outerWidth, outerHeight, screenX, screenY, devicePixelRatio,
+      visualViewport: window.visualViewport ? [visualViewport.width, visualViewport.height, visualViewport.scale] : null,
+    };
+    out.media = {};
+    for (const q of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(hover: hover)", "(pointer: fine)", "(any-pointer: coarse)",
+      "(color-gamut: p3)", "(dynamic-range: high)", "(video-dynamic-range: high)", "(min-resolution: 2dppx)", "(display-mode: browser)", "(any-pointer: fine)", "(any-hover: hover)", "(any-pointer: none)",
+      "(forced-colors: active)", "(prefers-contrast: more)", "(update: fast)", "(scripting: enabled)"]) {
+      out.media[q] = matchMedia(q).matches;
+    }
+    out.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    out.locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    out.hasFocus = document.hasFocus();
+    out.visibilityState = document.visibilityState;
+    out.historyLength = history.length;
+    out.referrer = document.referrer;
+    const navEntry = performance.getEntriesByType("navigation")[0];
+    out.navigationType = navEntry ? navEntry.type : null;
+    out.navigationActivation = window.navigation && navigation.activation ? navigation.activation.navigationType : null;
+    try {
+      const canvas = document.createElement("canvas");
+      const gl = canvas.getContext("webgl");
+      const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+      out.webgl = gl ? { vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) } : null;
+    } catch (e) { out.webgl = String(e); }
+    try {
+      if (nav.gpu) {
+        const adapter = await nav.gpu.requestAdapter();
+        out.webgpu = adapter ? { vendor: adapter.info && adapter.info.vendor, architecture: adapter.info && adapter.info.architecture } : null;
+      } else out.webgpu = "absent";
+    } catch (e) { out.webgpu = String(e); }
+    out.voices = await new Promise(resolve => {
+      if (!window.speechSynthesis) return resolve(null);
+      const read = () => speechSynthesis.getVoices().length;
+      if (read()) return resolve(read());
+      speechSynthesis.addEventListener("voiceschanged", () => resolve(read()), { once: true });
+      setTimeout(() => resolve(read()), 1500);
+    });
+    try {
+      out.devicesBefore = (await nav.mediaDevices.enumerateDevices()).map(d => [d.kind, d.label, Boolean(d.deviceId)]);
+    } catch (e) { out.devicesBefore = String(e); }
+    out.fonts = ["Helvetica Neue", "Menlo", "SF Pro", "Apple Color Emoji", "Arial", "Times New Roman", "Courier New", "Geneva", "Monaco", "Avenir"].filter(f => document.fonts.check(`12px "${f}"`));
+    out.stackFormat = (() => { try { null.x; } catch (e) { return String(e.stack).split("\n")[0]; } })();
+    out.stackTraceLimit = Error.stackTraceLimit;
+    out.errorKeys = Object.getOwnPropertyNames(Error).sort();
+    out.nativeToString = [Function.prototype.toString, navigator.permissions.query, HTMLElement.prototype.focus, Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver") && Object.getOwnPropertyDescriptor(Navigator.prototype, "webdriver").get]
+      .map(f => f ? Function.prototype.toString.call(f).replace(/\s+/g, " ") : null);
+    out.performanceMemory = performance.memory ? { jsHeapSizeLimit: performance.memory.jsHeapSizeLimit } : null;
+    out.workerWebdriver = await new Promise(resolve => {
+      try {
+        const src = "postMessage({webdriver: navigator.webdriver, ua: navigator.userAgent, hc: navigator.hardwareConcurrency, platform: navigator.platform})";
+        const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+        w.onmessage = e => resolve(e.data);
+        w.onerror = e => resolve(`error:${e.message}`);
+        setTimeout(() => resolve("timeout"), 3000);
+      } catch (e) { resolve(String(e)); }
+    });
+    out.navigationEntry = navEntry ? { nextHopProtocol: navEntry.nextHopProtocol, transferSize: navEntry.transferSize, deliveryType: navEntry.deliveryType, workerStart: navEntry.workerStart } : null;
+    out.chromeWorkers = {};
+    for (const url of ["chrome://juggler/content/content/WorkerMain.js", "chrome://remote/content/shared/Log.sys.mjs", "chrome://marionette/content/driver.sys.mjs", "chrome://global/content/aboutAbout.js", "chrome://browser/content/browser.js", "resource://gre/modules/AppConstants.sys.mjs"]) {
+      try { const w = new Worker(url); w.terminate(); out.chromeWorkers[url] = "constructed"; } catch (e) { out.chromeWorkers[url] = e.name; }
+    }
+    out.popupWithoutGesture = (() => { try { const w = window.open("about:blank", "_blank", "width=200,height=200"); if (w) { w.close(); return "opened"; } return "blocked"; } catch (e) { return e.name; } })();
+    out.historyFlood = (() => {
+      const original = location.href;
+      let failedAt = null;
+      for (let i = 0; i < 300; i++) {
+        try { history.replaceState(null, "", `${location.pathname}?run=${encodeURIComponent(run)}&flood=${i}`); } catch (e) { failedAt = `${i}:${e.name}`; break; }
+      }
+      const reached = new URLSearchParams(location.search).get("flood");
+      try { history.replaceState(null, "", original); } catch (e) {}
+      return { failedAt, reached };
+    })();
+    out.timing = (() => {
+      const deep = n => n ? deep(n - 1) : (() => { throw new Error("x"); })();
+      const time = depth => { const s = performance.now(); for (let i = 0; i < 300; i++) { try { deep(depth); } catch (e) { void e.stack; } } return performance.now() - s; };
+      const shallow = time(1), deepMs = time(120);
+      let step = Infinity, a = performance.now();
+      for (let i = 0; i < 20000; i++) { const b = performance.now(); if (b > a) { step = Math.min(step, b - a); a = b; } }
+      return { shallowMs: shallow, deepMs, ratio: deepMs / Math.max(shallow, 0.001), nowStep: step };
+    })();
+    return out;
+  }
+  function dynamicSnapshot() {
+    const now = Object.getOwnPropertyNames(window);
+    const before = new Set(state.initialGlobals);
+    const raf = state.raf;
+    const intervals = [];
+    for (let i = 1; i < raf.length; i++) intervals.push(raf[i] - raf[i - 1]);
+    intervals.sort((a, b) => a - b);
+    const q = p => intervals.length ? intervals[Math.floor((intervals.length - 1) * p)] : null;
+    return {
+      addedGlobals: now.filter(n => !before.has(n) && n !== "__e14"),
+      documentAttrs: Array.from(document.documentElement.attributes).map(a => a.name),
+      stackHits: state.stackHits.slice(0, 50),
+      stackHitCount: state.stackHits.length,
+      inspectorHits: state.inspectorHits.slice(0, 3000),
+      inspectorHitCount: state.inspectorHits.length,
+      debuggerPauses: state.debuggerPauses,
+      mutations: state.mutations,
+      events: state.events,
+      rafQuartiles: [q(0.25), q(0.5), q(0.75)],
+      hasFocus: document.hasFocus(),
+      activeElement: document.activeElement && (document.activeElement.id || document.activeElement.nodeName),
+      hovered: document.querySelector("#target").matches(":hover"),
+      activation: navigator.userActivation ? [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive] : null,
+      resources: performance.getEntriesByType("resource").map(e => e.name).filter(n => !n.includes("/report/")),
+      scrollY,
+      geometry: [screenX, screenY, window.mozInnerScreenX ?? null, window.mozInnerScreenY ?? null, outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio],
+    };
+  }
+  async function post(kind, body) {
+    try {
+      await fetch(`/report/${encodeURIComponent(run)}-${kind}`, { method: "POST", body: JSON.stringify(body) });
+    } catch (e) {
+      state.notes.push(`post:${e}`);
+    }
+  }
+  window.addEventListener("load", async () => {
+    const statics = await staticProbes();
+    await post("static", { firstScriptMs: state.firstScriptMs, href: location.href, initialGlobals: state.initialGlobals, ...statics });
+    document.title = "E14 tells ready";
+  });
+  setInterval(() => post("dynamic", dynamicSnapshot()), 1000);
+})();
+</script>
+</body>
+</html>

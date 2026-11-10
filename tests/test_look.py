@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import importlib.util
 import json
 import stat
 import tempfile
+import tomllib
 import unittest
 from collections.abc import Iterable
 from io import BytesIO
@@ -23,7 +23,11 @@ from live_web.driver import (
     DriverTextChunk,
     DriverView,
 )
-from live_web.look_image import scale_view
+from live_web.look_image import (
+    PINNED_NUMPY_VERSION,
+    PINNED_PILLOW_VERSION,
+    scale_view,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -36,7 +40,6 @@ if TYPE_CHECKING:
     from PIL.Image import Image
 
 URL = "https://example.test/"
-HAS_PILLOW = importlib.util.find_spec("PIL") is not None
 
 
 def blank_png(width: int, height: int) -> bytes:
@@ -69,7 +72,16 @@ def cli_json(root: Path, *arguments: str) -> dict[str, object]:
     return json.loads(completed.stdout)
 
 
-@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
+class LookDependencyTests(unittest.TestCase):
+    def test_every_install_carries_the_pinned_imaging_look_needs(self) -> None:
+        project = tomllib.loads(
+            (Path(__file__).parents[1] / "pyproject.toml").read_text()
+        )
+        dependencies = project["project"]["dependencies"]
+        self.assertIn(f"pillow=={PINNED_PILLOW_VERSION}", dependencies)
+        self.assertIn(f"numpy=={PINNED_NUMPY_VERSION}", dependencies)
+
+
 class ScaleViewTests(unittest.TestCase):
     def test_images_are_left_clean_and_boxes_keep_their_slots(self) -> None:
         view = DriverView(
@@ -127,8 +139,27 @@ class ScaleViewTests(unittest.TestCase):
         self.assertEqual((400, 160), (capped.width, capped.height))
         self.assertEqual((800, 300), (kept.width, kept.height))
 
+    def test_a_denser_capture_of_the_same_page_gives_the_same_image(self) -> None:
+        boxes = (DriverBox(10, 10, 20, 20),)
+        sparse = DriverView(blank_png(100, 40), 100, 40, boxes)
+        dense = DriverView(blank_png(200, 80), 100, 40, boxes)
+        page = DriverView(blank_png(2880, 1478), 1440, 739, boxes)
 
-@unittest.skipUnless(HAS_PILLOW, "the camoufox extra provides Pillow")
+        for options in ({}, {"max_zoom": 4.0, "zoom_edge": 640}):
+            with self.subTest(**options):
+                expected = scale_view(sparse, max_edge=1280, **options)
+                image = scale_view(dense, max_edge=1280, **options)
+                self.assertEqual(
+                    (expected.width, expected.height, expected.boxes),
+                    (image.width, image.height, image.boxes),
+                )
+                self.assertEqual(
+                    expected.page_pixels_per_pixel, image.page_pixels_per_pixel
+                )
+        shrunk = scale_view(page, max_edge=1280)
+        self.assertEqual((1280, 657), (shrunk.width, shrunk.height))
+
+
 class LookContractTests(unittest.TestCase):
     def scripted_driver(self) -> tuple[FakeDriver, object, object]:
         link, hidden = object(), object()

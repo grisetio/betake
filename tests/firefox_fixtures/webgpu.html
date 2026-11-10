@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>WebGPU probe</title></head>
+<body>
+<script>
+(async () => {
+  let out;
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) {
+      out = { adapter: null };
+    } else {
+      const { info } = adapter;
+      const limits = {};
+      for (const name in adapter.limits) {
+        limits[name] = adapter.limits[name];
+      }
+      out = {
+        info: {
+          vendor: info.vendor,
+          architecture: info.architecture,
+          device: info.device,
+          description: info.description,
+          subgroupMinSize: info.subgroupMinSize,
+          subgroupMaxSize: info.subgroupMaxSize,
+          isFallbackAdapter: info.isFallbackAdapter,
+        },
+        preferredFormat: navigator.gpu.getPreferredCanvasFormat(),
+        wgslLanguageFeatures: [...navigator.gpu.wgslLanguageFeatures].sort(),
+        features: [...adapter.features].sort(),
+        limits,
+      };
+    }
+  } catch (error) {
+    out = { error: `throws ${error && error.name}` };
+  }
+  await fetch("/report/webgpu", { method: "POST", body: JSON.stringify(out) });
+})();
+</script>
+</body>
+</html>

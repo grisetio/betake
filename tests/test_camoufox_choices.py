@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import os
+import json
 import re
 import unittest
+from collections import Counter
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
+from tests.live_engines import engine_neutral
 
 SWATCH = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40'"
@@ -108,11 +110,61 @@ CONFIGURATOR = (
     "</body></html>"
 )
 
+LABEL_PRESSES = 200
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox choice tests",
+LINKED_TERMS = (
+    '<html><head><meta charset="utf-8"><title>Terms</title><style>'
+    ".zero{position:absolute;opacity:0;width:0;height:0;margin:0}"
+    ".box{display:inline-block;width:16px;height:16px;border:1px solid #333}"
+    "label{display:inline-block;padding:4px}"
+    "</style></head><body>"
+    '<input type="checkbox" id="terms" class="zero" name="terms">'
+    '<label for="terms"><span class="box"></span> I accept the '
+    '<a href="#terms-text">terms and conditions of carriage</a></label>'
+    '<p id="terms-text">Terms text</p>'
+    '<p id="status">followed 0 times</p>'
+    "<script>let followed=0;"
+    "document.querySelector('a').addEventListener('click',()=>{followed+=1;"
+    "document.getElementById('status').textContent="
+    "'followed '+followed+' times';});</script>"
+    "</body></html>"
 )
+
+ROOMS = ("harbor-single", "harbor-double", "garden-single", "garden-double")
+DOUBLES = ("harbor-double", "garden-double")
+FLOORS = 120
+BOOKING = (
+    '<html><head><meta charset="utf-8"><title>Booking</title></head><body>'
+    '<select id="room" aria-label="Room">'
+    '<option value="" disabled selected>Choose a room</option>'
+    '<optgroup label="Harbor"><option value="harbor-single">Single</option>'
+    '<option value="harbor-double">Double</option></optgroup>'
+    '<option value="closed" disabled>Closed</option>'
+    '<optgroup label="Annex" disabled><option value="annex-double">Double</option>'
+    "</optgroup>"
+    '<optgroup label="Garden"><option value="garden-single">Single</option>'
+    '<option value="garden-double">Double</option></optgroup>'
+    '<option value="hidden-double" hidden>Double</option>'
+    "</select>"
+    '<select id="floor" aria-label="Floor">'
+    + "".join(
+        f'<option value="floor-{floor}">Floor {floor}</option>'
+        for floor in range(1, FLOORS + 1)
+    )
+    + f'<option value="floor-{FLOORS + 1}" disabled>Floor {FLOORS + 1}</option>'
+    "</select>"
+    '<p id="status">booking ready</p>'
+    "<script>const seen={room:'',floor:''};"
+    "for(const select of document.querySelectorAll('select'))"
+    "for(const type of ['input','change'])select.addEventListener(type,(event)=>{"
+    "seen[select.id]+=type[0]+(event.isTrusted?'':'!');"
+    "document.getElementById('status').textContent="
+    "'room events: '+seen.room+'. floor events: '+seen.floor+'.';});"
+    "</script></body></html>"
+)
+
+
+@engine_neutral
 class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, html: str) -> str:
         (self.root / "fixture-pages" / name).write_text(html, encoding="utf-8")
@@ -196,6 +248,80 @@ class CamoufoxChoiceTests(CamoufoxLiveHarness, unittest.TestCase):
             self.session_result(session, "wait", "--text", "trim=lr")
             refused = self.session_error(session, "uncheck", f"@{refs['trim-lr']}")
             self.assertEqual("invalid_target", refused["code"])
+            self.stop_browser()
+
+    def test_select_reaches_the_named_option_whatever_label_it_shares(self) -> None:
+        url = self.fixture_url("booking.html", BOOKING)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            room, current, changes = "", None, 0
+            starts = [(None, goal) for goal in DOUBLES] + [
+                (start, goal) for start in ROOMS for goal in DOUBLES
+            ]
+            for start, goal in starts:
+                if start is None:
+                    self.session_result(session, "tab", "new", url)
+                    self.session_result(session, "wait", "--text", "booking ready")
+                    content = str(
+                        self.session_result(session, "snapshot", "-i")["content"]
+                    )
+                    room = "@" + snapshot_ref(content, 'combobox "Room"')
+                    current, changes = None, 0
+                for value in (start, goal):
+                    if value is None or value == current:
+                        continue
+                    with self.subTest(start=start, goal=goal, value=value):
+                        self.session_result(session, "select", room, value)
+                        self.assertEqual(
+                            {"value": value},
+                            self.session_result(session, "get", "value", room),
+                        )
+                    current, changes = value, changes + 1
+                    self.session_result(
+                        session, "wait", "--text", f"room events: {'ic' * changes}."
+                    )
+
+            content = str(self.session_result(session, "snapshot", "-i")["content"])
+            floor = "@" + snapshot_ref(content, 'combobox "Floor"')
+            for value in (60, FLOORS, 3, FLOORS - 2):
+                self.session_result(session, "select", floor, f"floor-{value}")
+                self.assertEqual(
+                    {"value": f"floor-{value}"},
+                    self.session_result(session, "get", "value", floor),
+                )
+            self.session_result(session, "wait", "--text", f"floor events: {'ic' * 4}.")
+            self.stop_browser()
+
+    def test_label_presses_never_follow_a_link_inside_the_label(self) -> None:
+        url = self.fixture_url("terms.html", LINKED_TERMS)
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "wait", "--text", "followed 0 times")
+            content = str(self.session_result(session, "snapshot", "-i")["content"])
+            terms = snapshot_ref(
+                content, 'checkbox "I accept the terms and conditions of carriage"'
+            )
+            outcomes: Counter[str] = Counter()
+            for press in range(LABEL_PRESSES):
+                command = "uncheck" if press % 2 else "check"
+                completed = self.cli(session, command, f"@{terms}", "--json")
+                payload = json.loads(completed.stdout)
+                outcomes[
+                    "succeeded"
+                    if payload["status"] == "succeeded"
+                    else str(payload["error"]["code"])
+                ] += 1
+            followed = re.search(
+                r"followed (\d+) times",
+                str(self.session_result(session, "snapshot")["content"]),
+            )
+            assert followed is not None
+            self.assertEqual("0", followed.group(1), outcomes)
+            self.assertEqual({"url": url}, self.session_result(session, "get", "url"))
+            self.assertEqual(Counter(succeeded=LABEL_PRESSES), outcomes)
             self.stop_browser()
 
     def test_radios_named_by_their_content_keep_the_browser_name(self) -> None:

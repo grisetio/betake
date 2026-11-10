@@ -13,8 +13,11 @@ from urllib.parse import unquote, unquote_to_bytes, urldefrag, urljoin, urlsplit
 
 from .downloads import DOWNLOAD_MAX_BYTES, download_name, download_type
 from .driver import DriverMediaBody, MediaKind
+from .protocol import ProtocolError
+from .protocol.errors import NOT_FOUND
 
 MEDIA_RESPONSES_PER_TAB: Final[int] = 256
+MEDIA_TAB_MAX_BYTES: Final[int] = 32 * 1024 * 1024
 MEDIA_FETCHED_SCHEMES: Final = frozenset({"http", "https"})
 NOT_MODIFIED: Final = 304
 _WIDTH: Final = re.compile(r"(\d+)w")
@@ -121,6 +124,42 @@ def media_file(
     if extension is None or guessed == media_type:
         return name, media_type
     return download_name(name.rsplit(".", 1)[0] + extension), media_type
+
+
+def no_media() -> ProtocolError:
+    return ProtocolError(
+        NOT_FOUND,
+        "the ref shows no image, SVG, background image, video poster, or canvas",
+    )
+
+
+def canvas_gone() -> ProtocolError:
+    return ProtocolError(NOT_FOUND, "the ref's canvas has gone")
+
+
+def no_image_source() -> ProtocolError:
+    return ProtocolError(NOT_FOUND, "the ref's image has no source")
+
+
+def revalidated_media() -> ProtocolError:
+    return ProtocolError(
+        NOT_FOUND,
+        "the browser drew the image from its cache after the site confirmed "
+        "it unchanged, and those cached bytes cannot be read without a "
+        "request the page would not make",
+    )
+
+
+def memory_cached_media() -> ProtocolError:
+    return ProtocolError(
+        NOT_FOUND,
+        "the browser drew the image from its memory cache, and those bytes "
+        "cannot be read without a request the page would not make",
+    )
+
+
+def unloaded_media() -> ProtocolError:
+    return ProtocolError(NOT_FOUND, "the browser could not load the media")
 
 
 def is_storable(body: DriverMediaBody, media_type: str) -> bool:

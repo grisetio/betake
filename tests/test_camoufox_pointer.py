@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import TypedDict, cast
@@ -8,10 +7,10 @@ from typing import TypedDict, cast
 from live_web.device_identity import WINDOW_WIDTH
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
-    SMOKE_ENV,
     CamoufoxLiveHarness,
     looked_refs,
 )
+from tests.live_engines import engine_neutral
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"
@@ -234,7 +233,7 @@ HELD = FREE.replace(
     "'released at '+event.clientX+','+event.clientY;});",
 )
 
-PARTLY = FREE.replace("top:200px", "top:760px").replace(
+PARTLY = FREE.replace("top:200px", "top:calc(100vh - 54px)").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
 
@@ -323,10 +322,7 @@ class MovedRef(TypedDict):
     by: list[int]
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox pointer tests",
-)
+@engine_neutral
 class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")

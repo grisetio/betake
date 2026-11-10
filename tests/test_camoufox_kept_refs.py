@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 SHEET = (
     "<html><head><title>Sheet</title></head><body>"
@@ -31,10 +31,7 @@ def read_refs(content: str) -> list[str]:
     return re.findall(r"\[(@e\d+)", content)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox kept-ref tests",
-)
+@engine_neutral
 class CamoufoxKeptRefTests(CamoufoxLiveHarness, unittest.TestCase):
     def open_sheet(self) -> str:
         (self.root / "fixture-pages" / "sheet.html").write_text(SHEET, encoding="utf-8")

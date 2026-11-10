@@ -57,12 +57,43 @@ def navigation_failure(reason: NavigationFailureReason) -> DriverFailureError:
     )
 
 
+UNROUTED_SCROLL_DETAIL: Final = (
+    "the wheel reaches no visible point of the ref's scroll area"
+)
+FIXED_OUT_OF_VIEW_DETAIL: Final = (
+    "the ref is fixed outside the viewport, so no scroll can bring it into view"
+)
+
+
 def invalid_target(detail: str) -> DriverFailureError:
     return DriverFailureError(
         DiagnosticStage.TARGET_VALIDATION,
         SanitizedCause.INVALID_TARGET,
         detail,
         INVALID_TARGET,
+    )
+
+
+def _scroll_steps(before: DriverPoint, after: DriverPoint) -> str:
+    dx, dy = round(after.x - before.x), round(after.y - before.y)
+    return " and ".join(
+        f"{direction} {abs(distance)} px"
+        for distance, direction in (
+            (dy, "down" if dy > 0 else "up"),
+            (dx, "right" if dx > 0 else "left"),
+        )
+        if distance
+    )
+
+
+def drop_outside_after_scroll(before: DriverPoint, after: DriverPoint) -> str:
+    steps = _scroll_steps(before, after)
+    if not steps:
+        return "the drop point is outside the viewport; scroll so both ends are visible"
+    return (
+        f"the drop point is outside the viewport after the page scrolled {steps} "
+        "to bring the ref into view; points from the previous page image no longer "
+        "apply; run look again and scroll so both ends are visible"
     )
 
 
@@ -101,7 +132,7 @@ class DriverTab:
 @dataclass(frozen=True)
 class DriverPageLoad:
     url: str
-    status: int
+    status: int | None
 
 
 @dataclass(frozen=True)
@@ -173,6 +204,17 @@ class PointerMove:
 
 
 @dataclass(frozen=True)
+class PathPoint:
+    point: DriverPoint
+    at_ms: float
+
+
+@dataclass(frozen=True)
+class PointerPath:
+    points: tuple[PathPoint, ...]
+
+
+@dataclass(frozen=True)
 class PointerPress:
     point: DriverPoint
     button: PointerButton
@@ -197,7 +239,9 @@ class TextEntry:
     text: str = field(repr=False)
 
 
-ForwardedInput = PointerMove | PointerPress | WheelTurn | KeyPress | TextEntry
+ForwardedInput = (
+    PointerMove | PointerPath | PointerPress | WheelTurn | KeyPress | TextEntry
+)
 
 
 @dataclass(frozen=True)
@@ -473,6 +517,10 @@ class SemanticDriver(Protocol):
     def take_dialogs(self, tab_id: str) -> tuple[DriverDialog, ...]: ...
 
     def take_unanswered_file_chooser(self, tab_id: str) -> bool: ...
+
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]: ...
+
+    def take_print_request(self, tab_id: str) -> bool: ...
 
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]: ...
 

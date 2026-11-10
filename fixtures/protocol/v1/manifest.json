@@ -8,6 +8,7 @@
   "stable_error_codes": [
     "browser_cannot_start",
     "browser_crashed",
+    "browser_page",
     "browser_state_changed",
     "browser_unavailable",
     "challenge_needs_human",
@@ -26,6 +27,7 @@
     "pacing_timeout",
     "profile_in_use",
     "queue_timeout",
+    "security_update_pending",
     "sensitive_input",
     "site_blocked",
     "site_cooling_down",
@@ -44,6 +46,7 @@
   "fixtures": [
     "v1.0/errors/browser_cannot_start.json",
     "v1.0/errors/browser_crashed.json",
+    "v1.0/errors/browser_page.json",
     "v1.0/errors/browser_state_changed.json",
     "v1.0/errors/browser_unavailable.json",
     "v1.0/errors/challenge_needs_human.json",
@@ -62,6 +65,7 @@
     "v1.0/errors/pacing_timeout.json",
     "v1.0/errors/profile_in_use.json",
     "v1.0/errors/queue_timeout.json",
+    "v1.0/errors/security_update_pending.json",
     "v1.0/errors/sensitive_input.json",
     "v1.0/errors/site_blocked.json",
     "v1.0/errors/site_cooling_down.json",

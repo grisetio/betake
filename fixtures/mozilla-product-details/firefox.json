@@ -1,0 +1,94 @@
+{
+  "releases": {
+    "firefox-115.44.0esr": {
+      "build_number": 2,
+      "category": "stability",
+      "date": "2026-10-27",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "115.44.0"
+    },
+    "firefox-153.0": {
+      "build_number": 1,
+      "category": "major",
+      "date": "2026-07-21",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "153.0"
+    },
+    "firefox-153.0esr": {
+      "build_number": 1,
+      "category": "esr",
+      "date": "2026-07-21",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "153.0"
+    },
+    "firefox-153.5.1esr": {
+      "build_number": 1,
+      "category": "esr",
+      "date": "2026-10-20",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "153.5.1"
+    },
+    "firefox-153.6.0esr": {
+      "build_number": 2,
+      "category": "esr",
+      "date": "2026-10-27",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "153.6.0"
+    },
+    "firefox-157.0.1": {
+      "build_number": 1,
+      "category": "stability",
+      "date": "2026-10-06",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "157.0.1"
+    },
+    "firefox-158.0": {
+      "build_number": 2,
+      "category": "major",
+      "date": "2026-10-13",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "158.0"
+    },
+    "firefox-158.0.1": {
+      "build_number": 1,
+      "category": "stability",
+      "date": "2026-10-20",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "158.0.1"
+    },
+    "firefox-159.0": {
+      "build_number": 1,
+      "category": "major",
+      "date": "2026-10-27",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "159.0"
+    },
+    "firefox-160.0b3": {
+      "build_number": 1,
+      "category": "dev",
+      "date": "2026-10-30",
+      "description": null,
+      "is_security_driven": false,
+      "product": "firefox",
+      "version": "160.0b3"
+    }
+  }
+}

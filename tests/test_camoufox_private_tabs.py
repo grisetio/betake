@@ -16,7 +16,8 @@ from urllib.parse import parse_qs, urlparse
 from live_web.browser_processes import PsProcessTable
 from live_web.registry import SEARCH_ENGINES
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 ENGINE_FIXTURES: Final = (
     Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
@@ -117,7 +118,7 @@ class JarSite:
         self._thread.join(5)
 
 
-def browser_roots() -> dict[int, str]:
+def browser_roots(executables: frozenset[str]) -> dict[int, str]:
     own = os.getpid()
     records = PsProcessTable().snapshot()
     children: dict[int, list[int]] = {}
@@ -138,7 +139,10 @@ def browser_roots() -> dict[int, str]:
             and not record.defunct
             and "-contentproc" not in tokens
             and "-profile" in tokens
-            and tokens[0].endswith("camoufox")
+            and any(
+                record.command == path or record.command.startswith(f"{path} ")
+                for path in executables
+            )
         ):
             roots[record.pid] = tokens[tokens.index("-profile") + 1]
     return roots
@@ -170,10 +174,7 @@ def open_paths(pids: set[int]) -> list[str]:
     return [line[1:] for line in completed.stdout.splitlines() if line.startswith("n")]
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox private tab tests",
-)
+@engine_neutral
 class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
     private_idle_seconds = IDLE_SECONDS
 
@@ -214,7 +215,7 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
         )
 
     def main_and_private_roots(self) -> tuple[dict[int, str], dict[int, str]]:
-        roots = browser_roots()
+        roots = browser_roots(self.engine.executables)
         profile = {str(self.profile_dir), str(self.profile_dir.resolve())}
         main = {pid: path for pid, path in roots.items() if path in profile}
         private = {pid: path for pid, path in roots.items() if path not in profile}

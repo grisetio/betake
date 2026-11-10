@@ -6,6 +6,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
 
 UBLOCK_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
 CONSENT_O_MATIC_PATH_ENV = "LIVE_WEB_CONSENT_O_MATIC_PATH"
@@ -22,6 +23,9 @@ UPSTREAM_RULE_LIST = (
 RULES_PATH = "/rules-list.json"
 FIXTURE_PATH = "/fixtures/onetrust"
 CONSENT_RECORD_PATH = "/consent"
+PHISHING_LIST_KEY = "curben-phishing"
+PHISHING_LIST_PATH = "/filters/phishing.txt"
+PHISHING_LIST = b"! Title: Loopback phishing fixture\n||phishing.invalid^\n"
 
 NON_ESSENTIAL_CATEGORIES = (
     "functional",
@@ -31,6 +35,9 @@ NON_ESSENTIAL_CATEGORIES = (
     "targeting",
 )
 
+UBLOCK_ASSETS = Path("assets") / "assets.json"
+UBLOCK_REMOTE_KEYS = ("cdnURLs", "patchURLs")
+REMOTE_SCHEMES = ("http://", "https://")
 UBLOCK_PROBE_SCRIPT = "live-web-probe.js"
 UBLOCK_PROBE_TEMPLATE = """\
 const origin = "ORIGIN";
@@ -42,6 +49,17 @@ while (!self.µBlock || !self.µBlock.isReadyPromise) {
 }
 await self.µBlock.isReadyPromise;
 await report("ready", `?filtering=${self.µBlock.readyToFilter === true}`);
+const shipped = await (await fetch("/assets/assets.json")).json();
+const { userSettings, userSettingsDefault } = self.µBlock;
+await report("lists", `?${new URLSearchParams({
+  selected: JSON.stringify(self.µBlock.selectedFilterLists),
+  defaults: JSON.stringify(self.µBlock.autoSelectRegionalFilterLists(shipped)),
+  changed: JSON.stringify(
+    Object.keys(userSettingsDefault).filter(
+      (name) => JSON.stringify(userSettings[name]) !== JSON.stringify(userSettingsDefault[name])
+    )
+  ),
+})}`);
 """
 UBLOCK_PROBE_REFERENCE = (
     f'<script src="{UBLOCK_PROBE_SCRIPT}" type="module"></script>\n'
@@ -162,6 +180,8 @@ class RecordingServer:
                     self.respond("application/json", rules)
                 elif self.path == FIXTURE_PATH:
                     self.respond("text/html; charset=utf-8", page)
+                elif self.path == PHISHING_LIST_PATH:
+                    self.respond("text/plain; charset=utf-8", PHISHING_LIST)
                 else:
                     self.respond(
                         "text/html; charset=utf-8", b"<html><body>ok</body></html>"
@@ -240,8 +260,29 @@ def copy_addon(source: Path, destination: Path) -> Path:
     return destination
 
 
+def local_contents(urls: object) -> list[str]:
+    listed = [urls] if isinstance(urls, str) else list(cast("list[str]", urls))
+    return [url for url in listed if not url.startswith(REMOTE_SCHEMES)]
+
+
+def offline_ublock_assets(destination: Path, origin: str) -> None:
+    path = destination / UBLOCK_ASSETS
+    assets = cast("dict[str, dict[str, object]]", json.loads(path.read_text("utf-8")))
+    for asset in assets.values():
+        for key in UBLOCK_REMOTE_KEYS:
+            asset.pop(key, None)
+        local = local_contents(asset.get("contentURL", []))
+        if local:
+            asset["contentURL"] = local
+        else:
+            asset["off"] = True
+    assets[PHISHING_LIST_KEY]["contentURL"] = origin + PHISHING_LIST_PATH
+    path.write_text(json.dumps(assets), encoding="utf-8")
+
+
 def instrumented_ublock(source: Path, destination: Path, origin: str) -> Path:
     copy_addon(source, destination)
+    offline_ublock_assets(destination, origin)
     (destination / UBLOCK_PROBE_SCRIPT).write_text(
         UBLOCK_PROBE_TEMPLATE.replace("ORIGIN", origin), encoding="utf-8"
     )

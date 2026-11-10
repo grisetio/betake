@@ -5,25 +5,27 @@ description = "Local browser broker and command-line client"
 readme = "README.md"
 license-files = [
     "licenses/camoufox-cli-MIT.txt",
+    "licenses/playwright-Apache-2.0.txt",
     "licenses/readability-Apache-2.0.txt",
 ]
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "numpy==2.5.3",
+    "pillow==13.0.0",
     "publicsuffixlist==1.1.2.20261023",
+    "pyyaml==6.0.3",
 ]
 
 [project.optional-dependencies]
-# Pinned tested set for the Camoufox driver core (issue #35).
 camoufox = [
     "camoufox==0.5.8",
-    "numpy==2.5.3",
-    "pillow==13.0.0",
     "playwright==1.62.0",
 ]
 
 [project.scripts]
 live-web = "live_web.cli:main"
 live-web-broker = "live_web.installation:serve_installation_from_environment"
+live-web-security-watch = "live_web.security_watch:entry"
 
 [build-system]
 requires = ["uv_build==0.12.5"]
@@ -33,7 +35,7 @@ build-backend = "uv_build"
 required-version = "~=0.16.3"
 
 [tool.basedpyright]
-include = ["src", "tests"]
+include = ["src", "tests", "engine"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportIgnoreCommentWithoutRule = "error"

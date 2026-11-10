@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import json
-import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
 import time
-import unittest
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from functools import partial
@@ -17,28 +16,29 @@ from http.server import (
     ThreadingHTTPServer,
 )
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from live_web.broker import Broker
-from live_web.camoufox_driver import (
-    CamoufoxDriverConfig,
-    create_or_load_identity,
-    read_browser_build,
-)
 from live_web.handoff_notice import HandoffNotifier
 from live_web.journal import SQLiteJournal
-from live_web.private_browsing import camoufox_browsing
 from live_web.registry import (
     CHALLENGE_WAIT_SECONDS,
     PRIVATE_BROWSER_IDLE_STOP_SECONDS,
     SEARCH_ENGINES,
     SearchEngine,
 )
+from live_web.security_hold import SecurityHold
 from tests.broker_test_support import RunningBroker, run_cli
+from tests.live_engines import (
+    BrowsingSettings,
+    LiveEngineCase,
+    PublicTarget,
+    browser_output_dir,
+    declaration_of,
+    release_tree_acls,
+)
 
-SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
-BROWSER_DIR_ENV = "LIVE_WEB_CAMOUFOX_BROWSER_DIR"
 BROWSER_TIMEOUT = "120s"
 BROWSER_TIMEOUT_SECONDS = 120.0
 PROCESS_TIMEOUT = 180.0
@@ -63,6 +63,17 @@ TURNSTILE_FRAME_DOCUMENT = (
     "if(next){window.top.location.href=next;}});});},400);"
     "</script></body></html>"
 )
+RELEASED_SCRIPT = (
+    "function released(name,then){const start=()=>{const signal=new Image();"
+    "signal.onload=then;signal.src='/release?name='+encodeURIComponent(name);};"
+    "if(document.readyState==='complete'){start();}"
+    "else{addEventListener('load',start,{once:true});}}"
+)
+RELEASE_IMAGE = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff"
+    b"!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00"
+    b"\x00\x02\x02D\x01\x00;"
+)
 
 
 def snapshot_ref(snapshot_content: str, needle: str) -> str:
@@ -73,6 +84,18 @@ def snapshot_ref(snapshot_content: str, needle: str) -> str:
             if match is not None:
                 return match.group(1)
     raise AssertionError(f"no ref found for {needle!r} in {snapshot_content!r}")
+
+
+MARKUP_TITLE = "Fixture Title"
+DEFERRED_TITLE = "Fixture Title From Script"
+TITLE_PAGES: Mapping[str, str] = {
+    "markup": f"<title>{MARKUP_TITLE}</title>",
+    "untitled": "",
+    "empty": "<title></title>",
+    "deferred": (
+        f'<title>{MARKUP_TITLE}</title><script defer src="deferred-title.js"></script>'
+    ),
+}
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -86,6 +109,9 @@ class FixturePages:
         self._input_event_log: list[str] = []
         self._mutation_event_condition = threading.Condition()
         self._mutation_event_log: list[str] = []
+        self._release_condition = threading.Condition()
+        self._released: set[str] = set()
+        self._closed = False
         self._challenge_lock = threading.Lock()
         self._challenge_requests: list[str] = []
         pages = root / "fixture-pages"
@@ -302,11 +328,15 @@ class FixturePages:
             ":(dy>0?'down':'up'));return;}"
             "if(performance.now()<deadline){setTimeout(check,50);return;}"
             "status.textContent=prefix+'-no-move';}setTimeout(check,50);}"
+            "function resting(position){let rest=position(),wheeled=-Infinity;"
+            "setInterval(()=>{if(performance.now()-wheeled>300)rest=position();},50);"
+            "return()=>{wheeled=performance.now();return rest;};}"
             "const pane=document.getElementById('pane');"
             "const paneStatus=document.getElementById('pane-status');"
             "pane.scrollLeft=200;pane.scrollTop=200;"
+            "const paneRest=resting(()=>({x:pane.scrollLeft,y:pane.scrollTop}));"
             "pane.addEventListener('wheel',event=>{"
-            "const x=pane.scrollLeft,y=pane.scrollTop;"
+            "const {x,y}=paneRest();"
             "reportMovement(()=>({x:pane.scrollLeft,y:pane.scrollTop}),"
             "paneStatus,'pane',x,y);});"
             "const shadowHost=document.getElementById('shadow-host');"
@@ -319,9 +349,10 @@ class FixturePages:
             "const shadowPane=shadowRoot.getElementById('shadow-pane');"
             "shadowPane.scrollLeft=200;shadowPane.scrollTop=200;"
             "const pageStatus=document.getElementById('page-status');"
+            "const pageRest=resting(()=>({x:window.scrollX,y:window.scrollY}));"
             "window.addEventListener('wheel',event=>{"
             "if(pane.contains(event.target))return;"
-            "const x=window.scrollX,y=window.scrollY;"
+            "const {x,y}=pageRest();"
             "reportMovement(()=>({x:window.scrollX,y:window.scrollY}),"
             "pageStatus,'page',x,y);});"
             "</script></body></html>",
@@ -358,11 +389,11 @@ class FixturePages:
             '<html><body><p id="status">waiting</p>'
             '<button id="remove">Remove me</button>'
             '<button id="hide">Hide me</button>'
-            "<script>setTimeout(function () {"
+            f"<script>{RELEASED_SCRIPT}released('detach', function () {{"
             "  document.getElementById('remove').remove();"
             "  document.getElementById('hide').style.display = 'none';"
             "  document.getElementById('status').textContent = 'changed';"
-            "}, 3000);</script></body></html>",
+            "});</script></body></html>",
             encoding="utf-8",
         )
         (pages / "action-changes.html").write_text(
@@ -427,7 +458,7 @@ class FixturePages:
         (pages / "replacement.html").write_text(
             '<html><body><a id="replaceable" href="before-target.html">'
             'Replaceable</a><p id="status">before replacement</p><script>'
-            "setTimeout(function () {"
+            f"{RELEASED_SCRIPT}released('replacement', function () {{"
             "  const old = document.getElementById('replaceable');"
             "  const replacement = document.createElement('a');"
             "  replacement.id = 'replaceable';"
@@ -435,7 +466,7 @@ class FixturePages:
             "  replacement.textContent = 'Replaceable';"
             "  old.replaceWith(replacement);"
             "  document.getElementById('status').textContent = 'after replacement';"
-            "}, 300);</script></body></html>",
+            "});</script></body></html>",
             encoding="utf-8",
         )
         (pages / "before-target.html").write_text(
@@ -469,6 +500,16 @@ class FixturePages:
             '<html><frameset rows="*"><frame src="about:blank"></frameset></html>',
             encoding="utf-8",
         )
+        titles = pages / "titles"
+        titles.mkdir()
+        for name, head in TITLE_PAGES.items():
+            (titles / f"{name}.html").write_text(
+                f"<html><head>{head}</head><body><p>{name}</p></body></html>",
+                encoding="utf-8",
+            )
+        (titles / "deferred-title.js").write_text(
+            f"document.title = {json.dumps(DEFERRED_TITLE)};", encoding="utf-8"
+        )
         fixture = self
 
         class FixtureHandler(QuietHandler):
@@ -489,6 +530,21 @@ class FixturePages:
                         self.send_error(400)
                         return
                     fixture._record_mutation_event(events[0])
+                elif parsed.path == "/release":
+                    names = parse_qs(parsed.query).get("name", [])
+                    if len(names) != 1:
+                        self.send_error(400)
+                        return
+                    if not fixture._until_released(names[0]):
+                        self.send_error(503)
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/gif")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(RELEASE_IMAGE)))
+                    self.end_headers()
+                    _ = self.wfile.write(RELEASE_IMAGE)
+                    return
                 elif parsed.path == "/challenge":
                     response = (
                         b"<html><head><title>Just a moment...</title></head>"
@@ -612,6 +668,10 @@ class FixturePages:
     def input_sequence_url(self, sequence_id: str) -> str:
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}/input-sequence.html?id={quote(sequence_id)}"
+
+    def title_url(self, name: str) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/titles/{name}.html"
 
     def _challenge_url(self, path: str, host: str = "127.0.0.1") -> str:
         port = self._server.server_address[1]
@@ -874,6 +934,18 @@ class FixturePages:
         with self._mutation_event_condition:
             return list(self._mutation_event_log)
 
+    def release(self, name: str) -> None:
+        with self._release_condition:
+            self._released.add(name)
+            self._release_condition.notify_all()
+
+    def _until_released(self, name: str) -> bool:
+        with self._release_condition:
+            _ = self._release_condition.wait_for(
+                lambda: name in self._released or self._closed
+            )
+            return name in self._released
+
     @property
     def markers_url(self) -> str:
         host, port = self._server.server_address[:2]
@@ -920,18 +992,15 @@ class FixturePages:
         return f"http://{host}:{port}/frame-order.html"
 
     def close(self) -> None:
+        with self._release_condition:
+            self._closed = True
+            self._release_condition.notify_all()
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(5)
 
 
-if TYPE_CHECKING:
-    _LiveHarnessBase = unittest.TestCase
-else:
-    _LiveHarnessBase = object
-
-
-class CamoufoxLiveHarness(_LiveHarnessBase):
+class CamoufoxLiveHarness(LiveEngineCase):
     disable_addons = False
     ignore_https_errors = False
     journaled = False
@@ -940,20 +1009,27 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
     search_engines: tuple[SearchEngine, ...] | None = None
     private_idle_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS
     handoff_notifier: HandoffNotifier | None = None
+    firefox_prefs: Mapping[str, object] = {}
 
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
         self.root = Path(self._temporary.name)
         self.pages = FixturePages(self.root)
-        browser_dir = os.environ.get(BROWSER_DIR_ENV)
-        if browser_dir is None:
-            raise RuntimeError(f"set {BROWSER_DIR_ENV} to `uv run camoufox path`")
-        self.browser_dir = Path(browser_dir)
         self.profile_dir = self.root / "profile"
-        create_or_load_identity(self.profile_dir / "identity.json")
+        self.engine.prepare_profile(self.profile_dir)
+        self.browser_output = self.root / "browser-output.log"
+        self.kept_output_dir = browser_output_dir()
 
     def tearDown(self) -> None:
         self.pages.close()
+        if self.kept_output_dir is not None and self.browser_output.is_file():
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            shutil.copyfile(
+                self.browser_output,
+                self.kept_output_dir / f"{self.id()}-{stamp}.log",
+            )
+        self.assert_no_browser_left(self.root)
+        release_tree_acls(self.root)
         self._temporary.cleanup()
 
     def cli(
@@ -985,19 +1061,22 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
         self.assertEqual("failed", payload["status"], payload)
         return payload["error"]
 
-    def broker(self) -> Broker:
-        driver = camoufox_browsing(
-            CamoufoxDriverConfig(
-                profile_dir=self.profile_dir,
-                browser_dir=self.browser_dir,
-                identity_path=self.profile_dir / "identity.json",
-                browser_build=read_browser_build(self.browser_dir),
-                profile_authority_path=self.root / "profile-authority.json",
-                ignore_https_errors=self.ignore_https_errors,
-                disable_addons=self.disable_addons,
-            ),
+    def browsing_settings(self) -> BrowsingSettings:
+        return BrowsingSettings(
+            profile_dir=self.profile_dir,
+            profile_authority_path=self.root / "profile-authority.json",
+            ignore_https_errors=self.ignore_https_errors,
+            disable_addons=self.disable_addons,
             idle_stop_seconds=self.private_idle_seconds,
+            firefox_prefs=self.firefox_prefs,
+            outside_network=isinstance(declaration_of(type(self)), PublicTarget),
+            browser_output=(
+                None if self.kept_output_dir is None else self.browser_output
+            ),
         )
+
+    def broker(self) -> Broker:
+        driver = self.engine.browsing(self.browsing_settings())
         self.current_broker = Broker(
             self.root / "broker.sock",
             driver=driver,
@@ -1016,8 +1095,12 @@ class CamoufoxLiveHarness(_LiveHarnessBase):
                 SEARCH_ENGINES if self.search_engines is None else self.search_engines
             ),
             handoff_notifier=self.handoff_notifier,
+            security_hold=self.security_hold(),
         )
         return self.current_broker
+
+    def security_hold(self) -> SecurityHold | None:
+        return None
 
     def session_name(self, label: str = "agent") -> str:
         return f"camoufox-{label}"

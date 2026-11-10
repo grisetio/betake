@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import itertools
 import socket
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -16,13 +18,15 @@ from live_web.driver import (
     DriverPoint,
     DriverSnapshotDocument,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     TextEntry,
     WheelTurn,
 )
-from live_web.handoff import TOKEN_BYTES
+from live_web.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from live_web.journal import SQLiteJournal
 from live_web.reference import format_recovery
 from tests.broker_test_support import (
@@ -48,6 +52,8 @@ SIGN_IN_URL = "https://accounts.example.com/login"
 
 
 class HandoffBrokerTests(unittest.TestCase):
+    request_ids = itertools.count()
+
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
@@ -86,7 +92,7 @@ class HandoffBrokerTests(unittest.TestCase):
         with open_command_request(
             self.broker.socket_path,
             session=session,
-            request_id=f"{operation}-{id(arguments)}",
+            request_id=f"{operation}-{next(self.request_ids)}",
             operation=operation,
             arguments=arguments or {},
         ) as connection:
@@ -244,6 +250,134 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         viewer.send({"type": "done"})
         self.assertEqual("succeeded", receive_message(connection)["status"])
+
+    def test_moves_queued_behind_a_slow_forward_go_together_in_order(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "move", "x": 1, "y": 5})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        path = [{"x": 7, "y": 5, "t": 100.0}, {"x": 8, "y": 5, "t": 104.0}]
+        for message in (
+            {"type": "move", "x": 2, "y": 5},
+            {"type": "moves", "points": [{"x": 3, "y": 5, "t": 0}]},
+            {"type": "move", "x": 4, "y": 5},
+            {"type": "down", "x": 4, "y": 5, "button": "left", "clicks": 1},
+            {"type": "move", "x": 5, "y": 5},
+            {"type": "up", "x": 5, "y": 5, "button": "left", "clicks": 1},
+            {"type": "keydown", "key": "a"},
+            {"type": "moves", "points": path},
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+        def at(x: float, at_ms: float) -> PathPoint:
+            return PathPoint(DriverPoint(x, 5), at_ms)
+
+        gap = FAST_POINTER_GAP_MS
+
+        self.assertEqual(
+            [
+                PointerMove(DriverPoint(1, 5)),
+                PointerPath((at(2, 0.0), at(3, gap), at(4, 2 * gap))),
+                PointerPress(DriverPoint(4, 5), PointerButton.LEFT, True),
+                PointerMove(DriverPoint(5, 5)),
+                PointerPress(DriverPoint(5, 5), PointerButton.LEFT, False),
+                KeyPress("a", True),
+                PointerPath((at(7, 0.0), at(8, 4.0))),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_wheels_queued_behind_a_slow_forward_merge_between_other_input(
+        self,
+    ) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        self.driver.forwarding.clear()
+        viewer.send({"type": "wheel", "x": 10, "y": 10, "dx": 0, "dy": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+
+        def wheel(x: float, dy: float, dx: float = 0) -> dict[str, object]:
+            return {"type": "wheel", "x": x, "y": 10, "dx": dx, "dy": dy}
+
+        def press(kind: str) -> dict[str, object]:
+            return {"type": kind, "x": 10, "y": 10, "button": "left", "clicks": 1}
+
+        for message in (
+            *[wheel(10, 0.1, -0.3)] * 10,
+            wheel(20, 4),
+            wheel(20, 5),
+            {"type": "move", "x": 20, "y": 10},
+            wheel(20, 6),
+            {"type": "moves", "points": [{"x": 10, "y": 10, "t": 0}]},
+            {"type": "move", "x": 10, "y": 10},
+            press("down"),
+            wheel(10, 7),
+            press("up"),
+            wheel(10, 8),
+            wheel(10, -2),
+            {"type": "keydown", "key": "a"},
+            wheel(10, 9),
+            {"type": "keyup", "key": "a"},
+            wheel(10, 10),
+            {"type": "text", "text": "b"},
+            wheel(10, 11),
+            wheel(10, 12),
+            {"type": "done"},
+        ):
+            viewer.send(message)
+        time.sleep(0.2)
+        self.assertEqual(1, len(self.driver.forwarded_inputs))
+        self.driver.forwarding.set()
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+
+        def turn(x: float, dy: float, dx: float = 0) -> WheelTurn:
+            return WheelTurn(DriverPoint(x, 10), DriverPoint(dx, dy))
+
+        point = DriverPoint(10, 10)
+        gap = FAST_POINTER_GAP_MS
+        self.assertEqual(
+            [
+                turn(10, 1),
+                turn(10, 1.0, -3.0),
+                turn(20, 9),
+                PointerMove(DriverPoint(20, 10)),
+                turn(20, 6),
+                PointerPath((PathPoint(point, 0.0), PathPoint(point, gap))),
+                PointerPress(point, PointerButton.LEFT, True),
+                turn(10, 7),
+                PointerPress(point, PointerButton.LEFT, False),
+                turn(10, 6),
+                KeyPress("a", True),
+                turn(10, 9),
+                KeyPress("a", False),
+                turn(10, 10),
+                TextEntry("b"),
+                turn(10, 23),
+            ],
+            [event for _, event in self.driver.forwarded_inputs],
+        )
+
+    def test_wheels_sent_while_no_forward_is_running_go_one_by_one(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        for count in range(1, 6):
+            viewer.send({"type": "wheel", "x": 10, "y": 10, "dx": 0, "dy": 48})
+            wait_until(lambda sent=count: len(self.driver.forwarded_inputs) == sent)
+        viewer.send({"type": "done"})
+        self.assertEqual("succeeded", receive_message(connection)["status"])
+        self.assertEqual(
+            [WheelTurn(DriverPoint(10, 10), DriverPoint(0, 48))] * 5,
+            [event for _, event in self.driver.forwarded_inputs],
+        )
 
     def test_done_returns_the_tab_with_stale_refs_and_kills_the_token(
         self,

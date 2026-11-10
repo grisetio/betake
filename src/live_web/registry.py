@@ -5,10 +5,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final, cast
-from urllib.parse import urlsplit
 
 from .data_paths import parse_path
 from .uploads import is_upload
+from .web_addresses import UnsafeUrl, canonical_url
 
 _DURATION = re.compile(r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ms|s|m|h)")
 _REF = re.compile(r"@e[1-9]\d*")
@@ -73,6 +73,7 @@ class PlainResult(Enum):
     LOG_LIST = "log_list"
     LOG_EXPORT = "log_export"
     CAPTURE_STATUS = "capture_status"
+    SECURITY_STATUS = "security_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
     SEARCH_RESULTS = "search_results"
@@ -143,8 +144,7 @@ class Argument:
                 raise ValueError(f"{label} must be a broker ref such as @e1")
             return value
         if self.kind is ArgumentType.URL:
-            _validate_url(self, value)
-            return value
+            return _canonical_url(self, value)
         if self.kind is ArgumentType.IDENTIFIER:
             if not _IDENTIFIER.fullmatch(value):
                 raise ValueError(f"{label} is not a valid identifier")
@@ -202,6 +202,13 @@ class Argument:
             return box
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
+    def canonical_wire_value(self, value: object) -> object:
+        if self.kind is not ArgumentType.URL:
+            return value
+        if isinstance(value, list):
+            return [_canonical_url(self, cast("str", item)) for item in value]
+        return _canonical_url(self, cast("str", value))
+
     def validate_wire_value(self, value: object) -> None:
 
         if self.max_items is not None:
@@ -225,12 +232,8 @@ class Argument:
             if not isinstance(value, str):
                 valid = False
             else:
-                try:
-                    _validate_url(self, value)
-                except ValueError:
-                    valid = False
-                else:
-                    valid = True
+                _canonical_url(self, value)
+                valid = True
         elif self.kind is ArgumentType.IDENTIFIER:
             valid = isinstance(value, str) and _IDENTIFIER.fullmatch(value) is not None
         elif self.kind in {ArgumentType.POSITIVE_INTEGER, ArgumentType.DURATION}:
@@ -275,21 +278,12 @@ class Argument:
         return valid
 
 
-def _validate_url(argument: Argument, value: str) -> None:
-    label = argument.metavar or argument.name.upper()
+def _canonical_url(argument: Argument, value: str) -> str:
     try:
-        parsed = urlsplit(value)
-        hostname = parsed.hostname
-        _port = parsed.port
-    except ValueError as error:
-        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL") from error
-    if (
-        parsed.scheme.lower() not in {"http", "https"}
-        or not parsed.netloc
-        or hostname is None
-        or any(character.isspace() for character in value)
-    ):
-        raise ValueError(f"{label} must be an absolute HTTP or HTTPS URL")
+        return canonical_url(value)
+    except UnsafeUrl as error:
+        label = argument.metavar or argument.name.upper()
+        raise ValueError(f"{label} refused: {error}") from None
 
 
 COMMON_ARGUMENTS: Final[dict[CommonOption, Argument]] = {
@@ -403,6 +397,15 @@ class Command:
             for option in self.accepted_common_options
             if option not in {CommonOption.JSON, CommonOption.DEBUG}
         )
+
+    def canonical_wire_arguments(
+        self, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        by_name = {argument.name: argument for argument in self._semantic_arguments()}
+        return {
+            name: by_name[name].canonical_wire_value(value)
+            for name, value in values.items()
+        }
 
     def arguments_with_defaults(
         self, values: Mapping[str, object]
@@ -833,6 +836,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         arguments=(URL(),),
         plain_result=PlainResult.NAVIGATION,
         timeout_default_ms=30_000,
+        recovery_tags=frozenset({"open_url"}),
     ),
     _session(
         ("back",),
@@ -847,6 +851,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "Go forward in the current tab.",
         ACT,
         timeout_default_ms=30_000,
+        recovery_tags=frozenset({"go_forward"}),
     ),
     _session(
         ("reload",),
@@ -1109,7 +1114,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("fill",),
         "page.fill",
-        "Replace a field's value.",
+        "Replace a field's value; give dates and times as 2026-11-02T14:30.",
         ACT,
         arguments=(REF(), TEXT("text", "TEXT")),
         input_lane=INPUT,
@@ -1354,8 +1359,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("handoff",),
         "tab.handoff",
-        "Give the tab to the user until they press Done or Cancel; REASON "
-        "says what to do.",
+        "Give the tab to the user until Done or Cancel; REASON says what to do "
+        f"in at most {HANDOFF_REASON_CHARS} characters.",
         ACT,
         arguments=(TEXT("reason", "REASON"),),
         plain_result=PlainResult.HANDOFF,
@@ -1414,6 +1419,15 @@ REGISTRY: Final[tuple[Command, ...]] = (
         output_bound=OutputBound.LIST,
         output_bound_field="rows",
         plain_result=PlainResult.DETECTION_REPORT,
+    ),
+    _maintenance(
+        ("security", "status"),
+        "security.status",
+        "Show the patched Firefox version, the newest Firefox release on its "
+        "line, how long it has been behind, and whether browsing is paused "
+        "for a security update.",
+        OBS,
+        plain_result=PlainResult.SECURITY_STATUS,
     ),
     _maintenance(
         ("diagnostics", "capture", "start"),
@@ -1475,7 +1489,9 @@ RECOVERY_ARGUMENTS: Final[dict[str, frozenset[str]]] = {
     "hand_off": frozenset(),
     "fresh_look": frozenset(),
     "fresh_snapshot": frozenset(),
+    "go_forward": frozenset(),
     "interactive_snapshot": frozenset({"interactive"}),
+    "open_url": frozenset(),
     "request_status": frozenset(),
     "semantic_lookup": frozenset(),
 }
@@ -1500,7 +1516,9 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("invalid_target", "page.orient"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
+    ("browser_page", None): ("open_url", "go_forward"),
     ("browser_cannot_start", None): (),
+    ("security_update_pending", None): (),
     ("site_blocked", None): (),
     ("challenge_needs_human", None): ("hand_off",),
 }

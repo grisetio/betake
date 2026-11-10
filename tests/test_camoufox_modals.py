@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-import os
 import time
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness, snapshot_ref
+from tests.camoufox_live_support import (
+    RELEASED_SCRIPT,
+    CamoufoxLiveHarness,
+    snapshot_ref,
+)
+from tests.live_engines import engine_neutral
 
 COVERED = ("Home", "Settings", "View Portfolio", "Add Widget")
 
@@ -22,8 +26,7 @@ EDITOR = (
     '</nav><header><a href="#view">View Portfolio</a></header>'
     '<main><button type="button" id="add">Add Widget</button>'
     '<p id="status">editor ready</p></main></div>'
-    "<script>"
-    "const app=document.getElementById('app');"
+    "<script>" + RELEASED_SCRIPT + "const app=document.getElementById('app');"
     "const status=document.getElementById('status');"
     "document.getElementById('add').addEventListener('click',()=>{"
     "status.textContent='widget added';});"
@@ -38,7 +41,7 @@ EDITOR = (
     "const close=portal.querySelector('[aria-label=Close]');"
     "const remove=()=>{portal.remove();status.textContent='closed';release();};"
     "if(close)close.addEventListener('click',remove);"
-    "if(after)setTimeout(remove,after);},__DELAY__);"
+    "if(after)released(after,remove);},__DELAY__);"
     "__COVER__"
     "</script></body></html>"
 )
@@ -64,7 +67,7 @@ TICKING = (
     "let ticks=0;const ticker=setInterval(()=>{tick.textContent=String(++ticks);},50);"
     "setTimeout(()=>clearInterval(ticker),__DELAY__);"
 )
-SAVING = "cover('alertdialog','<h2 id=\"title\">Saving your portfolio</h2>',1200);"
+SAVING = "cover('alertdialog','<h2 id=\"title\">Saving your portfolio</h2>','saving');"
 
 NATIVE = (
     "<html><head><title>Native</title></head><body>"
@@ -163,10 +166,7 @@ def editor(cover: str, delay_ms: int) -> str:
     return EDITOR.replace("__COVER__", cover).replace("__DELAY__", str(delay_ms))
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox modal tests",
-)
+@engine_neutral
 class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
     def fixture_url(self, name: str, source: str) -> str:
         (self.root / "fixture-pages" / name).write_text(source, encoding="utf-8")
@@ -331,6 +331,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 ),
             )
             self.assertNotIn("close", cast("dict[str, object]", reported["modal"]))
+            self.pages.release("saving")
             self.session_result(session, "wait", "--text", "closed")
 
             look = self.session_result(session, "look")

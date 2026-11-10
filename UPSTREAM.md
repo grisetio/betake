@@ -47,6 +47,72 @@ with its license, source repository, pinned version, and local changes.
   - A probe script is prepended to `service.js` to report background starts,
     the rejected onboarding tab, and tab and window counts.
 
+## microsoft/playwright injected accessibility snapshot
+
+- Source repository: https://github.com/microsoft/playwright
+- License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
+  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+- Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
+  1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
+  Camoufox driver pins
+- Adapted: `src/live_web/firefox_experiment/aria.js` bundles
+  `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils}.ts`
+  and `packages/isomorphic/{stringUtils,cssTokenizer}.ts`.
+  The Firefox driver runs it in the extension's isolated content-script world.
+- Local changes:
+  - `engine/playwright/patches` exports `ariaNodeElement` from
+    `injected/ariaSnapshot.ts`; every other source file is unchanged.
+  - `engine/playwright/rebuild.py` regenerates the file byte for byte from the
+    pinned commit, `engine/playwright/entry.ts` and the esbuild release pinned
+    by hash in `engine/playwright/ESBUILD`, then strips comments and bundler
+    annotations and writes a provenance header. It resolves `@isomorphic/*`
+    through a paths-only tsconfig, because Playwright's own `strict` and
+    `useDefineForClassFields` options change the output.
+    `tests/test_playwright_bundle.py` holds the opt-in check that rebuilds and
+    compares.
+
+## microsoft/playwright cookie URL filter
+
+- Source repository: https://github.com/microsoft/playwright
+- License: Apache-2.0, upstream `NOTICE` and `LICENSE` copied at
+  `licenses/playwright-Apache-2.0.txt` and included in the wheel
+- Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`
+- Adapted: `filterCookies` and `isLocalHostname` from
+  `packages/playwright-core/src/server/network.ts` as `sentTo` in
+  `src/live_web/firefox_experiment/signals_parent.js`, so the Firefox driver
+  selects the cookies for a page the way the Camoufox driver's
+  `context.cookies(url)` does.
+- Local changes:
+  - Reads Firefox's `nsICookie` fields (`host`, `path`, `isSecure`) and the
+    tab's `nsIURI` (`asciiHost`, `pathQueryRef`, `schemeIs`) instead of
+    Playwright's cookie records and WHATWG `URL`.
+  - Filters for one URL rather than a list.
+
+## mozilla/foundation-security-advisories advisory records
+
+- Source repository: https://github.com/mozilla/foundation-security-advisories
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`. It is
+  not included in the wheel, because the records are test data only.
+- Pinned version: branch `main`, commit
+  `dc82650a7cac9a46e72cbac90ab2a3b07ed7ec8e`, fetched 2026-11-02.
+- Copied: `announce/<year>/<name>.yml` for MFSA 2016-92, 2019-18, 2020-50,
+  2021-32, 2022-09, 2022-24, 2023-40, 2024-51, 2025-19, 2026-67, 2026-118 and
+  2026-120 as `fixtures/mozilla-security-advisories/<name>.yml`.
+- Local changes: each file keeps its header lines verbatim and only the
+  advisory blocks the tests use, also verbatim; `##` comment lines are
+  dropped and a final newline is added.
+
+## mozilla-releng/product-details Firefox release list
+
+- Source: https://product-details.mozilla.org/1.0/firefox.json, published
+  from https://github.com/mozilla-releng/product-details, which declares no
+  license. The copied entries are factual release records.
+- Fetched: 2026-11-02.
+- Copied: ten entries of `releases` as
+  `fixtures/mozilla-product-details/firefox.json`, test data only.
+- Local changes: all other entries are dropped; the kept entries are
+  unchanged.
+
 ## mozilla/readability main-content extraction
 
 - Source repository: https://github.com/mozilla/readability
@@ -56,3 +122,85 @@ with its license, source repository, pinned version, and local changes.
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
+
+## mozilla-firefox/firefox devtools response capture
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, the same text as `licenses/firefox-MPL-2.0.txt`
+- Pinned version: `FIREFOX_159_0_RELEASE`
+  (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
+  `devtools/shared/network-observer/NetworkObserver.sys.mjs` and
+  `NetworkResponseListener.sys.mjs`
+- Followed, not copied: `src/live_web/firefox_experiment/data_parent.js`
+  reads response bodies with the same interface sequence as the devtools
+  network observer: `nsITraceableChannel.setNewListener` with an
+  `nsIStreamListenerTee` that copies into an unbounded `nsIPipe`, and
+  `nsIStreamConverterService.asyncConvertData` for content codings. No
+  upstream text is copied. Local differences:
+  - it captures only JSON and image responses of the broker's own tabs, and
+    stops at the broker's size bound by failing its own sink, which the tee
+    drops without affecting the page;
+  - it drains the pipe on the main thread and keeps the bytes in memory only
+    until the broker reads them;
+  - it reads an image the page drew from the image memory cache from the HTTP
+    cache with `OPEN_READONLY | OPEN_SECRETLY`, which devtools does not do.
+
+## mozilla-firefox/firefox HPACK Huffman code and RFC 7541 static table
+
+- Source repository: https://github.com/mozilla-firefox/firefox and
+  RFC 7541 Appendices A and B
+- License: MPL-2.0 for the Firefox file, the same text as
+  `licenses/firefox-MPL-2.0.txt`; the table contents are the RFC's protocol
+  constants
+- Pinned version: `FIREFOX_159_0_RELEASE`
+  (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
+  `netwerk/protocol/http/http2_huffman_table.txt`
+- Copied as data into `tests/network_fingerprint.py`: the 257 Huffman codes
+  as `HUFFMAN_CODES`, rewritten as `code:length` hexadecimal pairs in symbol
+  order, and the 61 RFC 7541 static-table entries as `STATIC_TABLE`. The
+  decoder and encoder around them are local; no Firefox code is copied.
+
+## mozilla-firefox/firefox headless patches and build configuration
+
+- Source repository: https://github.com/mozilla-firefox/firefox
+- License: MPL-2.0, copied at `licenses/firefox-MPL-2.0.txt`, byte-identical
+  to https://www.mozilla.org/media/MPL/2.0/index.txt. It is not included in
+  the wheel, because no Firefox code ships in it.
+- Pinned version: the tag and commit in `engine/firefox/REVISION`, at first
+  `FIREFOX_159_0_RELEASE` (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`).
+  Mozilla's add-on-devel build of 159.0 used for comparison came from
+  `2ddd48ebdb95d109fdc666d23a0c5d2330225b39`, four `DONTBUILD` l10n,
+  Android and remote-settings commits later. `build.sh mozilla` fetches its
+  `target.dmg` from task `dYlbPqihRfu2WgiEiDKyfQ`
+  (`build-macosx64-aarch64-add-on-devel/opt`, indexed as
+  `gecko.v2.mozilla-release.revision.2ddd48eb….firefox.macosx64-aarch64-add-on-devel`),
+  checks the hash recorded in `engine/firefox/MOZILLA_BUILD`, and unpacks the
+  app with 7-Zip without mounting the image. The image's SHA-512 matches that
+  task's `target.checksums`. The build is not stored in the repository.
+- Adapted, not copied: `engine/firefox/patches/*.patch` modify
+  `widget/headless/HeadlessWidget.{h,cpp}`,
+  `widget/headless/HeadlessScreenHelper.{h,cpp}`,
+  `widget/cocoa/nsDragService.mm` and `gfx/thebes/gfxPlatformMac.cpp`. They
+  derive from research patches 0001–0003 (#267) and 0004 (#275):
+  - 0001 tracks pressed buttons in file-static state instead of a class
+    member, maps buttons to flags without `nsContentUtils`, and takes effect
+    only when `MOZ_HEADLESS_MOUSE_BUTTONS` is 1;
+  - 0003 no longer builds on 0001, moves its drag routing into
+    `HeadlessWidget::SynthesizeDragFromMouse`, and takes effect only when
+    `MOZ_HEADLESS_DRAG` is 1. It ports the event sequence of
+    `-[ChildView doDragAction:sender:]` and
+    `-draggingSession:endedAtPoint:operation:` in
+    `widget/cocoa/nsCocoaWindow.mm` to the headless widget;
+  - 0002 and 0004 are unchanged apart from their commit messages.
+  Each patch file keeps the upstream MPL-2.0 headers of the files it touches.
+- `engine/firefox/mozconfig` follows the macOS aarch64 `add-on-devel`
+  mozconfig of the pinned release, which Mozilla builds without PGO or LTO.
+  It omits Mozilla's API keys, the JS shell and `--enable-rust-simd`.
+- `engine/firefox/mozconfig.shippable` adds the optimization of Mozilla's
+  `build-macosx64-aarch64-shippable/opt` task for 159.0: cross-language
+  ThinLTO, `--enable-profile-use=cross` and `--enable-rust-simd`. It links
+  with lld instead of ld64, because configure does not recognize Apple's
+  current linker. `build.sh profile` fetches that task's PGO profile from task
+  `fQtI09gRSESya9FVjkfH-A` (`generate-profile-macosx64-aarch64-shippable/opt`)
+  and checks the hash recorded in `engine/firefox/PGO_PROFILE`. The profile is
+  not stored in the repository.

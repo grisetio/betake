@@ -49,6 +49,8 @@ from .driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
+from .firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from .firefox_private import PrivateFirefoxDriver
 from .protocol import ProtocolError
 from .protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
 from .registry import PRIVATE_BROWSER_IDLE_STOP_SECONDS
@@ -80,6 +82,19 @@ def camoufox_browsing(
         PrivateCamoufoxDriver(
             config, transport=private_transport, tab_numbers=tab_numbers
         ),
+        idle_stop_seconds=idle_stop_seconds,
+    )
+
+
+def firefox_browsing(
+    config: FirefoxDriverConfig,
+    *,
+    idle_stop_seconds: float = PRIVATE_BROWSER_IDLE_STOP_SECONDS,
+) -> PrivateBrowsing:
+    tab_numbers = itertools.count(1)
+    return PrivateBrowsing(
+        FirefoxDriver(config, tab_numbers=tab_numbers),
+        PrivateFirefoxDriver(config, tab_numbers=tab_numbers),
         idle_stop_seconds=idle_stop_seconds,
     )
 
@@ -182,6 +197,15 @@ class PrivateBrowsing:
     def take_unanswered_file_chooser(self, tab_id: str) -> bool:
         main = self._main.take_unanswered_file_chooser(tab_id)
         return self._private.take_unanswered_file_chooser(tab_id) or main
+
+    def take_external_app_requests(self, tab_id: str) -> tuple[str, ...]:
+        main = self._main.take_external_app_requests(tab_id)
+        private = self._private.take_external_app_requests(tab_id)
+        return tuple(dict.fromkeys((*main, *private)))
+
+    def take_print_request(self, tab_id: str) -> bool:
+        main = self._main.take_print_request(tab_id)
+        return self._private.take_print_request(tab_id) or main
 
     def holding_dialogs(self, tab_id: str) -> AbstractContextManager[None]:
         return self._driver(tab_id).holding_dialogs(tab_id)

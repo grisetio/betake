@@ -136,6 +136,45 @@ class ElementActionContractTests(unittest.TestCase):
             [("tab-1", None)] * (1 + 2 * len(expected_calls)), driver.capture_calls
         )
 
+    def test_type_and_fill_report_the_value_a_date_or_time_field_took(self) -> None:
+        dated, plain = object(), object()
+        driver = FakeDriver()
+        driver.page_snapshot = DriverPageSnapshot(
+            url="https://example.test/form",
+            document=DriverSnapshotDocument(
+                (
+                    DriverAccessibilityNode(
+                        "textbox", "Start", target=dated, interactive=True
+                    ),
+                    DriverAccessibilityNode(
+                        "textbox", "Name", target=plain, interactive=True
+                    ),
+                )
+            ),
+        )
+        driver.element_input_types = {dated: "date", plain: "text"}
+        driver.element_values = {dated: "2026-11-02", plain: "Ada"}
+        observations = ObservationEngine(driver)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(self.broker(root, driver, observations)):
+                run_cli(root, ("snapshot", "--json"))
+                for command, ref, expected in (
+                    ("fill", "@e1", {"changed": False, "value": "2026-11-02"}),
+                    ("type", "@e1", {"changed": False, "value": "2026-11-02"}),
+                    ("fill", "@e2", {"changed": False}),
+                    ("click", "@e1", {"changed": False}),
+                ):
+                    with self.subTest(command=command, ref=ref):
+                        arguments = (command, ref)
+                        if command != "click":
+                            arguments = (*arguments, "2026-11-02")
+                        output = json.loads(
+                            run_cli(root, (*arguments, "--json")).stdout
+                        )
+                        self.assertEqual(expected, output["result"])
+
     def test_raw_selectors_inline_locators_and_invalid_scrolls_fail_locally(
         self,
     ) -> None:

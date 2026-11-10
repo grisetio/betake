@@ -5,23 +5,27 @@ import base64
 import contextlib
 import hashlib
 import hmac
+import itertools
 import json
 import math
 import re
 import secrets
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import resources
-from typing import Final
+from typing import Final, cast
 
 from .driver import (
     DriverFrame,
     DriverPoint,
     ForwardedInput,
     KeyPress,
+    PathPoint,
     PointerButton,
     PointerMove,
+    PointerPath,
     PointerPress,
     SemanticDriver,
     TextEntry,
@@ -60,6 +64,11 @@ NAMED_KEYS: Final[frozenset[str]] = frozenset(
 )
 MAX_TEXT_CHARS: Final = 2_048
 MAX_CLICKS: Final = 3
+MAX_PATH_POINTS: Final = 128
+MAX_PATH_SPAN_MS: Final = 1000 / 30
+FAST_POINTER_GAP_MS: Final = 1000 / 1000
+_TIMESTAMP_LIMIT_MS: Final = 1e12
+_PENDING_INPUTS: Final = 256
 _REQUEST_HEAD_BYTES: Final = 8_192
 _REQUEST_HEAD_SECONDS: Final = 10.0
 _MESSAGE_BYTES: Final = 16_384
@@ -134,6 +143,93 @@ def _point(message: dict[str, object]) -> DriverPoint | None:
     return DriverPoint(x, y)
 
 
+def _path(message: dict[str, object]) -> PointerPath | None:
+    entries = message.get("points")
+    if not isinstance(entries, list) or not 0 < len(entries) <= MAX_PATH_POINTS:
+        return None
+    samples: list[PathPoint] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        point = _point(entry)
+        stamp = _finite(entry.get("t"), _TIMESTAMP_LIMIT_MS)
+        if point is None or stamp is None:
+            return None
+        samples.append(PathPoint(point, stamp))
+    return PointerPath(tuple(samples))
+
+
+def _timed(event: PointerMove | PointerPath) -> list[tuple[DriverPoint, float | None]]:
+    if isinstance(event, PointerMove):
+        return [(event.point, None)]
+    return [(sample.point, sample.at_ms) for sample in event.points]
+
+
+def _gaps(timed: Sequence[tuple[DriverPoint, float | None]]) -> list[float]:
+    gaps: list[float] = []
+    latest = timed[0][1]
+    for _, stamp in timed[1:]:
+        if latest is None or stamp is None:
+            gaps.append(FAST_POINTER_GAP_MS)
+            latest = stamp
+        else:
+            gaps.append(max(0.0, stamp - latest))
+            latest = max(latest, stamp)
+    return gaps
+
+
+def wheel_run(turns: Sequence[WheelTurn]) -> WheelTurn:
+    return WheelTurn(
+        turns[0].point,
+        DriverPoint(
+            math.fsum(turn.delta.x for turn in turns),
+            math.fsum(turn.delta.y for turn in turns),
+        ),
+    )
+
+
+def joins_run(run: Sequence[ForwardedInput], queued: ForwardedInput) -> bool:
+    head = run[0]
+    if isinstance(head, (PointerMove, PointerPath)):
+        return isinstance(queued, (PointerMove, PointerPath))
+    if not isinstance(head, WheelTurn) or not isinstance(queued, WheelTurn):
+        return False
+    if queued.point != head.point:
+        return False
+    total = wheel_run([*cast("Sequence[WheelTurn]", run), queued]).delta
+    return max(abs(total.x), abs(total.y)) <= POINTER_COORDINATE_LIMIT
+
+
+def merged_run(run: Sequence[ForwardedInput]) -> ForwardedInput:
+    head = run[0]
+    if isinstance(head, (PointerMove, PointerPath)):
+        return motion_run(cast("Sequence[PointerMove | PointerPath]", run))
+    if isinstance(head, WheelTurn):
+        return wheel_run(cast("Sequence[WheelTurn]", run))
+    assert len(run) == 1, run
+    return head
+
+
+def motion_run(motion: Sequence[PointerMove | PointerPath]) -> ForwardedInput:
+    if len(motion) == 1 and isinstance(motion[0], PointerMove):
+        return motion[0]
+    timed = [sample for event in motion for sample in _timed(event)]
+    gaps = _gaps(timed)
+    if (span := sum(gaps)) > MAX_PATH_SPAN_MS:
+        gaps = [
+            max(gap * MAX_PATH_SPAN_MS / span, min(gap, FAST_POINTER_GAP_MS))
+            for gap in gaps
+        ]
+    return PointerPath(
+        tuple(
+            PathPoint(point, round(offset, 3))
+            for (point, _), offset in zip(
+                timed, itertools.accumulate(gaps, initial=0.0), strict=True
+            )
+        )
+    )
+
+
 def forwardable_key(key: object) -> str | None:
     if not isinstance(key, str):
         return None
@@ -167,6 +263,8 @@ def parse_viewer_message(payload: str) -> ForwardedInput | HandoffOutcome | None
     if kind == "text":
         text = _entered_text(message.get("text"))
         return None if text is None else TextEntry(text)
+    if kind == "moves":
+        return _path(message)
     if kind in {"keydown", "keyup"}:
         key = forwardable_key(message.get("key"))
         return None if key is None else KeyPress(key, kind == "keydown")
@@ -484,16 +582,43 @@ class HandoffServer:
                 if latest:
                     await socket.send_frame(latest.pop())
 
+        pending: asyncio.Queue[ForwardedInput | HandoffOutcome | None] = asyncio.Queue(
+            _PENDING_INPUTS
+        )
+
+        async def read_input() -> None:
+            with contextlib.suppress(OSError, EOFError):
+                while (payload := await socket.receive()) is not None:
+                    parsed = parse_viewer_message(payload)
+                    if parsed is not None:
+                        await pending.put(parsed)
+                    if isinstance(parsed, HandoffOutcome):
+                        return
+            await pending.put(None)
+
         async def forward_input() -> None:
-            while (payload := await socket.receive()) is not None:
-                parsed = parse_viewer_message(payload)
-                if isinstance(parsed, HandoffOutcome):
-                    handoff.finish(parsed)
+            held: list[ForwardedInput | HandoffOutcome | None] = []
+            while True:
+                event = held.pop() if held else await pending.get()
+                if event is None:
                     return
-                if parsed is None:
-                    continue
+                if isinstance(event, HandoffOutcome):
+                    handoff.finish(event)
+                    return
+                run: list[ForwardedInput] = [event]
+                while not pending.empty():
+                    queued = pending.get_nowait()
+                    if (
+                        queued is None
+                        or isinstance(queued, HandoffOutcome)
+                        or not joins_run(run, queued)
+                    ):
+                        held.append(queued)
+                        break
+                    run.append(queued)
+                event = merged_run(run)
                 with contextlib.suppress(Exception):
-                    await self._driver.forward_input(handoff.tab_id, parsed)
+                    await self._driver.forward_input(handoff.tab_id, event)
 
         await socket.send_text(
             {
@@ -501,20 +626,22 @@ class HandoffServer:
                 "site": handoff.site,
                 "reason": handoff.reason,
                 "named_keys": sorted(NAMED_KEYS),
+                "path_points": MAX_PATH_POINTS,
             }
         )
         async with self._driver.stream_tab(handoff.tab_id, on_frame):
             sender = asyncio.ensure_future(send_frames())
-            receiver = asyncio.ensure_future(forward_input())
+            reader = asyncio.ensure_future(read_input())
+            forwarder = asyncio.ensure_future(forward_input())
             try:
                 await asyncio.wait(
-                    {sender, receiver, handoff.ending},
+                    {sender, forwarder, handoff.ending},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
             finally:
-                for task in (sender, receiver):
+                for task in (sender, reader, forwarder):
                     task.cancel()
-                await asyncio.gather(sender, receiver, return_exceptions=True)
+                await asyncio.gather(sender, reader, forwarder, return_exceptions=True)
         if handoff.ending.done():
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text(

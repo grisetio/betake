@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import shlex
 import threading
 import time
@@ -13,7 +12,8 @@ from urllib.parse import parse_qs, quote, urlparse
 
 from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 ENGINE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "search-engines"
 SLOW_SECONDS = 1.0
@@ -242,10 +242,7 @@ class SearchFetchPages:
         self._thread.join(5)
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox search and fetch tests",
-)
+@engine_neutral
 class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()

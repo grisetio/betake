@@ -1,33 +1,21 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from typing import cast
 
 from tests.broker_test_support import RunningBroker
-from tests.camoufox_live_support import SMOKE_ENV, CamoufoxLiveHarness
+from tests.camoufox_live_support import CamoufoxLiveHarness
+from tests.live_engines import engine_neutral
 
 
-@unittest.skipUnless(
-    os.environ.get(SMOKE_ENV) == "1",
-    f"set {SMOKE_ENV}=1 to run the live Camoufox smoke test",
-)
+@engine_neutral
 class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.identity_path = self.profile_dir / "identity.json"
-
     def test_public_command_surface_over_the_pinned_camoufox_core(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
             self.assertEqual("stopped", self.current_broker._browser_state.value)
 
             self.start_browser()
-            self.assertTrue(
-                self.identity_path.exists(), "setup must persist the identity"
-            )
-            identity_before = self.identity_path.read_bytes()
-
             session = self.session_name()
 
             tab = self.session_result(session, "tab", "new", self.pages.index_url)
@@ -76,11 +64,6 @@ class CamoufoxSmokeTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("stopped", self.current_broker._browser_state.value)
 
             self.start_browser()
-            self.assertEqual(
-                identity_before,
-                self.identity_path.read_bytes(),
-                "restart must reuse the persisted identity",
-            )
             self.session_result(session, "open", self.pages.profile_state_url)
             self.session_result(session, "wait", "--text", "profile state restored")
 

@@ -104,6 +104,7 @@ class WheelContractTests(unittest.TestCase):
             {
                 "live-web": "live_web.cli:main",
                 "live-web-broker": "live_web.installation:serve_installation_from_environment",
+                "live-web-security-watch": "live_web.security_watch:entry",
             },
             dict(entry_points["console_scripts"]),
         )
@@ -126,6 +127,7 @@ class WheelContractTests(unittest.TestCase):
                 "camoufox==0.5.8 ; extra == 'camoufox'",
                 "playwright==1.62.0 ; extra == 'camoufox'",
                 "publicsuffixlist==1.1.2.20261023",
+                "pyyaml==6.0.3",
             },
             set(self.wheel.metadata.get_all("Requires-Dist") or ()),
         )
@@ -145,7 +147,7 @@ class WheelContractTests(unittest.TestCase):
         package_files = {
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
             for source in (PROJECT_ROOT / "src/live_web").rglob("*")
-            if source.suffix in {".py", ".js"}
+            if source.suffix in {".py", ".js", ".json"}
         }
         expected_files = set(package_files)
         expected_files.update(

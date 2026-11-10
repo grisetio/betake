@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 from .action_changes import ActionBaseline, ActionChangeReporter, clip_text
 from .capture_store import CaptureStore, CaptureStoreError
 from .challenges import ChallengeHandler, ChallengeNeedsHuman
+from .date_keys import VALUE_REPORTED_TYPES
 from .deadlines import (
     Deadline,
     DeadlineClock,
@@ -128,6 +129,7 @@ from .modals import (
     describe_modal,
 )
 from .observation import (
+    BROWSER_PAGE_DETAIL,
     PAGE_NOT_OBSERVABLE_DETAIL,
     ObservationEngine,
     ObservationEngineError,
@@ -232,6 +234,7 @@ from .registry import (
     SearchEngine,
     command_for_operation,
 )
+from .security_hold import SecurityHold
 from .session import SessionIdentity, session_identity
 from .session_activity import SessionActivity
 from .site_pacing import (
@@ -245,6 +248,7 @@ from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
+from .web_addresses import UnsafeUrl, canonical_url
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
@@ -271,6 +275,7 @@ _HELD_BUTTON_DETAIL = (
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
+_VALUE_REPORTING_OPERATIONS = frozenset({"page.type", "page.fill"})
 _QUEUE_TIMEOUT_DETAIL = "request waited past the queue deadline without starting"
 _EXECUTION_TIMEOUT_DETAIL = "request exceeded its execution timeout"
 _MODAL_EXPLANATION_MS = 1_500
@@ -562,8 +567,11 @@ class Broker:
         challenge_wait_seconds: float = CHALLENGE_WAIT_SECONDS,
         search_engines: Sequence[SearchEngine] = SEARCH_ENGINES,
         protected_paths: Iterable[Path] = (),
+        security_hold: SecurityHold | None = None,
     ) -> None:
         self.socket_path = Path(socket_path)
+        self._security_hold = security_hold
+        self._security_stop: asyncio.Task[None] | None = None
         self._sessions: dict[str, SessionIdentity] = {}
         self._prepare_launch = prepare_launch
         self._driver = driver
@@ -956,6 +964,10 @@ class Broker:
             self._driver_possibly_open = False
 
     async def _start_browser(self, event_context: EventContext | None) -> None:
+        paused = self._security_pause()
+        if paused is not None:
+            await self._stop_for_security_update()
+            raise paused
         attempted = False
 
         async def start() -> None:
@@ -999,8 +1011,53 @@ class Broker:
             raise
 
     async def _prepare_browser_launch(self) -> None:
+        paused = self._security_pause()
+        if paused is not None:
+            raise paused
         if self._prepare_launch is not None:
             await asyncio.to_thread(self._prepare_launch)
+
+    def _security_pause(self) -> ProtocolError | None:
+        if self._security_hold is None:
+            return None
+        standing = self._security_hold.standing(self._wall_clock())
+        return standing.error() if standing.paused else None
+
+    def _begin_security_stop(self) -> asyncio.Task[None] | None:
+        task = self._security_stop
+        if task is not None and not task.done():
+            return task
+        if self._closing or self._browser_state not in {
+            BrowserState.RUNNING,
+            BrowserState.FAILED,
+        }:
+            self._desired_running = False
+            return None
+        task = asyncio.create_task(
+            self._run_security_stop(), name="browser-security-stop"
+        )
+        task.add_done_callback(self._on_demand_start_done)
+        self._security_stop = task
+        return task
+
+    async def _run_security_stop(self) -> None:
+        async with self._browser_lifecycle_lock:
+            pass
+        if self._closing or self._browser_state not in {
+            BrowserState.RUNNING,
+            BrowserState.FAILED,
+        }:
+            return
+        await self._stop_browser(None)
+
+    async def _stop_for_security_update(self) -> None:
+        task = self._begin_security_stop()
+        if task is None:
+            return
+        try:
+            await asyncio.shield(task)
+        except Exception:  # noqa: BLE001
+            return
 
     async def _release_unhealthy_driver(self) -> None:
         try:
@@ -1329,7 +1386,9 @@ class Broker:
                     wake_at = idle_at
                 timed_out = await self._sleep_or_wake(wake_at)
                 if timed_out and not self._closing:
-                    if self._browser_is_idle():
+                    if self._security_pause() is not None:
+                        await self._stop_for_security_update()
+                    elif self._browser_is_idle():
                         await self._stop_idle_browser()
                     else:
                         await self._probe_running_browser()
@@ -1522,6 +1581,9 @@ class Broker:
     ) -> None:
         if self._browser_state is not BrowserState.FAILED:
             return
+        if self._security_pause() is not None:
+            await self._stop_for_security_update()
+            return
         try:
             await self._recover_browser(event_context, propagate_page_close_error=False)
         except asyncio.CancelledError:
@@ -1657,6 +1719,12 @@ class Broker:
             starting.cancel()
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(starting, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        security_stop, self._security_stop = self._security_stop, None
+        if security_stop is not None and not security_stop.done():
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(security_stop, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         self._stop_capture(CapturePhase.STOPPED)
@@ -2643,7 +2711,9 @@ class Broker:
                 request = Request(
                     request.request_id,
                     request.operation,
-                    command.arguments_with_defaults(request.arguments),
+                    command.arguments_with_defaults(
+                        command.canonical_wire_arguments(request.arguments)
+                    ),
                     debug=request.debug,
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
@@ -2731,6 +2801,10 @@ class Broker:
         if Gate.BROWSER_RUNNING not in command.gates:
             yield
             return
+        paused = self._security_pause()
+        if paused is not None:
+            self._begin_security_stop()
+            raise paused
         if self._browser_state is not BrowserState.RUNNING:
             await self._start_browser_on_demand()
         if self._browser_state is not BrowserState.RUNNING:
@@ -3659,6 +3733,8 @@ class Broker:
                 else _FRAME_OUTPUT_TOO_LARGE_DETAIL
             )
             return ProtocolError(error.code.value, detail)
+        if error.code is ObservationErrorCode.BROWSER_PAGE:
+            return ProtocolError(error.code.value, BROWSER_PAGE_DETAIL)
         if error.code is ObservationErrorCode.STALE_REF:
             return ProtocolError(error.code.value, "ref is stale")
         if error.code is ObservationErrorCode.NOT_FOUND:
@@ -3829,6 +3905,20 @@ class Broker:
                 SENSITIVE_INPUT, "inspection of sensitive input is not allowed"
             )
         return inspection
+
+    async def _typed_value(self, tab_id: str, target: object) -> str | None:
+        try:
+            inspection = await self._driver.inspect_element(
+                tab_id, target=target, kind=ElementInspectionKind.VALUE
+            )
+        except ProtocolError:
+            return None
+        if (
+            isinstance(inspection, DriverElementValueInspection)
+            and inspection.input_type in VALUE_REPORTED_TYPES
+        ):
+            return inspection.value
+        return None
 
     async def _drive_input(
         self,
@@ -4257,6 +4347,14 @@ class Broker:
         received = await self._driver.received_media(tab_id, url)
         if received is not None:
             return received, False
+        try:
+            url = canonical_url(url)
+        except UnsafeUrl:
+            raise ProtocolError(
+                NOT_FOUND,
+                "the media's web address could reach another site than it names, "
+                "so it is not fetched; save another image on the page",
+            ) from None
         async with self._paced_navigation(url):
             return await self._driver.request_media(tab_id, url), True
 
@@ -4803,6 +4901,10 @@ class Broker:
                 "active": self._capture_operation is not None,
                 "operation": self._capture_operation,
             }
+        if operation == "security.status":
+            if self._security_hold is None:
+                return {"applies": False}
+            return self._security_hold.standing(self._wall_clock()).status()
         if operation == "diagnostics.capture.stop":
             self._stop_capture(CapturePhase.STOPPED)
             return {"active": False}
@@ -5156,9 +5258,10 @@ class Broker:
             scrolled: DriverScroll | None = None
             watched: tuple[DriverBox, bytes] | None = None
             nudged = False
+            typed_value: str | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled, watched, nudged
+                nonlocal baseline, scrolled, watched, nudged, typed_value
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -5187,6 +5290,8 @@ class Broker:
                 if driven.watched is not None and driven.pixels is not None:
                     watched = (driven.watched, driven.pixels)
                 nudged = driven.nudged
+                if operation in _VALUE_REPORTING_OPERATIONS and target is not None:
+                    typed_value = await self._typed_value(key[1], target)
 
             workspace_id = workspace_action_target.key.workspace_id
             tab_id = workspace_action_target.tab.tab_id
@@ -5249,6 +5354,8 @@ class Broker:
                 if changed is not None:
                     redrawn = "redrawn_on_release" if releasing else "drawn_at_point"
                     report = {**report, redrawn: changed}
+            if typed_value is not None:
+                report = {**report, "value": typed_value}
             if "dialog" in report and covering is not None:
                 report = {**report, "modal": covering}
             if not modals.dismissed:

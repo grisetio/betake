@@ -579,6 +579,23 @@ def _scroll_outcome(scroll: object, reported: bool) -> str | None:
     return f"scrolled {direction} {moved} of {asked} px: {reason}"
 
 
+def _out_of_step_lines(result: Mapping[str, object], unit: str) -> dict[str, list[str]]:
+    lines: dict[str, list[str]] = {}
+    for row in _mappings(result, "out_of_step"):
+        ref, times = row.get("ref"), row.get("times")
+        if not isinstance(ref, str) or type(times) not in (int, float):
+            raise RuntimeError("broker returned an invalid action result")
+        dx, dy = _integer_pair(row.get("by"))
+        px, py = _integer_pair(row.get("pointer"))
+        cx, cy = _integer_pair(row.get("correct_by"))
+        line = (
+            f"moved {dx:+},{dy:+} {unit}, {times:.2f} times the pointer's "
+            f"{px:+},{py:+}; drag --by {cx:+},{cy:+} --hold to make that {px:+},{py:+}"
+        )
+        lines.setdefault(line, []).append(ref)
+    return lines
+
+
 def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     scrolled = result.get("scrolled")
     if scrolled is not None:
@@ -608,6 +625,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
     if zoom is not None and type(zoom) not in (int, float):
         raise RuntimeError("broker returned an invalid action result")
     unit = "px" if zoom is None else "image px"
+    out_of_step = _out_of_step_lines(result, unit)
     shifts: dict[tuple[int, int], list[str]] = {}
     for row in _mappings(result, "moved"):
         moved_ref = row.get("ref")
@@ -615,6 +633,8 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
             raise RuntimeError("broker returned an invalid action result")  # noqa: TRY004
         by = _integer_pair(row.get("by"))
         onto = row.get("onto")
+        if any(moved_ref in refs for refs in out_of_step.values()):
+            continue
         if onto is None:
             shifts.setdefault(by, []).append(moved_ref)
             continue
@@ -630,6 +650,7 @@ def _render_geometry_changes(result: Mapping[str, object], out: TextIO) -> None:
         f"{' '.join(refs)} moved by {dx:+},{dy:+} {unit}\n"
         for (dx, dy), refs in shifts.items()
     )
+    out.writelines(f"{' '.join(refs)} {line}\n" for line, refs in out_of_step.items())
     more = _more(result, "moved")
     if more is not None:
         out.write(f"{more} more moved\n")

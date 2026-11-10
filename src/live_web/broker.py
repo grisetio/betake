@@ -426,6 +426,7 @@ class _DrivenInput:
     watched: DriverBox | None = None
     pixels: bytes | None = None
     nudged: bool = False
+    travel: DriverPoint | None = None
 
 
 def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
@@ -2132,6 +2133,15 @@ class Broker:
     def _latest_look_scale(self, key: tuple[str, str]) -> float:
         frames = self._look_frames.get(key, {})
         return next(reversed(frames.values())).scale if frames else 1.0
+
+    def _held_travel(self, tab_id: str, driven: _DrivenInput) -> DriverPoint | None:
+        held = self._driver.held_pointer(tab_id)
+        if held is None or driven.travel is not None:
+            return None if held is None else driven.travel
+        start = driven.start
+        return (
+            None if start is None else DriverPoint(held.x - start.x, held.y - start.y)
+        )
 
     def _store_look(
         self,
@@ -4079,7 +4089,7 @@ class Broker:
                     hold=hold,
                     **input_call,
                 )
-                return _DrivenInput(offset_frame, nudged=nudged)
+                return _DrivenInput(offset_frame, nudged=nudged, travel=offset)
             destination_frame: _LookFrame | None = None
 
             async def drop_on(destination: object) -> None:
@@ -5325,6 +5335,7 @@ class Broker:
                     if driven.frame is None
                     else driven.frame.scale,
                     start=driven.start,
+                    travel=self._held_travel(key[1], driven),
                 )
                 scrolled = driven.scroll
                 if driven.watched is not None and driven.pixels is not None:

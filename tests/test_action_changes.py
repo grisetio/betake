@@ -217,13 +217,14 @@ class Fixture:
         drag: bool = False,
         hover: bool = False,
         start: DriverPoint | None = None,
+        travel: DriverPoint | None = None,
         scale: float = 1.0,
     ) -> dict[str, object]:
         modal = await self.modals.inspect(WORKSPACE, TAB)
         baseline = await self.reporter.begin(
             WORKSPACE, TAB, modal=modal, gesture=gesture or drag, drag=drag, hover=hover
         )
-        baseline = replace(baseline, scale=scale, start=start)
+        baseline = replace(baseline, scale=scale, start=start, travel=travel)
         if subject is not None:
             baseline = await self.reporter.measure(baseline, "@e1", subject)
         if after is not None:
@@ -1302,6 +1303,94 @@ class ModalReportTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual({"changed": False, "no_effect": True}, unseen)
         self.assertEqual({"changed": False}, clicked)
+
+    async def test_a_held_step_names_parts_that_moved_out_of_step_with_the_pointer(
+        self,
+    ) -> None:
+        handle, tile, label, drifted = object(), object(), object(), object()
+        fixture = Fixture(
+            page(
+                button("Handle", handle),
+                button("Tile", tile),
+                button("Label", label),
+                button("Drifted", drifted),
+            )
+        )
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        before = {
+            handle: placed(100, 400),
+            tile: placed(100, 100),
+            label: placed(100, 500),
+            drifted: placed(100, 600),
+        }
+        fixture.driver.placements.update(before)
+
+        held = await fixture.act(
+            drag=True,
+            start=DriverPoint(110, 410),
+            travel=DriverPoint(120, 0),
+            placements={
+                handle: placed(220, 400),
+                tile: placed(227.2, 100),
+                label: placed(221, 500),
+                drifted: placed(227.2, 620),
+            },
+            scale=1.125,
+        )
+        fixture.driver.placements.update(before)
+        dropped = await fixture.act(
+            drag=True,
+            start=DriverPoint(110, 410),
+            placements={handle: placed(220, 400), tile: placed(227.2, 100)},
+            scale=1.125,
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e2",
+                    "by": [113, 0],
+                    "pointer": [107, 0],
+                    "times": 1.06,
+                    "correct_by": [-6, 0],
+                }
+            ],
+            held["out_of_step"],
+        )
+        self.assertEqual(
+            ["@e1", "@e2", "@e3", "@e4"],
+            [row["ref"] for row in report_rows(held, "moved")],
+        )
+        self.assertNotIn("out_of_step", dropped)
+
+    async def test_a_part_that_lags_far_behind_a_long_step_is_out_of_step(
+        self,
+    ) -> None:
+        handle, piece = object(), object()
+        fixture = Fixture(page(button("Handle", handle), button("Piece", piece)))
+        await fixture.engine.snapshot(WORKSPACE, TAB)
+        fixture.driver.placements.update(
+            {handle: placed(0, 400), piece: placed(0, 100)}
+        )
+
+        report = await fixture.act(
+            drag=True,
+            travel=DriverPoint(160, 40),
+            placements={handle: placed(160, 440), piece: placed(152, 138)},
+        )
+
+        self.assertEqual(
+            [
+                {
+                    "ref": "@e2",
+                    "by": [152, 38],
+                    "pointer": [160, 40],
+                    "times": 0.95,
+                    "correct_by": [8, 2],
+                }
+            ],
+            report["out_of_step"],
+        )
 
     async def test_a_drag_that_set_a_slider_is_not_called_ineffective(self) -> None:
         volume = object()

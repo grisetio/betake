@@ -250,6 +250,26 @@ TRACED = (
     )
 )
 
+GEARED = (
+    "<html><head><title>Geared</title><style>body{margin:0}"
+    "#handle{position:absolute;left:300px;top:320px;width:80px;height:40px;"
+    "background:#36c;cursor:grab;touch-action:none;user-select:none}"
+    "#piece{position:absolute;left:300px;top:120px;width:60px;height:60px;"
+    "background:#c63;cursor:pointer}"
+    '</style></head><body><div id="piece"></div><div id="handle"></div>'
+    "<script>"
+    "const handle=document.getElementById('handle');"
+    "const piece=document.getElementById('piece');let held=null;"
+    "handle.addEventListener('pointerdown',(event)=>{held={x:event.clientX,"
+    "handle:handle.offsetLeft,piece:piece.offsetLeft};});"
+    "document.addEventListener('pointermove',(event)=>{if(!held)return;"
+    "const moved=event.clientX-held.x;"
+    "handle.style.left=held.handle+moved+'px';"
+    "piece.style.left=held.piece+moved*1.06+'px';});"
+    "document.addEventListener('pointerup',()=>{held=null;});"
+    "</script></body></html>"
+)
+
 PARTLY = FREE.replace("top:200px", "top:calc(100vh - 54px)").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
@@ -362,6 +382,14 @@ REGION_COVER = (
 class MovedRef(TypedDict):
     ref: str
     by: list[int]
+
+
+class OutOfStep(TypedDict):
+    ref: str
+    by: list[int]
+    pointer: list[int]
+    times: float
+    correct_by: list[int]
 
 
 @engine_neutral
@@ -667,6 +695,7 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
 
         self.assertIs(True, held["holding"])
         self.assertIs(True, nudged["holding"])
+        self.assertNotIn("out_of_step", held)
         self.assertNotIn("holding", released)
         self.assertIs(True, released["redrawn_on_release"])
         self.assertEqual("invalid_target", refused["code"])
@@ -677,6 +706,46 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertAlmostEqual(expected, moved[0]["by"][0], delta=1)
         self.assertAlmostEqual(x + 80, box[0], delta=1)
         self.assertEqual(y, box[1])
+
+    def test_a_held_step_says_how_to_correct_a_part_out_of_step_with_the_pointer(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("geared.html", GEARED)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            piece, handle = sorted(looked_refs(looked), key=lambda ref: ref["box"][1])
+            x, y, width, height = handle["box"]
+            start = f"{x + width // 2},{y + height // 2}"
+            held = self.session_result(
+                session, "drag", "--from", start, "--by", "120,0", "--hold"
+            )
+            lagged = cast("list[OutOfStep]", held["out_of_step"])
+            correction = lagged[0]["correct_by"]
+            corrected = self.session_result(
+                session,
+                "drag",
+                "--by",
+                f"{correction[0]},{correction[1]}",
+                "--hold",
+            )
+            relooked = self.session_result(session, "look")
+            assert isinstance(relooked, dict)
+            placed = next(
+                listed["box"]
+                for listed in looked_refs(relooked)
+                if listed["ref"] == piece["ref"]
+            )
+            self.session_result(session, "drag", "--release")
+
+        self.assertEqual([piece["ref"]], [row["ref"] for row in lagged])
+        self.assertEqual([120, 0], lagged[0]["pointer"])
+        self.assertAlmostEqual(1.06, lagged[0]["times"], delta=0.01)
+        self.assertAlmostEqual(127, lagged[0]["by"][0], delta=1)
+        self.assertAlmostEqual(-7, correction[0], delta=1)
+        self.assertEqual(0, correction[1])
+        self.assertNotIn("out_of_step", corrected)
+        self.assertAlmostEqual(piece["box"][0] + 120, placed[0], delta=1)
 
     def test_small_held_nudges_move_by_the_pixels_asked_and_say_so(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):

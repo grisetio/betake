@@ -6,7 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.handoff_notice import HandoffNotice, MacAlert, alert_script
+from live_web.handoff_notice import (
+    HandoffNotice,
+    MacAlert,
+    alert_script,
+    desktop_handoff_notifier,
+)
 
 
 class AlertTests(unittest.TestCase):
@@ -60,6 +65,10 @@ class AlertTests(unittest.TestCase):
             argv, _, stdin = record.read_text(encoding="utf-8").partition("\n")
         self.assertNotIn("secret-token", argv)
         self.assertIn("secret-token", stdin)
+
+    def test_only_macos_gets_a_desktop_alert(self) -> None:
+        self.assertIsInstance(desktop_handoff_notifier("darwin"), MacAlert)
+        self.assertIsNone(desktop_handoff_notifier("linux"))
 
 
 if __name__ == "__main__":

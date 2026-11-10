@@ -294,7 +294,9 @@ def patched(
 ) -> None:
     if handoff_file is not None:
         notice = FileNotice(handoff_file, viewer_file)
-        stack.enter_context(mock.patch.object(installation, "MacAlert", lambda: notice))
+        stack.enter_context(
+            mock.patch.object(installation, "desktop_handoff_notifier", lambda: notice)
+        )
     if strict:
         stack.enter_context(mock.patch.object(ChallengeHandler, "_click", never_click))
     if identity is not None:

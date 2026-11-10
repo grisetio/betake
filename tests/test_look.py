@@ -455,6 +455,40 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_points_and_boxes_outside_a_region_image_name_that_image(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                plain = cli_json(root, "click", "--at", "1280,20")
+                driver.view_png = blank_png(40, 20)
+                driver.view_size = (40, 20)
+                self.assertIn(
+                    "result", cli_json(root, "look", "--region", "100,50,20,10")
+                )
+                refusals = [
+                    cli_json(root, "click", "--at", "900,150"),
+                    cli_json(root, "drag", "--from", "10,10", "--to", "300,10"),
+                    cli_json(root, "orient", "600,100,50,50"),
+                    cli_json(root, "match", "10,10,20,20", "--in", "0,0,400,80"),
+                ]
+
+        self.assertIn(
+            "the latest look image, 1280x200", cast("str", error_of(plain)["detail"])
+        )
+        for refused in refusals:
+            detail = cast("str", error_of(refused)["detail"])
+            self.assertEqual("invalid_target", error_of(refused)["code"])
+            self.assertIn("the latest look image, 160x80", detail)
+            self.assertIn("region 100,50,20,10 of the plain look", detail)
+            self.assertIn("look without --region", detail)
+        self.assertEqual([], driver.action_calls)
+
     def test_a_region_is_refused_once_the_page_scrolled_since_its_look(
         self,
     ) -> None:

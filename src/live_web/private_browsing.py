@@ -19,6 +19,7 @@ from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .downloads import DownloadedFile
 from .driver import (
     DocumentChangedHandler,
+    DriverBox,
     DriverDialog,
     DriverElementInspection,
     DriverGeometry,
@@ -594,11 +595,12 @@ class PrivateBrowsing:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         return await self._run(
             tab_id,
             lambda driver: driver.capture_view(
-                tab_id, target=target, marks=marks, media=media
+                tab_id, target=target, marks=marks, media=media, region=region
             ),
         )
 
@@ -685,12 +687,22 @@ class PrivateBrowsing:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         return await self._run(
             tab_id,
             lambda driver: driver.click_at(
-                tab_id, point, scroll=scroll, mark_visible_input=mark_visible_input
+                tab_id,
+                point,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                watch=watch,
             ),
+        )
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        return await self._run(
+            tab_id, lambda driver: driver.capture_pixels(tab_id, box)
         )
 
     async def drag_at(
@@ -701,11 +713,17 @@ class PrivateBrowsing:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         return await self._run(
             tab_id,
             lambda driver: driver.drag_at(
-                tab_id, start, end, scroll=scroll, mark_visible_input=mark_visible_input
+                tab_id,
+                start,
+                end,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
             ),
         )
 
@@ -719,6 +737,7 @@ class PrivateBrowsing:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         return await self._run(
             tab_id,
@@ -730,6 +749,44 @@ class PrivateBrowsing:
                 destination=destination,
                 destination_point=destination_point,
                 offset=offset,
+                hold=hold,
+            ),
+        )
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        return self._driver(tab_id).held_pointer(tab_id)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.drag_held(
+                tab_id,
+                end,
+                scroll=scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
+            ),
+        )
+
+    async def release_drag(
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.release_drag(
+                tab_id, mark_visible_input=mark_visible_input, watch=watch
             ),
         )
 

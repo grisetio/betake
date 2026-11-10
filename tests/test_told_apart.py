@@ -97,6 +97,22 @@ class TellApartTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual("Own", told[3]["within"])
 
+    async def test_boxes_follow_a_zoomed_regions_origin(self) -> None:
+        driver = RowDriver()
+        matches, refs = rows("Bar", "Bar")
+        driver.placements = {
+            refs["@e1"]: placed(110, 70, 30, 40),
+            refs["@e2"]: placed(150, 70, 30, 40),
+        }
+
+        told = await tell_apart(
+            driver, "tab-1", matches, refs, 0.5, DriverPoint(100, 60)
+        )
+
+        self.assertEqual(
+            [[20, 20, 60, 80], [100, 20, 60, 80]], [row.get("box") for row in told]
+        )
+
     async def test_lines_that_already_differ_are_left_alone(self) -> None:
         driver = RowDriver()
         matches = [

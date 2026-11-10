@@ -25,6 +25,7 @@ from live_web.broker import Broker
 from live_web.browser_processes import ShutdownPolicy
 from live_web.downloads import DownloadedFile
 from live_web.driver import (
+    PAGE_ORIGIN,
     DriverBox,
     DriverClickable,
     DriverDialog,
@@ -167,6 +168,13 @@ class FakeDriver:
         self.view_origin = DriverPoint(0.0, 0.0)
         self.view_scroll = DriverPoint(0.0, 0.0)
         self.view_calls: list[tuple[str, object | None, tuple[object, ...]]] = []
+        self.view_regions: list[DriverBox | None] = []
+        self.held_pointers: dict[str, DriverPoint] = {}
+        self.watched: list[DriverBox | None] = []
+        self.pixels_before: bytes | None = None
+        self.pixels_after: bytes | None = None
+        self.pixel_captures: list[bytes] = []
+        self.captured_boxes: list[DriverBox] = []
         self.view_media: list[tuple[object, ...]] = []
         self.read_text_calls: list[str] = []
         self.read_targets: list[object | None] = []
@@ -541,9 +549,11 @@ class FakeDriver:
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView:
         self.view_calls.append((tab_id, target, tuple(marks)))
         self.view_media.append(tuple(media))
+        self.view_regions.append(region)
         if self.view_png is None:
             raise RuntimeError("no page view was scripted")
         return DriverView(
@@ -552,7 +562,11 @@ class FakeDriver:
             self.view_size[1],
             tuple(self.mark_boxes.get(mark) for mark in marks),
             self.view_clickables,
-            self.view_origin,
+            self.view_origin
+            if region is None
+            else DriverPoint(
+                self.view_origin.x + region.x, self.view_origin.y + region.y
+            ),
             self.view_scroll,
             tuple(self.mark_boxes.get(item) for item in media),
         )
@@ -697,9 +711,18 @@ class FakeDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         mark_visible_input()
         self.action_calls.append(("click_at", tab_id, point, scroll))
+        self.watched.append(watch)
+        return None if watch is None else self.pixels_before
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None:
+        self.captured_boxes.append(box)
+        if self.pixel_captures:
+            return self.pixel_captures.pop(0)
+        return self.pixels_after
 
     async def same_elements(
         self, tab_id: str, known: Sequence[object], found: Sequence[object]
@@ -732,9 +755,12 @@ class FakeDriver:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(("drag_at", tab_id, start, end, scroll))
+        if hold:
+            self.held_pointers[tab_id] = end
 
     async def drag(
         self,
@@ -746,6 +772,7 @@ class FakeDriver:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         mark_visible_input()
         self.action_calls.append(
@@ -759,6 +786,42 @@ class FakeDriver:
                 offset,
             )
         )
+        if hold:
+            self.held_pointers[tab_id] = (
+                destination_point or source_point or PAGE_ORIGIN
+            )
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None:
+        return self.held_pointers.get(tab_id)
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None:
+        mark_visible_input()
+        self.action_calls.append(("drag_held", tab_id, end, scroll, hold))
+        if hold:
+            self.held_pointers[tab_id] = end
+        else:
+            self.held_pointers.pop(tab_id, None)
+
+    async def release_drag(
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
+        mark_visible_input()
+        self.action_calls.append(("release_drag", tab_id))
+        self.held_pointers.pop(tab_id, None)
+        self.watched.append(watch)
+        return None if watch is None else self.pixels_before
 
     async def hover(
         self,

@@ -11,7 +11,7 @@ from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
-from .driver import ScrollStop
+from .driver import RELEASE_WATCH_SECONDS, ScrollStop
 from .reference import (
     dismissed_notice,
     format_recovery,
@@ -279,6 +279,8 @@ def render_help(prefix: Sequence[str] = ()) -> str:
         )
         lines.append(f"  {syntax}")
         lines.append(f"      {command.summary}")
+        if command.details and command.path == path:
+            lines.append(f"      {command.details}")
     if audience is Audience.MODEL:
         lines.extend(["", "Options:", *_shared_option_lines(commands)])
         lines.extend(["", "Durations use ms, s, m, or h units."])
@@ -674,23 +676,50 @@ def _render_saved(result: Mapping[str, object], out: TextIO) -> None:
 def _render_image(result: Mapping[str, object], out: TextIO) -> None:
     path, width, height = result.get("path"), result.get("width"), result.get("height")
     zoom, public_ref = result.get("zoom"), result.get("ref")
+    region, enlarged = result.get("region"), result.get("enlarged")
     if (
         not isinstance(path, str)
         or type(width) is not int
         or type(height) is not int
         or type(zoom) not in (int, float)
         or (public_ref is not None and not isinstance(public_ref, str))
+        or (region is None) != (enlarged is None)
+        or (
+            region is not None
+            and (
+                not isinstance(region, list)
+                or len(region) != 4
+                or not all(type(item) is int for item in region)
+                or type(enlarged) not in (int, float)
+            )
+        )
     ):
         raise RuntimeError("broker returned an invalid image result")
-    scaled = "" if zoom == 1 else f" at {zoom:g}x"
-    if public_ref is None:
-        frame = "points without a ref use its pixels"
-    else:
-        frame = f"points and offsets for {public_ref} use its pixels"
-    out.write(f"{path}\n")
-    out.write(
-        f"image {width}x{height} of {public_ref or 'the page'}{scaled}; {frame}\n"
+    points = (
+        "points without a ref"
+        if public_ref is None
+        else f"points and offsets for {public_ref}"
     )
+    plain = (
+        "the page's plain look" if public_ref is None else f"{public_ref}'s plain look"
+    )
+    out.write(f"{path}\n")
+    if region is None:
+        scaled = "" if zoom == 1 else f" at {zoom:g}x the page's size"
+        region_syntax = (
+            "look --region" if public_ref is None else (f"look {public_ref} --region")
+        )
+        out.write(
+            f"image {width}x{height}: plain look of {public_ref or 'the page'}"
+            f"{scaled}; {points} and {region_syntax} use this image's pixels\n"
+        )
+    else:
+        x, y, region_width, region_height = cast("list[int]", region)
+        out.write(
+            f"image {width}x{height}: region {x},{y},{region_width},{region_height}"
+            f" of {plain}, enlarged {enlarged:g}x; {points} use this image's pixels;"
+            " --region still uses the plain look's pixels\n"
+        )
     for row in _mappings(result, "refs"):
         listed, role, name = row.get("ref"), row.get("role"), row.get("name")
         box = row.get("box")
@@ -707,6 +736,135 @@ def _render_image(result: Mapping[str, object], out: TextIO) -> None:
         out.write(
             f"{listed} {role}{_quoted(name)} at {x},{y} size {box_width}x{box_height}\n"
         )
+
+
+def _pixel_box(value: object) -> tuple[int, int, int, int]:
+    if (
+        not isinstance(value, list)
+        or len(value) != 4
+        or not all(type(item) is int for item in value)
+    ):
+        raise RuntimeError("broker returned an invalid pixel box")
+    x, y, width, height = cast("list[int]", value)
+    return x, y, width, height
+
+
+def _render_image_matches(result: Mapping[str, object], out: TextIO) -> None:
+    templates = _mappings(result, "templates")
+    several = len(templates) > 1
+    if several:
+        out.write("in pixels of the latest look:\n")
+    centres: list[list[str]] = []
+    for number, template in enumerate(templates, start=1):
+        x, y, width, height = _pixel_box(template.get("box"))
+        out.write(
+            f"box {number} at {x},{y} size {width}x{height}\n"
+            if several
+            else f"in pixels of the latest look: box at {x},{y} size {width}x{height}\n"
+        )
+        matches = _mappings(template, "matches")
+        if not matches:
+            out.write("nothing else matches the box\n")
+        centres.append([])
+        for rank, match in enumerate(matches, start=1):
+            found_x, found_y, found_width, found_height = _pixel_box(match.get("box"))
+            centre = f"{found_x + found_width // 2},{found_y + found_height // 2}"
+            centres[-1].append(centre)
+            out.write(f"{rank}. {_match_text(match, centre, x, y)}\n")
+    picks = result.get("picks")
+    if picks is None:
+        return
+    if not isinstance(picks, list) or len(picks) != len(centres):
+        raise RuntimeError("broker returned an invalid match result")
+    chosen = []
+    for index, places in zip(cast("list[object]", picks), centres, strict=True):
+        if type(index) is not int or not 0 <= index < len(places):
+            raise RuntimeError("broker returned an invalid match result")
+        chosen.append(places[index])
+    out.write(f"best distinct places, in box order: {'; '.join(chosen)}\n")
+
+
+def _match_text(match: Mapping[str, object], centre: str, x: int, y: int) -> str:
+    found_x, found_y, _width, _height = _pixel_box(match.get("box"))
+    score = match.get("score")
+    if type(score) not in (int, float):
+        raise RuntimeError("broker returned an invalid match result")
+    if "turned" not in match:
+        return (
+            f"at {found_x},{found_y}, centre {centre}, offset {found_x - x},"
+            f"{found_y - y} from the box, score {score:g}"
+        )
+    turned, scale, standout = (
+        match.get("turned"),
+        match.get("scale"),
+        match.get("standout"),
+    )
+    if not all(type(value) in (int, float) for value in (turned, scale, standout)):
+        raise RuntimeError("broker returned an invalid match result")
+    degrees = cast("float", turned)
+    direction = "clockwise" if degrees >= 0 else "anticlockwise"
+    return (
+        f"centre {centre}, turned {abs(degrees):g}° {direction}, {scale:g}x the "
+        f"box's size, score {score:g}, stands out {standout:g}"
+    )
+
+
+def _render_round_turns(result: Mapping[str, object], out: TextIO) -> None:
+    centre, radius = result.get("centre"), result.get("radius")
+    if (
+        not isinstance(centre, list)
+        or len(centre) != 2
+        or not all(type(value) in (int, float) for value in centre)
+        or type(radius) not in (int, float)
+    ):
+        raise RuntimeError("broker returned an invalid orient result")
+    x, y = cast("list[float]", centre)
+    out.write(
+        f"in pixels of the latest look, round part centred {x:g},{y:g} "
+        f"radius {radius:g}\n"
+    )
+    turns = _mappings(result, "turns")
+    if not turns:
+        out.write(
+            "no picture around the part to compare; box the round part snugly "
+            "where picture surrounds it\n"
+        )
+    for rank, turn in enumerate(turns, start=1):
+        degrees, score = turn.get("turned"), turn.get("score")
+        if type(degrees) not in (int, float) or type(score) not in (int, float):
+            raise RuntimeError("broker returned an invalid orient result")
+        turned = cast("float", degrees)
+        direction = "clockwise" if turned >= 0 else "anticlockwise"
+        out.write(f"{rank}. turn {abs(turned):g}° {direction}, score {score:g}\n")
+
+
+def _change_text(result: Mapping[str, object]) -> str:
+    moved, turned = result.get("moved"), result.get("turned")
+    move_score, turn_score = result.get("move_score"), result.get("turn_score")
+    if (
+        not isinstance(moved, list)
+        or len(moved) != 2
+        or not all(type(item) in (int, float) for item in moved)
+        or type(turned) not in (int, float)
+        or type(move_score) not in (int, float)
+        or type(turn_score) not in (int, float)
+    ):
+        raise RuntimeError("broker returned an invalid change result")
+    degrees = cast("float", turned)
+    direction = "clockwise" if degrees >= 0 else "anticlockwise"
+    dx, dy = cast("list[float]", moved)
+    return (
+        f"shifted {dx:g},{dy:g} (score {move_score:g}) and turned "
+        f"{abs(degrees):g}° {direction} (score {turn_score:g})"
+    )
+
+
+def _render_image_change(result: Mapping[str, object], out: TextIO) -> None:
+    x, y, width, height = _pixel_box(result.get("box"))
+    out.write(
+        f"in pixels of the latest look, since the previous look showing it, box "
+        f"at {x},{y} size {width}x{height} {_change_text(result)}\n"
+    )
 
 
 _MODAL_NOTICE_RESULTS: Final = frozenset(
@@ -947,6 +1105,44 @@ def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
         not changed and result.get("no_effect") is not True and unobserved_near is None
     ):
         out.write("no interactive changes\n")
+    drawn = result.get("drawn_at_point")
+    if drawn is not None:
+        if not isinstance(drawn, bool):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            "the page's pixels around the point changed\n"
+            if drawn is True
+            else "the page's pixels around the point did not change\n"
+        )
+    measured = result.get("measured")
+    if measured is not None:
+        if not isinstance(measured, Mapping):
+            raise RuntimeError("broker returned an invalid action result")
+        x, y, width, height = _pixel_box(measured.get("box"))
+        out.write(
+            f"in pixels of the latest look, box at {x},{y} size {width}x{height} "
+            f"{_change_text(measured)}\n"
+        )
+    redrawn = result.get("redrawn_on_release")
+    if redrawn is not None:
+        if not isinstance(redrawn, bool):
+            raise RuntimeError("broker returned an invalid action result")
+        out.write(
+            "let go; the page's pixels changed, so look to see what the drop did\n"
+            if redrawn is True
+            else "let go; the page's pixels did not change in the "
+            f"{RELEASE_WATCH_SECONDS:g} s after\n"
+        )
+    if result.get("nudged") is True:
+        out.write(
+            "part of the offset was under one page pixel, the smallest step the "
+            "pointer makes, so that part moved one page pixel\n"
+        )
+    if result.get("holding") is True:
+        out.write(
+            "the button is still down; look, then drag --to X,Y or --by DX,DY "
+            "to move on, or drag --release to let go\n"
+        )
 
 
 def _render_search_results(result: Mapping[str, object], out: TextIO) -> None:
@@ -1125,6 +1321,15 @@ def _render_success(
     if parsed.command.plain_result is PlainResult.IMAGE:
         _render_image(response.result, out)
         _render_modals(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.IMAGE_MATCHES:
+        _render_image_matches(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.ROUND_TURNS:
+        _render_round_turns(response.result, out)
+        return
+    if parsed.command.plain_result is PlainResult.IMAGE_CHANGE:
+        _render_image_change(response.result, out)
         return
     if parsed.command.plain_result is PlainResult.SEARCH_RESULTS:
         _render_search_results(response.result, out)

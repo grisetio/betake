@@ -15,7 +15,9 @@ _REF = re.compile(r"@e[1-9]\d*")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
 _POINT = re.compile(r"(?P<x>\d+),(?P<y>\d+)")
 _OFFSET = re.compile(r"(?P<x>-?\d+),(?P<y>-?\d+)")
+_BOX = re.compile(r"(?P<x>\d+),(?P<y>\d+),(?P<width>\d+),(?P<height>\d+)")
 POINTER_COORDINATE_LIMIT: Final = 100_000
+_DRAG_ENDS: Final = frozenset({"ref", "to_ref", "from_point", "to_point", "by"})
 HANDOFF_DEFAULT_TIMEOUT_MS: Final = 10 * 60_000
 HANDOFF_MAX_TIMEOUT_MS: Final = 60 * 60_000
 HANDOFF_REASON_CHARS: Final = 200
@@ -51,6 +53,7 @@ class ArgumentType(Enum):
     BOOLEAN = "boolean"
     POINT = "point"
     OFFSET = "offset"
+    BOX = "box"
     FILE = "file"
 
 
@@ -76,6 +79,9 @@ class PlainResult(Enum):
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
+    IMAGE_MATCHES = "image_matches"
+    IMAGE_CHANGE = "image_change"
+    ROUND_TURNS = "round_turns"
     SAVED = "saved"
     HANDOFF = "handoff"
 
@@ -186,6 +192,14 @@ class Argument:
                     else f"{label} must be a nonzero pixel offset such as -40,0"
                 )
             return pair
+        if self.kind is ArgumentType.BOX:
+            match = _BOX.fullmatch(value)
+            box = None if match is None else [int(number) for number in match.groups()]
+            if box is None or not self._is_valid_wire_item(box):
+                raise ValueError(
+                    f"{label} must be a pixel box X,Y,WIDTH,HEIGHT such as 40,12,200,80"
+                )
+            return box
         raise ValueError(f"unsupported argument type: {self.kind.value}")
 
     def canonical_wire_value(self, value: object) -> object:
@@ -248,6 +262,16 @@ class Argument:
                     for item in value
                 )
                 and (self.kind is ArgumentType.POINT or any(value))
+            )
+        elif self.kind is ArgumentType.BOX:
+            valid = (
+                isinstance(value, list)
+                and len(value) == 4
+                and all(
+                    type(item) is int and 0 <= item <= POINTER_COORDINATE_LIMIT
+                    for item in value
+                )
+                and all(side > 0 for side in value[2:])
             )
         else:
             valid = False
@@ -319,6 +343,7 @@ class Command:
     recovery_tags: frozenset[str] = frozenset()
     targets_existing_tab: bool = False
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
+    details: str = ""
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -454,14 +479,14 @@ class Command:
             str(values.get("key", ""))
         ):
             raise ValueError("KEY is missing after @REF")
-        if self.operation == "page.drag" and "ref" not in values:
-            if (
-                "to_ref" in values
-                or "from_point" not in values
-                or ("to_point" in values) == ("by" in values)
-            ):
+        if self.operation == "page.drag" and values.get("release") is True:
+            if values.get("hold") is True or _DRAG_ENDS & values.keys():
+                raise ValueError("drag --release takes no ref, point, offset or --hold")
+        elif self.operation == "page.drag" and "ref" not in values:
+            if "to_ref" in values or ("to_point" in values) == ("by" in values):
                 raise ValueError(
-                    "drag without a @REF needs --from X,Y and --to X,Y or --by DX,DY"
+                    "drag without a @REF needs --to X,Y or --by DX,DY, from "
+                    "--from X,Y or from where drag --hold holds the button"
                 )
         elif self.operation == "page.drag":
             if ("to_ref" in values) == ("by" in values):
@@ -576,6 +601,7 @@ TEXT = lambda name, metavar=None, required=True: Argument(
 )
 ID = lambda name, metavar: Argument(name, ArgumentType.IDENTIFIER, metavar)
 URL = lambda required=True: Argument("url", ArgumentType.URL, "URL", required=required)
+MATCH_BOX_LIMIT: Final = 6
 FLAG = lambda name, flag: Argument(
     name, ArgumentType.BOOLEAN, flags=(flag,), required=False, default=False
 )
@@ -667,6 +693,7 @@ def _session(
     gates: frozenset[Gate] = frozenset({Gate.BROWSER_RUNNING}),
     targets_existing_tab: bool | None = None,
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = (),
+    details: str = "",
 ) -> Command:
     return Command(
         path=path,
@@ -694,6 +721,7 @@ def _session(
             else targets_existing_tab
         ),
         mutually_exclusive_arguments=mutually_exclusive_arguments,
+        details=details,
     )
 
 
@@ -771,10 +799,8 @@ REGISTRY: Final[tuple[Command, ...]] = (
         "and a longer page ends with the command that continues it. "
         "For specific facts, --find PATTERN returns only the lines around those "
         "matching PATTERN, a case-insensitive regular expression such as "
-        "'price|cost', or the page itself when no line matches. "
-        f"Fetching it again within {FETCH_LIMITS.reuse_seconds // 60} minutes, "
-        "to continue or try another pattern, reuses that load unless the "
-        "session has since acted on a page. --private reads through private tabs.",
+        "'price|cost', or the page itself when no line matches. --private reads "
+        "through private tabs.",
         OBS,
         arguments=(
             Argument(
@@ -796,6 +822,11 @@ REGISTRY: Final[tuple[Command, ...]] = (
         declared_common_options=NO_TAB_OPTIONS | {CommonOption.FULL},
         plain_result=PlainResult.FETCH_PAGES,
         timeout_default_ms=90_000,
+        details=(
+            f"Fetching a page again within {FETCH_LIMITS.reuse_seconds // 60} "
+            "minutes, to continue or try another pattern, reuses that load "
+            "unless the session has since acted on a page."
+        ),
     ),
     _session(
         ("open",),
@@ -856,33 +887,128 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("look",),
         "page.look",
-        "Save an image of the page, or of a ref enlarged when small, print its "
-        "path, and list its visible refs with their boxes in the image's pixels.",
+        "Save an image of the page or a ref, print its path, and list its "
+        "visible refs with boxes in its pixels. --region X,Y,W,H enlarges that "
+        "box of the latest plain look.",
         OBS,
-        arguments=(REF(False),),
+        arguments=(
+            REF(False),
+            OPTION("region", "--region", ArgumentType.BOX, "X,Y,W,H", required=False),
+        ),
+        details=(
+            "A plain look, without --region, images the page or the ref and sets "
+            "the pixels that every later --region counts. A region box always "
+            "counts pixels of that plain look, even right after another region, "
+            "so move from one region to the next without looking again. The "
+            "image line names the space: the plain look, or the region's box in "
+            "the plain look and how many times the region image enlarges it. "
+            "Points given after a look count pixels of that look's image, region "
+            "or plain, until the next look. Looking keeps a held drag held."
+        ),
         plain_result=PlainResult.IMAGE,
         recovery_tags=frozenset({"fresh_look"}),
     ),
     _session(
+        ("match",),
+        "page.match",
+        "Rank where each box X,Y,W,H of the latest look reappears, by outline "
+        "not colour, within --in X,Y,W,H or the whole look; --loose allows "
+        "turned, resized or recoloured copies.",
+        OBS,
+        arguments=(
+            Argument("boxes", ArgumentType.BOX, "X,Y,W,H", max_items=MATCH_BOX_LIMIT),
+            OPTION("within", "--in", ArgumentType.BOX, "X,Y,W,H", required=False),
+            FLAG("loose", "--loose"),
+        ),
+        plain_result=PlainResult.IMAGE_MATCHES,
+        details=(
+            "Use it to pick which of several similar slots, gaps, tiles or icons "
+            "fits a part, or to find a repeated mark. Boxes count pixels of the "
+            "latest look of the page, region or plain. Matching compares edges, "
+            "so a part and its shadow, hole or outline match although their "
+            "colours differ; places mostly covering the box itself are skipped. "
+            "Scores run up to 1: a clear leader is a good answer, close scores "
+            "need a look. The offset from the box is how far the part must "
+            "travel in the look's pixels, which is the drag needed only when the "
+            "part follows the pointer one to one; otherwise measure a known move "
+            "first. --loose suits symbols, glyphs or icons shown again turned, "
+            "recoloured, or at 0.8 to 1.8 times their size, as when a sample "
+            "row asks for its symbols to be clicked in a picture. Small symbols "
+            "match far more reliably enlarged, so first look --region over the "
+            "sample row and the picture together. Then box each sample on its "
+            "own, snugly, never the whole row, and pass the boxes in order with "
+            "--in around the picture. It reports each place's centre, turn and "
+            "size against the box, best score first, and how far it stands out "
+            "from other places. With several boxes it also names the best set "
+            "of distinct places, one per box, in box order. Lines or clutter "
+            "crossing a symbol lower its score; look again when the leaders are "
+            "close."
+        ),
+    ),
+    _session(
+        ("measure",),
+        "page.measure",
+        "Report how box X,Y,W,H's content shifted and turned since the "
+        "previous look showing it, in latest-look pixels and degrees clockwise.",
+        OBS,
+        arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
+        plain_result=PlainResult.IMAGE_CHANGE,
+        details=(
+            "The box counts pixels of the latest look of the page, region or "
+            "plain. The shift fits content that slides; the turn fits roughly "
+            "round content spinning about the box's centre. Each has a score up "
+            "to 1, and a low score means that kind of change does not explain "
+            "the difference. To learn how a control drives what it changes, as "
+            "with sliders that pan, zoom or rotate something, look, move the "
+            "control a known amount, look again and measure, then scale the "
+            "remaining move."
+        ),
+    ),
+    _session(
+        ("orient",),
+        "page.orient",
+        "Rank clockwise turns that make the round part in box X,Y,W,H continue "
+        "the picture around it.",
+        OBS,
+        arguments=(Argument("box", ArgumentType.BOX, "X,Y,W,H"),),
+        plain_result=PlainResult.ROUND_TURNS,
+        details=(
+            "Box the round part snugly in a plain look; an enlarged region look "
+            "makes it less reliable. It finds the part's edge within a few "
+            "pixels, then compares the colours and grain just inside the edge "
+            "with those just outside, across any plain ring between them. Scores "
+            "run up to 1; a clear leader is a good answer, close scores need a "
+            "look at each. To turn the part, learn how far its control turns it: "
+            "drag --hold the control a short way with --measure on the part's "
+            "box, divide the remaining turn by the degrees each pixel gave, drag "
+            "on by that, look, and run orient again: a leader near 0° means it "
+            "fits. It needs picture around the part; a part alone cannot be set "
+            "upright this way."
+        ),
+    ),
+    _session(
         ("save",),
         "page.save",
-        "Save the media a ref shows in its original form, and print its path, "
-        "type, and size: an image at its largest source, an SVG, a CSS "
-        "background image, a video poster, or a canvas as drawn. It reuses what "
-        "the page already received, and loads anything else as the page would.",
+        "Save the media a ref shows in its original form, such as an image at "
+        "its largest source or a canvas as drawn, and print its path, type, and "
+        "size.",
         OBS,
         arguments=(REF(),),
         plain_result=PlainResult.SAVED,
         timeout_default_ms=30_000,
+        details=(
+            "It saves an image at its largest source, an SVG, a CSS background "
+            "image, a video poster, or a canvas as drawn. It reuses what the page "
+            "already received, and loads anything else as the page would."
+        ),
     ),
     _session(
         ("data",),
         "page.data",
         "List the JSON the page received and the data it embeds, with each "
-        "source's size and top-level keys; sends no request. --find PATTERN, a "
-        "case-insensitive regular expression, lists matching keys and values "
-        "with their paths and neighbouring fields; SOURCE prints one source, or "
-        "its value at --path.",
+        "source's size and top-level keys; sends no request. --find PATTERN, as "
+        "in fetch, lists matching keys and values in context; SOURCE prints one "
+        "source, or its value at --path.",
         OBS,
         arguments=(
             Argument("source", ArgumentType.IDENTIFIER, "SOURCE", required=False),
@@ -939,10 +1065,18 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("click",),
         "page.click",
-        "Click a ref, or the point --at X,Y in pixels of the latest look image "
-        "of that ref or else of the page.",
+        "Click a ref, or --at X,Y in pixels of the latest look of that ref or "
+        "else the page.",
         ACT,
         arguments=(REF(False), POINT("at", "--at")),
+        details=(
+            "--at X,Y counts pixels of the latest look of the ref, or without a "
+            "ref of the page; after look --region it counts pixels of the "
+            "region image. The pointer lands on whole page pixels, so an "
+            "enlarged image picks finer spots than the plain look. When a click "
+            "adds no control, the report says whether the page's pixels around "
+            "the point changed."
+        ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
         timeout_default_ms=10_000,
@@ -1010,17 +1144,38 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("drag",),
         "page.drag",
-        "Drag a ref onto another ref or --by DX,DY, or without a ref from "
-        "--from X,Y to --to X,Y or --by DX,DY; points are pixels of the latest "
-        "look of that ref or else of the page, and --by without --from is pixels "
-        "of the latest look of the page or the ref.",
+        "Drag a ref onto a ref or --by DX,DY, or from --from X,Y to --to X,Y "
+        "or --by DX,DY, in latest-look pixels. --hold keeps the button down "
+        "for later drag --to or --by steps until drag --release. --measure "
+        "X,Y,W,H reports that box's shift and turn.",
         ACT,
+        details=(
+            "--from, --to and --by count pixels of the latest look, as click "
+            "--at does; after look --region they count the region image's "
+            "pixels, so the same --by moves a shorter way on the page. To place "
+            "something where it must line up by eye: drag --from X,Y --to X,Y "
+            "--hold presses, moves and keeps the button down; look, or look "
+            "--region on the part that must line up; drag --by DX,DY --hold or "
+            "drag --to X,Y --hold corrects while holding; drag --release lets "
+            "go, which is when most pages act on the drop, and says whether the "
+            "page's pixels changed in the moment after. While the button is "
+            "down, other input is refused. Each move glides like a hand and "
+            "lands on whole page pixels; a step under one page pixel moves one. "
+            "--measure X,Y,W,H, a box of the latest look, compares that "
+            "box before and after the drag, as measure does between looks, so a "
+            "held step shows what it changed even where no ref changes: move a "
+            "control a known amount, read the shift or turn it caused, and scale "
+            "the remaining move."
+        ),
         arguments=(
             REF(False),
             Argument("to_ref", ArgumentType.REF, "@REF", required=False),
             POINT("from_point", "--from"),
             POINT("to_point", "--to"),
             OPTION("by", "--by", ArgumentType.OFFSET, "DX,DY", required=False),
+            FLAG("hold", "--hold"),
+            FLAG("release", "--release"),
+            OPTION("measure", "--measure", ArgumentType.BOX, "X,Y,W,H", required=False),
         ),
         input_lane=INPUT,
         plain_result=PlainResult.ACTION_CHANGES,
@@ -1355,6 +1510,10 @@ RECOVERY_RULES: Final[dict[tuple[str, str | None], tuple[str, ...]]] = {
     ("stale_ref", None): ("fresh_snapshot", "semantic_lookup"),
     ("navigation_failed", None): ("confirm_url",),
     ("invalid_target", "page.drag"): ("fresh_look",),
+    ("invalid_target", "page.look"): ("fresh_look",),
+    ("invalid_target", "page.match"): ("fresh_look",),
+    ("invalid_target", "page.measure"): ("fresh_look",),
+    ("invalid_target", "page.orient"): ("fresh_look",),
     ("invalid_target", None): ("interactive_snapshot", "semantic_lookup"),
     ("browser_unavailable", None): ("confirm_url", "fresh_snapshot"),
     ("browser_page", None): ("open_url", "go_forward"),

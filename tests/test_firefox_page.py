@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import unittest
 from collections.abc import Callable, Mapping
 from typing import Final
 
-from live_web.driver import DriverFailureError, ElementInspectionKind
+from live_web.driver import DriverBox, DriverFailureError, ElementInspectionKind
 from live_web.firefox_page import (
+    CSS_PIXEL_SCALE,
     REPLACEMENT_POLL_SECONDS,
+    SCALE_SOURCE,
     WAIT_POLL_SECONDS,
     FirefoxPageReads,
     FirefoxTarget,
@@ -370,3 +373,57 @@ class FirefoxSettleTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+VIEWPORT_SOURCE: Final = "() => [window.innerWidth, window.innerHeight]"
+
+
+class PicturedPage(ScriptedPage):
+    def __init__(self, device_scale: float) -> None:
+        def run(frame: int, source: str, arg: object, receiver: object) -> object:
+            if source == VIEWPORT_SOURCE:
+                return {"value": [800, 600]}
+            assert source == SCALE_SOURCE
+            return {"value": device_scale}
+
+        super().__init__(run)
+        self.images: list[Mapping[str, object]] = []
+
+    async def _call(
+        self, method: str, params: Mapping[str, object] | None = None
+    ) -> object:
+        if method != "page_image":
+            return await super()._call(method, params)
+        assert params is not None
+        self.images.append(params)
+        return {"png": base64.b64encode(b"pixels").decode()}
+
+
+class FirefoxPixelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pixels_are_read_at_css_scale_from_the_whole_pixels_in_view(
+        self,
+    ) -> None:
+        page = PicturedPage(2.0)
+
+        pixels = await page.capture_pixels("tab", DriverBox(790.5, -4.2, 20, 10))
+        outside = await page.capture_pixels("tab", DriverBox(900, 10, 20, 10))
+
+        self.assertEqual(b"pixels", pixels)
+        self.assertIsNone(outside)
+        (image,) = page.images
+        self.assertEqual(CSS_PIXEL_SCALE, image["scale"])
+        self.assertEqual(
+            {"x": 790.0, "y": 0.0, "width": 10.0, "height": 6.0}, image["rect"]
+        )
+
+    async def test_a_region_renders_at_its_enlargement_or_the_device_scale(
+        self,
+    ) -> None:
+        for device_scale, area, expected in (
+            (1.0, DriverBox(0, 0, 45, 23), 4.0),
+            (1.0, DriverBox(0, 0, 400, 200), 1.6),
+            (2.0, DriverBox(0, 0, 800, 600), 2.0),
+        ):
+            with self.subTest(device_scale=device_scale, area=area):
+                page = PicturedPage(device_scale)
+                self.assertAlmostEqual(expected, await page._region_scale("tab", area))

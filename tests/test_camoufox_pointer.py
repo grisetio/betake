@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import itertools
 import re
 import unittest
+from pathlib import Path
 from typing import TypedDict, cast
 
+from live_web.device_identity import WINDOW_WIDTH
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
     looked_refs,
 )
-from tests.live_engines import engine_neutral
+from tests.firefox_live_support import FIREFOX_ENGINES
+from tests.live_engines import engine_neutral, engine_specific
 
 CANVAS = (
     "<html><head><title>Canvas</title><style>body{margin:0}"
@@ -194,6 +198,44 @@ FREE = (
     "</script></body></html>"
 )
 
+MARKER = (
+    "<html><head><title>Marker</title><style>body{margin:0}"
+    "#board{position:absolute;left:40px;top:40px;width:300px;height:200px;"
+    "background:#9ad}.dot{position:absolute;width:16px;height:16px;"
+    "margin:-8px 0 0 -8px;border-radius:8px;background:#d33}"
+    '</style></head><body><div id="board"></div>'
+    "<script>"
+    "const board=document.getElementById('board');"
+    "board.addEventListener('click',(event)=>{"
+    "const dot=document.createElement('div');dot.className='dot';"
+    "dot.style.left=event.offsetX+'px';dot.style.top=event.offsetY+'px';"
+    "board.appendChild(dot);});"
+    "</script></body></html>"
+)
+
+POINTS = (
+    "<html><head><title>Points</title><style>"
+    "body{margin:0;height:100vh;background:#eee}"
+    "#status{position:absolute;left:600px;top:400px}</style></head><body>"
+    '<p id="status">idle</p>'
+    "<script>"
+    "document.body.addEventListener('click',(event)=>{"
+    "document.getElementById('status').textContent="
+    "'at '+event.clientX+','+event.clientY;});"
+    "</script></body></html>"
+)
+
+HELD = FREE.replace(
+    '<div id="tile"></div>', '<div id="tile"></div><p id="status">idle</p>'
+).replace(
+    "document.addEventListener('pointerup',()=>{held=null;});",
+    "tile.addEventListener('pointerdown',()=>{"
+    "document.getElementById('status').textContent='pressed';});"
+    "document.addEventListener('pointerup',(event)=>{held=null;"
+    "document.getElementById('status').textContent="
+    "'released at '+event.clientX+','+event.clientY;});",
+)
+
 PARTLY = FREE.replace("top:200px", "top:calc(100vh - 54px)").replace(
     "body{margin:0}", "body{margin:0;height:2400px}"
 )
@@ -204,6 +246,103 @@ CENTRE_IN_VIEW = FREE.replace(
 ).replace("body{margin:0}", "body{margin:0;height:2400px}")
 
 CENTRE_BELOW_VIEW = CENTRE_IN_VIEW.replace("100vh - 100px", "100vh - 40px")
+
+
+SHAPES = (
+    "<html><head><title>Shapes</title><style>body{margin:0}"
+    "#field{position:absolute;left:0;top:0;width:800px;height:400px;"
+    "background:repeating-linear-gradient(45deg,#7a9 0 14px,#596 14px 30px)}"
+    '</style></head><body><svg id="field" width="800" height="400">'
+    '<g fill="rgba(255,255,255,.6)" stroke="#fff" stroke-width="2">'
+    '<rect x="40" y="150" width="60" height="60"/>'
+    '<circle cx="100" cy="180" r="14"/></g>'
+    '<g fill="rgba(0,0,0,.45)" stroke="#eee" stroke-width="2">'
+    '<rect x="300" y="150" width="60" height="60"/>'
+    '<circle cx="330" cy="150" r="14"/>'
+    '<rect x="560" y="152" width="60" height="60"/>'
+    '<circle cx="620" cy="182" r="14"/></g>'
+    "</svg></body></html>"
+)
+
+SYMBOLS = (
+    "<html><head><title>Symbols</title><style>body{margin:0}"
+    "svg{position:absolute;left:0;top:0}</style></head><body>"
+    '<svg width="800" height="480" font-family="sans-serif" font-weight="bold" '
+    'text-anchor="middle" dominant-baseline="central">'
+    '<rect width="800" height="360" fill="#596"/>'
+    '<g stroke="#7a9" stroke-width="14">'
+    '<path d="M0 60 L800 300 M0 300 L800 20 M120 0 L640 360"/></g>'
+    '<text x="200" y="150" font-size="56" fill="#fd3" '
+    'transform="rotate(30 200 150)">F</text>'
+    '<text x="380" y="110" font-size="56" fill="#fd3" '
+    'transform="rotate(10 380 110)">K</text>'
+    '<text x="560" y="230" font-size="56" fill="#fd3" '
+    'transform="rotate(-45 560 230)">4</text>'
+    '<rect y="400" width="200" height="70" fill="#fff"/>'
+    '<text x="60" y="435" font-size="32" fill="#36d">F</text>'
+    '<text x="130" y="435" font-size="32" fill="#36d">4</text>'
+    "</svg></body></html>"
+)
+
+ROUND = (
+    "<html><head><title>Round</title><style>body{margin:0}"
+    ".scene{position:absolute;left:0;top:0;width:800px;height:480px;background:"
+    "radial-gradient(circle at 30% 40%,#e33 0 60px,transparent 61px),"
+    "radial-gradient(circle at 62% 38%,#3c6 0 70px,transparent 71px),"
+    "linear-gradient(35deg,#224 0 30%,#fd3 30% 45%,#3af 45% 70%,#a5c 70%)}"
+    "#disc{position:absolute;left:300px;top:140px;width:200px;height:200px;"
+    "border-radius:50%;overflow:hidden;transform:rotate(40deg);"
+    "box-shadow:0 0 0 4px #fff}"
+    "#disc .scene{left:-300px;top:-140px}"
+    '</style></head><body><div class="scene"></div>'
+    '<div id="disc"><div class="scene"></div></div></body></html>'
+)
+
+DIAL = (
+    "<html><head><title>Dial</title><style>body{margin:0}"
+    "#disc{position:absolute;left:300px;top:120px;width:200px;height:200px;"
+    "border-radius:50%;background:conic-gradient(#d33 0 40deg,#fd3 40deg 75deg,"
+    "#3a6 75deg 160deg,#36d 160deg 230deg,#222 230deg 260deg,#eee 260deg)}"
+    "#knob{position:absolute;left:300px;top:400px;width:40px;height:40px;"
+    "background:#555;cursor:grab;touch-action:none}"
+    '</style></head><body><div id="disc"></div><div id="knob"></div>'
+    "<script>"
+    "const disc=document.getElementById('disc');"
+    "const knob=document.getElementById('knob');let held=null;let angle=0;"
+    "knob.addEventListener('pointerdown',(event)=>{"
+    "held={x:event.clientX,angle:angle};});"
+    "document.addEventListener('pointermove',(event)=>{if(!held)return;"
+    "angle=held.angle+(event.clientX-held.x)/2;"
+    "disc.style.transform='rotate('+angle+'deg)';"
+    "knob.style.left=300+angle*2+'px';});"
+    "document.addEventListener('pointerup',()=>{held=null;});"
+    "</script></body></html>"
+)
+
+BUTTONS = (
+    "<html><head><title>Buttons</title><style>"
+    "body{margin:0;height:100vh;background:#eee}</style></head><body>"
+    '<p id="status">idle</p>'
+    "<script>"
+    "const seen=new Set();"
+    "document.addEventListener('pointermove',(event)=>{seen.add(event.buttons);});"
+    "document.addEventListener('pointerdown',()=>{"
+    "document.getElementById('status').textContent="
+    "'buttons '+JSON.stringify([...seen]);});"
+    "</script></body></html>"
+)
+
+STRIPES = (
+    "<html><head><title>Stripes</title><style>body{margin:0}"
+    "#fine{position:absolute;left:0;top:0;width:400px;height:200px;"
+    "background:repeating-linear-gradient(90deg,#000 0 0.25px,#fff 0.25px 0.5px)}"
+    '</style></head><body><div id="fine"></div></body></html>'
+)
+
+REGION_COVER = (
+    "tests.test_camoufox_pointer.CamoufoxPointerTests."
+    "test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows"
+)
 
 
 class MovedRef(TypedDict):
@@ -244,6 +383,56 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 "invalid_target",
                 self.session_error(session, "click", "@e1", "--at", "700,10")["code"],
             )
+
+    def test_a_click_in_a_zoomed_region_lands_on_the_page_pixel_it_shows(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("points.html", POINTS)
+            page = self.session_result(session, "look")
+            assert isinstance(page, dict)
+            self.assertEqual(WINDOW_WIDTH * 8 // 9, page["width"])
+
+            region = self.session_result(session, "look", "--region", "200,100,40,20")
+            assert isinstance(region, dict)
+            self.assertEqual(
+                (180, 92, 4, [200, 100, 40, 20], 4.5),
+                (
+                    region["width"],
+                    region["height"],
+                    region["zoom"],
+                    region["region"],
+                    region["enlarged"],
+                ),
+            )
+            self.session_result(session, "click", "--at", "12,8")
+            self.session_result(session, "wait", "--text", "at 228,114")
+            self.session_result(session, "click", "--at", "16,8")
+            self.session_result(session, "wait", "--text", "at 229,114")
+
+            beside = self.session_result(session, "look", "--region", "190,100,40,20")
+            assert isinstance(beside, dict)
+            self.assertEqual([189, 100, 41, 20], beside["region"])
+            self.session_result(session, "click", "--at", "12,8")
+            self.session_result(session, "wait", "--text", "at 216,114")
+
+            self.session_result(session, "look")
+            self.session_result(session, "click", "--at", "200,104")
+            self.session_result(session, "wait", "--text", "at 225,117")
+
+    def test_a_point_click_says_when_it_drew_something_without_a_new_control(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("marker.html", MARKER)
+            self.session_result(session, "look")
+
+            drawn = self.session_result(session, "click", "--at", "150,120")
+            blank = self.session_result(session, "click", "--at", "600,500")
+
+        self.assertIs(False, drawn["changed"])
+        self.assertIs(True, drawn["drawn_at_point"])
+        self.assertIs(False, blank["drawn_at_point"])
 
     def test_a_click_point_off_screen_on_a_ref_taller_than_the_viewport_is_refused(
         self,
@@ -345,6 +534,173 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
                 self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
                 for got, wanted in zip(moved[0]["by"], expected, strict=True):
                     self.assertAlmostEqual(wanted, got, delta=1)
+
+    def test_match_finds_the_dark_twin_of_a_light_shape(self) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("shapes.html", SHAPES)
+            self.session_result(session, "look")
+            matched = self.session_result(session, "match", "30,128,80,64")
+
+        templates = cast("list[dict[str, object]]", matched["templates"])
+        matches = cast("list[dict[str, object]]", templates[0]["matches"])
+        best = cast("list[int]", matches[0]["box"])
+        self.assertAlmostEqual(492, best[0], delta=3)
+        self.assertAlmostEqual(130, best[1], delta=3)
+        self.assertGreater(
+            cast("float", matches[0]["score"]), cast("float", matches[1]["score"])
+        )
+
+    def test_loose_match_finds_turned_larger_recoloured_symbols_in_order(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("symbols.html", SYMBOLS)
+            self.session_result(session, "look")
+            matched = self.session_result(
+                session,
+                "match",
+                "32,365,43,43",
+                "94,365,43,43",
+                "--in",
+                "0,0,711,320",
+                "--loose",
+            )
+
+        self.assertEqual([0, 0], matched["picks"])
+        templates = cast("list[dict[str, object]]", matched["templates"])
+        for template, (x, y), clockwise in zip(
+            templates, ((178, 133), (498, 204)), (30, -45), strict=True
+        ):
+            best = cast("list[dict[str, object]]", template["matches"])[0]
+            left, top, width, height = cast("list[int]", best["box"])
+            self.assertAlmostEqual(x, left + width / 2, delta=6)
+            self.assertAlmostEqual(y, top + height / 2, delta=6)
+            self.assertAlmostEqual(clockwise, cast("float", best["turned"]), delta=12)
+
+    def test_orient_ranks_the_turn_that_returns_a_round_part_to_its_picture(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("round.html", ROUND)
+            self.session_result(session, "look")
+            found = self.session_result(session, "orient", "267,124,178,178")
+
+        centre = cast("list[float]", found["centre"])
+        self.assertAlmostEqual(355.6, centre[0], delta=2)
+        self.assertAlmostEqual(213.3, centre[1], delta=2)
+        turns = cast("list[dict[str, object]]", found["turns"])
+        self.assertAlmostEqual(-40, cast("float", turns[0]["turned"]), delta=4)
+
+    def test_a_held_step_and_two_looks_measure_how_far_a_dial_turned(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("dial.html", DIAL)
+            self.session_result(session, "look")
+            stepped = self.session_result(
+                session,
+                "drag",
+                "--from",
+                "284,373",
+                "--by",
+                "80,0",
+                "--hold",
+                "--measure",
+                "268,108,176,176",
+            )
+            self.session_result(session, "look")
+            self.session_result(session, "drag", "--by", "-40,0", "--hold")
+            self.session_result(session, "look")
+            measured = self.session_result(session, "measure", "268,108,176,176")
+            self.session_result(session, "drag", "--release")
+
+        step = cast("dict[str, object]", stepped["measured"])
+        self.assertAlmostEqual(45, cast("float", step["turned"]), delta=2)
+        self.assertGreater(cast("float", step["turn_score"]), 0.8)
+        self.assertAlmostEqual(-22.5, cast("float", measured["turned"]), delta=2)
+
+    def test_a_held_drag_keeps_the_button_down_until_it_is_released(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            session = self.opened("held.html", HELD)
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            tile = next(
+                listed
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
+            )
+            x, y, width, height = tile["box"]
+            start = f"{x + width // 2},{y + height // 2}"
+
+            held = self.session_result(
+                session, "drag", "--from", start, "--by", "120,0", "--hold"
+            )
+            self.session_result(session, "wait", "--text", "pressed")
+            refused = self.session_error(session, "click", "--at", start)
+            nudged = self.session_result(session, "drag", "--by", "-40,0", "--hold")
+            self.session_result(session, "wait", "--text", "pressed")
+            released = self.session_result(session, "drag", "--release")
+            self.session_result(session, "wait", "--text", "released at")
+            relooked = self.session_result(session, "look")
+            assert isinstance(relooked, dict)
+            box = next(
+                listed["box"]
+                for listed in looked_refs(relooked)
+                if listed["ref"] == tile["ref"]
+            )
+
+        self.assertIs(True, held["holding"])
+        self.assertIs(True, nudged["holding"])
+        self.assertNotIn("holding", released)
+        self.assertIs(True, released["redrawn_on_release"])
+        self.assertEqual("invalid_target", refused["code"])
+        self.assertIn("drag --release", str(refused["detail"]))
+        for report, expected in ((held, 120), (nudged, -40)):
+            moved = cast("list[MovedRef]", report["moved"])
+            self.assertEqual([tile["ref"]], [row["ref"] for row in moved])
+            self.assertAlmostEqual(expected, moved[0]["by"][0], delta=1)
+        self.assertAlmostEqual(x + 80, box[0], delta=1)
+        self.assertEqual(y, box[1])
+
+    def test_closing_a_tab_whose_drag_holds_the_button_lets_go_of_it(
+        self,
+    ) -> None:
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            holding_tab = str(
+                self.session_result(
+                    session, "tab", "new", self.fixture_url("held.html", HELD)
+                )["tab_id"]
+            )
+            looked = self.session_result(session, "look")
+            assert isinstance(looked, dict)
+            x, y, width, height = next(
+                listed["box"]
+                for listed in looked_refs(looked)
+                if listed["role"] == "clickable"
+            )
+            held = self.session_result(
+                session,
+                "drag",
+                "--from",
+                f"{x + width // 2},{y + height // 2}",
+                "--by",
+                "80,0",
+                "--hold",
+            )
+            self.session_result(session, "wait", "--text", "pressed")
+            self.session_result(session, "tab", "close", holding_tab)
+            self.session_result(
+                session, "tab", "new", self.fixture_url("buttons.html", BUTTONS)
+            )
+            self.session_result(session, "look")
+            self.session_result(session, "click", "--at", "300,300")
+            self.session_result(session, "wait", "--text", "buttons [0]")
+
+        self.assertIs(True, held["holding"])
 
     def test_a_drag_from_an_empty_point_says_it_had_no_effect(self) -> None:
         with RunningBroker(self.broker(), start_browser=False):
@@ -643,3 +999,34 @@ class CamoufoxPointerTests(CamoufoxLiveHarness, unittest.TestCase):
         )
         self.assertEqual("invalid_target", refused["code"])
         self.assertIn("run look again", str(refused["detail"]))
+
+
+@engine_specific(*FIREFOX_ENGINES, covered_by=REGION_COVER)
+class FirefoxRegionTests(CamoufoxLiveHarness, unittest.TestCase):
+    def test_a_region_is_rendered_at_its_enlargement_not_scaled_up(self) -> None:
+        from PIL import Image
+
+        (self.root / "fixture-pages" / "stripes.html").write_text(
+            STRIPES, encoding="utf-8"
+        )
+        url = self.pages.index_url.rsplit("/", 1)[0] + "/stripes.html"
+        with RunningBroker(self.broker(), start_browser=False):
+            self.start_browser()
+            session = self.session_name()
+            self.session_result(session, "tab", "new", url)
+            self.session_result(session, "look")
+            region = self.session_result(session, "look", "--region", "0,0,40,20")
+            with Image.open(Path(str(region["path"]))) as opened:
+                image = opened.convert("L")
+
+        width = cast("int", region["width"])
+        self.assertEqual(4, region["zoom"])
+        self.assertEqual((width, region["height"]), image.size)
+        row = [
+            cast("int", image.getpixel((column, image.height // 2)))
+            for column in range(width)
+        ]
+        flips = sum(
+            (left < 128) != (right < 128) for left, right in itertools.pairwise(row)
+        )
+        self.assertGreater(flips, width // 3, row)

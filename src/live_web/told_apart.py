@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from .deadlines import DeadlineExpired
-from .driver import DriverPlacement, DriverPoint, SemanticDriver
+from .driver import PAGE_ORIGIN, DriverPlacement, DriverPoint, SemanticDriver
 from .registry import LOOK_MAX_EDGE
 
 ROW_TEXT_CHARS: Final = 40
@@ -33,10 +33,10 @@ def page_look_scale(viewport: DriverPoint | None) -> float:
     return max(1.0, max(viewport.x, viewport.y) / LOOK_MAX_EDGE)
 
 
-def _box(placement: DriverPlacement, scale: float) -> list[int]:
+def _box(placement: DriverPlacement, scale: float, origin: DriverPoint) -> list[int]:
     return [
-        round(placement.view.x / scale),
-        round(placement.view.y / scale),
+        round((placement.view.x - origin.x) / scale),
+        round((placement.view.y - origin.y) / scale),
         round(placement.box.width / scale),
         round(placement.box.height / scale),
     ]
@@ -48,6 +48,7 @@ async def tell_apart(
     matches: Sequence[Mapping[str, object]],
     refs: Mapping[str, object],
     look_scale: float | None,
+    look_origin: DriverPoint = PAGE_ORIGIN,
 ) -> tuple[Mapping[str, object], ...]:
     lines = Counter(_line(row) for row in matches)
     repeated = [
@@ -89,7 +90,7 @@ async def tell_apart(
         if geometry is not None:
             scale = look_scale or page_look_scale(geometry.viewport)
             boxes = {
-                index: _box(placement, scale)
+                index: _box(placement, scale, look_origin)
                 for index, placement in zip(unplaced, geometry.placements, strict=False)
                 if placement is not None
             }

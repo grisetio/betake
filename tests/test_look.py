@@ -23,11 +23,16 @@ from live_web.driver import (
     DriverTextChunk,
     DriverView,
 )
-from live_web.look_image import PINNED_PILLOW_VERSION, scale_view
+from live_web.look_image import (
+    PINNED_NUMPY_VERSION,
+    PINNED_PILLOW_VERSION,
+    scale_view,
+)
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
     error_of,
+    result_of,
     run_cli,
 )
 
@@ -68,13 +73,13 @@ def cli_json(root: Path, *arguments: str) -> dict[str, object]:
 
 
 class LookDependencyTests(unittest.TestCase):
-    def test_every_install_carries_the_pinned_pillow_look_needs(self) -> None:
+    def test_every_install_carries_the_pinned_imaging_look_needs(self) -> None:
         project = tomllib.loads(
             (Path(__file__).parents[1] / "pyproject.toml").read_text()
         )
-        self.assertIn(
-            f"pillow=={PINNED_PILLOW_VERSION}", project["project"]["dependencies"]
-        )
+        dependencies = project["project"]["dependencies"]
+        self.assertIn(f"pillow=={PINNED_PILLOW_VERSION}", dependencies)
+        self.assertIn(f"numpy=={PINNED_NUMPY_VERSION}", dependencies)
 
 
 class ScaleViewTests(unittest.TestCase):
@@ -407,6 +412,203 @@ class LookContractTests(unittest.TestCase):
             driver.action_calls,
         )
 
+    def test_regions_are_parts_of_the_plain_look_and_points_use_the_enlargement(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_scroll = DriverPoint(0, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                unseen = cli_json(root, "look", "--region", "0,0,10,10")
+                self.assertIn("result", cli_json(root, "look"))
+                driver.view_png = blank_png(40, 20)
+                driver.view_size = (40, 20)
+                zoomed = run_cli(root, ("look", "--region", "100,50,20,10"))
+                clicked = run_cli(root, ("click", "--at", "8,4", "--json"))
+                outside = cli_json(root, "look", "--region", "1200,50,81,10")
+                driver.view_png = blank_png(160, 80)
+                driver.view_size = (160, 80)
+                again = cli_json(root, "look", "--region", "40,20,80,40")
+
+        self.assertEqual("invalid_target", error_of(unseen)["code"])
+        self.assertEqual(0, zoomed.returncode, zoomed.stderr)
+        self.assertEqual(
+            "image 160x80: region 100,50,20,10 of the page's plain look, "
+            "enlarged 8x; points without a ref use this image's pixels; "
+            "--region still uses the plain look's pixels",
+            zoomed.stdout.splitlines()[1],
+        )
+        self.assertEqual(0, clicked.returncode, clicked.stdout)
+        self.assertEqual("invalid_target", error_of(outside)["code"])
+        self.assertIn("1280x200", cast("str", error_of(outside)["detail"]))
+        self.assertEqual([40, 20, 80, 40], result_of(again)["region"])
+        self.assertEqual(8, result_of(again)["enlarged"])
+        self.assertEqual(
+            [None, DriverBox(200, 100, 40, 20), DriverBox(80, 40, 160, 80)],
+            driver.view_regions,
+        )
+        self.assertEqual(
+            [("click_at", "tab-1", DriverPoint(202, 101), DriverPoint(0, 900))],
+            driver.action_calls,
+        )
+
+    def test_a_region_is_refused_once_the_page_scrolled_since_its_look(
+        self,
+    ) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                driver.view_scroll = DriverPoint(0, 300)
+                moved = cli_json(root, "look", "--region", "10,10,40,40")
+                points = run_cli(root, ("click", "--at", "10,10", "--json"))
+
+        self.assertEqual("invalid_target", error_of(moved)["code"])
+        self.assertIn("scrolled", cast("str", error_of(moved)["detail"]))
+        self.assertEqual(0, points.returncode, points.stdout)
+        self.assertEqual(
+            [("click_at", "tab-1", DriverPoint(10, 10), DriverPoint(0, 0))],
+            driver.action_calls,
+        )
+
+    def test_a_held_drag_moves_on_and_lets_go_only_when_asked(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.view_png = blank_png(2560, 400)
+        driver.view_size = (2560, 400)
+        driver.view_scroll = DriverPoint(0, 900)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                idle = cli_json(root, "drag", "--release")
+                self.assertIn("result", cli_json(root, "look"))
+                pressed = run_cli(
+                    root, ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                )
+                clicked = cli_json(root, "click", "--at", "10,20")
+                restarted = cli_json(root, "drag", "--from", "1,1", "--to", "2,2")
+                nudged = cli_json(root, "drag", "--by", "5,0", "--hold")
+                dropped = cli_json(root, "drag", "--to", "40,40")
+                late = cli_json(root, "drag", "--by", "5,0")
+                cli_json(root, "drag", "--from", "1,1", "--to", "2,2", "--hold")
+                released = cli_json(root, "drag", "--release")
+
+        self.assertEqual("invalid_target", error_of(idle)["code"])
+        self.assertEqual(0, pressed.returncode, pressed.stdout)
+        self.assertIn("the button is still down", pressed.stdout)
+        for refused in (clicked, restarted):
+            self.assertEqual("invalid_target", error_of(refused)["code"])
+            self.assertIn("drag --release", cast("str", error_of(refused)["detail"]))
+        self.assertIs(True, result_of(nudged)["holding"])
+        self.assertNotIn("holding", result_of(dropped))
+        self.assertEqual("invalid_target", error_of(late)["code"])
+        self.assertNotIn("holding", result_of(released))
+        self.assertEqual(
+            [
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(20, 40),
+                    DriverPoint(60, 80),
+                    DriverPoint(0, 900),
+                ),
+                ("drag_held", "tab-1", DriverPoint(70, 80), None, True),
+                ("drag_held", "tab-1", DriverPoint(80, 80), DriverPoint(0, 900), False),
+                (
+                    "drag_at",
+                    "tab-1",
+                    DriverPoint(2, 2),
+                    DriverPoint(4, 4),
+                    DriverPoint(0, 900),
+                ),
+                ("release_drag", "tab-1"),
+            ],
+            driver.action_calls,
+        )
+
+    def test_letting_go_says_whether_the_pages_pixels_changed(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                self.assertIn("result", cli_json(root, "look", "--region", "0,0,8,8"))
+                driver.pixels_after = b"after"
+                changed = run_cli(root, ("drag", "--release"))
+                self.assertIn("result", cli_json(root, *drag))
+                driver.pixels_after = b"before"
+                unchanged = run_cli(root, ("drag", "--release"))
+
+        self.assertEqual(0, changed.returncode, changed.stderr)
+        self.assertIn("let go; the page's pixels changed", changed.stdout)
+        self.assertIn("let go; the page's pixels did not change", unchanged.stdout)
+        self.assertNotIn("pixels around the point", changed.stdout)
+
+    def test_letting_go_watches_the_pixels_while_the_page_settles(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        driver.pixels_after = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                driver.pixel_captures = [b"before", b"before", b"after"]
+                late = cli_json(root, "drag", "--release")
+
+        self.assertIs(True, result_of(late)["redrawn_on_release"])
+        self.assertEqual([], driver.pixel_captures)
+
+    def test_a_sub_pixel_nudge_moves_one_page_pixel(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                drag = ("drag", "--from", "10,20", "--to", "30,40", "--hold")
+                self.assertIn("result", cli_json(root, *drag))
+                self.assertIn("result", cli_json(root, "look", "--region", "0,0,8,8"))
+                held = driver.held_pointers["tab-1"]
+                down = run_cli(root, ("drag", "--by", "0,1", "--hold"))
+                moved = driver.held_pointers["tab-1"]
+                left = cli_json(root, "drag", "--by", "-1,0", "--hold")
+                shifted = driver.held_pointers["tab-1"]
+                coarse = cli_json(root, "drag", "--by", "0,40", "--hold")
+
+        self.assertEqual(0, down.returncode, down.stderr)
+        self.assertIn("under one page pixel", down.stdout)
+        self.assertEqual(DriverPoint(held.x, held.y + 1), moved)
+        self.assertIs(True, result_of(left)["nudged"])
+        self.assertEqual(DriverPoint(moved.x - 1, moved.y), shifted)
+        self.assertNotIn("nudged", result_of(coarse))
+
+    def test_a_point_click_says_whether_the_pixels_around_it_changed(self) -> None:
+        driver, _link, _hidden = self.scripted_driver()
+        driver.pixels_before = b"before"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with RunningBroker(broker(root, driver)):
+                self.assertIn("result", cli_json(root, "look"))
+                driver.pixels_after = b"after"
+                changed = run_cli(root, ("click", "--at", "100,50"))
+                driver.pixels_after = b"before"
+                unchanged = run_cli(root, ("click", "--at", "100,50"))
+                driver.pixels_after = None
+                unseen = cli_json(root, "click", "--at", "100,50")
+
+        self.assertEqual(0, changed.returncode, changed.stderr)
+        self.assertIn("the page's pixels around the point changed", changed.stdout)
+        self.assertIn("pixels around the point did not change", unchanged.stdout)
+        self.assertNotIn("drawn_at_point", result_of(unseen))
+        self.assertEqual(DriverBox(76, 26, 48, 48), driver.watched[0])
+
     def test_look_at_a_ref_captures_that_element(self) -> None:
         driver, link, _hidden = self.scripted_driver()
         with tempfile.TemporaryDirectory() as directory:
@@ -432,7 +634,10 @@ class LookContractTests(unittest.TestCase):
         self.assertTrue(exists)
         self.assertEqual(
             [
-                "image 320x200 of the page; points without a ref use its pixels",
+                (
+                    "image 320x200: plain look of the page; points without a ref "
+                    "and look --region use this image's pixels"
+                ),
                 '@e1 link "Next page" at 40,60 size 80x20',
             ],
             lines[1:],
@@ -479,7 +684,11 @@ class LookContractTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode, completed.stderr)
         self.assertEqual(
             [
-                "image 640x400 of @e1 at 4x; points and offsets for @e1 use its pixels",
+                (
+                    "image 640x400: plain look of @e1 at 4x the page's size; "
+                    "points and offsets for @e1 and look @e1 --region "
+                    "use this image's pixels"
+                ),
                 '@e1 link "Next page" at 0,0 size 640x400',
             ],
             completed.stdout.splitlines()[1:],

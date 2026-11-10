@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Final
 
 from .driver import (
+    DriverBox,
     DriverPoint,
     DriverScroll,
     ScrollDirection,
@@ -39,7 +40,8 @@ class UnsupportedPageOperations:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None:
+        watch: DriverBox | None = None,
+    ) -> bytes | None:
         raise unsupported_operation()
 
     async def drag_at(
@@ -50,6 +52,7 @@ class UnsupportedPageOperations:
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None:
         raise unsupported_operation()
 
@@ -63,6 +66,7 @@ class UnsupportedPageOperations:
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None:
         raise unsupported_operation()
 

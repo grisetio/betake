@@ -27,7 +27,10 @@ AGENT_SYNTAXES = {
     "live-web reload",
     "live-web read [@REF] [--full]",
     "live-web snapshot [-i] [@REF] [--full]",
-    "live-web look [@REF]",
+    "live-web look [@REF] [--region X,Y,W,H]",
+    "live-web match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]",
+    "live-web measure X,Y,W,H",
+    "live-web orient X,Y,W,H",
     "live-web save @REF",
     "live-web data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
     "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
@@ -40,7 +43,10 @@ AGENT_SYNTAXES = {
     "live-web fill @REF TEXT",
     "live-web type @REF TEXT",
     "live-web press [@REF] KEY",
-    "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY]",
+    (
+        "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] "
+        "[--release] [--measure X,Y,W,H]"
+    ),
     "live-web select @REF VALUE",
     "live-web scroll [@REF] DIRECTION PIXELS",
     "live-web upload @REF FILE",
@@ -155,6 +161,9 @@ class RegistryContractTests(unittest.TestCase):
                 "page.read",
                 "page.snapshot",
                 "page.look",
+                "page.match",
+                "page.measure",
+                "page.orient",
                 "page.save",
                 "page.data",
                 "page.find_role",
@@ -252,25 +261,64 @@ class RegistryContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "click needs a @REF or --at X,Y"):
             click.validate_wire_arguments({})
 
-    def test_drag_without_a_ref_needs_a_start_and_one_end(self) -> None:
+    def test_a_look_region_is_a_box_with_a_visible_area(self) -> None:
+        look = registry.command_for_operation("page.look")
+        assert look is not None
+
+        self.assertEqual(
+            [5, 6, 70, 80],
+            parse_command(["look", "--region", "5,6,70,80"]).arguments["region"],
+        )
+        look.validate_wire_arguments({"region": [0, 0, 1, 1]})
+        for text in ("5,6,0,80", "5,6,70", "x,6,70,80", "5,6,70,80,1"):
+            with (
+                self.subTest(text=text),
+                self.assertRaisesRegex(ValueError, "X,Y,WIDTH,HEIGHT"),
+            ):
+                parse_command(["look", "--region", text])
+        for value in ([0, 0, 0, 1], [0, 0, 1], [0, -1, 1, 1], [0, 0, 1.5, 1]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                look.validate_wire_arguments({"region": value})
+
+    def test_drag_without_a_ref_needs_one_end(self) -> None:
         drag = registry.command_for_operation("page.drag")
         assert drag is not None
 
         drag.validate_wire_arguments({"from_point": [1, 2], "to_point": [3, 4]})
         drag.validate_wire_arguments({"from_point": [1, 2], "by": [3, 0]})
+        drag.validate_wire_arguments({"to_point": [3, 4], "hold": True})
+        drag.validate_wire_arguments({"by": [3, 0], "hold": False})
         for invalid in (
-            {"to_point": [3, 4]},
             {"from_point": [1, 2]},
+            {"hold": True},
             {"from_point": [1, 2], "to_point": [3, 4], "by": [3, 0]},
             {"from_point": [1, 2], "to_ref": "@e2"},
         ):
             with (
                 self.subTest(arguments=invalid),
                 self.assertRaisesRegex(
-                    ValueError, "drag without a @REF needs --from X,Y"
+                    ValueError, "drag without a @REF needs --to X,Y or --by DX,DY"
                 ),
             ):
                 drag.validate_wire_arguments(invalid)
+
+    def test_drag_release_stands_alone(self) -> None:
+        drag = registry.command_for_operation("page.drag")
+        assert drag is not None
+
+        drag.validate_wire_arguments({"release": True, "hold": False})
+        for extra in (
+            {"hold": True},
+            {"by": [1, 0]},
+            {"to_point": [1, 1]},
+            {"from_point": [1, 1]},
+            {"ref": "@e1"},
+        ):
+            with (
+                self.subTest(extra=extra),
+                self.assertRaisesRegex(ValueError, "--release takes no"),
+            ):
+                drag.validate_wire_arguments({"release": True, **extra})
 
     def test_semantic_find_commands_share_find_option_policy(self) -> None:
         commands = [
@@ -461,6 +509,9 @@ class RegistryContractTests(unittest.TestCase):
                 "page.read": (PlainResult.CONTENT, "content"),
                 "page.snapshot": (PlainResult.CONTENT, "content"),
                 "page.look": (PlainResult.IMAGE, None),
+                "page.match": (PlainResult.IMAGE_MATCHES, None),
+                "page.measure": (PlainResult.IMAGE_CHANGE, None),
+                "page.orient": (PlainResult.ROUND_TURNS, None),
                 "page.save": (PlainResult.SAVED, None),
                 "page.data": (PlainResult.CONTENT, "content"),
                 "page.find_role": (PlainResult.MATCH_LIST, None),

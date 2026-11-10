@@ -182,6 +182,7 @@ class DriverPoint:
 
 
 PAGE_ORIGIN: Final = DriverPoint(0.0, 0.0)
+RELEASE_WATCH_SECONDS: Final = 1.5
 
 
 @dataclass(frozen=True)
@@ -614,6 +615,7 @@ class SemanticDriver(Protocol):
         target: object | None = None,
         marks: Sequence[object] = (),
         media: Sequence[object] = (),
+        region: DriverBox | None = None,
     ) -> DriverView: ...
 
     async def inspect_element(
@@ -665,7 +667,10 @@ class SemanticDriver(Protocol):
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
-    ) -> None: ...
+        watch: DriverBox | None = None,
+    ) -> bytes | None: ...
+
+    async def capture_pixels(self, tab_id: str, box: DriverBox) -> bytes | None: ...
 
     async def drag_at(
         self,
@@ -675,6 +680,7 @@ class SemanticDriver(Protocol):
         *,
         scroll: DriverPoint,
         mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
     ) -> None: ...
 
     async def drag(
@@ -687,7 +693,28 @@ class SemanticDriver(Protocol):
         destination: object | None = None,
         destination_point: DriverPoint | None = None,
         offset: DriverPoint | None = None,
+        hold: bool = False,
     ) -> None: ...
+
+    def held_pointer(self, tab_id: str) -> DriverPoint | None: ...
+
+    async def drag_held(
+        self,
+        tab_id: str,
+        end: DriverPoint,
+        *,
+        scroll: DriverPoint | None,
+        mark_visible_input: VisibleInputMarker,
+        hold: bool = False,
+    ) -> None: ...
+
+    async def release_drag(
+        self,
+        tab_id: str,
+        *,
+        mark_visible_input: VisibleInputMarker,
+        watch: DriverBox | None = None,
+    ) -> bytes | None: ...
 
     async def hover(
         self,

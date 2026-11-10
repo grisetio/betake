@@ -5,6 +5,7 @@ import contextlib
 import ctypes
 import dataclasses
 import json
+import math
 import os
 import shlex
 import socket
@@ -51,6 +52,9 @@ from .diagnostics import (
 )
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
+    PAGE_ORIGIN,
+    RELEASE_WATCH_SECONDS,
+    DriverBox,
     DriverElementAttributeInspection,
     DriverElementAttributeMissing,
     DriverElementInspection,
@@ -109,7 +113,14 @@ from .journal import (
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
-from .look_image import LookImage
+from .look_image import (
+    MEASURE_MIN_SIDE,
+    Change,
+    LookImage,
+    LooseMatch,
+    Match,
+    PixelBox,
+)
 from .modals import (
     Modal,
     ModalCheck,
@@ -208,6 +219,7 @@ from .registry import (
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
+    POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
     SESSION_TABS_RECLAIM_SECONDS,
@@ -249,6 +261,17 @@ _TAB_LOAD_BY_OPERATION = {
 }
 LOOK_SUFFIX = ".png"
 LOOK_FRAME_LIMIT = 64
+MATCH_LIMIT = 3
+LOOK_HISTORY_LIMIT = 6
+_EDGE_TOLERANCE = 1.0
+_SCROLL_TOLERANCE = 1.0
+_CLICK_WATCH_PX = 24.0
+_SETTLE_POLL_SECONDS = 0.1
+_VIEWPORT_WATCH = DriverBox(0, 0, POINTER_COORDINATE_LIMIT, POINTER_COORDINATE_LIMIT)
+_HELD_BUTTON_DETAIL = (
+    "the mouse button is still down from drag --hold; move on with drag --to X,Y "
+    "or --by DX,DY, or let go with drag --release"
+)
 _PAGE_LOOK = ""
 _DIALOG_OPERATIONS = frozenset({"dialog.accept", "dialog.dismiss"})
 _GESTURE_OPERATIONS = frozenset({"page.drag", "page.scroll"})
@@ -328,13 +351,47 @@ class _VisibleInputState:
         self.started = True
 
 
+def _box_list(box: PixelBox) -> list[int]:
+    return [box.x, box.y, box.width, box.height]
+
+
+def _match_fields(match: Match | LooseMatch) -> dict[str, object]:
+    fields: dict[str, object] = {
+        "box": _box_list(match.box),
+        "score": round(match.score, 2),
+    }
+    if isinstance(match, LooseMatch):
+        fields |= {
+            "standout": round(match.standout, 1),
+            "turned": round(match.degrees),
+            "scale": round(match.scale, 2),
+        }
+    return fields
+
+
+def _change_fields(change: Change, page_pixels_per_pixel: float) -> dict[str, object]:
+    return {
+        "moved": [
+            round(change.dx / page_pixels_per_pixel, 1),
+            round(change.dy / page_pixels_per_pixel, 1),
+        ],
+        "move_score": round(change.shift_score, 2),
+        "turned": round(change.degrees, 1),
+        "turn_score": round(change.turn_score, 2),
+    }
+
+
 @dataclass(frozen=True)
 class _LookFrame:
     target: object | None
     origin: DriverPoint
     scale: float
     scroll: DriverPoint
+    width: int
+    height: int
     scrolled: bool = False
+    base: _LookFrame | None = None
+    png: bytes = dataclasses.field(default=b"", repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -342,6 +399,20 @@ class _DrivenInput:
     frame: _LookFrame | None = None
     start: DriverPoint | None = None
     scroll: DriverScroll | None = None
+    watched: DriverBox | None = None
+    pixels: bytes | None = None
+    nudged: bool = False
+
+
+def _page_offset(scale: float, value: object) -> tuple[DriverPoint, bool]:
+    x, y = cast("list[int]", value)
+    widened = [
+        math.copysign(max(abs(step * scale), 1.0), step) if step else 0.0
+        for step in (x, y)
+    ]
+    return DriverPoint(widened[0], widened[1]), any(
+        step and abs(step * scale) < 1.0 for step in (x, y)
+    )
 
 
 class _VisibleInputCall(TypedDict):
@@ -540,6 +611,7 @@ class Broker:
             *map(Path, protected_paths),
         )
         self._look_frames: dict[tuple[str, str], dict[str, _LookFrame]] = {}
+        self._look_history: dict[tuple[str, str], list[_LookFrame]] = {}
         self._capture_retention_task: asyncio.Task[None] | None = None
         self._capture_retention_changed = asyncio.Event()
         self._capture_operation: str | None = None
@@ -637,6 +709,8 @@ class Broker:
     def _forget_look_frames(self, tab_id: str) -> None:
         for key in [key for key in self._look_frames if key[1] == tab_id]:
             del self._look_frames[key]
+        for key in [key for key in self._look_history if key[1] == tab_id]:
+            del self._look_history[key]
 
     def _page_closed(self, tab_id: str) -> None:
         self._end_handoffs(lambda key: key.tab_id == tab_id)
@@ -1827,20 +1901,44 @@ class Broker:
         public_ref: str,
         target: object | None,
         image: LookImage,
+        base: _LookFrame | None = None,
     ) -> None:
         frames = self._look_frames.setdefault(key, {})
         frames.pop(public_ref, None)
-        frames[public_ref] = _LookFrame(
-            target, image.origin, image.page_pixels_per_pixel, image.scroll
+        frame = frames[public_ref] = _LookFrame(
+            target,
+            image.origin,
+            image.page_pixels_per_pixel,
+            image.scroll,
+            image.width,
+            image.height,
+            base=base,
+            png=image.png if public_ref == _PAGE_LOOK else b"",
         )
         while len(frames) > LOOK_FRAME_LIMIT:
             frames.pop(next(iter(frames)))
+        if public_ref == _PAGE_LOOK:
+            history = self._look_history.setdefault(key, [])
+            history.append(frame)
+            del history[:-LOOK_HISTORY_LIMIT]
 
     def _page_look_scrolled(self, key: tuple[str, str]) -> None:
         frames = self._look_frames.get(key, {})
         frame = frames.get(_PAGE_LOOK)
         if frame is not None:
             frames[_PAGE_LOOK] = dataclasses.replace(frame, scrolled=True)
+
+    async def _pixels_changed(
+        self, tab_id: str, box: DriverBox, before: bytes, *, settle: float
+    ) -> bool | None:
+        deadline = asyncio.get_running_loop().time() + settle
+        while True:
+            after = await self._driver.capture_pixels(tab_id, box)
+            if after is None or after != before:
+                return None if after is None else True
+            if asyncio.get_running_loop().time() >= deadline:
+                return False
+            await asyncio.sleep(_SETTLE_POLL_SECONDS)
 
     @staticmethod
     def _image_point(frame: _LookFrame, value: object) -> DriverPoint:
@@ -1850,9 +1948,114 @@ class Broker:
         )
 
     @staticmethod
-    def _image_offset(frame: _LookFrame, value: object) -> DriverPoint:
-        x, y = cast("list[int]", value)
-        return DriverPoint(x * frame.scale, y * frame.scale)
+    def _image_region(frame: _LookFrame, value: object) -> DriverBox:
+        x, y, width, height = cast("list[int]", value)
+        if x + width > frame.width or y + height > frame.height:
+            raise ProtocolError(
+                INVALID_TARGET,
+                "--region must lie inside the plain look image, "
+                f"{frame.width}x{frame.height}",
+            )
+        return DriverBox(
+            frame.origin.x + x * frame.scale,
+            frame.origin.y + y * frame.scale,
+            width * frame.scale,
+            height * frame.scale,
+        )
+
+    @staticmethod
+    def _pixel_box(frame: _LookFrame, value: object, name: str) -> PixelBox:
+        x, y, width, height = cast("list[int]", value)
+        if x + width > frame.width or y + height > frame.height:
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"{name} must lie inside the latest look image, "
+                f"{frame.width}x{frame.height}",
+            )
+        if min(width, height) < MEASURE_MIN_SIDE:
+            raise ProtocolError(
+                INVALID_TARGET,
+                f"{name} must be at least {MEASURE_MIN_SIDE} pixels on each side",
+            )
+        return PixelBox(x, y, width, height)
+
+    @staticmethod
+    def _page_area(frame: _LookFrame, box: PixelBox) -> DriverBox:
+        return DriverBox(
+            frame.origin.x + box.x * frame.scale,
+            frame.origin.y + box.y * frame.scale,
+            box.width * frame.scale,
+            box.height * frame.scale,
+        )
+
+    @staticmethod
+    def _shown_area(
+        frame: _LookFrame, area: DriverBox
+    ) -> tuple[float, float, float, float] | None:
+        x = (area.x - frame.origin.x) / frame.scale
+        y = (area.y - frame.origin.y) / frame.scale
+        width, height = area.width / frame.scale, area.height / frame.scale
+        if (
+            x < -_EDGE_TOLERANCE
+            or y < -_EDGE_TOLERANCE
+            or x + width > frame.width + _EDGE_TOLERANCE
+            or y + height > frame.height + _EDGE_TOLERANCE
+        ):
+            return None
+        return x, y, width, height
+
+    def _earlier_look(
+        self, key: tuple[str, str], latest: _LookFrame, area: DriverBox
+    ) -> tuple[_LookFrame, tuple[float, float, float, float]]:
+        for frame in reversed(self._look_history.get(key, [])):
+            if frame is latest or not frame.png:
+                continue
+            shown = self._shown_area(frame, area)
+            if (
+                shown is not None
+                and abs(frame.scroll.x - latest.scroll.x) <= _SCROLL_TOLERANCE
+                and abs(frame.scroll.y - latest.scroll.y) <= _SCROLL_TOLERANCE
+            ):
+                return frame, shown
+        raise ProtocolError(
+            INVALID_TARGET,
+            "measure compares the latest look with an earlier look of the page "
+            "that shows the whole box; look before and after the change",
+        )
+
+    async def _measuring(
+        self,
+        key: tuple[str, str],
+        tab_id: str,
+        operation: str,
+        arguments: Mapping[str, object],
+    ) -> tuple[DriverBox, float, bytes] | None:
+        if operation != "page.drag" or arguments.get("measure") is None:
+            return None
+        frame = self._look_frame(key, None, None)
+        area = self._page_area(
+            frame, self._pixel_box(frame, arguments.get("measure"), "--measure")
+        )
+        before = await self._driver.capture_pixels(tab_id, area)
+        return None if before is None else (area, frame.scale, before)
+
+    async def _measured(
+        self,
+        tab_id: str,
+        arguments: Mapping[str, object],
+        area: DriverBox,
+        scale: float,
+        before: bytes,
+    ) -> dict[str, object] | None:
+        after = await self._driver.capture_pixels(tab_id, area)
+        if after is None:
+            return None
+        from .image_measure import change_of_pixels
+
+        change = await asyncio.to_thread(change_of_pixels, before, after)
+        if change is None:
+            return None
+        return {"box": arguments.get("measure"), **_change_fields(change, scale)}
 
     def _look_frame(
         self, key: tuple[str, str], public_ref: str | None, target: object | None
@@ -1900,7 +2103,11 @@ class Broker:
         return next(reversed(frames.values())).scale if frames else 1.0
 
     def _store_look(
-        self, image: LookImage, public_ref: str | None
+        self,
+        image: LookImage,
+        public_ref: str | None,
+        *,
+        region_of: _LookFrame | None = None,
     ) -> dict[str, object]:
         store = self._look_store
         if store is None:
@@ -1921,6 +2128,15 @@ class Broker:
         }
         if public_ref is not None:
             result["ref"] = public_ref
+        if region_of is not None:
+            scale = region_of.scale
+            result["region"] = [
+                round((image.origin.x - region_of.origin.x) / scale),
+                round((image.origin.y - region_of.origin.y) / scale),
+                round(image.width * image.page_pixels_per_pixel / scale),
+                round(image.height * image.page_pixels_per_pixel / scale),
+            ]
+            result["enlarged"] = round(scale / image.page_pixels_per_pixel, 2)
         result["refs"] = [
             {
                 "ref": listed.ref,
@@ -3720,16 +3936,66 @@ class Broker:
             target=target,
             mark_visible_input=mark_visible_input,
         )
+        hold = arguments.get("hold") is True
+        held = self._driver.held_pointer(tab_id)
+        continuing = (
+            operation == "page.drag"
+            and public_ref is None
+            and arguments.get("from_point") is None
+        )
+        if held is not None and not continuing:
+            raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
+        if continuing and held is None:
+            raise ProtocolError(
+                INVALID_TARGET,
+                "no drag holds the button; start one with --from X,Y or a @REF",
+            )
+        if continuing and arguments.get("release") is True:
+            pixels = await self._driver.release_drag(
+                tab_id, mark_visible_input=mark_visible_input, watch=_VIEWPORT_WATCH
+            )
+            return _DrivenInput(watched=_VIEWPORT_WATCH, pixels=pixels)
+        if continuing:
+            assert held is not None
+            if arguments.get("to_point") is None:
+                offset, nudged = _page_offset(
+                    self._latest_look_scale(key), arguments.get("by")
+                )
+                await self._driver.drag_held(
+                    tab_id,
+                    DriverPoint(held.x + offset.x, held.y + offset.y),
+                    scroll=None,
+                    mark_visible_input=mark_visible_input,
+                    hold=hold,
+                )
+                return _DrivenInput(start=held, nudged=nudged)
+            page_look = self._look_frame(key, None, None)
+            await self._driver.drag_held(
+                tab_id,
+                self._image_point(page_look, arguments.get("to_point")),
+                scroll=page_look.scroll,
+                mark_visible_input=mark_visible_input,
+                hold=hold,
+            )
+            return _DrivenInput(page_look, held)
         if operation == "page.click":
             if target is None:
                 page_look = self._look_frame(key, None, None)
-                await self._driver.click_at(
+                point = self._image_point(page_look, arguments.get("at"))
+                watched = DriverBox(
+                    point.x - _CLICK_WATCH_PX,
+                    point.y - _CLICK_WATCH_PX,
+                    2 * _CLICK_WATCH_PX,
+                    2 * _CLICK_WATCH_PX,
+                )
+                pixels = await self._driver.click_at(
                     tab_id,
-                    self._image_point(page_look, arguments.get("at")),
+                    point,
                     scroll=page_look.scroll,
                     mark_visible_input=mark_visible_input,
+                    watch=watched,
                 )
-                return _DrivenInput(page_look)
+                return _DrivenInput(page_look, watched=watched, pixels=pixels)
             if arguments.get("at") is None:
                 await self._driver.click(tab_id, **input_call)
                 return _DrivenInput()
@@ -3741,8 +4007,9 @@ class Broker:
         elif operation == "page.drag" and target is None:
             page_look = self._look_frame(key, None, None)
             start = self._image_point(page_look, arguments.get("from_point"))
+            nudged = False
             if arguments.get("to_point") is None:
-                offset = self._image_offset(page_look, arguments.get("by"))
+                offset, nudged = _page_offset(page_look.scale, arguments.get("by"))
                 end = DriverPoint(start.x + offset.x, start.y + offset.y)
             else:
                 end = self._image_point(page_look, arguments.get("to_point"))
@@ -3752,8 +4019,9 @@ class Broker:
                 end,
                 scroll=page_look.scroll,
                 mark_visible_input=mark_visible_input,
+                hold=hold,
             )
-            return _DrivenInput(page_look, start)
+            return _DrivenInput(page_look, start, nudged=nudged)
         elif operation == "page.drag":
             assert public_ref is not None
             source_frame = (
@@ -3771,13 +4039,15 @@ class Broker:
                 offset_frame = source_frame or self._offset_frame(
                     key, public_ref, target
                 )
+                offset, nudged = _page_offset(offset_frame.scale, arguments.get("by"))
                 await self._driver.drag(
                     tab_id,
                     source_point=source_point,
-                    offset=self._image_offset(offset_frame, arguments.get("by")),
+                    offset=offset,
+                    hold=hold,
                     **input_call,
                 )
-                return _DrivenInput(offset_frame)
+                return _DrivenInput(offset_frame, nudged=nudged)
             destination_frame: _LookFrame | None = None
 
             async def drop_on(destination: object) -> None:
@@ -3797,6 +4067,7 @@ class Broker:
                     source_point=source_point,
                     destination=destination,
                     destination_point=destination_point,
+                    hold=hold,
                     **input_call,
                 )
 
@@ -4765,16 +5036,39 @@ class Broker:
             )
             modals = await self._check_modals(workspace_id, tab.tab_id)
             public_ref = arguments.get("ref")
+            look_key = (workspace_id, tab.tab_id)
+            region_value = arguments.get("region")
+            region_from: _LookFrame | None = None
+
+            def region_in(
+                framed_ref: str | None, target: object | None
+            ) -> DriverBox | None:
+                nonlocal region_from
+                if region_value is None:
+                    return None
+                if region_from is None:
+                    latest = self._look_frame(look_key, framed_ref, target)
+                    region_from = latest.base or latest
+                return self._image_region(region_from, region_value)
 
             async def look_at_page() -> LookImage:
+                region = region_in(None, None)
                 image = await look_at(
                     self._driver,
                     self._observations,
                     workspace_id,
                     tab.tab_id,
+                    region=region,
                 )
+                if region_from is not None and (
+                    abs(image.scroll.x - region_from.scroll.x) > _SCROLL_TOLERANCE
+                    or abs(image.scroll.y - region_from.scroll.y) > _SCROLL_TOLERANCE
+                ):
+                    raise ProtocolError(
+                        INVALID_TARGET, "the page scrolled since look; run look again"
+                    )
                 self._remember_look_frame(
-                    (workspace_id, tab.tab_id), _PAGE_LOOK, None, image
+                    look_key, _PAGE_LOOK, None, image, region_from
                 )
                 return image
 
@@ -4786,12 +5080,14 @@ class Broker:
                     tab.tab_id,
                     target=target,
                     target_ref=cast("str", public_ref),
+                    region=region_in(cast("str", public_ref), target),
                 )
                 self._remember_look_frame(
                     (workspace_id, tab.tab_id),
                     cast("str", public_ref),
                     target,
                     image,
+                    region_from,
                 )
                 return image
 
@@ -4811,9 +5107,99 @@ class Broker:
                     open=late.open, dismissed=(*modals.dismissed, *late.dismissed)
                 )
             return {
-                **self._store_look(image, cast("str | None", public_ref)),
+                **self._store_look(
+                    image,
+                    cast("str | None", public_ref),
+                    region_of=region_from,
+                ),
                 **await self._modal_notice(workspace_id, tab.tab_id, modals),
             }
+        if operation == "page.match":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            frame = self._look_frame((workspace_id, tab.tab_id), None, None)
+            templates = tuple(
+                self._pixel_box(frame, box, "each box")
+                for box in cast("list[object]", arguments.get("boxes"))
+            )
+            within = arguments.get("within")
+            area = (
+                PixelBox(0, 0, frame.width, frame.height)
+                if within is None
+                else self._pixel_box(frame, within, "--in")
+            )
+            loose = arguments.get("loose") is True
+            if not loose and any(
+                area.width < template.width or area.height < template.height
+                for template in templates
+            ):
+                raise ProtocolError(
+                    INVALID_TARGET, "--in must be at least as large as each box"
+                )
+            from .image_measure import distinct_picks, loose_matches, matches_in
+
+            ranked: tuple[tuple[Match, ...] | tuple[LooseMatch, ...], ...]
+            if loose:
+                ranked = await asyncio.to_thread(
+                    loose_matches, frame.png, templates, area, MATCH_LIMIT
+                )
+            else:
+                ranked = tuple(
+                    [
+                        await asyncio.to_thread(
+                            matches_in, frame.png, template, area, MATCH_LIMIT
+                        )
+                        for template in templates
+                    ]
+                )
+            picks = distinct_picks(ranked) if len(templates) > 1 else None
+            return {
+                "templates": [
+                    {
+                        "box": _box_list(template),
+                        "matches": [_match_fields(match) for match in matches],
+                    }
+                    for template, matches in zip(templates, ranked, strict=True)
+                ],
+                **({} if picks is None else {"picks": list(picks)}),
+            }
+        if operation == "page.orient":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            frame = self._look_frame((workspace_id, tab.tab_id), None, None)
+            box = self._pixel_box(frame, arguments.get("box"), "the box")
+            from .image_measure import round_part
+
+            part = await asyncio.to_thread(round_part, frame.png, box, MATCH_LIMIT)
+            return {
+                "centre": [round(part.x, 1), round(part.y, 1)],
+                "radius": round(part.radius, 1),
+                "turns": [
+                    {"turned": round(turn.degrees), "score": round(turn.score, 2)}
+                    for turn in part.turns
+                ],
+            }
+        if operation == "page.measure":
+            workspace_id, tab = await self._workspace_tab(
+                caller, arguments.get("tab_id")
+            )
+            look_key = (workspace_id, tab.tab_id)
+            latest = self._look_frame(look_key, None, None)
+            box = self._pixel_box(latest, arguments.get("box"), "the box")
+            earlier, shown = self._earlier_look(
+                look_key, latest, self._page_area(latest, box)
+            )
+            from .image_measure import change_across
+
+            change = await asyncio.to_thread(
+                change_across,
+                (earlier.png, shown),
+                (latest.png, (box.x, box.y, box.width, box.height)),
+                (box.width, box.height),
+            )
+            return {"box": _box_list(box), **_change_fields(change, 1.0)}
         if operation == "page.snapshot":
             workspace_id, tab = await self._workspace_tab(
                 caller, arguments.get("tab_id")
@@ -4870,10 +5256,12 @@ class Broker:
                 )
 
             scrolled: DriverScroll | None = None
+            watched: tuple[DriverBox, bytes] | None = None
+            nudged = False
             typed_value: str | None = None
 
             async def drive(target: object | None) -> None:
-                nonlocal baseline, scrolled, typed_value
+                nonlocal baseline, scrolled, watched, nudged, typed_value
                 if target is not None and public_ref is not None:
                     await uncovered(public_ref, target)
                     baseline = await self._action_changes.measure(
@@ -4899,6 +5287,9 @@ class Broker:
                     start=driven.start,
                 )
                 scrolled = driven.scroll
+                if driven.watched is not None and driven.pixels is not None:
+                    watched = (driven.watched, driven.pixels)
+                nudged = driven.nudged
                 if operation in _VALUE_REPORTING_OPERATIONS and target is not None:
                     typed_value = await self._typed_value(key[1], target)
 
@@ -4923,12 +5314,16 @@ class Broker:
                     await self._modal_close_ref(workspace_id, tab_id, modals.open),
                 )
             )
+            measuring = await self._measuring(
+                (workspace_id, tab_id), tab_id, operation, arguments
+            )
+            releasing = arguments.get("release") is True
             baseline = await self._action_changes.begin(
                 workspace_id,
                 tab_id,
                 modal=modals.open,
-                gesture=operation in _GESTURE_OPERATIONS,
-                drag=operation == "page.drag",
+                gesture=operation in _GESTURE_OPERATIONS and not releasing,
+                drag=operation == "page.drag" and not releasing,
                 hover=operation == "page.hover",
             )
             report = await self._report_holding_dialogs(
@@ -4942,6 +5337,23 @@ class Broker:
                 report = self._with_scroll(
                     (workspace_id, tab_id), report, scrolled, arguments
                 )
+            if nudged:
+                report = {**report, "nudged": True}
+            if self._driver.held_pointer(tab_id) is not None:
+                report = {**report, "holding": True}
+            if measuring is not None and not {"navigated", "dialog"} & report.keys():
+                measured = await self._measured(tab_id, arguments, *measuring)
+                if measured is not None:
+                    report = {**report, "measured": measured}
+            if watched is not None and not {"navigated", "dialog"} & report.keys():
+                changed = await self._pixels_changed(
+                    tab_id,
+                    *watched,
+                    settle=RELEASE_WATCH_SECONDS if releasing else 0.0,
+                )
+                if changed is not None:
+                    redrawn = "redrawn_on_release" if releasing else "drawn_at_point"
+                    report = {**report, redrawn: changed}
             if typed_value is not None:
                 report = {**report, "value": typed_value}
             if "dialog" in report and covering is not None:
@@ -4993,6 +5405,7 @@ class Broker:
                     found.matches,
                     found.refs,
                     None if page_look is None else page_look.scale,
+                    PAGE_ORIGIN if page_look is None else page_look.origin,
                 ),
             )
             if not found.matches:
@@ -5177,6 +5590,11 @@ class Broker:
             )
         if operation == "tab.handoff":
             assert workspace_action_target is not None
+            if (
+                self._driver.held_pointer(workspace_action_target.tab.tab_id)
+                is not None
+            ):
+                raise ProtocolError(INVALID_TARGET, _HELD_BUTTON_DETAIL)
             return await self._hand_off(
                 workspace_action_target,
                 cast("str", arguments["reason"]),

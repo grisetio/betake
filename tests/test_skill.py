@@ -8,7 +8,7 @@ from live_web.cli import render_help
 from live_web.registry import HANDOFF_REASON_CHARS
 from live_web.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 8 * 1024
+MAX_SKILL_BYTES = 9 * 1024
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -43,6 +43,28 @@ class GeneratedSkillTests(unittest.TestCase):
         self.assertLess(visual.index("run look first"), visual.index("run data"))
         self.assertNotIn("Before reading numbers off an image", visual)
         self.assertIn("Skip data when the image already answered.", visual)
+
+    def test_precision_guidance_names_region_zoom_and_held_drags(self) -> None:
+        precise = next(
+            paragraph
+            for paragraph in render_skill().split("\n\n")
+            if paragraph.startswith("Points are pixels of the latest look")
+        )
+
+        for usage in (
+            "look --region",
+            "plain-look pixels",
+            "drag --hold",
+            "drag --by",
+            "drag --release",
+            "match",
+            "drag --measure",
+            "match --loose",
+            "orient",
+            "help COMMAND",
+        ):
+            with self.subTest(usage=usage):
+                self.assertIn(usage, precise)
 
     def test_the_skill_says_private_tabs_are_not_anonymous(self) -> None:
         skill = render_skill()

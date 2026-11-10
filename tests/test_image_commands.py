@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from live_web.broker import Broker
 from live_web.driver import (
@@ -226,14 +226,19 @@ class OrientCommandTests(unittest.TestCase):
         assert isinstance(turns, list)
         self.assertAlmostEqual(-40, turns[0]["turned"], delta=4)
         self.assertGreater(turns[0]["score"], turns[1]["score"])
+        self.assertIs(True, result["stands_out"])
+        self.assertGreaterEqual(cast("float", result["lead"]), 0.15)
+        self.assertIs(int, type(result["radius"]))
         self.assertEqual(0, plain.returncode, plain.stderr)
         lines = plain.stdout.splitlines()
         self.assertRegex(
             lines[0],
-            r"^in pixels of the latest look, round part centred [\d.]+,[\d.]+ "
-            r"radius [\d.]+$",
+            r"^in pixels of the latest look, round part centred \d+,\d+ radius \d+$",
         )
-        self.assertRegex(lines[1], r"^1\. turn (3[6-9]|4[0-4])° anticlockwise, score ")
+        self.assertRegex(
+            lines[1], r"^1\. turn (3[6-9]|4[0-4])° anticlockwise, stands out$"
+        )
+        self.assertRegex(lines[2], r"^2\. turn \d+° (anti)?clockwise$")
 
 
 @unittest.skipUnless(HAS_NUMPY, "the camoufox extra provides NumPy")

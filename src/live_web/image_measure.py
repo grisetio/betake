@@ -46,6 +46,7 @@ ROUND_SMOOTHING_DEGREES: Final = 4.0
 ROUND_GRAIN_WEIGHT: Final = 3.0
 ROUND_GRAIN_SIGMA: Final = 2.5
 ROUND_TURN_SEPARATION: Final = 12
+ROUND_CLEAR_LEAD: Final = 0.15
 INK_BACKGROUND_DISTANCE: Final = 60.0
 INK_PLAIN_BORDER: Final = 24.0
 INK_CLUSTERS: Final = 3
@@ -866,4 +867,21 @@ def round_part(png: bytes, box: PixelBox, limit: int) -> RoundPart:
         )
         for nearby in range(-ROUND_TURN_SEPARATION, ROUND_TURN_SEPARATION + 1):
             remaining[(step + nearby) % steps] = -np.inf
-    return RoundPart(x, y, radius, tuple(turns))
+    return RoundPart(x, y, radius, tuple(turns), _lead(profile))
+
+
+def _lead(profile: Plane) -> float:
+    steps = len(profile)
+    leader = int(np.argmax(profile))
+    others = np.ones(steps, dtype=bool)
+    others[
+        [
+            (leader + nearby) % steps
+            for nearby in range(-ROUND_TURN_SEPARATION, ROUND_TURN_SEPARATION + 1)
+        ]
+    ] = False
+    best = float(profile[leader])
+    above_typical = best - float(np.median(profile))
+    if not others.any() or above_typical <= 0:
+        return 1.0
+    return (best - float(profile[others].max())) / above_typical

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import json
 import os
 import signal
 import subprocess
@@ -16,11 +17,13 @@ from live_web.firefox_driver import (
     DRIVER_PREFS,
     NONLOCAL_CONNECTIONS_ENV,
     PATCH_GATES,
+    POLICY_ARGUMENTS,
     FirefoxDriverConfig,
     FirefoxRelease,
     launch_prefs,
 )
 from live_web.firefox_identity import WINDOW_ENV, firefox_presentation
+from live_web.firefox_install import POLICIES_FILE, launch_install
 from live_web.machine_identity import HDR_QUERY
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import (
@@ -42,6 +45,7 @@ from tests.windowed_diff import (
     main_display,
     noise_floor,
     page_plan,
+    prepare_install,
     probe_config,
     render,
     summary,
@@ -245,6 +249,33 @@ class LaunchTests(unittest.TestCase):
             [argument for argument in headless if argument != "-headless"],
             launch_arguments(app, profile, Mode.WINDOWED),
         )
+
+    def test_policies_reach_the_browser_through_its_install_not_its_arguments(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "Nightly.app"
+            (app / "Contents" / "MacOS").mkdir(parents=True)
+            (app / "Contents" / "MacOS" / "firefox").write_bytes(b"firefox")
+            (app / "Contents" / "Resources").mkdir()
+            launched = driver_config(
+                app, root / "scratch", config().release, IDENTITY, {}
+            )
+
+            executable = prepare_install(app, launched)
+            install = launch_install(launched.browser_home)
+            policies = json.loads(
+                (install / launched.platform.distribution / POLICIES_FILE).read_text()
+            )["policies"]
+            arguments = launch_arguments(
+                executable, Path("/tmp/profile"), Mode.WINDOWED
+            )
+
+        self.assertEqual(install / launched.platform.executable, executable)
+        self.assertIs(policies["DisableAppUpdate"], True)
+        self.assertEqual(str(executable), arguments[0])
+        self.assertFalse(set(POLICY_ARGUMENTS[::2]) & set(arguments))
 
     def test_the_launch_uses_every_production_driver_pref(self) -> None:
         prefs = launch_prefs(config())

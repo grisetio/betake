@@ -27,8 +27,6 @@ from benchmark.efficiency.usage import MacUsageReader
 from live_web.firefox_driver import (
     AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
     CHANNEL_ENV,
-    EXECUTABLE_IN_APP,
-    POLICY_ARGUMENTS,
     FirefoxBuild,
     FirefoxDriverConfig,
     FirefoxRelease,
@@ -36,10 +34,12 @@ from live_web.firefox_driver import (
     experiment_path,
     find_app,
     launch_prefs,
+    plan_launch,
     read_release,
 )
 from live_web.firefox_driver import launch_environment as driver_launch_environment
 from live_web.firefox_identity import WINDOW_ENV
+from live_web.firefox_install import launch_install, prepare_launch_install
 from live_web.machine_identity import (
     HDR_QUERY,
     MachineIdentity,
@@ -389,16 +389,22 @@ def launch_variables(
     return environment
 
 
-def launch_arguments(app: Path, profile: Path, mode: Mode) -> list[str]:
+def launch_arguments(executable: Path, profile: Path, mode: Mode) -> list[str]:
     return [
-        str(app / EXECUTABLE_IN_APP),
+        str(executable),
         *(("-headless",) if mode is Mode.HEADLESS else ()),
         "-no-remote",
         "-profile",
         str(profile),
-        *POLICY_ARGUMENTS,
         *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
     ]
+
+
+def prepare_install(app: Path, config: FirefoxDriverConfig) -> Path:
+    policies = plan_launch(config, config.profile_dir / "inert-channel").policies
+    return prepare_launch_install(
+        app, launch_install(config.browser_home), policies, config.platform
+    )
 
 
 def prepare_profile(profile: Path, prefs: Mapping[str, object]) -> None:
@@ -486,12 +492,13 @@ def run_once(
             environment = launch_variables(config)
             (config.browser_home / "tmp").mkdir(parents=True)
             prepare_profile(profile, launch_prefs(config))
+            executable = prepare_install(app, config)
             log_path = scratch / "browser.log"
             asleep_before = read_displays_asleep()
             started = time.monotonic()
             with log_path.open("wb") as log:
                 process = subprocess.Popen(
-                    launch_arguments(app, profile, mode),
+                    launch_arguments(executable, profile, mode),
                     env=environment,
                     stdin=subprocess.DEVNULL,
                     stdout=log,

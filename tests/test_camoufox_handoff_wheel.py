@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Final
 from unittest import mock
 
-from live_web.driver import DriverPoint, ForwardedInput, PointerPress, WheelTurn
+from betake.driver import DriverPoint, ForwardedInput, PointerPress, WheelTurn
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.handoff_live_support import (
     EVENT_TIMEOUT,

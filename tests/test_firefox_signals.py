@@ -9,21 +9,21 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from live_web.driver import DriverPageLoad
-from live_web.firefox_driver import (
+from betake.driver import DriverPageLoad
+from betake.firefox_driver import (
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
 )
-from live_web.firefox_page import TOP_FRAME, _Malformed
-from live_web.firefox_signals import (
+from betake.firefox_page import TOP_FRAME, _Malformed
+from betake.firefox_signals import (
     PAGE_LOAD_EVENT,
     PAGE_SIGNALS_SOURCE,
     FirefoxPageLoads,
     FirefoxPageSignals,
 )
-from live_web.page_classifier import (
+from betake.page_classifier import (
     ABCK_COOKIE,
     ABCK_MARKERS,
     BODY_PREFIX_LIMIT,
@@ -32,7 +32,7 @@ from live_web.page_classifier import (
     PageSignals,
     abck_state,
 )
-from live_web.page_loads import MAX_PENDING_LOADS_PER_TAB
+from betake.page_loads import MAX_PENDING_LOADS_PER_TAB
 
 URL: Final = "http://127.0.0.1/challenge"
 FRAME_URL: Final = "http://challenges.cloudflare.com.localhost/frame"
@@ -202,7 +202,7 @@ class PageLoadTests(unittest.TestCase):
 
 class ExperimentManifestTests(unittest.TestCase):
     def test_every_api_loaded_at_startup_answers_the_startup_event(self) -> None:
-        package = importlib.resources.files("live_web.firefox_experiment")
+        package = importlib.resources.files("betake.firefox_experiment")
         manifest = json.loads(package.joinpath("manifest.json").read_text())
         for name, api in manifest["experiment_apis"].items():
             parent = api["parent"]

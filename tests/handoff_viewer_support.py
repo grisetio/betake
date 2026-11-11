@@ -14,7 +14,7 @@ from benchmark.handoff_viewer import (
     http_request,
     wait_until,
 )
-from live_web.handoff_notice import HandoffNotice
+from betake.handoff_notice import HandoffNotice
 
 __all__ = [
     "FRAME_HEADER",

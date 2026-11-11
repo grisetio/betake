@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from live_web.browser_processes import (
+from betake.browser_processes import (
     BrowserProcesses,
     ProcessRecord,
     ProcessTableError,
@@ -11,7 +11,7 @@ from live_web.browser_processes import (
 )
 
 OWNER = 100
-PROFILE = Path("/profiles/live-web")
+PROFILE = Path("/profiles/betake")
 FAST = ShutdownPolicy(
     graceful_timeout=0.15,
     terminate_timeout=0.15,

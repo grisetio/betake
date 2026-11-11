@@ -13,8 +13,8 @@ from types import TracebackType
 from typing import Final, Self, cast
 from unittest import mock
 
-from live_web.broker import Broker
-from live_web.driver import DriverFrame, FrameHandler, SemanticDriver
+from betake.broker import Broker
+from betake.driver import DriverFrame, FrameHandler, SemanticDriver
 from tests.broker_test_support import open_command_request, receive_message
 from tests.camoufox_live_support import BROWSER_TIMEOUT_SECONDS, CamoufoxLiveHarness
 from tests.handoff_viewer_support import (

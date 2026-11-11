@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from live_web.browser_processes import PsProcessTable
-from live_web.camoufox_driver import (
+from betake.browser_processes import PsProcessTable
+from betake.camoufox_driver import (
     IDENTITY_VERSION,
     AsyncCamoufoxTransport,
     CamoufoxLaunch,

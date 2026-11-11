@@ -3,15 +3,15 @@ from __future__ import annotations
 import shlex
 import unittest
 
-from live_web.cli import parse_command
-from live_web.page_content import (
+from betake.cli import parse_command
+from betake.page_content import (
     PASSAGE_GAP,
     compact_text,
     content_window,
     find_passages,
     parse_article,
 )
-from live_web.reference import fetch_continuation
+from betake.reference import fetch_continuation
 
 
 class ArticleTests(unittest.TestCase):
@@ -152,7 +152,7 @@ class ContinuationTests(unittest.TestCase):
             with self.subTest(full=full):
                 line = fetch_continuation(url, 12_000, full=full)
                 tokens = shlex.split(line)
-                self.assertEqual("live-web", tokens[0])
+                self.assertEqual("betake", tokens[0])
                 command = parse_command(tokens[1:])
                 self.assertEqual("web.fetch", command.operation)
                 self.assertEqual([url], command.arguments["urls"])

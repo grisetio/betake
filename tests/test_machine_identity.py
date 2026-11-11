@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from live_web.device_identity import IDENTITY_VERSION
-from live_web.machine_identity import (
+from betake.device_identity import IDENTITY_VERSION
+from betake.machine_identity import (
     MACHINE_IDENTITY_VERSION,
     Area,
     Graphics,
@@ -92,7 +92,7 @@ class CaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             repository = root / "repository"
-            module = repository / "src" / "live_web" / "machine_identity.py"
+            module = repository / "src" / "betake" / "machine_identity.py"
             module.parent.mkdir(parents=True)
             (repository / ".git").write_text("gitdir: elsewhere\n")
 

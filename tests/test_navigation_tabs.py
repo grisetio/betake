@@ -8,7 +8,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from live_web.broker import Broker
+from betake.broker import Broker
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -222,7 +222,7 @@ class NavigationAndTabContractTests(unittest.TestCase):
         self.assertEqual(0, loopback.returncode)
         for completed in rejected:
             self.assertEqual(2, completed.returncode)
-            self.assertIn("live-web: error:", completed.stderr)
+            self.assertIn("betake: error:", completed.stderr)
         self.assertEqual(
             [("tab-1", "http://127.0.0.1:8080/path", "domcontentloaded")],
             driver.navigation_calls,

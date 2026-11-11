@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.deadlines import DeadlineExpired
-from live_web.diagnostics import DiagnosticStage, SanitizedCause
-from live_web.driver import DriverFailureError
-from live_web.firefox_channel import (
+from betake.deadlines import DeadlineExpired
+from betake.diagnostics import DiagnosticStage, SanitizedCause
+from betake.driver import DriverFailureError
+from betake.firefox_channel import (
     FRAME_HEADER,
     MAX_FRAME_BYTES,
     PROTOCOL_NAME,
@@ -26,13 +26,13 @@ from live_web.firefox_channel import (
     encode_message,
     negotiate_version,
 )
-from live_web.launch_failures import (
+from betake.launch_failures import (
     LaunchCheckError,
     LaunchFailureCause,
     classify_launch_failure,
 )
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import (
+from betake.protocol import ProtocolError
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_PAGE,
     NOT_FOUND,

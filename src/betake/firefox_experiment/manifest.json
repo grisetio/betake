@@ -1,0 +1,227 @@
+{
+  "manifest_version": 2,
+  "name": "betake driver",
+  "version": "1.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "driver@betake.invalid"
+    }
+  },
+  "permissions": [
+    "<all_urls>",
+    "tabs",
+    "webNavigation"
+  ],
+  "incognito": "spanning",
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "experiment_apis": {
+    "betake": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "parent.js",
+        "paths": [
+          [
+            "betake"
+          ]
+        ]
+      }
+    },
+    "betakePage": {
+      "schema": "page_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "page_parent.js",
+        "paths": [
+          [
+            "betakePage"
+          ]
+        ]
+      }
+    },
+    "betakeSignals": {
+      "schema": "signals_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "signals_parent.js",
+        "paths": [
+          [
+            "betakeSignals"
+          ]
+        ]
+      }
+    },
+    "betakeAddons": {
+      "schema": "addons_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "addons_parent.js",
+        "paths": [
+          [
+            "betakeAddons"
+          ]
+        ]
+      }
+    },
+    "betakeJars": {
+      "schema": "jars_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "jars_parent.js",
+        "paths": [
+          [
+            "betakeJars"
+          ]
+        ]
+      }
+    },
+    "betakeDialogs": {
+      "schema": "dialogs_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "dialogs_parent.js",
+        "paths": [
+          [
+            "betakeDialogs"
+          ]
+        ]
+      }
+    },
+    "betakeUpload": {
+      "schema": "upload_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "upload_parent.js",
+        "paths": [
+          [
+            "betakeUpload"
+          ]
+        ]
+      }
+    },
+    "betakeDownloads": {
+      "schema": "downloads_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "downloads_parent.js",
+        "paths": [
+          [
+            "betakeDownloads"
+          ]
+        ]
+      }
+    },
+    "betakePickers": {
+      "schema": "pickers_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "pickers_parent.js",
+        "paths": [
+          [
+            "betakePickers"
+          ]
+        ]
+      }
+    },
+    "betakeOutside": {
+      "schema": "outside_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "outside_parent.js",
+        "paths": [
+          [
+            "betakeOutside"
+          ]
+        ]
+      }
+    },
+    "betakeData": {
+      "schema": "data_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "data_parent.js",
+        "paths": [
+          [
+            "betakeData"
+          ]
+        ]
+      }
+    },
+    "betakeStream": {
+      "schema": "stream_schema.json",
+      "parent": {
+        "scopes": [
+          "addon_parent"
+        ],
+        "events": [
+          "startup"
+        ],
+        "script": "stream_parent.js",
+        "paths": [
+          [
+            "betakeStream"
+          ]
+        ]
+      }
+    }
+  }
+}

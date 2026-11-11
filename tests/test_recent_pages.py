@@ -1,6 +1,6 @@
 import unittest
 
-from live_web.recent_pages import LoadedPage, RecentPages
+from betake.recent_pages import LoadedPage, RecentPages
 
 
 def loaded(text: str, at: float) -> LoadedPage:

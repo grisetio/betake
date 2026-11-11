@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import unittest
 
-from live_web import registry
-from live_web.cli import parse_command
-from live_web.driver import ScrollDirection
-from live_web.protocol import STABLE_WARNING_CODES
-from live_web.registry import (
+from betake import registry
+from betake.cli import parse_command
+from betake.driver import ScrollDirection
+from betake.protocol import STABLE_WARNING_CODES
+from betake.registry import (
     HANDOFF_DEFAULT_TIMEOUT_MS,
     REGISTRY,
     Audience,
@@ -19,65 +19,65 @@ from live_web.registry import (
 )
 
 AGENT_SYNTAXES = {
-    "live-web search QUERY [--limit N] [--private]",
-    "live-web fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]",
-    "live-web open URL",
-    "live-web back",
-    "live-web forward",
-    "live-web reload",
-    "live-web read [@REF] [--full]",
-    "live-web snapshot [-i] [@REF] [--full]",
-    "live-web look [@REF] [--region X,Y,W,H]",
-    "live-web match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]",
-    "live-web measure X,Y,W,H",
-    "live-web orient X,Y,W,H",
-    "live-web save @REF",
-    "live-web data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
-    "live-web find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
-    "live-web find label LABEL [--limit N] [--full]",
-    "live-web find text TEXT [--limit N] [--full]",
-    "live-web click [@REF] [--at X,Y]",
-    "live-web hover @REF",
-    "live-web check @REF",
-    "live-web uncheck @REF",
-    "live-web fill @REF TEXT",
-    "live-web type @REF TEXT",
-    "live-web press [@REF] KEY",
+    "betake search QUERY [--limit N] [--private]",
+    "betake fetch URL [URL...] [--from N] [--find PATTERN] [--private] [--full]",
+    "betake open URL",
+    "betake back",
+    "betake forward",
+    "betake reload",
+    "betake read [@REF] [--full]",
+    "betake snapshot [-i] [@REF] [--full]",
+    "betake look [@REF] [--region X,Y,W,H]",
+    "betake match X,Y,W,H [X,Y,W,H...] [--in X,Y,W,H] [--loose]",
+    "betake measure X,Y,W,H",
+    "betake orient X,Y,W,H",
+    "betake save @REF",
+    "betake data [SOURCE] [--find PATTERN] [--path PATH] [--full]",
+    "betake find role ROLE [--name NAME] [--limit N] [--with-url] [--full]",
+    "betake find label LABEL [--limit N] [--full]",
+    "betake find text TEXT [--limit N] [--full]",
+    "betake click [@REF] [--at X,Y]",
+    "betake hover @REF",
+    "betake check @REF",
+    "betake uncheck @REF",
+    "betake fill @REF TEXT",
+    "betake type @REF TEXT",
+    "betake press [@REF] KEY",
     (
-        "live-web drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] "
+        "betake drag [@REF] [@REF] [--from X,Y] [--to X,Y] [--by DX,DY] [--hold] "
         "[--release] [--measure X,Y,W,H]"
     ),
-    "live-web select @REF VALUE",
-    "live-web scroll [@REF] DIRECTION PIXELS",
-    "live-web upload @REF FILE",
-    "live-web dialog accept [TEXT]",
-    "live-web dialog dismiss",
-    "live-web wait @REF [--state visible|hidden]",
-    "live-web wait --url GLOB",
-    "live-web wait --text TEXT",
-    "live-web get url",
-    "live-web get title",
-    "live-web get text @REF [--full]",
-    "live-web get value @REF",
-    "live-web get attribute @REF NAME",
-    "live-web tab list [--full]",
-    "live-web tab new [URL] [--private]",
-    "live-web tab select TAB_ID",
-    "live-web tab close TAB_ID",
-    "live-web request status REQUEST_ID",
-    "live-web handoff REASON",
-    "live-web logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
-    "live-web logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "betake select @REF VALUE",
+    "betake scroll [@REF] DIRECTION PIXELS",
+    "betake upload @REF FILE",
+    "betake dialog accept [TEXT]",
+    "betake dialog dismiss",
+    "betake wait @REF [--state visible|hidden]",
+    "betake wait --url GLOB",
+    "betake wait --text TEXT",
+    "betake get url",
+    "betake get title",
+    "betake get text @REF [--full]",
+    "betake get value @REF",
+    "betake get attribute @REF NAME",
+    "betake tab list [--full]",
+    "betake tab new [URL] [--private]",
+    "betake tab select TAB_ID",
+    "betake tab close TAB_ID",
+    "betake request status REQUEST_ID",
+    "betake handoff REASON",
+    "betake logs [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
+    "betake logs export [--failed] [--since DURATION] [--operation OPERATION] [--before SEQUENCE] [--full]",
 }
 
 MAINTENANCE_SYNTAXES = {
-    "live-web detection report [--since DURATION] [--by-launch] [--full]",
-    "live-web security status",
-    "live-web setup",
-    "live-web diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
-    "live-web diagnostics capture status",
-    "live-web diagnostics capture stop",
-    "live-web diagnostics capture purge",
+    "betake detection report [--since DURATION] [--by-launch] [--full]",
+    "betake security status",
+    "betake setup",
+    "betake diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
+    "betake diagnostics capture status",
+    "betake diagnostics capture stop",
+    "betake diagnostics capture purge",
 }
 
 MAINTENANCE_PATHS = {
@@ -117,7 +117,7 @@ class RegistryContractTests(unittest.TestCase):
     def test_every_declaration_has_complete_policy(self) -> None:
         operations = set()
         for command in REGISTRY:
-            self.assertTrue(command.syntax.startswith("live-web "))
+            self.assertTrue(command.syntax.startswith("betake "))
             self.assertTrue(command.operation)
             self.assertIsInstance(command.audience, Audience)
             self.assertIsInstance(command.kind, CommandKind)
@@ -364,7 +364,7 @@ class RegistryContractTests(unittest.TestCase):
         command = registry.command_for_operation("diagnostics.capture.start")
         assert command is not None
         self.assertEqual(
-            "live-web diagnostics capture start --operation OPERATION "
+            "betake diagnostics capture start --operation OPERATION "
             "--duration DURATION --next-failure",
             command.syntax,
         )

@@ -24,9 +24,9 @@ from benchmark.server import FixtureServer
 from benchmark.switch.arms import Arm
 from benchmark.switch.client import Client, Reply, first_ref
 from benchmark.switch.decision import Finding
-from live_web.browser_processes import ProcessRecord
-from live_web.protocol.warning_codes import TABS_RECLAIMED
-from live_web.registry import BROWSER_IDLE_STOP_SECONDS, SESSION_TABS_RECLAIM_SECONDS
+from betake.browser_processes import ProcessRecord
+from betake.protocol.warning_codes import TABS_RECLAIMED
+from betake.registry import BROWSER_IDLE_STOP_SECONDS, SESSION_TABS_RECLAIM_SECONDS
 
 SOAK_PAGES: Final = (
     "/listing",
@@ -479,7 +479,7 @@ def soak_arm(
 
         environment = broker.agent_environment()
         clients = [
-            Client(executable_dir / "live-web", environment, f"soak-{index}")
+            Client(executable_dir / "betake", environment, f"soak-{index}")
             for index in range(plan.sessions)
         ]
         run = Soak(

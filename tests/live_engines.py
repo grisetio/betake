@@ -17,36 +17,36 @@ from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
-from live_web.browser_processes import ProcessRecord, PsProcessTable
-from live_web.camoufox_driver import (
+from betake.browser_processes import ProcessRecord, PsProcessTable
+from betake.camoufox_driver import (
     CamoufoxDriverConfig,
     CamoufoxProxy,
     create_or_load_identity,
     executable_path,
     read_browser_build,
 )
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
     FirefoxBuild,
     FirefoxDriverConfig,
     find_app,
     read_release,
 )
-from live_web.firefox_driver import executable_path as firefox_executable_path
-from live_web.firefox_install import LAUNCH_INSTALL_DIRECTORY
-from live_web.private_browsing import camoufox_browsing, firefox_browsing
+from betake.firefox_driver import executable_path as firefox_executable_path
+from betake.firefox_install import LAUNCH_INSTALL_DIRECTORY
+from betake.private_browsing import camoufox_browsing, firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.outside_requests import LOOPBACK, outside_requests
 
 if TYPE_CHECKING:
-    from live_web.driver import SemanticDriver
+    from betake.driver import SemanticDriver
 
 TESTS_DIR = Path(__file__).resolve().parent
 LIVE_PATTERN = "test_camoufox_*.py"
-SMOKE_ENV = "LIVE_WEB_CAMOUFOX_SMOKE"
-ENGINE_ENV = "LIVE_WEB_ENGINE"
-BROWSER_OUTPUT_ENV = "LIVE_WEB_TEST_BROWSER_OUTPUT_DIR"
+SMOKE_ENV = "BETAKE_CAMOUFOX_SMOKE"
+ENGINE_ENV = "BETAKE_ENGINE"
+BROWSER_OUTPUT_ENV = "BETAKE_TEST_BROWSER_OUTPUT_DIR"
 
 
 class Engine(StrEnum):
@@ -57,9 +57,9 @@ class Engine(StrEnum):
 
 DEFAULT_ENGINE = Engine.CAMOUFOX
 BROWSER_DIR_ENVS: Mapping[Engine, str] = {
-    Engine.CAMOUFOX: "LIVE_WEB_CAMOUFOX_BROWSER_DIR",
-    Engine.FIREFOX_PATCHED: "LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR",
-    Engine.FIREFOX_SIGNED: "LIVE_WEB_FIREFOX_SIGNED_BROWSER_DIR",
+    Engine.CAMOUFOX: "BETAKE_CAMOUFOX_BROWSER_DIR",
+    Engine.FIREFOX_PATCHED: "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
+    Engine.FIREFOX_SIGNED: "BETAKE_FIREFOX_SIGNED_BROWSER_DIR",
 }
 
 

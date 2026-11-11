@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from live_web import device_identity
-from live_web.camoufox_driver import _generate_identity, _identity_launch_kwargs
+from betake import device_identity
+from betake.camoufox_driver import _generate_identity, _identity_launch_kwargs
 from tests.test_camoufox_driver import install_identity_stub
 
 APPLE_SILICON_CORES = frozenset({8, 10, 11, 12, 14, 16, 20, 24, 28, 32})

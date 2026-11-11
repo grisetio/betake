@@ -8,8 +8,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from live_web.registry import BROWSER_IDLE_STOP_SECONDS
-from live_web.supervision import SupervisionPolicy
+from betake.registry import BROWSER_IDLE_STOP_SECONDS
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,

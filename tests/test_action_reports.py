@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverBox,
     DriverDialog,
@@ -20,8 +20,8 @@ from live_web.driver import (
     ScrollStop,
     VisibleInputMarker,
 )
-from live_web.observation import ObservationEngine
-from live_web.protocol import ProtocolError
+from betake.observation import ObservationEngine
+from betake.protocol import ProtocolError
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
@@ -279,7 +279,7 @@ class ActionReportTests(unittest.TestCase):
         self.assertEqual([0, 0, 0], [returncode for returncode, _, _ in results])
         self.assertEqual(
             'dialog open: confirm "Delete everything?"\n'
-            "answer with live-web dialog accept or live-web dialog dismiss; "
+            "answer with betake dialog accept or betake dialog dismiss; "
             "any other command that uses the browser dismisses it\n",
             results[1][1],
         )
@@ -297,7 +297,7 @@ class ActionReportTests(unittest.TestCase):
 
         self.assertEqual(
             'dialog open: prompt "New name" default "Untitled"\n'
-            "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+            "answer with betake dialog accept [TEXT] or betake dialog dismiss; "
             "any other command that uses the browser dismisses it\n",
             results[1][1],
         )

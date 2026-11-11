@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.camoufox_driver import CamoufoxProxy
-from live_web.firefox_driver import (
+from betake.camoufox_driver import CamoufoxProxy
+from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     FirefoxBuild,

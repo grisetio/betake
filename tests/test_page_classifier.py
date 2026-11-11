@@ -4,7 +4,7 @@ import socket
 import unittest
 from unittest import mock
 
-from live_web.page_classifier import LOOPBACK_SITE, PRIVATE_SITE, registrable_site
+from betake.page_classifier import LOOPBACK_SITE, PRIVATE_SITE, registrable_site
 
 
 class RegistrableSiteTests(unittest.TestCase):

@@ -23,14 +23,14 @@ else:
     _PlaywrightTimeoutError = _ImportedPlaywrightTimeoutError
     _camoufox_playwright_available = True
 
-from live_web import camoufox_driver
-from live_web.camoufox_driver import (
+from betake import camoufox_driver
+from betake.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxElement,
 )
-from live_web.deadlines import DeadlineExpired
-from live_web.driver import (
+from betake.deadlines import DeadlineExpired
+from betake.driver import (
     DiagnosticStage,
     DriverChildFrame,
     DriverFailureError,
@@ -41,7 +41,7 @@ from live_web.driver import (
     ObservationLookupKind,
     SanitizedCause,
 )
-from live_web.observation import (
+from betake.observation import (
     NAMED_REF_ROLES,
     ObservationAdapterError,
     ObservationAdapterFailure,
@@ -50,8 +50,8 @@ from live_web.observation import (
     ObservationNode,
     target_required,
 )
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import (
+from betake.protocol import ProtocolError
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     OBSERVATION_FAILED,
     STALE_REF,
@@ -388,7 +388,7 @@ class CamoufoxObservationDriverTests(unittest.IsolatedAsyncioTestCase):
     scoped_operations = ("wait", "read", "inspect")
 
     def driver_with_page(self, page: FakePage) -> tuple[CamoufoxDriver, str]:
-        root = Path(tempfile.gettempdir()) / "live-web-camoufox-observation-tests"
+        root = Path(tempfile.gettempdir()) / "betake-camoufox-observation-tests"
         driver = CamoufoxDriver(
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",

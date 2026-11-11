@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from http.server import ThreadingHTTPServer
 from typing import cast
 
-from live_web.driver import FIXED_OUT_OF_VIEW_DETAIL
+from betake.driver import FIXED_OUT_OF_VIEW_DETAIL
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, QuietHandler
 from tests.firefox_live_support import FIREFOX_ENGINES

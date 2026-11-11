@@ -10,7 +10,7 @@ PINNED_SHA256 = "34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff17
 
 class VendoredReadabilityTests(unittest.TestCase):
     def test_the_vendored_file_is_the_pinned_upstream_release(self) -> None:
-        source = (PROJECT_ROOT / "src/live_web/readability.js").read_bytes()
+        source = (PROJECT_ROOT / "src/betake/readability.js").read_bytes()
 
         self.assertEqual(PINNED_SHA256, hashlib.sha256(source).hexdigest())
 

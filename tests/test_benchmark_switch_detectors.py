@@ -41,7 +41,7 @@ from benchmark.switch.detectors import (
     unit_order,
 )
 from benchmark.switch.store import RunStore
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 A = BrokerEngine.CAMOUFOX
 B = BrokerEngine.FIREFOX_PATCHED

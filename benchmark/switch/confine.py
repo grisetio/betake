@@ -20,7 +20,7 @@ from benchmark.switch.reaper import kill_group, reap
 from benchmark.switch.sandbox import SandboxMark
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import JOURNAL_FILE, load_moment, read_only_uri
-from live_web.page_classifier import PageClass
+from betake.page_classifier import PageClass
 
 WATCH_SECONDS: Final = 0.25
 TASK_LOAD_CAP: Final = 5

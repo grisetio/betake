@@ -8,9 +8,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from live_web.driver import DriverPageOpened
-from live_web.firefox_channel import FirefoxChannel
-from live_web.firefox_driver import (
+from betake.driver import DriverPageOpened
+from betake.firefox_channel import FirefoxChannel
+from betake.firefox_driver import (
     TAB_CLOSED_EVENT,
     TAB_OPENED_EVENT,
     FirefoxBuild,
@@ -20,10 +20,10 @@ from live_web.firefox_driver import (
     _Running,
     launch_prefs,
 )
-from live_web.firefox_media_plugins import OPENH264
-from live_web.firefox_private import PrivateFirefoxDriver
-from live_web.private_browsing import PrivateBrowsing, firefox_browsing
-from live_web.protocol import ProtocolError
+from betake.firefox_media_plugins import OPENH264
+from betake.firefox_private import PrivateFirefoxDriver
+from betake.private_browsing import PrivateBrowsing, firefox_browsing
+from betake.protocol import ProtocolError
 from tests.test_firefox_media_plugins import (
     OPENH264_DIR,
     OPENH264_VERSION_LINE,

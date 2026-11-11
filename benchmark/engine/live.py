@@ -55,16 +55,16 @@ from benchmark.engine.scoring import (
     RESULTS_SCHEMA,
     percentile,
 )
-from live_web.broker import Broker
-from live_web.camoufox_driver import create_or_load_identity, read_browser_build
-from live_web.driver import (
+from betake.broker import Broker
+from betake.camoufox_driver import create_or_load_identity, read_browser_build
+from betake.driver import (
     DriverFrame,
     DriverPoint,
     PointerButton,
     PointerMove,
     PointerPress,
 )
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     DRIVER_PREFS,
     GPU_PROCESS_PREF,
     PATCH_GATES,
@@ -72,8 +72,8 @@ from live_web.firefox_driver import (
     find_app,
     read_release,
 )
-from live_web.firefox_identity import firefox_presentation
-from live_web.private_browsing import camoufox_browsing, firefox_browsing
+from betake.firefox_identity import firefox_presentation
+from betake.private_browsing import camoufox_browsing, firefox_browsing
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -111,7 +111,7 @@ from tests.live_gate import gate_engine
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 if TYPE_CHECKING:
-    from live_web.driver import SemanticDriver
+    from betake.driver import SemanticDriver
 
 BENCHMARK_IDENTITY: Final = dataclasses.replace(SYNTHETIC_IDENTITY, refresh_rate=120)
 TAB_COUNTS: Final = (1, 20)

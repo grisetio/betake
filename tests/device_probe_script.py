@@ -164,10 +164,10 @@ async () => {
   context.textBaseline = "alphabetic";
   context.font = "18px Arial";
   context.fillStyle = "#069";
-  context.fillText("live-web device probe \\u00e9\\u00e8 \\u2603", 4, 30);
+  context.fillText("betake device probe \\u00e9\\u00e8 \\u2603", 4, 30);
   context.font = "16px serif";
   context.fillStyle = "rgba(102, 204, 0, 0.7)";
-  context.fillText("live-web device probe \\u00e9\\u00e8 \\u2603", 6, 60);
+  context.fillText("betake device probe \\u00e9\\u00e8 \\u2603", 6, 60);
   context.beginPath();
   context.arc(220, 40, 30, 0, Math.PI * 2);
   context.stroke();
@@ -290,7 +290,7 @@ async () => {
 
 RUN_PROBE_IN_PAGE = """
 (source) => new Promise((resolve, reject) => {
-  const key = "liveWebProbe";
+  const key = "betakeProbe";
   const script = document.createElement("script");
   script.textContent =
     "Promise.resolve((" + source + ")()).then(" +

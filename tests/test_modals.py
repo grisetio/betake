@@ -5,15 +5,15 @@ import unittest
 from collections.abc import Sequence
 from typing import TypedDict, Unpack, cast
 
-from live_web.driver import (
+from betake.driver import (
     DriverInertness,
     DriverModalCover,
     DriverPoint,
     ObservationLookupKind,
     VisibleInputMarker,
 )
-from live_web.modals import ModalGuard, describe_dismissed, describe_modal
-from live_web.observation import (
+from betake.modals import ModalGuard, describe_dismissed, describe_modal
+from betake.observation import (
     DescribedElement,
     ObservationDocument,
     ObservationEngine,
@@ -22,7 +22,7 @@ from live_web.observation import (
     ObservationNode,
     ObservationPage,
 )
-from live_web.reference import dismissed_notice, modal_notice
+from betake.reference import dismissed_notice, modal_notice
 from tests.broker_test_support import FakeDriver
 
 WORKSPACE = "workspace"
@@ -447,7 +447,7 @@ class ModalNoticeTests(unittest.TestCase):
     def test_an_open_modal_names_its_close_control(self) -> None:
         self.assertEqual(
             'dialog "Sign up" is open and 12 controls behind it are inert; '
-            "close it with: live-web click @e9",
+            "close it with: betake click @e9",
             modal_notice(
                 {"role": "dialog", "name": "Sign up", "inert": 12, "close": "@e9"}
             ),

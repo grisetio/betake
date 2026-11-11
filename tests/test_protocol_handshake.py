@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from live_web.protocol import (
+from betake.protocol import (
     ConnectionRole,
     Handshake,
     HandshakeResult,

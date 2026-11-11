@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverElementInspection,
     DriverElementValueInspection,
@@ -18,8 +18,8 @@ from live_web.driver import (
     ElementInspectionKind,
     ElementWaitState,
 )
-from live_web.observation import ObservationEngine
-from live_web.protocol.errors import STABLE_ERROR_CODES
+from betake.observation import ObservationEngine
+from betake.protocol.errors import STABLE_ERROR_CODES
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -170,7 +170,7 @@ class WaitAndInspectContractTests(unittest.TestCase):
                     completed = run_cli(root, arguments)
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
-                    self.assertTrue(completed.stderr.startswith("live-web: error: "))
+                    self.assertTrue(completed.stderr.startswith("betake: error: "))
             self.assertFalse((root / "broker.sock").exists())
 
     def test_url_wait_passes_the_glob_and_timeout_through_the_public_cli(self) -> None:

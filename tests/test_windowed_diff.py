@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     CHANNEL_ENV,
     DRIVER_PREFS,
     NONLOCAL_CONNECTIONS_ENV,
@@ -22,9 +22,9 @@ from live_web.firefox_driver import (
     FirefoxRelease,
     launch_prefs,
 )
-from live_web.firefox_identity import WINDOW_ENV, firefox_presentation
-from live_web.firefox_install import POLICIES_FILE, launch_install
-from live_web.machine_identity import HDR_QUERY
+from betake.firefox_identity import WINDOW_ENV, firefox_presentation
+from betake.firefox_install import POLICIES_FILE, launch_install
+from betake.machine_identity import HDR_QUERY
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.windowed_diff import (
     ABSENT,
@@ -195,7 +195,7 @@ class PlanTests(unittest.TestCase):
             self.assertTrue(fixture.is_file(), fixture)
 
 
-SCRATCH = Path("/tmp/live-web-windowed-test")
+SCRATCH = Path("/tmp/betake-windowed-test")
 
 
 def config(probe: dict[str, object] | None = None) -> FirefoxDriverConfig:
@@ -330,7 +330,7 @@ class LaunchTests(unittest.TestCase):
             prefs["layout.css.devPixelsPerPx"], f"{IDENTITY.pixel_ratio}.0"
         )
         self.assertEqual(prefs["network.proxy.http"], "127.0.0.1")
-        self.assertEqual(prefs["liveweb.probe.config"], '{"server": "x"}')
+        self.assertEqual(prefs["betake.probe.config"], '{"server": "x"}')
 
 
 class ComparisonTests(unittest.TestCase):
@@ -664,7 +664,7 @@ class WatchdogTests(unittest.TestCase):
 
     def test_a_vanished_runner_closes_the_browser_and_removes_its_scratch(self) -> None:
         browser = self.group()
-        scratch = self.scratch("live-web-windowed-abc")
+        scratch = self.scratch("betake-windowed-abc")
 
         self.watch(self.dead_pid(), browser, 60, scratch)
 
@@ -673,7 +673,7 @@ class WatchdogTests(unittest.TestCase):
 
     def test_the_deadline_closes_the_browser_of_a_runner_that_still_waits(self) -> None:
         browser = self.group()
-        scratch = self.scratch("live-web-windowed-abc")
+        scratch = self.scratch("betake-windowed-abc")
         started = time.monotonic()
 
         self.watch(os.getpid(), browser, 1, scratch)

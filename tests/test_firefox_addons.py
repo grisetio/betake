@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.firefox_addons import addon_id, addon_policy_arguments
-from live_web.firefox_driver import (
+from betake.firefox_addons import addon_id, addon_policy_arguments
+from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
     EXTENSION_ID,
     POLICY_ARGUMENTS,
@@ -19,9 +19,9 @@ from live_web.firefox_driver import (
     plan_launch,
     prepare_profile,
 )
-from live_web.firefox_install import policies_document
-from live_web.protocol import ProtocolError
-from live_web.ublock_policy import (
+from betake.firefox_install import policies_document
+from betake.protocol import ProtocolError
+from betake.ublock_policy import (
     ASSETS_IN_ADDON,
     PHISHING_FILTER_LIST,
     SHIPPED_PHISHING_LIST,

@@ -4,20 +4,20 @@ import errno
 import unittest
 from datetime import UTC, datetime
 
-from live_web.deadlines import DeadlineExpired
-from live_web.launch_failures import (
+from betake.deadlines import DeadlineExpired
+from betake.launch_failures import (
     LaunchFailure,
     LaunchFailureCause,
     classify_launch_failure,
 )
-from live_web.protocol.errors import (
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     PROFILE_IN_USE,
     ProtocolError,
 )
 
-PRIVATE_PATH = "/home/someone/.local/share/live-web/profile/cookies.sqlite"
+PRIVATE_PATH = "/home/someone/.local/share/betake/profile/cookies.sqlite"
 
 
 EngineTimeoutError = type("TimeoutError", (Exception,), {})

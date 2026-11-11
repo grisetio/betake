@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from live_web.downloads import DownloadedFile, DownloadFailure
-from live_web.page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB, PageDownloads
+from betake.downloads import DownloadedFile, DownloadFailure
+from betake.page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB, PageDownloads
 
 PAGE = object()
 

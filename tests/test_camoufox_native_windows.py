@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, cast
 
-from live_web.browser_processes import PsProcessTable
+from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
@@ -171,7 +171,7 @@ class CamoufoxNativeWindowTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(0, clicked.returncode, clicked.stdout + clicked.stderr)
             self.assertEqual(
                 "file chooser opened with nothing chosen; give the control that "
-                "opened it a file with live-web upload @REF FILE\n",
+                "opened it a file with betake upload @REF FILE\n",
                 clicked.stdout,
             )
             self.assert_page_usable(session, tab)

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
 
-from live_web.protocol import STABLE_WARNING_CODES
+from betake.protocol import STABLE_WARNING_CODES
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     RunningBroker,
@@ -239,8 +239,8 @@ class RestartWarningCliTests(_SupervisionTestCase):
             "this session's earlier refs are gone; its tabs reopen at their "
             "last URL when used: tab-1\n"
             "Try:\n"
-            "  live-web get url\n"
-            "  live-web snapshot\n",
+            "  betake get url\n"
+            "  betake snapshot\n",
             plain.stderr,
         )
         self.assertEqual("", plain_again.stderr)

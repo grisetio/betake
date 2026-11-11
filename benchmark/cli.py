@@ -24,7 +24,7 @@ from benchmark.runner import (
 )
 from benchmark.server import FixtureServer
 from benchmark.tasks import select_tasks
-from live_web.skill import SKILL_NAME, render_skill
+from betake.skill import SKILL_NAME, render_skill
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_RESULTS_DIR = REPOSITORY_ROOT / ".work" / "benchmark" / "results"

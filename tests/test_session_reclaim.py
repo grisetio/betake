@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
-from live_web.session import session_identity
+from betake.registry import SESSION_FORGET_SECONDS, SESSION_TABS_RECLAIM_SECONDS
+from betake.session import session_identity
 from tests.broker_test_support import FakeDriver, RunningBroker, result_of
 from tests.test_browser_on_demand import WATCHED
 from tests.test_browser_supervision import (

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.browser_processes import ProcessRecord
+from betake.browser_processes import ProcessRecord
 from tests import firefox_lines
 
 
@@ -153,7 +153,7 @@ class RunPlanTests(unittest.TestCase):
             ProcessRecord(825, 1, "", "/Applications/T3 Code (Nightly).app/T3 Code"),
             ProcessRecord(901, 1, "", "/Applications/Zen.app/Contents/MacOS/zen"),
             ProcessRecord(
-                700, 1, "", "camoufox -profile /u/.local/share/live-web/profile"
+                700, 1, "", "camoufox -profile /u/.local/share/betake/profile"
             ),
             ProcessRecord(701, 700, "", container),
             ProcessRecord(40, 1, "", "python -m tests.firefox_lines"),

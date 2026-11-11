@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Sequence
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
     DriverElementMatch,
@@ -16,7 +16,7 @@ from live_web.driver import (
     ObservationLookupKind,
     SemanticDriver,
 )
-from live_web.observation import (
+from betake.observation import (
     BROWSER_PAGE_DETAIL,
     SUPERSEDED_REFS_KEPT,
     InMemoryObservationAdapter,
@@ -33,8 +33,8 @@ from live_web.observation import (
     Supersession,
     near_names,
 )
-from live_web.output_bounds import FIND_TEXT_CONTEXT_CHARS, HARD_OUTPUT_BYTES
-from live_web.protocol import ProtocolError
+from betake.output_bounds import FIND_TEXT_CONTEXT_CHARS, HARD_OUTPUT_BYTES
+from betake.protocol import ProtocolError
 
 
 class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
@@ -883,7 +883,7 @@ class ObservationEngineTests(unittest.IsolatedAsyncioTestCase):
     async def test_driver_reexports_neutral_types_and_keeps_observation_seam(
         self,
     ) -> None:
-        from live_web.observation import (
+        from betake.observation import (
             ObservationDocument,
             ObservationFrame,
             ObservationMatch,

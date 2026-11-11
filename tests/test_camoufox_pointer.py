@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from typing import TypedDict, cast
 
-from live_web.device_identity import WINDOW_WIDTH
+from betake.device_identity import WINDOW_WIDTH
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     CamoufoxLiveHarness,

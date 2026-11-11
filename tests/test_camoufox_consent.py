@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.camoufox_driver import (
+from betake.camoufox_driver import (
     AsyncCamoufoxTransport,
     CamoufoxContext,
     CamoufoxLaunch,

@@ -11,8 +11,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -26,9 +26,9 @@ from live_web.driver import (
     TextEntry,
     WheelTurn,
 )
-from live_web.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
-from live_web.journal import SQLiteJournal
-from live_web.reference import format_recovery
+from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
+from betake.journal import SQLiteJournal
+from betake.reference import format_recovery
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -559,7 +559,7 @@ class HandoffBrokerTests(unittest.TestCase):
 
     def test_challenge_needs_human_suggests_a_handoff(self) -> None:
         self.assertIn(
-            "live-web handoff REASON",
+            "betake handoff REASON",
             format_recovery("challenge_needs_human", "puzzle did not clear"),
         )
 

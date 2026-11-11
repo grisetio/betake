@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverMedia,
     DriverMediaBody,
@@ -19,8 +19,8 @@ from live_web.driver import (
     LoadState,
     MediaKind,
 )
-from live_web.journal import SQLiteJournal
-from live_web.web_addresses import BACKSLASH, NON_ASCII_HOST, NUMERIC_HOST, USERINFO
+from betake.journal import SQLiteJournal
+from betake.web_addresses import BACKSLASH, NON_ASCII_HOST, NUMERIC_HOST, USERINFO
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     RunningBroker,
@@ -308,7 +308,7 @@ class CliAddressTests(unittest.TestCase):
                         completed = run_cli(root, (*command, url))
                         self.assertEqual(2, completed.returncode)
                         self.assertEqual(
-                            f"live-web: error: URL refused: {reason}\n",
+                            f"betake: error: URL refused: {reason}\n",
                             completed.stderr,
                         )
 

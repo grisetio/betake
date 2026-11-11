@@ -238,7 +238,7 @@ class TaskCatalogueTests(unittest.TestCase):
             with self.subTest(task=task.id):
                 rendered = task.render_prompt("http://127.0.0.1:9")
                 self.assertNotIn("{base}", rendered)
-                self.assertIn("live-web", rendered)
+                self.assertIn("betake", rendered)
 
     def test_every_loopback_task_has_a_scenario(self) -> None:
         self.assertEqual(

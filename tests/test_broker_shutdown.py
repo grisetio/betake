@@ -8,11 +8,11 @@ import time
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import SemanticDriver
-from live_web.installation import _serve_broker
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import BROWSER_CRASHED
+from betake.broker import Broker
+from betake.driver import SemanticDriver
+from betake.installation import _serve_broker
+from betake.protocol import ProtocolError
+from betake.protocol.errors import BROWSER_CRASHED
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

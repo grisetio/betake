@@ -1,6 +1,6 @@
 "use strict";
 
-const SERVER_PREF = "liveweb.person.server";
+const SERVER_PREF = "betake.person.server";
 const LOAD_TIMEOUT_MS = 20000;
 const NEW_TAB_SETTLE_MS = 5000;
 const POLL_MS = 50;

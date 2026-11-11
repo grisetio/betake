@@ -5,7 +5,7 @@ import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
-from live_web.installation import (
+from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
@@ -14,7 +14,7 @@ from live_web.installation import (
 )
 
 BROWSER_DIR_ENV = BROWSER_DIR_ENVS[BrokerEngine.CAMOUFOX]
-ADDON_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
+ADDON_PATH_ENV = "BETAKE_CAMOUFOX_ADDON_PATH"
 ADDON_PATH_ENVS = (ADDON_PATH_ENV, ADDON_PATHS_ENV)
 
 
@@ -25,8 +25,8 @@ class IsolationError(RuntimeError):
 def managed_roots(home: Path | None = None) -> tuple[Path, ...]:
     base = Path.home() if home is None else home
     return (
-        base / ".local" / "share" / "live-web",
-        base / "Library" / "Caches" / "live-web",
+        base / ".local" / "share" / "betake",
+        base / "Library" / "Caches" / "betake",
     )
 
 
@@ -53,9 +53,9 @@ def isolated_variables(
     phishing_list: Path | None = None,
 ) -> dict[str, str]:
     variables = {
-        "LIVE_WEB_DATA_DIR": str(root / "data"),
-        "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
-        "LIVE_WEB_SOCKET_PATH": str(root / "broker.sock"),
+        "BETAKE_DATA_DIR": str(root / "data"),
+        "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+        "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
         BROWSER_DIR_ENVS[engine]: str(browser_dir),
     }
     if engine is not BrokerEngine.CAMOUFOX:
@@ -90,7 +90,7 @@ def process_environment(
     environment = {
         name: value
         for name, value in inherited.items()
-        if not name.startswith("LIVE_WEB_")
+        if not name.startswith("BETAKE_")
     }
     environment.update(variables)
     existing = environment.get("PATH", "")
@@ -100,8 +100,8 @@ def process_environment(
     return environment
 
 
-WRAPPER_MARKERS = (b"LIVE_WEB_", b"--extension", b"--skill")
-CLAUDE_WRAPPER_MARKERS = (b"LIVE_WEB_", b"--settings", b"--mcp-config", b"--add-dir")
+WRAPPER_MARKERS = (b"BETAKE_", b"--extension", b"--skill")
+CLAUDE_WRAPPER_MARKERS = (b"BETAKE_", b"--settings", b"--mcp-config", b"--add-dir")
 WRAPPER_SCAN_BYTES = 1 << 20
 
 
@@ -125,7 +125,7 @@ def _resolve_unwrapped(
         head = handle.read(WRAPPER_SCAN_BYTES)
     if head.startswith(b"#!") and any(marker in head for marker in markers):
         raise IsolationError(
-            f"{found} is a wrapper that injects live-web variables, settings, "
+            f"{found} is a wrapper that injects betake variables, settings, "
             f"extensions, or skills; pass the underlying {agent} binary with {option}"
         )
     return found

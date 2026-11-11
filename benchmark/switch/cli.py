@@ -114,9 +114,9 @@ from benchmark.switch.targets import (
     approved_targets,
 )
 from benchmark.tasks import KNOWN_TASKS, Task
-from live_web.installation import BrokerEngine
-from live_web.machine_identity import MachineIdentity
-from live_web.machine_measure import MachineMeasureError, measure_machine
+from betake.installation import BrokerEngine
+from betake.machine_identity import MachineIdentity
+from betake.machine_measure import MachineMeasureError, measure_machine
 
 REPOSITORY: Final = Path(__file__).resolve().parents[2]
 EGRESS_HELP: Final = (
@@ -388,7 +388,7 @@ def run(arguments: argparse.Namespace) -> int:
             env={
                 name: value
                 for name, value in os.environ.items()
-                if not name.startswith("LIVE_WEB_")
+                if not name.startswith("BETAKE_")
             },
             check=False,
         )

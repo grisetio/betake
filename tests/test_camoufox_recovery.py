@@ -8,7 +8,7 @@ import time
 import unittest
 from typing import cast
 
-from live_web.browser_processes import ProcessRecord, PsProcessTable
+from betake.browser_processes import ProcessRecord, PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     CamoufoxLiveHarness,
@@ -40,7 +40,7 @@ class CamoufoxRecoveryTests(CamoufoxLiveHarness, unittest.TestCase):
     ) -> None:
         failing_urls = {
             "connection_refused": refused_loopback_url(),
-            "name_not_resolved": "http://live-web-unresolvable.invalid/",
+            "name_not_resolved": "http://betake-unresolvable.invalid/",
         }
         with RunningBroker(self.broker(), start_browser=False) as running:
             self.start_browser()

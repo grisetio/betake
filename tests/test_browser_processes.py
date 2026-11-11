@@ -11,7 +11,7 @@ import unittest
 from collections.abc import Sequence
 from pathlib import Path
 
-from live_web.browser_processes import (
+from betake.browser_processes import (
     BrowserProcesses,
     ProcessRecord,
     PsProcessTable,
@@ -213,7 +213,7 @@ class BrowserIdentificationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_profile_that_only_shares_a_prefix_is_not_matched(self) -> None:
         table = FakeProcessTable(
-            record(300, OWNER, browser_command(Path("/profiles/live-web-2")))
+            record(300, OWNER, browser_command(Path("/profiles/betake-2")))
         )
 
         outcome = await fake_processes(table).close(None)
@@ -370,7 +370,7 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_profiles_that_only_share_a_prefix_are_not_signalled(self) -> None:
         table = browser_tree()
-        for profile in (Path("/profiles/live-web-2"), Path("/profiles/live-web/sub")):
+        for profile in (Path("/profiles/betake-2"), Path("/profiles/betake/sub")):
             base = 400 + 10 * len(table.records)
             for item in leftover_records(profile, base=base):
                 table.records[item.pid] = item
@@ -432,7 +432,7 @@ class LeftoverBrowserTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_profile_path_with_whitespace_is_ambiguous_and_signals_nothing(
         self,
     ) -> None:
-        profile = Path("/profiles/live web")
+        profile = Path("/profiles/betake profile")
         table = browser_tree()
         for item in leftover_records(profile):
             table.records[item.pid] = item

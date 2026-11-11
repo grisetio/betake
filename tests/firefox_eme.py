@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
-from live_web.firefox_driver import DRIVER_PREFS
+from betake.firefox_driver import DRIVER_PREFS
 from tests.live_engines import PROXY_PORT_PREFS
 
 GMP_DEFAULT_URL: Final = (

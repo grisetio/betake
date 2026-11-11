@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Final
 
 from benchmark.switch.safety import SafetyError
-from live_web.protected_fs import ensure_private_directory, replace_private_file
+from betake.protected_fs import ensure_private_directory, replace_private_file
 
 SANDBOX_EXEC: Final = Path("/usr/bin/sandbox-exec")
 LOOPBACK: Final = "127.0.0.1"
@@ -115,7 +115,7 @@ def install_readable(executables: Iterable[Path]) -> tuple[Path, ...]:
 def forbidden_paths(home: Path, ledger_root: Path) -> tuple[Path, ...]:
     return (
         home / ".config" / "sops-nix",
-        home / ".local" / "share" / "live-web",
+        home / ".local" / "share" / "betake",
         home / ".local" / "share" / "agent-browser",
         home / ".ssh",
         home / ".gnupg",
@@ -396,7 +396,7 @@ def agent_environment(
         "PATH": os.pathsep.join(str(path) for path in search_path),
         "SHELL": str(SYSTEM_SHELL),
         "LANG": "en_US.UTF-8",
-        "LIVE_WEB_SOCKET_PATH": str(socket_path),
+        "BETAKE_SOCKET_PATH": str(socket_path),
         **dict.fromkeys(PROXY_VARIABLES, address),
         **QUIET_VARIABLES,
         **home.variables,

@@ -70,8 +70,8 @@ from benchmark.engine.scoring import (
     summary,
     verdict,
 )
-from live_web.driver import DriverFrame
-from live_web.firefox_driver import PATCH_MANIFEST_IN_APP
+from betake.driver import DriverFrame
+from betake.firefox_driver import PATCH_MANIFEST_IN_APP
 from tests.live_engines import Engine
 
 PERIOD_MS = 1000 / 120

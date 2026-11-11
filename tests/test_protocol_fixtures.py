@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
-from live_web import registry
-from live_web.protocol import (
+from betake import registry
+from betake.protocol import (
     MAX_FRAME_BYTES,
     MAX_REQUEST_ID_BYTES,
     PROTOCOL_MAJOR,

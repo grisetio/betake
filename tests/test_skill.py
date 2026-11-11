@@ -4,9 +4,9 @@ import subprocess
 import sys
 import unittest
 
-from live_web.cli import render_help
-from live_web.registry import HANDOFF_REASON_CHARS
-from live_web.skill import SKILL_NAME, render_skill
+from betake.cli import render_help
+from betake.registry import HANDOFF_REASON_CHARS
+from betake.skill import SKILL_NAME, render_skill
 
 MAX_SKILL_BYTES = 9 * 1024
 
@@ -27,7 +27,7 @@ class GeneratedSkillTests(unittest.TestCase):
     def test_the_skill_never_mentions_workspaces_credentials_or_admin(self) -> None:
         skill = render_skill().lower()
 
-        for word in ("workspace", "credential", "live-web admin"):
+        for word in ("workspace", "credential", "betake admin"):
             with self.subTest(word=word):
                 self.assertNotIn(word, skill)
 
@@ -99,7 +99,7 @@ class GeneratedSkillTests(unittest.TestCase):
 
     def test_the_module_prints_the_skill(self) -> None:
         completed = subprocess.run(
-            [sys.executable, "-m", "live_web.skill"],
+            [sys.executable, "-m", "betake.skill"],
             capture_output=True,
             text=True,
             check=True,

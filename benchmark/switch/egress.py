@@ -10,7 +10,7 @@ from typing import Final
 from benchmark.switch.safety import public_record
 from benchmark.switch.store import EGRESS_FILE, RunStore
 from benchmark.switch.trace import read_only_uri
-from live_web.page_classifier import PageClass
+from betake.page_classifier import PageClass
 
 EGRESS_WINDOW: Final = timedelta(hours=48)
 PAGE_LOAD_EVENT: Final = "page.load"

@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from urllib.parse import quote_plus
 
-from live_web.page_classifier import AbckState, PageSignals
+from betake.page_classifier import AbckState, PageSignals
 
 MENTION_WORDING: dict[str, tuple[str, ...]] = {
     "google_unusual_traffic_text": (

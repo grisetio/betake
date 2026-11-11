@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from live_web.capture_store import ARTIFACT_NAME
-from live_web.downloads import (
+from betake.capture_store import ARTIFACT_NAME
+from betake.downloads import (
     DOWNLOAD_NAME_MAX_CHARS,
     download_name,
     download_type,

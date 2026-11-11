@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID
 
-from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
-from live_web.broker import Broker
-from live_web.cli import parse_command
-from live_web.driver import (
+from betake._journal_failure import FailurePlan, _FailureInjectionJournal
+from betake.broker import Broker
+from betake.cli import parse_command
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -26,7 +26,7 @@ from live_web.driver import (
     DriverTextChunk,
     VisibleInputMarker,
 )
-from live_web.journal import (
+from betake.journal import (
     BrokerEvent,
     BrokerPhase,
     BrowserEvent,

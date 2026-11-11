@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import unittest
 
-from live_web.date_keys import SegmentFacts, segment_keys
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET
+from betake.date_keys import SegmentFacts, segment_keys
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET
 
 US_DATE = ("month", "literal", "day", "literal", "year")
 ISO_DATE = ("year", "literal", "month", "literal", "day")

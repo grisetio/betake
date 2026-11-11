@@ -7,11 +7,11 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self, cast
 
-from live_web.driver import DriverMediaBody
-from live_web.firefox_data import media_reply_body
-from live_web.firefox_driver import FirefoxDriver
-from live_web.page_data import REDACTED
-from live_web.private_browsing import PrivateBrowsing, firefox_browsing
+from betake.driver import DriverMediaBody
+from betake.firefox_data import media_reply_body
+from betake.firefox_driver import FirefoxDriver
+from betake.page_data import REDACTED
+from betake.private_browsing import PrivateBrowsing, firefox_browsing
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import engine_specific
 

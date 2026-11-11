@@ -287,7 +287,7 @@ class JudgeTests(unittest.TestCase):
         def runner(
             command: Sequence[str], environment: Mapping[str, str], timeout: float
         ) -> tuple[int, str]:
-            seen.append((command[1:-1], environment["LIVE_WEB_SESSION"]))
+            seen.append((command[1:-1], environment["BETAKE_SESSION"]))
             arguments = list(command[1:-1])
             if arguments == ["data", "--full"]:
                 content = (
@@ -300,7 +300,7 @@ class JudgeTests(unittest.TestCase):
             body = {"status": "succeeded", "result": {"content": content}}
             return 0, json.dumps(body)
 
-        client = Client(Path("/x/live-web"), {}, "session-default", runner=runner)
+        client = Client(Path("/x/betake"), {}, "session-default", runner=runner)
         sources = data_sources(client)
 
         self.assertEqual(5, truth_from_sources(PRICE, sources))

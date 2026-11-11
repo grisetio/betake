@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from live_web.camoufox_driver import (
+from betake.camoufox_driver import (
     AsyncCamoufoxTransport,
     CamoufoxLaunch,
     create_or_load_identity,
@@ -22,7 +22,7 @@ from tests.test_camoufox_firefox_driver import (
     FixtureServer,
 )
 
-UNREGISTERED_PACKAGE = "live-web-unregistered"
+UNREGISTERED_PACKAGE = "betake-unregistered"
 JUGGLER_WORKER_URLS = {
     "chrome": (
         "chrome://juggler/content/content/WorkerMain.js",

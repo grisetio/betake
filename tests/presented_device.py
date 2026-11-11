@@ -24,8 +24,8 @@ HELD_BUTTONS: Final = 1
 HELD_PRESSURE: Final = 0.5
 OFFSET_TOLERANCE: Final = 0.01
 CHROME_TOLERANCE: Final = 1.0
-DUMP_EVENT: Final = "live-web-device-dump"
-PRESS_PHASE_EVENT: Final = "live-web-device-presses"
+DUMP_EVENT: Final = "betake-device-dump"
+PRESS_PHASE_EVENT: Final = "betake-device-presses"
 CAPTURED_QUERIES: Final = ("(dynamic-range: high)", "(video-dynamic-range: high)")
 
 PAGE: Final = (

@@ -15,10 +15,10 @@ from unittest import mock
 from benchmark.switch.frozen_code import frozen_module
 from benchmark.switch.urls import site_url
 from benchmark.synthetic_identity import measured_as
-from live_web import camoufox_driver, installation
-from live_web.broker import Broker
-from live_web.challenges import ChallengeHandler
-from live_web.device_identity import (
+from betake import camoufox_driver, installation
+from betake.broker import Broker
+from betake.challenges import ChallengeHandler
+from betake.device_identity import (
     BROWSER_CHROME_HEIGHT,
     DEVICE_PREFERENCES,
     MENU_BAR_HEIGHT,
@@ -26,27 +26,27 @@ from live_web.device_identity import (
     WINDOW_HEIGHT,
     WINDOW_WIDTH,
 )
-from live_web.driver import DriverPageLoad
-from live_web.firefox_driver import (
+from betake.driver import DriverPageLoad
+from betake.firefox_driver import (
     TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
     FirefoxDriver,
 )
-from live_web.firefox_signals import FirefoxPageLoads
-from live_web.handoff_notice import HandoffNotice
-from live_web.installation import BROKER_ENGINE_ENV, BrokerEngine
-from live_web.journal import JournalEvent, PageLoadEvent
-from live_web.machine_identity import (
+from betake.firefox_signals import FirefoxPageLoads
+from betake.handoff_notice import HandoffNotice
+from betake.installation import BROKER_ENGINE_ENV, BrokerEngine
+from betake.journal import JournalEvent, PageLoadEvent
+from betake.machine_identity import (
     DATA_DIR_ENV,
     MachineIdentity,
     identity_path,
     load_machine_identity,
 )
-from live_web.page_classifier import registrable_site
-from live_web.page_loads import PageLoadTracker
-from live_web.protected_fs import replace_private_file
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import SITE_BLOCKED
+from betake.page_classifier import registrable_site
+from betake.page_loads import PageLoadTracker
+from betake.protected_fs import replace_private_file
+from betake.protocol import ProtocolError
+from betake.protocol.errors import SITE_BLOCKED
 
 FRAME_RATE_PREF: Final = "layout.frame_rate"
 LOCALE_PREFIX: Final = "locale:"

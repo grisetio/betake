@@ -3,13 +3,13 @@ from __future__ import annotations
 import unittest
 from typing import Final
 
-from live_web.firefox_driver import FirefoxDriver
-from live_web.firefox_handoff import (
+from betake.firefox_driver import FirefoxDriver
+from betake.firefox_handoff import (
     COMPOSITOR_SOURCE,
     FRAME_CAPTURE_GATE,
     stream_source,
 )
-from live_web.private_browsing import PrivateBrowsing
+from betake.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.firefox_build_support import read_displays_asleep
 from tests.firefox_live_support import FIREFOX_ENGINES

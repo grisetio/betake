@@ -15,13 +15,13 @@ class FrozenCodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "benchmark").mkdir()
-            (source / "src" / "live_web").mkdir(parents=True)
+            (source / "src" / "betake").mkdir(parents=True)
             (source / "benchmark" / "__init__.py").write_text("")
             (source / "benchmark" / "probe.py").write_text(
-                "import sys, live_web, benchmark\n"
-                "print(benchmark.__file__, live_web.__file__, sys.argv[1:])\n"
+                "import sys, betake, benchmark\n"
+                "print(benchmark.__file__, betake.__file__, sys.argv[1:])\n"
             )
-            (source / "src" / "live_web" / "__init__.py").write_text("")
+            (source / "src" / "betake" / "__init__.py").write_text("")
             with frozen_code(source) as code:
                 completed = subprocess.run(
                     frozen_module(code, "benchmark.probe", ["--flag"]),
@@ -33,14 +33,12 @@ class FrozenCodeTests(unittest.TestCase):
                     code / "benchmark" / "probe.py", os.W_OK
                 ) or os.access(code / "benchmark", os.W_OK)
                 copied = code
-                benchmark_file, live_web_file, arguments = completed.stdout.split(
-                    " ", 2
-                )
+                benchmark_file, betake_file, arguments = completed.stdout.split(" ", 2)
 
             self.assertFalse(writable)
             self.assertFalse(copied.exists())
             self.assertTrue(benchmark_file.startswith(str(copied)))
-            self.assertTrue(live_web_file.startswith(str(copied / "src")))
+            self.assertTrue(betake_file.startswith(str(copied / "src")))
             self.assertEqual("['--flag']", arguments.strip())
 
     def test_the_broker_command_uses_the_frozen_copy_when_given(self) -> None:

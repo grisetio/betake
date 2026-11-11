@@ -7,8 +7,8 @@ const { setTimeout } = ChromeUtils.importESModule(
 );
 
 const NATIVE_MESSAGES = { move: 3, down: 1, up: 2 };
-const CONFIG_PREF = "liveweb.probe.config";
-const MANIFEST_NAME = "live-web-patches.json";
+const CONFIG_PREF = "betake.probe.config";
+const MANIFEST_NAME = "betake-patches.json";
 const CAPTURE_CONTRACT = "@mozilla.org/widget/headless-frame-capture;1";
 const CAPTURE_WAIT_MS = 5000;
 const CAPTURE_POINTS = { source: [100, 70], accept: [400, 100], page: [250, 300] };

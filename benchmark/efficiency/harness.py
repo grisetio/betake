@@ -46,23 +46,23 @@ from benchmark.efficiency.usage import (
     process_records,
 )
 from benchmark.isolation import refuse_managed_paths
-from live_web.broker import Broker
-from live_web.camoufox_driver import (
+from betake.broker import Broker
+from betake.camoufox_driver import (
     CamoufoxDriverConfig,
     create_or_load_identity,
     read_browser_build,
 )
-from live_web.cli import parse_command
-from live_web.client import ClientResult, dispatch
-from live_web.private_browsing import camoufox_browsing
-from live_web.session import SESSION_ENVIRONMENT_VARIABLE
+from betake.cli import parse_command
+from betake.client import ClientResult, dispatch
+from betake.private_browsing import camoufox_browsing
+from betake.session import SESSION_ENVIRONMENT_VARIABLE
 
 ROOT_PREFIX = "lwe-"
 SESSION_PREFIX = "efficiency-"
 SESSION_TAB_LIMIT = 8
 BROKER_START_TIMEOUT_SECONDS = 10
 BROKER_CLOSE_TIMEOUT_SECONDS = 60
-ADDON_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
+ADDON_PATH_ENV = "BETAKE_CAMOUFOX_ADDON_PATH"
 TYPED_TEXT = "efficiency"
 FILLED_TEXT = "Ada Lovelace"
 
@@ -152,7 +152,7 @@ class Commands:
     def run(self, session: int, *argv: str) -> tuple[float, ClientResult]:
         parsed = parse_command(list(argv))
         environment = {
-            "LIVE_WEB_SOCKET_PATH": str(self._socket_path),
+            "BETAKE_SOCKET_PATH": str(self._socket_path),
             SESSION_ENVIRONMENT_VARIABLE: f"{SESSION_PREFIX}{session}",
         }
         with mock.patch.dict(os.environ, environment):

@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from live_web.browser_processes import launched_profile
-from live_web.camoufox_driver import (
+from betake.browser_processes import launched_profile
+from betake.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxLaunch,
@@ -18,7 +18,7 @@ from live_web.camoufox_driver import (
     PrivateCamoufoxDriver,
     executable_path,
 )
-from live_web.protocol.errors import (
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     INVALID_TARGET,
     PROFILE_IN_USE,

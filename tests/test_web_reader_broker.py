@@ -11,20 +11,20 @@ from typing import cast
 from unittest.mock import patch
 from urllib.parse import quote
 
-from live_web import web_reader
-from live_web.broker import Broker
-from live_web.cli import parse_command
-from live_web.driver import (
+from betake import web_reader
+from betake.broker import Broker
+from betake.cli import parse_command
+from betake.driver import (
     DriverPageLoad,
     DriverRenderedText,
     DriverTab,
     DriverTextChunk,
     LoadState,
 )
-from live_web.journal import SQLiteJournal
-from live_web.page_classifier import AbckState, PageSignals
-from live_web.protocol import ProtocolError
-from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
+from betake.journal import SQLiteJournal
+from betake.page_classifier import AbckState, PageSignals
+from betake.protocol import ProtocolError
+from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,
@@ -625,7 +625,7 @@ class FetchTests(ReaderBrokerTestCase):
         )
         self.assertEqual(len(text.encode()), first["total_bytes"])
         self.assertEqual(
-            f"live-web fetch {url} --from {first['returned_bytes']}",
+            f"betake fetch {url} --from {first['returned_bytes']}",
             first["continue"],
         )
         self.assertEqual(first["returned_bytes"], collected[1]["from"])
@@ -779,7 +779,7 @@ class PlainOutputTests(ReaderBrokerTestCase):
         self.assertRegex(
             last,
             rf"^truncated at byte \d+ of {len(text.encode())}; "
-            rf"continue: live-web fetch {url} --from \d+$",
+            rf"continue: betake fetch {url} --from \d+$",
         )
 
 

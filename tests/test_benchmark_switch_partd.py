@@ -48,10 +48,10 @@ from benchmark.switch.soak import (
     soak_findings,
     summary,
 )
-from live_web import installation
-from live_web.browser_processes import ProcessRecord
-from live_web.challenges import ChallengeHandler
-from live_web.handoff_notice import HandoffNotice, desktop_handoff_notifier
+from betake import installation
+from betake.browser_processes import ProcessRecord
+from betake.challenges import ChallengeHandler
+from betake.handoff_notice import HandoffNotice, desktop_handoff_notifier
 from tests.handoff_viewer_support import ScriptedViewer
 
 A = "camoufox"
@@ -129,7 +129,7 @@ class SoakScheduleTests(unittest.TestCase):
         plan = SoakPlan(active_minutes=10, reclaim_minutes=32, idle_minutes=32)
         clients = [
             Client(
-                Path("/bin/live-web"),
+                Path("/bin/betake"),
                 {},
                 f"soak-{index}",
                 runner=broker.runner(f"soak-{index}"),
@@ -303,10 +303,10 @@ class ClientTests(unittest.TestCase):
             seen.append((command, environment))
             return 0, '{"status":"succeeded","result":{}}'
 
-        Client(Path("/x/live-web"), {"A": "1"}, "s1", runner=runner)("tab", "list")
+        Client(Path("/x/betake"), {"A": "1"}, "s1", runner=runner)("tab", "list")
 
-        self.assertEqual(["/x/live-web", "tab", "list", "--json"], list(seen[0][0]))
-        self.assertEqual("s1", seen[0][1]["LIVE_WEB_SESSION"])
+        self.assertEqual(["/x/betake", "tab", "list", "--json"], list(seen[0][0]))
+        self.assertEqual("s1", seen[0][1]["BETAKE_SESSION"])
 
 
 class TerminationTests(unittest.TestCase):

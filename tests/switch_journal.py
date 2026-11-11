@@ -8,9 +8,9 @@ from typing import Final
 from uuid import UUID
 
 from benchmark.switch.trace import JOURNAL_FILE
-from live_web.journal import EventContext, EventScope, PageLoadEvent, SQLiteJournal
-from live_web.page_classifier import ChallengeOutcome, PageClass
-from live_web.site_pacing import SiteBreaker
+from betake.journal import EventContext, EventScope, PageLoadEvent, SQLiteJournal
+from betake.page_classifier import ChallengeOutcome, PageClass
+from betake.site_pacing import SiteBreaker
 
 CONTEXT: Final = EventContext(
     UUID("11111111-1111-4111-8111-111111111111"),

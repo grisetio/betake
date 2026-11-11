@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from live_web.broker import Broker
-from live_web.journal import MachineIdentityEvent
-from live_web.machine_identity import IdentityField, load_machine_identity
-from live_web.machine_setup import MachineSetup, MachineSetupError
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import IDENTITY_INCOMPATIBLE
-from live_web.protocol.warning_codes import (
+from betake.broker import Broker
+from betake.journal import MachineIdentityEvent
+from betake.machine_identity import IdentityField, load_machine_identity
+from betake.machine_setup import MachineSetup, MachineSetupError
+from betake.protocol import ProtocolError
+from betake.protocol.errors import IDENTITY_INCOMPATIBLE
+from betake.protocol.warning_codes import (
     MACHINE_IDENTITY_CHANGED,
     MACHINE_IDENTITY_SET_UP,
 )
@@ -81,7 +81,7 @@ class MachineNoticeTests(_SupervisionTestCase):
 
         (notice,) = warnings_of(first)
         self.assertEqual(MACHINE_IDENTITY_SET_UP, notice["code"])
-        self.assertIn("live-web setup shows it", cast("str", notice["detail"]))
+        self.assertIn("betake setup shows it", cast("str", notice["detail"]))
         self.assertEqual([], warnings_of(other))
         self.assertEqual([], warnings_of(again))
         self.assertEqual(
@@ -156,4 +156,4 @@ class MachineNoticeTests(_SupervisionTestCase):
         for response in (refused, asked):
             self.assertEqual("identity_incompatible", self.error_code(response))
             self.assertIn("remove that file", self.error_detail(response))
-            self.assertIn("live-web setup", self.error_detail(response))
+            self.assertIn("betake setup", self.error_detail(response))

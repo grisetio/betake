@@ -9,7 +9,7 @@ DIRECT_FETCH_PATTERN = re.compile(
     r"(?<![\w-])(curl|wget|nc|ncat|lynx|w3m|httpie)(?![\w-])"
     r"|urllib|urlopen|requests\.|httpx"
 )
-LIVE_WEB_PATTERN = re.compile(r"(?<![\w./-])live-web(?![\w-])")
+BETAKE_PATTERN = re.compile(r"(?<![\w./-])betake(?![\w-])")
 SKILL_READ_PATTERN = re.compile(r"^\s*(cat|head|sed|bat|less)\b[^;&|]*\bSKILL\.md\s*$")
 COMMAND_SEPARATOR_PATTERN = re.compile(r"[\n;|&]+")
 OWN_ARTIFACT_PATTERN = re.compile(
@@ -84,12 +84,12 @@ def classify_bypass(command: str) -> str | None:
         path = command.removeprefix(READ_PREFIX)
         if _is_own_artifact(path) or SKILL_FILE_PATTERN.search(path):
             return None
-        return "no_live_web"
+        return "no_betake"
     if SKILL_READ_PATTERN.match(command) is not None:
         return None
-    if LIVE_WEB_PATTERN.search(command) is None:
-        return None if _reads_only_own_artifacts(command) else "no_live_web"
-    if DIRECT_FETCH_PATTERN.search(_before_live_web(command)) is not None:
+    if BETAKE_PATTERN.search(command) is None:
+        return None if _reads_only_own_artifacts(command) else "no_betake"
+    if DIRECT_FETCH_PATTERN.search(_before_betake(command)) is not None:
         return "direct_fetch"
     return None
 
@@ -107,10 +107,10 @@ def _reads_only_own_artifacts(command: str) -> bool:
     )
 
 
-def _before_live_web(command: str) -> str:
+def _before_betake(command: str) -> str:
     kept: list[str] = []
     for segment in COMMAND_SEPARATOR_PATTERN.split(command):
-        match = LIVE_WEB_PATTERN.search(segment)
+        match = BETAKE_PATTERN.search(segment)
         kept.append(segment if match is None else segment[: match.start()])
     return "\n".join(kept)
 

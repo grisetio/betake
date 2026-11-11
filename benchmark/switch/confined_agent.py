@@ -77,7 +77,7 @@ def agent_executables(harness: Harness, search_path: Sequence[Path]) -> frozense
     executables = set(SYSTEM_EXECUTABLES)
     for executable in (
         harness_executable,
-        harness.executable_dir / "live-web",
+        harness.executable_dir / "betake",
         _located("node", search_path),
     ):
         if executable is not None:
@@ -129,7 +129,7 @@ class ConfinedAgent:
 
     @property
     def data_dir(self) -> Path:
-        return Path(self.broker.variables["LIVE_WEB_DATA_DIR"])
+        return Path(self.broker.variables["BETAKE_DATA_DIR"])
 
     @property
     def agent_paths(self) -> tuple[Path, ...]:
@@ -196,7 +196,7 @@ def confined_agent(
         gate = stack.enter_context(
             BrokerFilter(
                 broker.root / FILTER_SOCKET,
-                Path(broker.variables["LIVE_WEB_SOCKET_PATH"]),
+                Path(broker.variables["BETAKE_SOCKET_PATH"]),
                 policy,
             )
         )

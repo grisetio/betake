@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import cast
 from unittest import mock
 
-from live_web.driver import (
+from betake.driver import (
     DriverFrame,
     DriverPoint,
     KeyPress,
@@ -18,9 +18,9 @@ from live_web.driver import (
     TextEntry,
     WheelTurn,
 )
-from live_web.firefox_channel import BinaryFrame
-from live_web.firefox_driver import PATCH_GATES
-from live_web.firefox_handoff import (
+from betake.firefox_channel import BinaryFrame
+from betake.firefox_driver import PATCH_GATES
+from betake.firefox_handoff import (
     COMPOSITOR_SOURCE,
     FRAME_CAPTURE_GATE,
     SNAPSHOT_SOURCE,
@@ -32,7 +32,7 @@ from live_web.firefox_handoff import (
     stream_source,
     typed_plans,
 )
-from live_web.firefox_input import InputState, Plan, admitted_ms
+from betake.firefox_input import InputState, Plan, admitted_ms
 
 VIEW = {
     "clientWidth": 800,
@@ -441,9 +441,7 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         handoff = Handoff()
         text = "a" * 400
 
-        with mock.patch(
-            "live_web.firefox_handoff.engine_timeout_ms", return_value=5_000
-        ):
+        with mock.patch("betake.firefox_handoff.engine_timeout_ms", return_value=5_000):
             await handoff.forward_input(TAB, TextEntry(text))
 
         runs = handoff.runs()

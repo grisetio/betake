@@ -8,11 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.driver import DriverDialog
-from live_web.page_activity import MAX_PENDING_DIALOGS_PER_TAB, PageActivityTracker
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET, NOT_FOUND
+from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from betake.driver import DriverDialog
+from betake.page_activity import MAX_PENDING_DIALOGS_PER_TAB, PageActivityTracker
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET, NOT_FOUND
 from tests.test_camoufox_driver import (
     FakeContext,
     FakePage,

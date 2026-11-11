@@ -5,20 +5,20 @@ import math
 import unittest
 from datetime import UTC, datetime
 
-from live_web.page_classifier import (
+from betake.page_classifier import (
     LOOPBACK_SITE,
     ChallengeOutcome,
     PageClass,
     registrable_site,
 )
-from live_web.protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN
-from live_web.registry import (
+from betake.protocol.errors import PACING_TIMEOUT, SITE_COOLING_DOWN
+from betake.registry import (
     ACCOUNT_SITE_PACING,
     ACCOUNT_TIER_SITES,
     BREAKER_INITIAL_COOLDOWN_SECONDS,
     DEFAULT_SITE_PACING,
 )
-from live_web.site_pacing import (
+from betake.site_pacing import (
     PacingTimeout,
     SiteBreaker,
     SiteCoolingDown,

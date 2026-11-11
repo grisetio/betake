@@ -5,14 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverChildFrame,
     DriverRenderedText,
     DriverTab,
     DriverTextChunk,
 )
-from live_web.protocol import MAX_FRAME_BYTES
+from betake.protocol import MAX_FRAME_BYTES
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -79,7 +79,7 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(
             "output_truncated: returned 10001 of 20001 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web read --full\n",
+            "  betake read --full\n",
             completed.stderr,
         )
 
@@ -99,7 +99,7 @@ class RenderedReadContractTests(unittest.TestCase):
         self.assertEqual(0, completed.returncode)
         self.assertEqual("", completed.stderr)
         self.assertEqual(True, result["truncated"])
-        self.assertEqual(["live-web read --full"], result["recovery"])
+        self.assertEqual(["betake read --full"], result["recovery"])
         self.assertEqual(16_383, result["returned_bytes"])
         self.assertEqual(len(text.encode("utf-8")), result["total_bytes"])
         self.assertEqual("a" + "é" * 8_191, result["content"])

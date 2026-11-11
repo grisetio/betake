@@ -9,21 +9,21 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverPageOpened,
     DriverRenderedText,
     DriverTextChunk,
     LoadState,
 )
-from live_web.private_browsing import PrivateBrowsing
-from live_web.protocol.errors import (
+from betake.private_browsing import PrivateBrowsing
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     BROWSER_UNAVAILABLE,
     ProtocolError,
 )
-from live_web.supervision import SupervisionPolicy
-from live_web.tab_state import TabLoad, TabState
+from betake.supervision import SupervisionPolicy
+from betake.tab_state import TabLoad, TabState
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

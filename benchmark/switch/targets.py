@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Final
 from urllib.parse import urlsplit
 
-from live_web.page_classifier import registrable_site
+from betake.page_classifier import registrable_site
 
 
 class Role(StrEnum):

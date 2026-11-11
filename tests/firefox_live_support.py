@@ -12,8 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Self
 
-from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
-from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig, read_release
+from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from tests.addon_support import (
     CONSENT_O_MATIC_PATH_ENV,
     UBLOCK_PATH_ENV,

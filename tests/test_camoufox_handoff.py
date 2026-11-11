@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from typing import Final, cast
 from unittest import mock
 
-import live_web.handoff as handoff_module
-from live_web.driver import (
+import betake.handoff as handoff_module
+from betake.driver import (
     DriverPoint,
     ForwardedInput,
     KeyPress,
@@ -23,14 +23,14 @@ from live_web.driver import (
     PointerPath,
     PointerPress,
 )
-from live_web.firefox_driver import FirefoxDriver
-from live_web.handoff import (
+from betake.firefox_driver import FirefoxDriver
+from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_PATH_SPAN_MS,
     HandoffOutcome,
     motion_run,
 )
-from live_web.private_browsing import PrivateBrowsing
+from betake.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
 from tests.camoufox_live_support import snapshot_ref
 from tests.firefox_live_support import FIREFOX_ENGINES

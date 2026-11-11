@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final, TypedDict, cast
 from urllib.parse import parse_qs, quote, urlparse
 
-from live_web.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
+from betake.registry import FETCH_LIMITS, SEARCH_ENGINES, SEARCH_LIMITS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import engine_neutral
@@ -440,7 +440,7 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         page = first
         while page.get("truncated"):
             tokens = shlex.split(page["continue"])
-            self.assertEqual(["live-web", "fetch", url], tokens[:3])
+            self.assertEqual(["betake", "fetch", url], tokens[:3])
             [page] = fetched_pages(self.session_result(session, *tokens[1:]))
             pieces.append(page["content"])
         [full] = fetched_pages(self.session_result(session, "fetch", url, "--full"))
@@ -453,7 +453,7 @@ class CamoufoxSearchFetchTests(CamoufoxLiveHarness, unittest.TestCase):
         plain = self.cli(session, "fetch", url)
         self.assertRegex(
             plain.stdout.splitlines()[-1],
-            r"^truncated at byte \d+ of \d+; continue: live-web fetch \S+ --from \d+$",
+            r"^truncated at byte \d+ of \d+; continue: betake fetch \S+ --from \d+$",
         )
 
 

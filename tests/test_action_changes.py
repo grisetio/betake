@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import cast
 
-from live_web.action_changes import ActionChangeReporter, Change, diff_elements
-from live_web.driver import (
+from betake.action_changes import ActionChangeReporter, Change, diff_elements
+from betake.driver import (
     DriverBox,
     DriverDialog,
     DriverGeometry,
@@ -19,8 +19,8 @@ from live_web.driver import (
     SemanticDriver,
     VisibleInputMarker,
 )
-from live_web.modals import ModalGuard
-from live_web.observation import (
+from betake.modals import ModalGuard
+from betake.observation import (
     DescribedElement,
     ElementDescriptor,
     InMemoryObservationAdapter,
@@ -33,8 +33,8 @@ from live_web.observation import (
     ObservationPage,
     describe_page,
 )
-from live_web.registry import CHANGE_REPORT_LIMITS
-from live_web.tab_state import TabState
+from betake.registry import CHANGE_REPORT_LIMITS
+from betake.tab_state import TabState
 from tests.broker_test_support import FakeDriver
 
 WORKSPACE = "workspace-1"

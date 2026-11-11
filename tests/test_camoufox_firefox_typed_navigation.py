@@ -12,17 +12,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Final, Self, cast
 
-from live_web.driver import DriverPageOpened, HistoryDirection, LoadState
-from live_web.firefox_driver import FirefoxDriver
-from live_web.observation import ObservationFrame, ObservationNode
-from live_web.protected_fs import ensure_private_directory
+from betake.driver import DriverPageOpened, HistoryDirection, LoadState
+from betake.firefox_driver import FirefoxDriver
+from betake.observation import ObservationFrame, ObservationNode
+from betake.protected_fs import ensure_private_directory
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import engine_specific
 
 CAMOUFOX_REPLACEMENT: Final = "#289"
 PERSON_DIR: Final = Path(__file__).resolve().parent / "firefox_person"
-PERSON_ID: Final = "person@live-web.invalid"
-PERSON_SERVER_PREF: Final = "liveweb.person.server"
+PERSON_ID: Final = "person@betake.invalid"
+PERSON_SERVER_PREF: Final = "betake.person.server"
 COMMAND_POLL_SECONDS: Final = 1.0
 COMMAND_TIMEOUT_SECONDS: Final = 60.0
 TAB_OPENED_TIMEOUT_SECONDS: Final = 10.0

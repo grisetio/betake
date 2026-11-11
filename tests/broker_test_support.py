@@ -21,10 +21,10 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import ClassVar, Self, cast
 
-from live_web.broker import Broker
-from live_web.browser_processes import ShutdownPolicy
-from live_web.downloads import DownloadedFile
-from live_web.driver import (
+from betake.broker import Broker
+from betake.browser_processes import ShutdownPolicy
+from betake.downloads import DownloadedFile
+from betake.driver import (
     PAGE_ORIGIN,
     DriverBox,
     DriverClickable,
@@ -64,14 +64,14 @@ from live_web.driver import (
     VisibleInputMarker,
     parse_observation_lookup_kind,
 )
-from live_web.observation import ObservationAdapterError, ObservationAdapterFailure
-from live_web.output_bounds import normalize_rendered_text, render_page_text
-from live_web.page_classifier import PageSignals
-from live_web.protocol import ProtocolError, decode_payload, encode_frame
-from live_web.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
-from live_web.session import session_identity
-from live_web.supervision import SupervisionPolicy
-from live_web.uploads import UploadFile
+from betake.observation import ObservationAdapterError, ObservationAdapterFailure
+from betake.output_bounds import normalize_rendered_text, render_page_text
+from betake.page_classifier import PageSignals
+from betake.protocol import ProtocolError, decode_payload, encode_frame
+from betake.protocol.errors import BROWSER_STATE_CHANGED, NOT_FOUND, WAIT_TIMEOUT
+from betake.session import session_identity
+from betake.supervision import SupervisionPolicy
+from betake.uploads import UploadFile
 
 _LENGTH_PREFIX = struct.Struct(">I")
 DEFAULT_WORKSPACE_ID = session_identity(None).workspace_id
@@ -1100,10 +1100,10 @@ def run_cli(
     timeout: float = 10,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
-    environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-    environment.pop("LIVE_WEB_SESSION", None)
+    environment["BETAKE_SOCKET_PATH"] = str(root / "broker.sock")
+    environment.pop("BETAKE_SESSION", None)
     if session is not None:
-        environment["LIVE_WEB_SESSION"] = session
+        environment["BETAKE_SESSION"] = session
     return subprocess.run(
         [project_cli(), *arguments],
         text=True,
@@ -1116,9 +1116,9 @@ def run_cli(
 
 
 def project_cli() -> Path:
-    executable = Path(sys.executable).parent / "live-web"
+    executable = Path(sys.executable).parent / "betake"
     if not executable.is_file():
-        raise RuntimeError(f"the project's live-web CLI is not at {executable}")
+        raise RuntimeError(f"the project's betake CLI is not at {executable}")
     return executable
 
 

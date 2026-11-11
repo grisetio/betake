@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from live_web.firefox_driver import DRIVER_PREFS
+from betake.firefox_driver import DRIVER_PREFS
 from tests.firefox_build_support import FIXTURE_DIR, environment_differences
 from tests.firefox_eme import (
     DECIDED_EME,

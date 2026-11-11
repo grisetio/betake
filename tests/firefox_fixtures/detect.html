@@ -44,8 +44,8 @@
     "chrome://remote/content/marionette/actors/MarionetteCommandsChild.sys.mjs",
     "chrome://remote/content/shared/Navigate.sys.mjs",
     "chrome://marionette/content/marionette.js",
-    "resource://liveweb/manifest.json",
-    "moz-extension://firefox-probe@live-web.invalid/manifest.json",
+    "resource://betake/manifest.json",
+    "moz-extension://firefox-probe@betake.invalid/manifest.json",
     "moz-extension://00000000-0000-0000-0000-000000000000/background.js",
   ];
   out.workerProbes = {};
@@ -54,7 +54,7 @@
     out.workerProbes[url] = await worker(url);
     out.loadProbes[url] = await load("script", url);
   }
-  await safe("fetchExtension", async () => (await fetch("moz-extension://firefox-probe@live-web.invalid/manifest.json")).status);
+  await safe("fetchExtension", async () => (await fetch("moz-extension://firefox-probe@betake.invalid/manifest.json")).status);
 
   const n = navigator;
   out.navigator = {

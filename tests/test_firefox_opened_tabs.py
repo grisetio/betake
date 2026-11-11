@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from live_web.driver import DriverPageOpened, DriverTab
-from live_web.firefox_driver import (
+from betake.driver import DriverPageOpened, DriverTab
+from betake.firefox_driver import (
     EXTERNAL_APP_REQUESTED_EVENT,
     FILE_CHOOSER_OPENED_EVENT,
     PRINT_REQUESTED_EVENT,

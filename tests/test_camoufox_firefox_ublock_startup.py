@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from live_web.deadlines import DeadlineExpired
-from live_web.protocol import ProtocolError
-from live_web.registry import command_for_operation
-from live_web.ublock_policy import ASSETS_IN_ADDON, PHISHING_FILTER_LIST
+from betake.deadlines import DeadlineExpired
+from betake.protocol import ProtocolError
+from betake.registry import command_for_operation
+from betake.ublock_policy import ASSETS_IN_ADDON, PHISHING_FILTER_LIST
 from tests.addon_support import PHISHING_LIST, UBLOCK_PATH_ENV, copy_addon
 from tests.live_engines import (
     BrowsingSettings,

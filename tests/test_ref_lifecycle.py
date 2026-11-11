@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Sequence
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverElementMatch,
     DriverPageSnapshot,
@@ -15,12 +15,12 @@ from live_web.driver import (
     DriverSnapshotDocument,
     DriverTextChunk,
 )
-from live_web.observation import (
+from betake.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationEngine,
 )
-from live_web.protocol import ProtocolError
+from betake.protocol import ProtocolError
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,

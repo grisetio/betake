@@ -8,8 +8,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverBox,
     DriverDialog,
@@ -173,7 +173,7 @@ class ModalBrokerTests(unittest.TestCase):
             plain.stderr,
             r"^not_found: no matches: --name must match the whole name, ignoring "
             r'case; dialog "Join the waitlist" is open and 2 controls behind it '
-            r"are inert; close it with: live-web click (@e\d+)\n",
+            r"are inert; close it with: betake click (@e\d+)\n",
         )
         self.assertNotIn("click", [call[0] for call in self.driver.action_calls])
         close_ref = re.search(r"click (@e\d+)", plain.stderr)
@@ -235,7 +235,7 @@ class ModalBrokerTests(unittest.TestCase):
         self.assertEqual("wait_timeout", error["code"])
         self.assertIn(
             'dialog "Join the waitlist" is open and 2 controls behind it are inert; '
-            "close it with: live-web click @e",
+            "close it with: betake click @e",
             error["detail"],
         )
 
@@ -270,7 +270,7 @@ class ModalBrokerTests(unittest.TestCase):
         self.assertRegex(
             str(error["detail"]),
             rf'^{add} is covered by the modal: dialog "Join the waitlist" is open '
-            r"and 2 controls behind it are inert; close it with: live-web click "
+            r"and 2 controls behind it are inert; close it with: betake click "
             r"@e\d+$",
         )
         self.assertIn(f"covered_by_modal: {add} is covered by the modal", plain.stderr)

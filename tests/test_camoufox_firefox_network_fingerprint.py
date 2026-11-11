@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from typing import Final, cast
 
-from live_web.firefox_driver import find_app
-from live_web.protected_fs import ensure_private_directory
+from betake.firefox_driver import find_app
+from betake.protected_fs import ensure_private_directory
 from tests.firefox_live_support import FirefoxAddonCase, mozilla_app
 from tests.live_engines import Engine, engine_specific
 from tests.network_fingerprint import Record, differences

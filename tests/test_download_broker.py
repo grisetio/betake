@@ -9,9 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
-from live_web.driver import (
+from betake.broker import Broker
+from betake.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverRenderedText,
@@ -20,7 +20,7 @@ from live_web.driver import (
     DriverTextChunk,
     LoadState,
 )
-from live_web.journal import SQLiteJournal
+from betake.journal import SQLiteJournal
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

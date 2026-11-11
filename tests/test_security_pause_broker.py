@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from live_web.camoufox_driver import CamoufoxTransport
-from live_web.cli import main
-from live_web.client import ClientResult
-from live_web.firefox_driver import (
+from betake.camoufox_driver import CamoufoxTransport
+from betake.cli import main
+from betake.client import ClientResult
+from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     FirefoxBuild,
@@ -24,10 +24,10 @@ from live_web.firefox_driver import (
     find_app,
     read_release,
 )
-from live_web.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from live_web.installation import InstallationPaths, create_production_broker
-from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
-from live_web.security_hold import (
+from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
+from betake.installation import InstallationPaths, create_production_broker
+from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.security_hold import (
     TOLERANCE,
     AdvisoryVerdict,
     SecurityHold,
@@ -484,7 +484,7 @@ class CamoufoxUnchangedTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
                 RunningBroker(broker, start_browser=False),

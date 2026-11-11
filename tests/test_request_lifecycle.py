@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Self, cast
 from unittest import mock
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -21,8 +21,8 @@ from live_web.driver import (
     DriverTextChunk,
     VisibleInputMarker,
 )
-from live_web.protocol import encode_frame
-from live_web.protocol import framing as protocol_framing
+from betake.protocol import encode_frame
+from betake.protocol import framing as protocol_framing
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

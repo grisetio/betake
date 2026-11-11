@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from live_web.client import SESSION_ENVIRONMENT_VARIABLE, _identity
+from betake.client import SESSION_ENVIRONMENT_VARIABLE, _identity
 
 
 class IdentityTests(unittest.TestCase):

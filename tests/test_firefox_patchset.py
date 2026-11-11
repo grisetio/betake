@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from live_web.firefox_driver import PATCH_MANIFEST
-from live_web.firefox_install import LINUX, MACOS
+from betake.firefox_driver import PATCH_MANIFEST
+from betake.firefox_install import LINUX, MACOS
 from tests.firefox_build_support import ENGINE_DIR, REPOSITORY, load_patchset
 
 patchset = load_patchset()
@@ -324,7 +324,7 @@ class TreeManifestTests(unittest.TestCase):
 
     def test_the_driver_reads_the_manifest_the_build_writes(self) -> None:
         experiment = (
-            REPOSITORY / "src" / "live_web" / "firefox_experiment" / "parent.js"
+            REPOSITORY / "src" / "betake" / "firefox_experiment" / "parent.js"
         ).read_text()
 
         for platform, app in ((MACOS, Path("Nightly.app")), (LINUX, Path("firefox"))):

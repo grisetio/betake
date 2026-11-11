@@ -5,8 +5,8 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from live_web.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from live_web.security_hold import (
+from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
+from betake.security_hold import (
     AdvisoryVerdict,
     SecurityHold,
     WatchedRelease,

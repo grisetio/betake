@@ -1,0 +1,13 @@
+[
+  {
+    "namespace": "betake",
+    "functions": [
+      {
+        "name": "loaded",
+        "type": "function",
+        "async": true,
+        "parameters": []
+      }
+    ]
+  }
+]

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from live_web.camoufox_driver import (
+from betake.camoufox_driver import (
     AsyncCamoufoxTransport,
     CamoufoxContext,
     CamoufoxLaunch,

@@ -11,7 +11,7 @@ from typing import Final
 from benchmark.broker import REPOSITORY, remove_root
 
 FROZEN_PREFIX: Final = "lw381-code-"
-CODE_TREES: Final = (Path("benchmark"), Path("src") / "live_web")
+CODE_TREES: Final = (Path("benchmark"), Path("src") / "betake")
 IGNORED: Final = shutil.ignore_patterns("__pycache__", "*.pyc")
 BOOTSTRAP: Final = (
     "import runpy, sys; root = sys.argv[1]; "

@@ -26,8 +26,8 @@ from benchmark.efficiency.usage import (
     descendants,
     process_records,
 )
-from live_web.browser_processes import ProcessRecord
-from live_web.firefox_driver import PATCH_GATES
+from betake.browser_processes import ProcessRecord
+from betake.firefox_driver import PATCH_GATES
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     TIMING_KEYS,
@@ -65,7 +65,7 @@ IDLE_WINDOW_SECONDS = 10.0
 READY_PAGE = "ready.html"
 READY_REPORT = "ready"
 CONDITION_PATTERN = "Nightly|camoufox|firefox"
-SHARED_APPS = ("T3 Code", "Zen", "/.local/share/live-web/profile")
+SHARED_APPS = ("T3 Code", "Zen", "/.local/share/betake/profile")
 BROWSER_EXECUTABLE = re.compile(
     r"\.app/Contents/MacOS/(firefox|camoufox|plugin-container)$"
 )

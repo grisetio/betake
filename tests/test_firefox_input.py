@@ -10,19 +10,19 @@ import unittest.mock
 from collections.abc import Mapping
 from typing import cast
 
-from live_web.challenge_input import (
+from betake.challenge_input import (
     PRESS_DELAY_SECONDS,
     SETTLE_DELAY_SECONDS,
     TARGET_MARGIN,
     Point,
 )
-from live_web.deadlines import (
+from betake.deadlines import (
     Deadline,
     DeadlineExpired,
     EventLoopClock,
     engine_deadline,
 )
-from live_web.driver import (
+from betake.driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
     UNROUTED_SCROLL_DETAIL,
     DriverBox,
@@ -30,7 +30,7 @@ from live_web.driver import (
     ScrollDirection,
     ScrollStop,
 )
-from live_web.firefox_input import (
+from betake.firefox_input import (
     CHOICE_AVOID_MARGIN_PX,
     CROWDED_LABEL_DETAIL,
     DOUBLE_CLICK_SECONDS,
@@ -67,9 +67,9 @@ from live_web.firefox_input import (
     page_safe,
     typeahead_prefix,
 )
-from live_web.firefox_page import FirefoxTarget
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET, STALE_REF
+from betake.firefox_page import FirefoxTarget
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET, STALE_REF
 
 GECKO_WHEEL_TRANSACTION_MOVE_DELAY_SECONDS = 0.1
 SEEDS = range(40)
@@ -1093,7 +1093,7 @@ class PressGuardTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             unittest.mock.patch(
-                "live_web.firefox_input.engine_timeout_ms", return_value=0
+                "betake.firefox_input.engine_timeout_ms", return_value=0
             ),
             self.assertRaises(DeadlineExpired),
         ):

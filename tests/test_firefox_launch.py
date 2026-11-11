@@ -13,9 +13,9 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import NoReturn, cast
 
-from live_web.browser_processes import CloseOutcome
-from live_web.firefox_channel import CHANNEL_ENV
-from live_web.firefox_driver import (
+from betake.browser_processes import CloseOutcome
+from betake.firefox_channel import CHANNEL_ENV
+from betake.firefox_driver import (
     DRIVER_PREFS,
     EXPERIMENT_FILES,
     EXTENSION_ID,
@@ -34,15 +34,15 @@ from live_web.firefox_driver import (
     prepare_profile,
     read_release,
 )
-from live_web.firefox_identity import (
+from betake.firefox_identity import (
     EARLY_FRAMES_GATE,
     IDENTITY_PREFS,
     TIME_ZONE_ENV,
     WINDOW_ENV,
     EarlyFrames,
 )
-from live_web.firefox_install import LINUX, MACOS
-from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.firefox_install import LINUX, MACOS
+from betake.launch_failures import LaunchCheckError, LaunchFailureCause
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 RELEASE = FirefoxRelease("153.6.0", "20261022211647")
@@ -264,7 +264,7 @@ class LaunchPlanTests(unittest.TestCase):
                 EarlyFrames(share, least, most)
 
     def write_patch_manifest(self, text: str | None) -> None:
-        manifest = self.app / "Contents" / "Resources" / "live-web-patches.json"
+        manifest = self.app / "Contents" / "Resources" / "betake-patches.json"
         if text is None:
             manifest.unlink(missing_ok=True)
         else:
@@ -456,7 +456,7 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertEqual(
             EXTENSION_ID, manifest["browser_specific_settings"]["gecko"]["id"]
         )
-        self.assertIn("liveweb", manifest["experiment_apis"])
+        self.assertIn("betake", manifest["experiment_apis"])
         user_js = (config.profile_dir / "user.js").read_text()
         for name, value in {
             **DRIVER_PREFS,
@@ -535,9 +535,7 @@ class LinuxLaunchPlanTests(unittest.TestCase):
     def test_web_serial_is_guarded_by_policy_where_its_block_gate_applies(
         self,
     ) -> None:
-        (self.app / "live-web-patches.json").write_text(
-            json.dumps(SERIAL_PATCH_MANIFEST)
-        )
+        (self.app / "betake-patches.json").write_text(json.dumps(SERIAL_PATCH_MANIFEST))
 
         patched = plan_launch(self.config(), self.root / "c", {})
         signed = plan_launch(self.config(FirefoxBuild.SIGNED), self.root / "c", {})

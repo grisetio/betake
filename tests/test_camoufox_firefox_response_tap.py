@@ -12,10 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self, cast
 from urllib.parse import parse_qs, urlsplit
 
-from live_web.downloads import DownloadedFile
-from live_web.driver import DriverMediaBody
-from live_web.firefox_channel import FirefoxChannel
-from live_web.firefox_driver import FirefoxDriver
+from betake.downloads import DownloadedFile
+from betake.driver import DriverMediaBody
+from betake.firefox_channel import FirefoxChannel
+from betake.firefox_driver import FirefoxDriver
 from tests.firefox_live_support import (
     FIREFOX_ENGINES,
     REPORT_TIMEOUT_SECONDS,

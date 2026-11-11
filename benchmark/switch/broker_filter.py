@@ -10,10 +10,10 @@ from types import TracebackType
 from typing import Final, Self, cast
 
 from benchmark.switch.urls import site_url
-from live_web.page_classifier import LOOPBACK_SITE
-from live_web.protocol import FrameDecoder, ProtocolViolation, Request, encode_frame
-from live_web.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
-from live_web.registry import REGISTRY
+from betake.page_classifier import LOOPBACK_SITE
+from betake.protocol import FrameDecoder, ProtocolViolation, Request, encode_frame
+from betake.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
+from betake.registry import REGISTRY
 
 READ_CHUNK: Final = 65536
 EXCHANGE_TIMEOUT_SECONDS: Final = 600.0

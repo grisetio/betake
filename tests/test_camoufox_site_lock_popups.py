@@ -7,8 +7,8 @@ from typing import Final
 
 from benchmark.switch.broker_main import watch_loads
 from benchmark.switch.confine import committed_loads
-from live_web.page_classifier import LOOPBACK_SITE
-from live_web.protocol.errors import SITE_BLOCKED
+from betake.page_classifier import LOOPBACK_SITE
+from betake.protocol.errors import SITE_BLOCKED
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
 from tests.live_engines import engine_neutral

@@ -19,16 +19,16 @@ from pathlib import Path
 from typing import TypedDict, cast
 from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
-from live_web.broker import Broker
-from live_web.handoff_notice import HandoffNotifier
-from live_web.journal import SQLiteJournal
-from live_web.registry import (
+from betake.broker import Broker
+from betake.handoff_notice import HandoffNotifier
+from betake.journal import SQLiteJournal
+from betake.registry import (
     CHALLENGE_WAIT_SECONDS,
     PRIVATE_BROWSER_IDLE_STOP_SECONDS,
     SEARCH_ENGINES,
     SearchEngine,
 )
-from live_web.security_hold import SecurityHold
+from betake.security_hold import SecurityHold
 from tests.broker_test_support import RunningBroker, run_cli
 from tests.live_engines import (
     BrowsingSettings,
@@ -158,13 +158,13 @@ class FixturePages:
         (pages / "profile-state.html").write_text(
             "<html><head><title>Profile State</title></head><body>"
             '<p id="status">loading</p><script>'
-            "const prior=localStorage.getItem('live-web-auth-state');"
+            "const prior=localStorage.getItem('betake-auth-state');"
             "if(prior===null){"
-            "localStorage.setItem('live-web-auth-state','stored');"
-            "document.cookie='live_web_auth=stored; Max-Age=86400; SameSite=Lax';"
+            "localStorage.setItem('betake-auth-state','stored');"
+            "document.cookie='betake_auth=stored; Max-Age=86400; SameSite=Lax';"
             "document.getElementById('status').textContent='profile state seeded';"
             "}else{document.getElementById('status').textContent="
-            "document.cookie.includes('live_web_auth=stored')?"
+            "document.cookie.includes('betake_auth=stored')?"
             "'profile state restored':'profile cookie missing';}"
             "</script></body></html>",
             encoding="utf-8",

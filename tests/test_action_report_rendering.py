@@ -3,8 +3,8 @@ from __future__ import annotations
 import io
 import unittest
 
-from live_web.cli import main
-from live_web.client import ClientResult
+from betake.cli import main
+from betake.client import ClientResult
 
 
 def render(*arguments: str, result: dict[str, object]) -> tuple[int, str, str]:
@@ -156,7 +156,7 @@ class ActionReportRenderingTests(unittest.TestCase):
                 0,
                 (
                     'dialog open: prompt "New name" default "Untitled"\n'
-                    "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+                    "answer with betake dialog accept [TEXT] or betake dialog dismiss; "
                     "any other command that uses the browser dismisses it\n"
                 ),
                 "",
@@ -181,7 +181,7 @@ class ActionReportRenderingTests(unittest.TestCase):
                 0,
                 (
                     "file chooser opened with nothing chosen; give the control "
-                    "that opened it a file with live-web upload @REF FILE\n"
+                    "that opened it a file with betake upload @REF FILE\n"
                 ),
                 "",
             ),
@@ -200,14 +200,14 @@ class ActionReportRenderingTests(unittest.TestCase):
         self.assertNotEqual(0, code)
         self.assertIn("invalid action result", err)
 
-    def test_refused_outside_requests_say_what_live_web_did_instead(self) -> None:
+    def test_refused_outside_requests_say_what_betake_did_instead(self) -> None:
         self.assertEqual(
             (
                 0,
                 (
                     "the page asked another application to open a mailto: link; "
-                    "live-web did not open it\n"
-                    "the page asked to print; live-web closed the print preview "
+                    "betake did not open it\n"
+                    "the page asked to print; betake closed the print preview "
                     "without printing\n"
                 ),
                 "",
@@ -407,7 +407,7 @@ class ActionReportRenderingTests(unittest.TestCase):
 
         self.assertEqual(
             'dialog "Join our community" is open and 7 controls behind it are '
-            "inert; close it with: live-web click @e9\n"
+            "inert; close it with: betake click @e9\n"
             "the gesture had no effect: nothing moved\n",
             out,
         )

@@ -5,9 +5,9 @@ import json
 import unittest
 from collections.abc import Mapping
 
-from live_web.downloads import DOWNLOAD_MAX_BYTES
-from live_web.driver import DriverMediaBody
-from live_web.firefox_data import (
+from betake.downloads import DOWNLOAD_MAX_BYTES
+from betake.driver import DriverMediaBody
+from betake.firefox_data import (
     DATA_BODY_EVENT,
     DATA_REQUEST_ENDED_EVENT,
     DATA_REQUEST_EVENT,
@@ -18,10 +18,10 @@ from live_web.firefox_data import (
     decoded_body,
     media_reply_body,
 )
-from live_web.page_data import DATA_BODY_MAX_BYTES, REDACTED
-from live_web.page_media import NOT_MODIFIED
-from live_web.protocol import ProtocolError
-from live_web.response_bodies import ResponseBodies
+from betake.page_data import DATA_BODY_MAX_BYTES, REDACTED
+from betake.page_media import NOT_MODIFIED
+from betake.protocol import ProtocolError
+from betake.response_bodies import ResponseBodies
 
 TAB = "1"
 PNG = b"\x89PNG\r\n\x1a\nmedia"

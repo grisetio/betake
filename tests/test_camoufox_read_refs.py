@@ -6,7 +6,7 @@ from typing import cast
 
 from benchmark.pick_fixtures import FORMAT_BAR_TARGET, FORMATS, format_bar_page
 from benchmark.studio_fixtures import png_image
-from live_web.registry import READ_REF_LIMIT
+from betake.registry import READ_REF_LIMIT
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import engine_neutral

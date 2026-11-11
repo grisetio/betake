@@ -16,13 +16,13 @@ from benchmark.switch.system_identity import (
     synthetic_traits,
 )
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
-from live_web.camoufox_driver import read_browser_build
-from live_web.firefox_addons import addon_id
-from live_web.firefox_driver import PATCH_MANIFEST_IN_APP, find_app, read_release
-from live_web.installation import BrokerEngine
-from live_web.machine_identity import MachineIdentity
-from live_web.protocol.errors import ProtocolError
-from live_web.ublock_policy import UBLOCK_ID
+from betake.camoufox_driver import read_browser_build
+from betake.firefox_addons import addon_id
+from betake.firefox_driver import PATCH_MANIFEST_IN_APP, find_app, read_release
+from betake.installation import BrokerEngine
+from betake.machine_identity import MachineIdentity
+from betake.protocol.errors import ProtocolError
+from betake.ublock_policy import UBLOCK_ID
 
 BASELINE: Final = BrokerEngine.CAMOUFOX
 CANDIDATE: Final = BrokerEngine.FIREFOX_PATCHED

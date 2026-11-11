@@ -6,9 +6,9 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final, Self
 
-from live_web.driver import DriverPageLoad, LoadState
-from live_web.firefox_signals import cookie_request
-from live_web.page_classifier import AbckState
+from betake.driver import DriverPageLoad, LoadState
+from betake.firefox_signals import cookie_request
+from betake.page_classifier import AbckState
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import engine_specific
 

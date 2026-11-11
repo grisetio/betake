@@ -220,7 +220,7 @@ class CamoufoxDialogUploadTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(0, clicked.returncode, clicked.stdout + clicked.stderr)
             self.assertEqual(
                 f'dialog open: prompt "New project name" default "{PROJECT_TITLE}"\n'
-                "answer with live-web dialog accept [TEXT] or live-web dialog dismiss; "
+                "answer with betake dialog accept [TEXT] or betake dialog dismiss; "
                 "any other command that uses the browser dismisses it\n",
                 clicked.stdout,
             )

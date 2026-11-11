@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Final
 
 from benchmark.switch.safety import SafetyError
-from live_web.diagnostics import DiagnosticStage
+from betake.diagnostics import DiagnosticStage
 
 JOURNAL_FILE: Final = Path("journal") / "operational-journal.sqlite3"
 MICROSECONDS: Final = 1_000_000

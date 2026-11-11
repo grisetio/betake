@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -14,10 +14,10 @@ from live_web.driver import (
     ScrollDirection,
     VisibleInputMarker,
 )
-from live_web.observation import ObservationEngine
-from live_web.protocol import ProtocolError
-from live_web.registry import REGISTRY, InputLane
-from live_web.uploads import UploadFile
+from betake.observation import ObservationEngine
+from betake.protocol import ProtocolError
+from betake.registry import REGISTRY, InputLane
+from betake.uploads import UploadFile
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -201,7 +201,7 @@ class ElementActionContractTests(unittest.TestCase):
                     completed = run_cli(root, arguments)
                     self.assertEqual(2, completed.returncode)
                     self.assertEqual("", completed.stdout)
-                    self.assertTrue(completed.stderr.startswith("live-web: error: "))
+                    self.assertTrue(completed.stderr.startswith("betake: error: "))
             self.assertFalse((root / "broker.sock").exists())
 
     def test_well_formed_but_unminted_refs_never_reach_the_driver(self) -> None:

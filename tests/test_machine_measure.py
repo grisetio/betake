@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.machine_identity import Area, Size
-from live_web.machine_measure import (
+from betake.machine_identity import Area, Size
+from betake.machine_measure import (
     BUILT_IN_DISPLAY,
     DISPLAYS_COMMAND,
     FONTCONFIG_COMMAND,
@@ -141,7 +141,7 @@ class MacMeasureTests(unittest.TestCase):
         )
 
     def test_a_link_outside_the_zone_database_names_no_zone(self) -> None:
-        with self.assertRaisesRegex(MachineMeasureError, "live-web setup"):
+        with self.assertRaisesRegex(MachineMeasureError, "betake setup"):
             measure_machine("darwin", run=mac_run, read_link=lambda _path: "/etc/x")
 
 
@@ -192,7 +192,7 @@ class LinuxMeasureTests(unittest.TestCase):
     ) -> None:
         self.machine.connector("HDMI-A-1", "connected")
 
-        with self.assertRaisesRegex(MachineMeasureError, "DISPLAY.*live-web setup"):
+        with self.assertRaisesRegex(MachineMeasureError, "DISPLAY.*betake setup"):
             self.machine.measure({"LANG": "en_US.UTF-8"})
         self.assertEqual(("HDMI-A-1",), connected_displays(self.machine.connectors))
 

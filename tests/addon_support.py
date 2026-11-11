@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
-UBLOCK_PATH_ENV = "LIVE_WEB_CAMOUFOX_ADDON_PATH"
-CONSENT_O_MATIC_PATH_ENV = "LIVE_WEB_CONSENT_O_MATIC_PATH"
+UBLOCK_PATH_ENV = "BETAKE_CAMOUFOX_ADDON_PATH"
+CONSENT_O_MATIC_PATH_ENV = "BETAKE_CONSENT_O_MATIC_PATH"
 
 RULES_FIXTURE = (
     Path(__file__).resolve().parent.parent
@@ -38,7 +38,7 @@ NON_ESSENTIAL_CATEGORIES = (
 UBLOCK_ASSETS = Path("assets") / "assets.json"
 UBLOCK_REMOTE_KEYS = ("cdnURLs", "patchURLs")
 REMOTE_SCHEMES = ("http://", "https://")
-UBLOCK_PROBE_SCRIPT = "live-web-probe.js"
+UBLOCK_PROBE_SCRIPT = "betake-probe.js"
 UBLOCK_PROBE_TEMPLATE = """\
 const origin = "ORIGIN";
 const report = (phase, query) =>

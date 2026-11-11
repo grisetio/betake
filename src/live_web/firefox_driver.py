@@ -75,7 +75,11 @@ from .firefox_handoff import (
     carries_gate,
     stream_source,
 )
-from .firefox_identity import firefox_presentation
+from .firefox_identity import (
+    DISPLAY_EARLY_FRAMES,
+    EARLY_FRAMES_GATE,
+    firefox_presentation,
+)
 from .firefox_input import DOUBLE_CLICK_SECONDS, InputState
 from .firefox_install import (
     FirefoxPlatform,
@@ -157,6 +161,7 @@ PATCH_GATES: Final[Mapping[str, str]] = {
     "MOZ_HEADLESS_MOUSE_BUTTONS": "1",
     "MOZ_HEADLESS_DRAG": "1",
     "MOZ_HEADLESS_REFRESH_RATE": "60",
+    EARLY_FRAMES_GATE: DISPLAY_EARLY_FRAMES.gate,
     "MOZ_HEADLESS_CLICK_COUNT": str(round(DOUBLE_CLICK_SECONDS * 1000)),
     FRAME_CAPTURE_GATE: "1",
     SERIAL_BLOCKED_GATE: "1",

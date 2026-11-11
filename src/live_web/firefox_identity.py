@@ -11,6 +11,27 @@ TIME_ZONE_ENV: Final = "TZ"
 PIXEL_RATIO_PREF: Final = "layout.css.devPixelsPerPx"
 LANGUAGES_PREF: Final = "intl.accept_languages"
 IDENTITY_PREFS: Final = frozenset({PIXEL_RATIO_PREF, LANGUAGES_PREF})
+EARLY_FRAMES_GATE: Final = "MOZ_HEADLESS_VSYNC_EARLY"
+
+
+@dataclass(frozen=True)
+class EarlyFrames:
+    share: float
+    least_ms: float
+    most_ms: float
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.share <= 1:
+            raise ValueError("the share of early frames lies outside 0 to 1")
+        if not 0 < self.least_ms <= self.most_ms:
+            raise ValueError("early frames need a positive, ordered offset range")
+
+    @property
+    def gate(self) -> str:
+        return f"{self.share:g},{self.least_ms:g},{self.most_ms:g}"
+
+
+DISPLAY_EARLY_FRAMES: Final = EarlyFrames(share=0.13, least_ms=0.4, most_ms=0.9)
 
 
 @dataclass(frozen=True)

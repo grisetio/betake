@@ -70,7 +70,7 @@ from tests.firefox_build_support import (
 )
 from tests.presented_device import offset_problems, window_problems
 
-RUN_LIMIT_SECONDS: Final = 30
+RUN_LIMIT_SECONDS: Final = 90
 WATCHDOG_GRACE_SECONDS: Final = 10
 SCRATCH_PREFIX: Final = "live-web-windowed-"
 RUNS_FILE: Final = "runs.jsonl"

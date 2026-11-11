@@ -118,7 +118,7 @@ class JarSite:
         self._thread.join(5)
 
 
-def browser_roots(executables: frozenset[str]) -> dict[int, str]:
+def browser_roots(launched: Callable[[str], bool]) -> dict[int, str]:
     own = os.getpid()
     records = PsProcessTable().snapshot()
     children: dict[int, list[int]] = {}
@@ -139,10 +139,7 @@ def browser_roots(executables: frozenset[str]) -> dict[int, str]:
             and not record.defunct
             and "-contentproc" not in tokens
             and "-profile" in tokens
-            and any(
-                record.command == path or record.command.startswith(f"{path} ")
-                for path in executables
-            )
+            and launched(record.command)
         ):
             roots[record.pid] = tokens[tokens.index("-profile") + 1]
     return roots
@@ -215,7 +212,7 @@ class CamoufoxPrivateTabTests(CamoufoxLiveHarness, unittest.TestCase):
         )
 
     def main_and_private_roots(self) -> tuple[dict[int, str], dict[int, str]]:
-        roots = browser_roots(self.engine.executables)
+        roots = browser_roots(self.engine.launched)
         profile = {str(self.profile_dir), str(self.profile_dir.resolve())}
         main = {pid: path for pid, path in roots.items() if path in profile}
         private = {pid: path for pid, path in roots.items() if path not in profile}

@@ -4,6 +4,7 @@ import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from types import MappingProxyType
 from typing import Final, TextIO, cast
 
@@ -32,6 +33,8 @@ from .registry import (
 )
 from .uploads import read_upload
 
+FORMER_NAME: Final = "live-web"
+FORMER_NAME_ENDS: Final = date(2026, 11, 25)
 HELP_COMMAND: Final = "help"
 HELP_FLAGS: Final = frozenset({"-h", "--help"})
 HELP_SYNTAX: Final = f"betake {HELP_COMMAND} [COMMAND...]"
@@ -1580,6 +1583,34 @@ def main(
             return 1
         return 0
     return 0 if response is None else response
+
+
+def former_name_notice(today: date) -> str:
+    if today >= FORMER_NAME_ENDS:
+        return (
+            f"{FORMER_NAME} is now betake and this name stopped working on "
+            f"{FORMER_NAME_ENDS.isoformat()}; run the same command with betake\n"
+        )
+    return (
+        f"{FORMER_NAME} is now betake; run betake instead. "
+        f"{FORMER_NAME} stops working on {FORMER_NAME_ENDS.isoformat()}\n"
+    )
+
+
+def former_name_main(
+    argv: Sequence[str] | None = None,
+    *,
+    today: date | None = None,
+    dispatch: Callable[[ParsedCommand], int | ClientResult | None] | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+) -> int:
+    err = sys.stderr if stderr is None else stderr
+    day = datetime.now().astimezone().date() if today is None else today
+    err.write(former_name_notice(day))
+    if day >= FORMER_NAME_ENDS:
+        return 2
+    return main(argv, dispatch=dispatch, stdout=stdout, stderr=err)
 
 
 if __name__ == "__main__":

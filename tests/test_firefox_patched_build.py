@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from tests.firefox_build_support import (
     BEHAVIOURS,
+    CADENCE_BEHAVIOUR,
+    CADENCE_INTERVAL_MS,
+    CADENCE_RATE_VARIABLES,
     CLICK_COUNT_BEHAVIOUR,
     DRIVER_GPU_PROCESS,
     FRAME_CAPTURE_BEHAVIOUR,
@@ -28,6 +32,7 @@ from tests.firefox_build_support import (
     serial_run,
 )
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, webgpu_report
+from tests.presented_device import early_frames, grid_offsets
 
 patchset = load_patchset()
 PATCHED_APP = app_from_environment(PATCHED_APP_ENV)
@@ -108,6 +113,14 @@ class PatchedBuildTests(unittest.TestCase):
         self.assertEqual(
             {1}, {e["detail"] for e in report["page"]["log"] if e["type"] == "click"}
         )
+
+    def test_frames_stay_on_the_grid_without_the_early_frames_gate(self) -> None:
+        manifest_patch(self.app, CADENCE_BEHAVIOUR.patch_number)
+        strict = replace(CADENCE_BEHAVIOUR, variables=CADENCE_RATE_VARIABLES)
+
+        idle = strict.report(self.app, enabled=True)["page"]["idleFrames"]
+
+        self.assertEqual(0, early_frames(grid_offsets(idle, CADENCE_INTERVAL_MS)))
 
     def test_frame_capture_refuses_to_start_without_its_gate(self) -> None:
         manifest_patch(self.app, FRAME_CAPTURE_BEHAVIOUR.patch_number)

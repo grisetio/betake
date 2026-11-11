@@ -14,7 +14,7 @@ from tests.firefox_build_support import (
 )
 from tests.test_firefox_patched_build import stock_problems
 
-PATCHED_INTERVALS = [8.34] * 118 + [8.32, 8.35]
+PATCHED_INTERVALS = ([8.34] * 5 + [8.32, 7.63, 9.03]) * 15
 
 
 def cadence_report(
@@ -46,12 +46,12 @@ class CadenceCheckTests(unittest.TestCase):
         )
 
     def test_a_tenth_of_late_frames_still_passes(self) -> None:
-        intervals = [8.34] * 108 + [10.66] * 12
+        intervals = PATCHED_INTERVALS[:108] + [10.66] * 12
 
         self.assertEqual(cadence_problems(cadence_report(intervals)), [])
 
     def test_more_late_frames_fail_on_their_share(self) -> None:
-        intervals = [8.34] * 107 + [10.66] * 13
+        intervals = PATCHED_INTERVALS[:107] + [10.66] * 13
 
         self.assertEqual(
             cadence_problems(cadence_report(intervals)),
@@ -64,12 +64,20 @@ class CadenceCheckTests(unittest.TestCase):
         problems = cadence_problems(cadence_report([16.66] * 120))
 
         self.assertEqual(problems[0], "idle rAF median 16.66 ms")
-        self.assertEqual(len(problems), 2)
+        self.assertEqual(len(problems), 3)
 
     def test_a_median_off_by_more_than_a_fifth_of_a_millisecond_fails(self) -> None:
         self.assertEqual(
-            cadence_problems(cadence_report([8.55] * 120)),
-            ["idle rAF median 8.55 ms"],
+            cadence_problems(
+                cadence_report([interval + 0.22 for interval in PATCHED_INTERVALS])
+            ),
+            ["idle rAF median 8.56 ms"],
+        )
+
+    def test_a_strict_clock_fails_for_lacking_early_frames(self) -> None:
+        self.assertEqual(
+            cadence_problems(cadence_report([8.34] * 118 + [8.32, 8.35])),
+            ["0 idle rAF intervals over 0.4 ms short"],
         )
 
     def test_no_frame_fails(self) -> None:

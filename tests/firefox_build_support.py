@@ -23,6 +23,7 @@ from types import ModuleType
 from typing import Any, Self
 
 from live_web.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
+from live_web.firefox_identity import DISPLAY_EARLY_FRAMES, EARLY_FRAMES_GATE
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPOSITORY / "engine" / "firefox"
@@ -603,6 +604,13 @@ def cadence_problems(report: Mapping[str, Any]) -> list[str]:
                 f"{share:.0%} of {len(idle)} idle rAF intervals within"
                 f" {CADENCE_INTERVAL_TOLERANCE_MS} ms of {CADENCE_INTERVAL_MS:.2f} ms"
             )
+        short = sum(
+            interval < CADENCE_INTERVAL_MS - CADENCE_EARLY_MS for interval in idle
+        )
+        if short < CADENCE_MINIMUM_SHORT:
+            problems.append(
+                f"{short} idle rAF intervals over {CADENCE_EARLY_MS} ms short"
+            )
     if moves != CADENCE_MOVES:
         problems.append(f"{moves} coalesced pointer moves for {CADENCE_MOVES} moves")
     return problems
@@ -621,6 +629,9 @@ CADENCE_INTERVAL_MS = 1000 / 120
 CADENCE_MEDIAN_TOLERANCE_MS = 0.2
 CADENCE_INTERVAL_TOLERANCE_MS = 1.0
 CADENCE_MINIMUM_SHARE = 0.9
+CADENCE_EARLY_MS = 0.4
+CADENCE_MINIMUM_SHORT = 3
+CADENCE_RATE_VARIABLES = {"MOZ_HEADLESS_REFRESH_RATE": "120"}
 STOCK_CADENCE_FOLLOWS_THE_DISPLAY = (
     "a display is awake or its state is unknown, and stock headless Firefox"
     " then takes vsync from it, so it may reach the patched cadence"
@@ -722,6 +733,13 @@ class Behaviour:
         return self.problems(self.report(app, enabled=enabled))
 
 
+CADENCE_BEHAVIOUR = Behaviour(
+    "0004",
+    {**CADENCE_RATE_VARIABLES, EARLY_FRAMES_GATE: DISPLAY_EARLY_FRAMES.gate},
+    cadence_steps,
+    cadence_problems,
+    stock_follows_the_display=True,
+)
 CLICK_COUNT_BEHAVIOUR = Behaviour(
     "0005",
     {"MOZ_HEADLESS_CLICK_COUNT": str(CLICK_COUNT_INTERVAL_MS)},
@@ -754,13 +772,7 @@ BEHAVIOURS: tuple[Behaviour, ...] = (
         colour_problems,
     ),
     Behaviour("0003", {"MOZ_HEADLESS_DRAG": "1"}, drag_steps, drag_problems),
-    Behaviour(
-        "0004",
-        {"MOZ_HEADLESS_REFRESH_RATE": "120"},
-        cadence_steps,
-        cadence_problems,
-        stock_follows_the_display=True,
-    ),
+    CADENCE_BEHAVIOUR,
     CLICK_COUNT_BEHAVIOUR,
     FRAME_CAPTURE_BEHAVIOUR,
     GPU_PROCESS_FRAME_CAPTURE_BEHAVIOUR,

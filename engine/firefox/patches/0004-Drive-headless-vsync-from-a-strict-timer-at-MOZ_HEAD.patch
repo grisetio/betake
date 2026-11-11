@@ -1,48 +1,71 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: live-web <live-web@invalid>
-Date: Sat, 31 Oct 2026 20:12:53 +0100
+Date: Wed, 11 Nov 2026 14:23:32 +0100
 Subject: [PATCH] Drive headless vsync from a strict timer at
  MOZ_HEADLESS_REFRESH_RATE.
 
 Headless Firefox on macOS takes vsync from CVDisplayLink, which follows
 the host display and slows to about 130 ms while the display sleeps.
 When MOZ_HEADLESS_REFRESH_RATE holds a rate from 1 to 1000 Hz, headless
-vsync comes from a strict dispatch timer at that rate instead. Without
-the variable, or with a window, nothing changes.
+vsync comes from a strict timer on a fixed grid at that rate instead.
+Without the variable, or with a window, nothing changes.
+
+A display's vsync callback can run before its vsync time, and Firefox
+then stamps the vsync with the current time, so some frames come early
+and none late. When MOZ_HEADLESS_VSYNC_EARLY holds a share and the
+shortest and longest offset in milliseconds, such as 0.13,0.4,0.9, each
+frame independently fires early with that probability, by a uniform
+offset in that range, and is stamped with the earlier of the current
+time and its grid time. Offsets never accumulate. Without the variable,
+or with a value outside those ranges, every frame fires on the grid.
 
 Live-Web-Gate: MOZ_HEADLESS_REFRESH_RATE
+Live-Web-Gate: MOZ_HEADLESS_VSYNC_EARLY
 ---
- gfx/thebes/gfxPlatformMac.cpp | 77 +++++++++++++++++++++++++++++++++++
- 1 file changed, 77 insertions(+)
+ gfx/thebes/gfxPlatformMac.cpp | 144 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 144 insertions(+)
 
 diff --git a/gfx/thebes/gfxPlatformMac.cpp b/gfx/thebes/gfxPlatformMac.cpp
-index 61fb01d3dc..0e85a699d9 100644
+index 61fb01d3dc..5f1028fc1d 100644
 --- a/gfx/thebes/gfxPlatformMac.cpp
 +++ b/gfx/thebes/gfxPlatformMac.cpp
-@@ -27,6 +27,7 @@
+@@ -27,6 +27,8 @@
  #include "nsIFile.h"
  #include "nsThreadUtils.h"
  #include "nsUnicodeProperties.h"
++#include "prdtoa.h"
 +#include "prenv.h"
  #include "qcms.h"
  
  #ifdef MOZ_BUNDLED_FONTS
-@@ -35,6 +36,7 @@
+@@ -35,7 +37,12 @@
  #endif
  
  #include <CoreVideo/CoreVideo.h>
 +#include <dispatch/dispatch.h>
  #include <dlfcn.h>
++#include <stdlib.h>
++
++#include <algorithm>
++#include <cmath>
  
  #include "VsyncSource.h"
-@@ -1020,8 +1022,83 @@ static CVReturn VsyncCallback(CVDisplayLinkRef aDisplayLink,
+ #include "mozilla/layers/CompositorBridgeParent.h"
+@@ -1020,8 +1027,145 @@ static CVReturn VsyncCallback(CVDisplayLinkRef aDisplayLink,
  }
  #endif
  
++struct HeadlessEarlyFrames {
++  double mShare = 0.0;
++  TimeDuration mLeast;
++  TimeDuration mMost;
++};
++
 +class HeadlessStrictVsyncSource final : public VsyncSource {
 + public:
-+  explicit HeadlessStrictVsyncSource(int aHz)
++  HeadlessStrictVsyncSource(int aHz, const HeadlessEarlyFrames& aEarly)
 +      : mRate(TimeDuration::FromSeconds(1.0 / aHz)),
++        mEarly(aEarly),
 +        mQueue(dispatch_queue_create("HeadlessStrictVsync",
 +                                     DISPATCH_QUEUE_SERIAL)) {
 +    dispatch_set_target_queue(
@@ -56,11 +79,11 @@ index 61fb01d3dc..0e85a699d9 100644
 +    }
 +    mTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0,
 +                                    DISPATCH_TIMER_STRICT, mQueue);
-+    const uint64_t interval = uint64_t(mRate.ToMicroseconds() * 1000);
 +    dispatch_set_context(mTimer, this);
 +    dispatch_source_set_event_handler_f(mTimer, &OnTimer);
-+    dispatch_source_set_timer(mTimer, dispatch_time(DISPATCH_TIME_NOW, 0),
-+                              interval, 0);
++    mGridStart = TimeStamp::Now();
++    mFrame = 0;
++    ScheduleNextFrame(mGridStart);
 +    dispatch_activate(mTimer);
 +  }
 +
@@ -70,9 +93,9 @@ index 61fb01d3dc..0e85a699d9 100644
 +      return;
 +    }
 +    dispatch_source_cancel(mTimer);
++    dispatch_sync_f(mQueue, nullptr, [](void*) {});
 +    dispatch_release(mTimer);
 +    mTimer = nullptr;
-+    dispatch_sync_f(mQueue, nullptr, [](void*) {});
 +  }
 +
 +  bool IsVsyncEnabled() override {
@@ -90,15 +113,44 @@ index 61fb01d3dc..0e85a699d9 100644
 +    dispatch_release(mQueue);
 +  }
 +
++  static double UnitRandom() { return arc4random() * (1.0 / 4294967296.0); }
++
++  TimeDuration EarlyOffset() const {
++    if (UnitRandom() >= mEarly.mShare) {
++      return TimeDuration();
++    }
++    return mEarly.mLeast +
++           (mEarly.mMost - mEarly.mLeast).MultDouble(UnitRandom());
++  }
++
++  TimeStamp FrameTime(int64_t aFrame) const {
++    return mGridStart + mRate * aFrame;
++  }
++
++  void ScheduleNextFrame(const TimeStamp& aNow) {
++    const int64_t due = int64_t(floor((aNow - mGridStart) / mRate)) + 1;
++    mFrame = std::max(mFrame + 1, due);
++    const TimeDuration delay =
++        FrameTime(mFrame) - EarlyOffset() - TimeStamp::Now();
++    const int64_t delayNs = int64_t(delay.ToMicroseconds() * 1000);
++    dispatch_source_set_timer(mTimer, dispatch_time(DISPATCH_TIME_NOW, delayNs),
++                              DISPATCH_TIME_FOREVER, 0);
++  }
++
 +  static void OnTimer(void* aContext) {
 +    auto* self = static_cast<HeadlessStrictVsyncSource*>(aContext);
 +    const TimeStamp now = TimeStamp::Now();
-+    self->NotifyVsync(now, now + self->mRate);
++    const TimeStamp frame = self->FrameTime(self->mFrame);
++    self->ScheduleNextFrame(now);
++    self->NotifyVsync(now < frame ? now : frame, frame + self->mRate);
 +  }
 +
 +  const TimeDuration mRate;
++  const HeadlessEarlyFrames mEarly;
 +  dispatch_queue_t mQueue;
 +  dispatch_source_t mTimer = nullptr;
++  TimeStamp mGridStart;
++  int64_t mFrame = 0;
 +};
 +
 +static int HeadlessRefreshRateFromEnv() {
@@ -110,10 +162,36 @@ index 61fb01d3dc..0e85a699d9 100644
 +  return hz > 0 && hz <= 1000 ? hz : 0;
 +}
 +
++static HeadlessEarlyFrames HeadlessEarlyFramesFromEnv(int aHz) {
++  const char* value = PR_GetEnv("MOZ_HEADLESS_VSYNC_EARLY");
++  if (!value) {
++    return {};
++  }
++  char* end = nullptr;
++  const double share = PR_strtod(value, &end);
++  if (end == value || *end != ',') {
++    return {};
++  }
++  const char* next = end + 1;
++  const double least = PR_strtod(next, &end);
++  if (end == next || *end != ',') {
++    return {};
++  }
++  next = end + 1;
++  const double most = PR_strtod(next, &end);
++  if (end == next || *end != '\0' || !(share >= 0.0 && share <= 1.0) ||
++      !(least > 0.0 && least <= most && most < 1000.0 / aHz)) {
++    return {};
++  }
++  return {share, TimeDuration::FromMilliseconds(least),
++          TimeDuration::FromMilliseconds(most)};
++}
++
  already_AddRefed<mozilla::gfx::VsyncSource>
  gfxPlatformMac::CreateGlobalHardwareVsyncSource() {
 +  if (const int hz = HeadlessRefreshRateFromEnv()) {
-+    RefPtr<VsyncSource> strict = new HeadlessStrictVsyncSource(hz);
++    RefPtr<VsyncSource> strict =
++        new HeadlessStrictVsyncSource(hz, HeadlessEarlyFramesFromEnv(hz));
 +    return strict.forget();
 +  }
  #ifdef MOZ_WIDGET_COCOA

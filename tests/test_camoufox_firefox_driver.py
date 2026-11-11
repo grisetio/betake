@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import os
 import signal
 import socket
@@ -18,7 +19,6 @@ from live_web.browser_processes import ProcessRecord, PsProcessTable
 from live_web.firefox_channel import ChannelListener, FirefoxChannel
 from live_web.firefox_driver import (
     HANDSHAKE_TIMEOUT_SECONDS,
-    POLICY_ARGUMENTS,
     SERIAL_BLOCKED_GATE,
     FirefoxBuild,
     FirefoxDriver,
@@ -28,6 +28,7 @@ from live_web.firefox_driver import (
     experiment_path,
     read_patch_manifest,
 )
+from live_web.firefox_install import POLICIES_FILE, launch_install
 from live_web.launch_failures import LaunchFailureCause
 from live_web.private_browsing import firefox_browsing
 from live_web.supervision import SupervisionPolicy
@@ -175,13 +176,9 @@ class TreeRecordingDriver(FirefoxDriver):
 class WithoutUpdatePolicy(TreeRecordingDriver):
     def plan_launch(self, channel: Path) -> FirefoxLaunch:
         launch = super().plan_launch(channel)
-        arguments = list(launch.arguments)
-        start = arguments.index(POLICY_ARGUMENTS[0])
-        assert (
-            tuple(arguments[start : start + len(POLICY_ARGUMENTS)]) == POLICY_ARGUMENTS
-        )
-        del arguments[start : start + len(POLICY_ARGUMENTS)]
-        return dataclasses.replace(launch, arguments=tuple(arguments))
+        policies = dict(cast("dict[str, object]", launch.policies["policies"]))
+        del policies["DisableAppUpdate"]
+        return dataclasses.replace(launch, policies={"policies": policies})
 
 
 def without_serial_block(manifest: Mapping[str, object]) -> dict[str, object]:
@@ -321,6 +318,22 @@ class FirefoxChannelLiveTests(FirefoxCase):
             self.assertEqual(b"", intruder.recv(1))
         self.assertIs(LaunchFailureCause.CHANNEL_REFUSED, cause)
         await self.started(driver)
+
+    async def test_the_policies_in_the_private_install_turn_the_updater_off(
+        self,
+    ) -> None:
+        config = self.config()
+
+        await self.started(FirefoxDriver(config))
+
+        install = launch_install(config.browser_home)
+        self.assertEqual(install / config.platform.executable, config.executable)
+        self.assertEqual(
+            firefox_driver.plan_launch(config, Path("channel"), {}).policies,
+            json.loads(
+                (install / config.platform.distribution / POLICIES_FILE).read_text()
+            ),
+        )
 
     async def test_refused_experiments_fail_within_the_deadline_without_dump(
         self,

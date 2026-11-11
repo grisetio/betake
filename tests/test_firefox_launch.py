@@ -22,7 +22,6 @@ from live_web.firefox_driver import (
     NONLOCAL_CONNECTIONS_ENV,
     PATCH_GATES,
     SERIAL_BLOCKED_GATE,
-    SERIAL_POLICY_ARGUMENTS,
     TERMS_OF_USE_VERSION,
     FirefoxBuild,
     FirefoxDriver,
@@ -143,7 +142,7 @@ class LaunchPlanTests(unittest.TestCase):
 
         self.assertEqual(
             (
-                str(self.app / MACOS.executable),
+                str(self.root / "profile-home" / "install" / MACOS.executable),
                 "-headless",
                 "-no-remote",
                 "-profile",
@@ -154,19 +153,34 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertNotIn("-marionette", launch.arguments)
         self.assertNotIn("--remote-debugging-port", launch.arguments)
         self.assertEqual(
-            (
-                "-EnterprisePoliciesEnabled",
-                "true",
-                "-DisableAppUpdate",
-                "true",
-                "-ExtensionSettings__driver@live-web.invalid__updates_disabled",
-                "true",
-                "-ASWebAuthSessionBrokerRefreshed",
-                "true",
-            ),
-            launch.arguments[5:],
+            ("-ASWebAuthSessionBrokerRefreshed", "true"), launch.arguments[5:]
         )
-        self.assertIsNone(launch.policies)
+
+    def test_the_policies_reach_firefox_through_the_copied_apps_distribution(
+        self,
+    ) -> None:
+        config = self.config()
+        launch = plan_launch(config, self.root / "channel", {})
+        install = self.root / "profile-home" / "install"
+
+        self.assertEqual(
+            {
+                "policies": {
+                    "DisableAppUpdate": True,
+                    "ExtensionSettings": {
+                        EXTENSION_ID: {"updates_disabled": True},
+                    },
+                }
+            },
+            launch.policies,
+        )
+
+        prepare_profile(config, launch)
+
+        self.assertEqual(install / MACOS.executable, config.executable)
+        self.assertFalse(config.executable.is_symlink())
+        policies = install / "Contents" / "Resources" / "distribution" / "policies.json"
+        self.assertEqual(launch.policies, json.loads(policies.read_text()))
 
     def test_the_environment_carries_the_channel_and_a_scratch_home(self) -> None:
         environ = {
@@ -264,16 +278,13 @@ class LaunchPlanTests(unittest.TestCase):
                 self.write_patch_manifest(manifest)
 
                 launch = plan_launch(config, self.root / "c", {})
-                arguments = launch.arguments
-                width = len(SERIAL_POLICY_ARGUMENTS)
-                policy = any(
-                    arguments[start : start + width] == SERIAL_POLICY_ARGUMENTS
-                    for start in range(len(arguments))
-                )
+                policies = cast("dict[str, object]", launch.policies["policies"])
 
-                self.assertEqual(exposed, policy)
+                self.assertEqual(
+                    3 if exposed else None, policies.get("DefaultSerialGuardSetting")
+                )
                 self.assertEqual(exposed, launch.web_serial)
-                self.assertEqual(exposed, "-DefaultSerialGuardSetting" in arguments)
+                self.assertNotIn("-DefaultSerialGuardSetting", launch.arguments)
 
     def test_only_a_launch_that_asks_refuses_nonlocal_connections(self) -> None:
         default = plan_launch(self.config(), self.root / "c", {})

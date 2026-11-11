@@ -1,24 +1,31 @@
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import errno
+import fcntl
 import itertools
 import json
 import os
 import re
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, cast
 
 from .protected_fs import ensure_private_directory, replace_private_file
 
-POLICY_SWITCH: Final = "-EnterprisePoliciesEnabled"
 POLICY_PATH_DELIMITER: Final = "__"
 INTEGER_VALUE: Final = re.compile(r"<integer>(-?\d+)</integer>")
 DISTRIBUTION_DIRECTORY: Final = "distribution"
 POLICIES_FILE: Final = "policies.json"
 LAUNCH_INSTALL_DIRECTORY: Final = "install"
+INSTALL_SOURCE_SUFFIX: Final = ".source"
+APP_COPY_DIRECTORY: Final = "app"
+CLONE_NOFOLLOW: Final = 1
+UNCLONEABLE: Final = frozenset({errno.EXDEV, errno.ENOTSUP})
 
 
 @dataclass(frozen=True)
@@ -26,22 +33,29 @@ class FirefoxPlatform:
     executable: Path
     resources: Path
     pattern: str
-    policies_in_arguments: bool
+    user_defaults_in_arguments: bool
+    copies_app: bool
     frame_rate_pref: str | None
+
+    @property
+    def distribution(self) -> Path:
+        return self.resources / DISTRIBUTION_DIRECTORY
 
 
 MACOS: Final = FirefoxPlatform(
     executable=Path("Contents") / "MacOS" / "firefox",
     resources=Path("Contents") / "Resources",
     pattern="*.app",
-    policies_in_arguments=True,
+    user_defaults_in_arguments=True,
+    copies_app=True,
     frame_rate_pref=None,
 )
 LINUX: Final = FirefoxPlatform(
     executable=Path("firefox"),
     resources=Path(),
     pattern="*",
-    policies_in_arguments=False,
+    user_defaults_in_arguments=False,
+    copies_app=False,
     frame_rate_pref="layout.frame_rate",
 )
 
@@ -65,8 +79,6 @@ def policies_document(arguments: Sequence[str]) -> dict[str, object]:
         raise ValueError("policy arguments come in name and value pairs")
     policies: dict[str, object] = {}
     for name, value in zip(arguments[::2], arguments[1::2], strict=True):
-        if name == POLICY_SWITCH:
-            continue
         if not name.startswith("-"):
             raise ValueError(f"{name!r} is not a policy argument")
         keys = name[1:].split(POLICY_PATH_DELIMITER)
@@ -137,12 +149,7 @@ def _prune(directory: Path, keep: set[str]) -> None:
             entry.unlink()
 
 
-def prepare_launch_install(
-    app: Path,
-    install: Path,
-    policies: Mapping[str, object],
-    platform: FirefoxPlatform = LINUX,
-) -> Path:
+def _link_app(app: Path, install: Path, platform: FirefoxPlatform) -> None:
     ensure_private_directory(install)
     executable = platform.executable.name
     entries = {entry.name: entry for entry in app.iterdir()}
@@ -169,5 +176,99 @@ def prepare_launch_install(
     _prune(distribution, {*shipped_entries, POLICIES_FILE})
     for name, entry in shipped_entries.items():
         _link(entry, distribution / name)
+
+
+def _app_identity(app: Path, platform: FirefoxPlatform) -> bytes:
+    executable = (app / platform.executable).stat()
+    return json.dumps(
+        [
+            str(app.resolve()),
+            executable.st_ino,
+            executable.st_size,
+            executable.st_mtime_ns,
+        ]
+    ).encode()
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _clonefile(source: Path, target: Path) -> None:
+    clonefile = ctypes.CDLL(None, use_errno=True).clonefile
+    if clonefile(os.fsencode(source), os.fsencode(target), CLONE_NOFOLLOW) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(source))
+
+
+def _clone_or_copy(source: Path, target: Path) -> None:
+    try:
+        _clonefile(source, target)
+    except OSError as error:
+        if error.errno not in UNCLONEABLE:
+            raise
+        shutil.copytree(source, target, symlinks=True)
+
+
+def _copy_app(source: Path, target: Path, identity: bytes) -> None:
+    record = target.with_name(f"{target.name}{INSTALL_SOURCE_SUFFIX}")
+    if (
+        target.is_dir()
+        and not target.is_symlink()
+        and record.is_file()
+        and record.read_bytes() == identity
+    ):
+        ensure_private_directory(target)
+        return
+    ensure_private_directory(target.parent)
+    _remove(target)
+    staged = target.with_name(f".{target.name}.staged")
+    _remove(staged)
+    _clone_or_copy(source, staged)
+    for directory, _, _ in os.walk(staged):
+        Path(directory).chmod(0o700)
+    staged.rename(target)
+    ensure_private_directory(target)
+    replace_private_file(record, identity)
+
+
+@contextlib.contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    ensure_private_directory(path.parent)
+    descriptor = os.open(
+        path.with_name(f".{path.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600
+    )
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def app_copy(browser_home: Path) -> Path:
+    return browser_home / APP_COPY_DIRECTORY
+
+
+def prepare_launch_install(
+    app: Path,
+    install: Path,
+    policies: Mapping[str, object],
+    platform: FirefoxPlatform = LINUX,
+    copy: Path | None = None,
+) -> Path:
+    if not platform.copies_app:
+        _link_app(app, install, platform)
+    elif copy is None:
+        _copy_app(app, install, _app_identity(app, platform))
+    else:
+        identity = _app_identity(app, platform)
+        with _locked(copy):
+            _copy_app(app, copy, identity)
+            _copy_app(copy, install, identity)
+    distribution = install / platform.distribution
+    ensure_private_directory(distribution)
     _write_policies(distribution / POLICIES_FILE, policies)
     return install / platform.executable

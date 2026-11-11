@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import unittest
 from typing import Any
 
@@ -14,6 +15,21 @@ from tests.presented_device import (
     press_problems,
     window_problems,
 )
+
+
+def display_intervals(
+    count: int = 1000,
+    period: float = 10.0,
+    offset_ms: float = -0.7,
+    every: int = 8,
+    skipped: frozenset[int] = frozenset(),
+) -> list[float]:
+    times = [
+        frame * period + (offset_ms if frame % every == 0 else 0.0)
+        for frame in range(count + 1)
+        if frame not in skipped
+    ]
+    return [later - earlier for earlier, later in itertools.pairwise(times)]
 
 
 def move(frame: int, coalesced: int = 1, phase: str = "moves") -> dict[str, Any]:
@@ -67,10 +83,38 @@ def report(**changes: Any) -> dict[str, Any]:
 
 
 class PresentedDeviceCheckTests(unittest.TestCase):
-    def test_frames_at_the_claimed_rate_pass_and_slow_frames_fail(self) -> None:
-        self.assertEqual([], frame_problems([10.0] * 30, 100))
-        self.assertNotEqual([], frame_problems([16.7] * 30, 100))
-        self.assertNotEqual([], frame_problems([10.0] * 3, 100))
+    def test_frames_on_the_grid_with_some_early_like_the_display_pass(self) -> None:
+        self.assertEqual([], frame_problems(display_intervals(), 100))
+
+    def test_a_missed_frame_keeps_the_grid(self) -> None:
+        self.assertEqual(
+            [], frame_problems(display_intervals(skipped=frozenset({501})), 100)
+        )
+
+    def test_a_strict_clock_fails_for_lacking_early_frames(self) -> None:
+        self.assertIn(
+            "0.0% of frames come over 0.4 ms early",
+            frame_problems([10.0] * 1000, 100),
+        )
+
+    def test_late_frames_fail(self) -> None:
+        problems = frame_problems(display_intervals(offset_ms=0.7), 100)
+
+        self.assertIn("12.6% of frames come late or over 1.2 ms early", problems)
+
+    def test_frames_that_drift_off_the_grid_fail(self) -> None:
+        problems = frame_problems(display_intervals(period=10.002), 100)
+
+        self.assertIn("frames drift +1.60 ms off the 10.00 ms grid", problems)
+
+    def test_slow_or_too_few_frames_fail(self) -> None:
+        self.assertIn(
+            "idle rAF median 16.70 ms, not 10.00 ms",
+            frame_problems([16.7] * 1000, 100),
+        )
+        self.assertEqual(
+            ["100 idle rAF intervals"], frame_problems(display_intervals(100), 100)
+        )
 
     def test_idle_intervals_stop_before_the_input(self) -> None:
         sample = report(frames=[0.0, 10.0, 20.0, 30.0])

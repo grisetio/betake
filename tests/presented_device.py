@@ -2,16 +2,24 @@ from __future__ import annotations
 
 import itertools
 import math
+import statistics
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Final
 
-IDLE_SECONDS: Final = 2.0
+IDLE_SECONDS: Final = 10.0
 MOVES: Final = 60
 MOVE_INTERVAL_SECONDS: Final = 0.008
-FRAME_TOLERANCE_MS: Final = 1.0
-FRAME_SHARE: Final = 0.95
-MINIMUM_IDLE_FRAMES: Final = 10
+MINIMUM_IDLE_FRAMES: Final = 500
+FRAME_MEDIAN_TOLERANCE_MS: Final = 0.05
+OFF_GRID_MS: Final = 0.4
+EARLIEST_FRAME_MS: Final = 1.2
+STRAY_FRAME_LIMIT: Final = 0.01
+GRID_DRIFT_LIMIT_MS: Final = 0.5
+DRIFT_SPAN: Final = 0.2
+SHORT_QUANTILE: Final = 0.05
+LONG_QUANTILE: Final = 0.95
 HELD_BUTTONS: Final = 1
 HELD_PRESSURE: Final = 0.5
 OFFSET_TOLERANCE: Final = 0.01
@@ -71,20 +79,104 @@ def idle_intervals(report: Mapping[str, Any], before: float) -> list[float]:
     return [later - earlier for earlier, later in itertools.pairwise(frames)]
 
 
-def frame_problems(intervals: Sequence[float], refresh_rate: int) -> list[str]:
+@dataclass(frozen=True)
+class Span:
+    low: float
+    high: float
+
+    def holds(self, value: float) -> bool:
+        return self.low <= value <= self.high
+
+
+@dataclass(frozen=True)
+class DisplayFrames:
+    early_share: Span
+    short_interval_ms: Span
+    long_interval_ms: Span
+    lag_one: Span
+
+
+MEASURED_DISPLAY_FRAMES: Final = DisplayFrames(
+    early_share=Span(0.06, 0.28),
+    short_interval_ms=Span(-1.0, -0.35),
+    long_interval_ms=Span(0.35, 1.0),
+    lag_one=Span(-0.65, -0.4),
+)
+
+
+def frame_steps(interval: float, period: float) -> int:
+    return max(1, round(interval / period))
+
+
+def grid_offsets(intervals: Iterable[float], period: float) -> list[float]:
+    spans = list(intervals)
+    frames = itertools.accumulate(
+        (frame_steps(span, period) for span in spans), initial=0
+    )
+    times = itertools.accumulate(spans, initial=0.0)
+    residuals = [at - frame * period for at, frame in zip(times, frames, strict=True)]
+    grid = statistics.median(residuals)
+    return [residual - grid for residual in residuals]
+
+
+def early_frames(offsets: Sequence[float]) -> int:
+    return sum(offset < -OFF_GRID_MS for offset in offsets)
+
+
+def lag_one(values: Sequence[float]) -> float:
+    mean = statistics.fmean(values)
+    centred = [value - mean for value in values]
+    spread = sum(value * value for value in centred)
+    if not spread:
+        return 0.0
+    return sum(a * b for a, b in itertools.pairwise(centred)) / spread
+
+
+def quantile(values: Sequence[float], share: float) -> float:
+    return sorted(values)[math.ceil(len(values) * share) - 1]
+
+
+def frame_problems(
+    intervals: Sequence[float],
+    refresh_rate: int,
+    display: DisplayFrames = MEASURED_DISPLAY_FRAMES,
+) -> list[str]:
     period = 1000 / refresh_rate
     if len(intervals) < MINIMUM_IDLE_FRAMES:
         return [f"{len(intervals)} idle rAF intervals"]
-    deviations = sorted(abs(interval - period) for interval in intervals)
-    worst = deviations[math.ceil(len(deviations) * FRAME_SHARE) - 1]
-    if worst > FRAME_TOLERANCE_MS:
-        return [
-            (
-                f"{FRAME_SHARE:.0%} of idle rAF intervals lie within {worst:.2f} ms"
-                f" of {period:.2f} ms"
-            )
-        ]
-    return []
+    problems: list[str] = []
+    median = statistics.median(intervals)
+    if abs(median - period) > FRAME_MEDIAN_TOLERANCE_MS:
+        problems.append(f"idle rAF median {median:.2f} ms, not {period:.2f} ms")
+    offsets = grid_offsets(intervals, period)
+    span = max(1, int(len(offsets) * DRIFT_SPAN))
+    drift = statistics.median(offsets[-span:]) - statistics.median(offsets[:span])
+    if abs(drift) > GRID_DRIFT_LIMIT_MS:
+        problems.append(f"frames drift {drift:+.2f} ms off the {period:.2f} ms grid")
+    early = early_frames(offsets) / len(offsets)
+    if not display.early_share.holds(early):
+        problems.append(f"{early:.1%} of frames come over {OFF_GRID_MS} ms early")
+    stray = sum(
+        offset > OFF_GRID_MS or offset < -EARLIEST_FRAME_MS for offset in offsets
+    ) / len(offsets)
+    if stray > STRAY_FRAME_LIMIT:
+        problems.append(
+            f"{stray:.1%} of frames come late or over {EARLIEST_FRAME_MS} ms early"
+        )
+    deviations = [
+        interval - frame_steps(interval, period) * period for interval in intervals
+    ]
+    for name, share, expected in (
+        ("short", SHORT_QUANTILE, display.short_interval_ms),
+        ("long", LONG_QUANTILE, display.long_interval_ms),
+    ):
+        found = quantile(deviations, share)
+        if not expected.holds(found):
+            problems.append(f"{share:.0%} interval deviation {found:+.2f} ms ({name})")
+    lag = lag_one(deviations)
+    if not display.lag_one.holds(lag):
+        problems.append(f"interval lag-1 autocorrelation {lag:.2f}")
+    return problems
 
 
 def _of(report: Mapping[str, Any], phase: str, *types: str) -> list[dict[str, Any]]:

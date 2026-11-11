@@ -34,7 +34,13 @@ from live_web.firefox_driver import (
     prepare_profile,
     read_release,
 )
-from live_web.firefox_identity import IDENTITY_PREFS, TIME_ZONE_ENV, WINDOW_ENV
+from live_web.firefox_identity import (
+    EARLY_FRAMES_GATE,
+    IDENTITY_PREFS,
+    TIME_ZONE_ENV,
+    WINDOW_ENV,
+    EarlyFrames,
+)
 from live_web.firefox_install import LINUX, MACOS
 from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
@@ -237,6 +243,25 @@ class LaunchPlanTests(unittest.TestCase):
         self.assertFalse(
             [name for name in signed.environment if name.startswith("MOZ_HEADLESS_")]
         )
+
+    def test_the_patched_build_fires_frames_early_like_the_measured_display(
+        self,
+    ) -> None:
+        config = dataclasses.replace(
+            self.config(FirefoxBuild.PATCHED), machine_identity=SYNTHETIC_IDENTITY
+        )
+
+        environment = plan_launch(config, self.root / "c", {}).environment
+
+        self.assertEqual("0.13,0.4,0.9", environment[EARLY_FRAMES_GATE])
+
+    def test_early_frames_need_a_share_and_a_positive_ordered_range(self) -> None:
+        for share, least, most in ((1.5, 0.4, 0.9), (0.1, 0.9, 0.4), (0.1, 0, 0.5)):
+            with (
+                self.subTest(share=share, least=least, most=most),
+                self.assertRaises(ValueError),
+            ):
+                EarlyFrames(share, least, most)
 
     def write_patch_manifest(self, text: str | None) -> None:
         manifest = self.app / "Contents" / "Resources" / "live-web-patches.json"

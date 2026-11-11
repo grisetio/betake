@@ -243,7 +243,8 @@ RULES: Final[tuple[Rule, ...]] = (
             "input.page.idleFrames.*",
         ),
         Kind.PREF,
-        "MOZ_HEADLESS_REFRESH_RATE (patch 0004), set from the identity",
+        "MOZ_HEADLESS_REFRESH_RATE, set from the identity, and"
+        " MOZ_HEADLESS_VSYNC_EARLY (patch 0004)",
     ),
     Rule(
         ("*.timeZone", "detect.timezoneOffset"),

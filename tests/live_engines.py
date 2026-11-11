@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePath
 from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, Protocol
 
@@ -26,12 +26,14 @@ from live_web.camoufox_driver import (
     read_browser_build,
 )
 from live_web.firefox_driver import (
+    EXECUTABLE_IN_APP,
     FirefoxBuild,
     FirefoxDriverConfig,
     find_app,
     read_release,
 )
 from live_web.firefox_driver import executable_path as firefox_executable_path
+from live_web.firefox_install import LAUNCH_INSTALL_DIRECTORY
 from live_web.private_browsing import camoufox_browsing, firefox_browsing
 from tests.firefox_build_support import LOOPBACK_ONLY_PREFS
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
@@ -84,6 +86,7 @@ class EngineDriver:
     executable: Callable[[Path], str]
     prepare_profile: Callable[[Path], None]
     browsing: Callable[[Path, BrowsingSettings], SemanticDriver]
+    runs_from_launch_install: bool = False
 
 
 def _prepare_camoufox_profile(profile_dir: Path) -> None:
@@ -211,7 +214,12 @@ def _firefox_driver(engine: Engine) -> EngineDriver:
             idle_stop_seconds=settings.idle_stop_seconds,
         )
 
-    return EngineDriver(firefox_executable_path, _prepare_firefox_profile, browsing)
+    return EngineDriver(
+        firefox_executable_path,
+        _prepare_firefox_profile,
+        browsing,
+        runs_from_launch_install=True,
+    )
 
 
 ENGINE_DRIVERS: Mapping[Engine, EngineDriver] = {
@@ -233,6 +241,16 @@ class LiveEngine:
     def executables(self) -> frozenset[str]:
         executable = self.driver.executable(self.browser_dir)
         return frozenset({executable, os.path.realpath(executable)})
+
+    def launched(self, command: str) -> bool:
+        if self.driver.runs_from_launch_install:
+            program = PurePath(command.split(maxsplit=1)[0]).parts
+            installed = (LAUNCH_INSTALL_DIRECTORY, *EXECUTABLE_IN_APP.parts)
+            return program[-len(installed) :] == installed
+        return any(
+            command == path or command.startswith(f"{path} ")
+            for path in self.executables
+        )
 
     def prepare_profile(self, profile_dir: Path) -> None:
         self.driver.prepare_profile(profile_dir)

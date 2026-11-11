@@ -90,6 +90,7 @@ class PrivateFirefoxDriver(FirefoxDriver):
             self._persistent_config,
             profile_dir=profile,
             home_dir=scratch / "home",
+            app_copy_home=self._persistent_config.browser_home,
             profile_authority_path=scratch / "authority",
         )
         self._processes = BrowserProcesses(

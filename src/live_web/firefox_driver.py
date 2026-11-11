@@ -79,6 +79,7 @@ from .firefox_identity import firefox_presentation
 from .firefox_input import DOUBLE_CLICK_SECONDS, InputState
 from .firefox_install import (
     FirefoxPlatform,
+    app_copy,
     firefox_platform,
     launch_install,
     policies_document,
@@ -203,8 +204,6 @@ DRIVER_PREFS: Final[Mapping[str, object]] = {
     GPU_PROCESS_PREF: True,
 }
 POLICY_ARGUMENTS: Final = (
-    "-EnterprisePoliciesEnabled",
-    "true",
     "-DisableAppUpdate",
     "true",
     f"-ExtensionSettings__{EXTENSION_ID}__updates_disabled",
@@ -270,6 +269,7 @@ class FirefoxDriverConfig:
     release: FirefoxRelease
     profile_authority_path: Path
     home_dir: Path | None = None
+    app_copy_home: Path | None = None
     extra_prefs: Mapping[str, object] = field(default_factory=dict)
     launch_timeout: float = LAUNCH_TIMEOUT_SECONDS
     shutdown_policy: ShutdownPolicy = field(default_factory=ShutdownPolicy)
@@ -306,8 +306,6 @@ class FirefoxDriverConfig:
 
     @property
     def executable(self) -> Path:
-        if self.platform.policies_in_arguments:
-            return self.app / self.platform.executable
         return launch_install(self.browser_home) / self.platform.executable
 
 
@@ -336,7 +334,7 @@ class FirefoxLaunch:
     environment: Mapping[str, str] = field(repr=False)
     prefs: Mapping[str, object]
     web_serial: bool = False
-    policies: Mapping[str, object] | None = None
+    policies: Mapping[str, object] = field(default_factory=dict)
 
 
 def pref_line(name: str, value: object) -> str:
@@ -430,7 +428,6 @@ def plan_launch(
         *addon_policy_arguments(config.addons),
         *ublock_policy_arguments(config.addons),
     )
-    in_arguments = config.platform.policies_in_arguments
     return FirefoxLaunch(
         arguments=(
             str(config.executable),
@@ -439,15 +436,15 @@ def plan_launch(
             "-profile",
             str(config.profile_dir),
             *(
-                (*policy_arguments, *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS)
-                if in_arguments
+                AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS
+                if config.platform.user_defaults_in_arguments
                 else ()
             ),
         ),
         environment=launch_environment(config, channel, environ),
         prefs=launch_prefs(config),
         web_serial=web_serial,
-        policies=None if in_arguments else policies_document(policy_arguments),
+        policies=policies_document(policy_arguments),
     )
 
 
@@ -508,13 +505,13 @@ def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
         f"{pref_line(name, value)}\n" for name, value in launch.prefs.items()
     )
     _write_if_changed(config.profile_dir / "user.js", prefs.encode("utf-8"))
-    if launch.policies is not None:
-        prepare_launch_install(
-            config.app,
-            launch_install(config.browser_home),
-            launch.policies,
-            config.platform,
-        )
+    prepare_launch_install(
+        config.app,
+        launch_install(config.browser_home),
+        launch.policies,
+        config.platform,
+        app_copy(config.app_copy_home or config.browser_home),
+    )
 
 
 def _check(condition: bool, cause: LaunchFailureCause, detail: str) -> None:

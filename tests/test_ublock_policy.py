@@ -3,12 +3,11 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import json
-import sys
 import tempfile
 import unittest
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from live_web.firefox_driver import (
     EXECUTABLE_IN_APP,
@@ -258,7 +257,6 @@ class ShippedPhishingListTests(unittest.TestCase):
         )
 
 
-@unittest.skipUnless(sys.platform == "darwin", "macOS takes policies as arguments")
 class FirefoxDriverPolicyTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -282,8 +280,8 @@ class FirefoxDriverPolicyTests(unittest.TestCase):
             ),
             **changes,
         )
-        arguments = plan_launch(config, self.root / "channel", {}).arguments
-        return unflatten(arguments[arguments.index("-EnterprisePoliciesEnabled") :])
+        policies = plan_launch(config, self.root / "channel", {}).policies
+        return cast("dict[str, Any]", policies["policies"])
 
     def test_uBO_selects_its_shipped_lists_and_the_phishing_list(self) -> None:
         self.assertEqual(

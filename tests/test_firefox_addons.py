@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from live_web.firefox_addons import addon_id, addon_policy_arguments
 from live_web.firefox_driver import (
-    AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
     EXECUTABLE_IN_APP,
     EXTENSION_ID,
     POLICY_ARGUMENTS,
@@ -21,6 +19,7 @@ from live_web.firefox_driver import (
     plan_launch,
     prepare_profile,
 )
+from live_web.firefox_install import policies_document
 from live_web.protocol import ProtocolError
 from live_web.ublock_policy import (
     ASSETS_IN_ADDON,
@@ -140,7 +139,7 @@ class FirefoxAddonTests(unittest.TestCase):
         self.assertTrue(experiment_path(self.config().profile_dir).is_file())
 
     def test_each_addon_has_its_update_check_disabled_by_policy(self) -> None:
-        arguments = plan_launch(self.config(), self.root / "channel", {}).arguments
+        launch = plan_launch(self.config(), self.root / "channel", {})
 
         expected_policies = (
             *POLICY_ARGUMENTS,
@@ -158,10 +157,8 @@ class FirefoxAddonTests(unittest.TestCase):
                     filter_list,
                 )
             ),
-            *AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
         )
-        if sys.platform == "darwin":
-            self.assertEqual(expected_policies, arguments[5:])
+        self.assertEqual(policies_document(expected_policies), launch.policies)
         self.assertEqual((), addon_policy_arguments(()))
 
     def test_the_launch_names_only_enabled_addons(self) -> None:

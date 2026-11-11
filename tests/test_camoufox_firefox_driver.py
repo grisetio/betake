@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from live_web import firefox_driver
-from live_web.browser_processes import ProcessRecord, PsProcessTable
-from live_web.firefox_channel import ChannelListener, FirefoxChannel
-from live_web.firefox_driver import (
+from betake import firefox_driver
+from betake.browser_processes import ProcessRecord, PsProcessTable
+from betake.firefox_channel import ChannelListener, FirefoxChannel
+from betake.firefox_driver import (
     HANDSHAKE_TIMEOUT_SECONDS,
     SERIAL_BLOCKED_GATE,
     FirefoxBuild,
@@ -28,10 +28,10 @@ from live_web.firefox_driver import (
     experiment_path,
     read_patch_manifest,
 )
-from live_web.firefox_install import POLICIES_FILE, launch_install
-from live_web.launch_failures import LaunchFailureCause
-from live_web.private_browsing import firefox_browsing
-from live_web.supervision import SupervisionPolicy
+from betake.firefox_install import POLICIES_FILE, launch_install
+from betake.launch_failures import LaunchFailureCause
+from betake.private_browsing import firefox_browsing
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer

@@ -15,12 +15,12 @@ from pathlib import Path
 
 import patchset
 
-from live_web.firefox_releases import (
+from betake.firefox_releases import (
     ReleaseLine,
     UpstreamRelease,
     line_releases,
 )
-from live_web.security_advisories import Advisory, parse_advisory
+from betake.security_advisories import Advisory, parse_advisory
 
 LINES = (ReleaseLine.RAPID, ReleaseLine.ESR)
 
@@ -243,7 +243,7 @@ class PortOutcome:
 
 
 def merge_conflicts(ours: bytes, base: bytes, theirs: bytes) -> int:
-    with tempfile.TemporaryDirectory(prefix="live-web-port-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="betake-port-") as scratch:
         paths = []
         for name, content in (("ours", ours), ("base", base), ("theirs", theirs)):
             path = Path(scratch) / name
@@ -269,7 +269,7 @@ def port_outcomes(
     for patch in patch_set.patches:
         conflicts = 0
         conflicted: list[str] = []
-        with tempfile.TemporaryDirectory(prefix="live-web-port-") as scratch:
+        with tempfile.TemporaryDirectory(prefix="betake-port-") as scratch:
             tree = Path(scratch)
             for path in patch.paths:
                 if path in patch.created:

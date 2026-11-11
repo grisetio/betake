@@ -8,17 +8,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
-from live_web import camoufox_driver
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.challenge_input import Point
-from live_web.deadlines import (
+from betake import camoufox_driver
+from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from betake.challenge_input import Point
+from betake.deadlines import (
     Deadline,
     DeadlineExpired,
     EventLoopClock,
     engine_deadline,
 )
-from live_web.driver import DriverFailureError
-from live_web.protocol import ProtocolError
+from betake.driver import DriverFailureError
+from betake.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,
@@ -189,7 +189,7 @@ class DriverTargetFixture(unittest.IsolatedAsyncioTestCase):
         page: FakePage | None = None,
         scope: FakeFrame | None = None,
     ) -> tuple[CamoufoxDriver, str, object]:
-        root = Path(tempfile.gettempdir()) / "live-web-camoufox-input-tests"
+        root = Path(tempfile.gettempdir()) / "betake-camoufox-input-tests"
         driver = CamoufoxDriver(
             CamoufoxDriverConfig(
                 profile_dir=root / "profile",

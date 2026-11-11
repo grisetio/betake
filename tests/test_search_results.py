@@ -4,8 +4,8 @@ import base64
 import unittest
 from urllib.parse import quote
 
-from live_web.registry import SEARCH_ENGINES, SEARCH_LIMITS
-from live_web.search_results import decode_result_url, parse_results, search_url
+from betake.registry import SEARCH_ENGINES, SEARCH_LIMITS
+from betake.search_results import decode_result_url, parse_results, search_url
 
 DUCKDUCKGO, BING = SEARCH_ENGINES
 TARGET = "https://example.org/docs?a=1&b=2"

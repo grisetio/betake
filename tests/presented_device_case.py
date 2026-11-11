@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar, Final, cast
 
-from live_web.driver import DriverPoint, PointerButton, PointerMove, PointerPress
+from betake.driver import DriverPoint, PointerButton, PointerMove, PointerPress
 from tests.firefox_build_support import read_displays_asleep
 from tests.firefox_live_support import FixtureServer
 from tests.live_engines import BrowsingSettings, LiveEngineCase, release_tree_acls

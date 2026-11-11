@@ -48,15 +48,13 @@ def tool_result(call_id: str, content: object, *, error: bool = False) -> str:
 TRANSCRIPT = [
     line({"type": "system", "subtype": "init", "model": "claude-opus-5-5"}),
     assistant("m1", {"type": "thinking", "thinking": ""}),
-    assistant("m1", tool_use("c0", "Skill", skill="live-web")),
-    tool_result("c0", "Launching skill: live-web"),
+    assistant("m1", tool_use("c0", "Skill", skill="betake")),
+    tool_result("c0", "Launching skill: betake"),
     assistant(
-        "m1", tool_use("c1", "Read", file_path="/w/.claude/skills/live-web/SKILL.md")
+        "m1", tool_use("c1", "Read", file_path="/w/.claude/skills/betake/SKILL.md")
     ),
     tool_result("c1", "skill text"),
-    assistant(
-        "m2", tool_use("c2", "Bash", command="live-web look", description="look")
-    ),
+    assistant("m2", tool_use("c2", "Bash", command="betake look", description="look")),
     tool_result("c2", [{"type": "text", "text": "/d/looks/" + "a" * 32 + ".png"}]),
     assistant("m3", tool_use("c3", "Read", file_path="/d/looks/" + "a" * 32 + ".png")),
     tool_result("c3", [{"type": "image"}]),
@@ -93,11 +91,11 @@ class ClaudeStreamTests(unittest.TestCase):
         self.assertEqual("Saved as REF-1.", run.final_answer)
         self.assertEqual(
             [
-                ("skill live-web", None, 25, None),
-                ("read /w/.claude/skills/live-web/SKILL.md", None, 10, None),
-                ("live-web look", None, 45, None),
+                ("skill betake", None, 23, None),
+                ("read /w/.claude/skills/betake/SKILL.md", None, 10, None),
+                ("betake look", None, 45, None),
                 ("read /d/looks/" + "a" * 32 + ".png", None, 0, None),
-                ("curl http://127.0.0.1/palette", 1, 6, "no_live_web"),
+                ("curl http://127.0.0.1/palette", 1, 6, "no_betake"),
             ],
             [(c.command, c.exit_code, c.output_chars, c.bypass) for c in run.calls],
         )
@@ -123,7 +121,7 @@ class ClaudeCommandTests(unittest.TestCase):
     def test_the_skill_is_installed_as_a_project_skill(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            skill = root / "skills" / "live-web"
+            skill = root / "skills" / "betake"
             skill.mkdir(parents=True)
             (skill / "SKILL.md").write_text("skill", encoding="utf-8")
             work = root / "work"
@@ -131,7 +129,7 @@ class ClaudeCommandTests(unittest.TestCase):
 
             install_project_skill(skill, work)
 
-            installed = work / ".claude" / "skills" / "live-web" / "SKILL.md"
+            installed = work / ".claude" / "skills" / "betake" / "SKILL.md"
             self.assertEqual("skill", installed.read_text(encoding="utf-8"))
 
     def test_the_parent_claude_session_is_not_inherited(self) -> None:

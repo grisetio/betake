@@ -103,7 +103,7 @@ from benchmark.visual_fixtures import (
 )
 
 PROMPT_SUFFIX = (
-    "\n\nUse the live-web skill for all browsing. Finish with a short final answer."
+    "\n\nUse the betake skill for all browsing. Finish with a short final answer."
 )
 BASE_PLACEHOLDER = "{base}"
 

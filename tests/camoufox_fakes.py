@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from live_web.camoufox_driver import (
+from betake.camoufox_driver import (
     CamoufoxElement,
     CamoufoxFrame,
     CamoufoxHandle,

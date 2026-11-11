@@ -4,7 +4,7 @@ import random
 import unittest
 from collections.abc import Mapping, Sequence
 
-from live_web.challenge_input import (
+from betake.challenge_input import (
     CHECKBOX_SELECTORS,
     PATH_STEP_MIN_PX,
     PATH_STEPS,

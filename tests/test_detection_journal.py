@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import cast
 from uuid import UUID
 
-from live_web.driver import BrowserMode, LaunchConfiguration
-from live_web.journal import (
+from betake.driver import BrowserMode, LaunchConfiguration
+from betake.journal import (
     SCHEMA_VERSION,
     CommittedEvent,
     EventContext,
@@ -27,8 +27,8 @@ from live_web.journal import (
     project_record,
     project_report,
 )
-from live_web.page_classifier import ChallengeOutcome, PageClass
-from live_web.site_pacing import SiteBreaker
+from betake.page_classifier import ChallengeOutcome, PageClass
+from betake.site_pacing import SiteBreaker
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")

@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import unittest
 
-from live_web.data_paths import format_path, parse_path
-from live_web.driver import DriverEmbeddedScript, DriverJsonResponse, EmbeddedDataKind
-from live_web.page_data import (
+from betake.data_paths import format_path, parse_path
+from betake.driver import DriverEmbeddedScript, DriverJsonResponse, EmbeddedDataKind
+from betake.page_data import (
     DATA_MATCH_LIMIT,
     REDACTED,
     DataLookupError,

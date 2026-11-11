@@ -7,16 +7,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverEmbeddedScript,
     DriverJsonResponse,
     DriverPageData,
     EmbeddedDataKind,
 )
-from live_web.journal import SQLiteJournal
-from live_web.output_bounds import DEFAULT_CONTENT_BYTES
-from live_web.registry import CHANGE_REPORT_LIMITS
+from betake.journal import SQLiteJournal
+from betake.output_bounds import DEFAULT_CONTENT_BYTES
+from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -137,7 +137,7 @@ class BrokerDataTests(unittest.TestCase):
         result = json.loads(completed.stdout)["result"]
         self.assertTrue(result["truncated"])
         self.assertLessEqual(result["returned_bytes"], DEFAULT_CONTENT_BYTES)
-        self.assertIn("live-web data SOURCE --full", result["recovery"])
+        self.assertIn("betake data SOURCE --full", result["recovery"])
         self.assertNotIn("truncated", json.loads(full.stdout)["result"])
 
     def test_page_data_never_reaches_the_journal(self) -> None:

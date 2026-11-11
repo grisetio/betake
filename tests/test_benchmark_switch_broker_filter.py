@@ -36,19 +36,19 @@ from benchmark.switch.broker_main import (
     on_commits,
 )
 from benchmark.switch.confine import committed_loads
-from live_web.broker import Broker
-from live_web.camoufox_driver import CamoufoxDriver
-from live_web.firefox_driver import (
+from betake.broker import Broker
+from betake.camoufox_driver import CamoufoxDriver
+from betake.firefox_driver import (
     TAB_NAVIGATED_EVENT,
     TAB_OPENED_EVENT,
     FirefoxDriver,
 )
-from live_web.firefox_signals import FirefoxPageLoads
-from live_web.journal import JournalEvent, PageLoadEvent
-from live_web.page_loads import PageLoadTracker
-from live_web.protocol import FrameDecoder, ProtocolError, encode_frame
-from live_web.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
-from live_web.registry import REGISTRY
+from betake.firefox_signals import FirefoxPageLoads
+from betake.journal import JournalEvent, PageLoadEvent
+from betake.page_loads import PageLoadTracker
+from betake.protocol import FrameDecoder, ProtocolError, encode_frame
+from betake.protocol.errors import SITE_BLOCKED, UNSUPPORTED_OPERATION
+from betake.registry import REGISTRY
 
 SITE = "shop.example"
 OPENS_TABS = frozenset({"page.open", "tab.new"})

@@ -4,7 +4,7 @@ import struct
 import unittest
 from typing import cast
 
-from live_web.protocol import (
+from betake.protocol import (
     MAX_FRAME_BYTES,
     PROTOCOL_VIOLATION,
     FrameDecoder,

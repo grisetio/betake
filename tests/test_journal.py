@@ -11,8 +11,8 @@ from typing import cast, get_args
 from unittest import mock
 from uuid import UUID
 
-from live_web._journal_failure import FailurePlan, _FailureInjectionJournal
-from live_web.journal import (
+from betake._journal_failure import FailurePlan, _FailureInjectionJournal
+from betake.journal import (
     _EVENT_CODECS,
     _JOURNAL_COLUMNS,
     MAX_SQLITE_INTEGER,
@@ -56,8 +56,8 @@ from live_web.journal import (
     _event_size,
     project_record,
 )
-from live_web.machine_identity import IdentityField
-from live_web.session import session_identity
+from betake.machine_identity import IdentityField
+from betake.session import session_identity
 
 BROKER_ID = UUID("11111111-1111-4111-8111-111111111111")
 TRACE_ID = UUID("22222222-2222-4222-8222-222222222222")
@@ -1237,9 +1237,7 @@ class JournalContractTests(unittest.TestCase):
             unsafe_wal.unlink()
 
             with (
-                mock.patch(
-                    "live_web.journal.os.geteuid", return_value=os.geteuid() + 1
-                ),
+                mock.patch("betake.journal.os.geteuid", return_value=os.geteuid() + 1),
                 self.assertRaises(JournalError),
             ):
                 SQLiteJournal.open(directory, clock=lambda: NOW)

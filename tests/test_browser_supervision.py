@@ -10,9 +10,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.deadlines import DeadlineExpired
-from live_web.driver import (
+from betake.broker import Broker
+from betake.deadlines import DeadlineExpired
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -24,9 +24,9 @@ from live_web.driver import (
     invalid_target,
     navigation_failure,
 )
-from live_web.journal import SQLiteJournal
-from live_web.security_hold import SecurityHold
-from live_web.supervision import SupervisionPolicy
+from betake.journal import SQLiteJournal
+from betake.security_hold import SecurityHold
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,

@@ -19,11 +19,11 @@ from benchmark.switch.arms import (
 )
 from benchmark.switch.broker_main import camoufox_config, pin_machine
 from benchmark.switch.safety import SafetyError
-from live_web import installation
-from live_web.installation import BROKER_ENGINE_ENV, BrokerEngine
-from live_web.machine_identity import DATA_DIR_ENV, encoded_identity, identity_path
-from live_web.machine_measure import measure_machine
-from live_web.ublock_policy import UBLOCK_ID
+from betake import installation
+from betake.installation import BROKER_ENGINE_ENV, BrokerEngine
+from betake.machine_identity import DATA_DIR_ENV, encoded_identity, identity_path
+from betake.machine_measure import measure_machine
+from betake.ublock_policy import UBLOCK_ID
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 from tests.test_machine_measure import MAC_IDENTITY
 

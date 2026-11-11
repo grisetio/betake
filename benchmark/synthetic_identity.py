@@ -3,8 +3,8 @@ from __future__ import annotations
 import copy
 from typing import Any, Final
 
-from live_web.machine_identity import MachineIdentity
-from live_web.machine_measure import MeasuredDisplay, MeasuredMachine
+from betake.machine_identity import MachineIdentity
+from betake.machine_measure import MeasuredDisplay, MeasuredMachine
 
 CAPTURED_ONLY: Final = (
     "SYNTHETIC-USER-AGENT",

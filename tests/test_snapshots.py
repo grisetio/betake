@@ -6,17 +6,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import live_web.protocol.framing as protocol_framing
-from live_web.broker import Broker
-from live_web.driver import (
+import betake.protocol.framing as protocol_framing
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverChildFrameSnapshot,
     DriverElementMatch,
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from live_web.observation import ObservationAdapterFailure, ObservationEngine
-from live_web.output_bounds import HARD_OUTPUT_BYTES
+from betake.observation import ObservationAdapterFailure, ObservationEngine
+from betake.output_bounds import HARD_OUTPUT_BYTES
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
@@ -531,15 +531,15 @@ class SnapshotContractTests(unittest.TestCase):
         self.assertTrue(bounded_result["truncated"])
         self.assertEqual(
             [
-                "live-web snapshot --full",
-                "live-web snapshot -i",
+                "betake snapshot --full",
+                "betake snapshot -i",
             ],
             bounded_result["recovery"],
         )
         self.assertEqual(0, full.returncode)
         self.assertIn(long_name, json.loads(full.stdout)["result"]["content"])
         self.assertEqual(
-            ["live-web snapshot -i --full"],
+            ["betake snapshot -i --full"],
             json.loads(bounded_interactive.stdout)["result"]["recovery"],
         )
         self.assertIn("[ref=e2]", json.loads(active.stdout)["result"]["content"])

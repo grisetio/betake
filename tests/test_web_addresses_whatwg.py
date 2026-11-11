@@ -8,8 +8,8 @@ import unittest
 from collections.abc import Sequence
 from typing import Final, TypedDict
 
-from live_web.page_classifier import registrable_site
-from live_web.web_addresses import UnsafeUrl, canonical_url
+from betake.page_classifier import registrable_site
+from betake.web_addresses import UnsafeUrl, canonical_url
 from tests.test_web_addresses import ACCEPTED
 
 NODE: Final = shutil.which("node")

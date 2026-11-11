@@ -22,16 +22,16 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Self
 
-from live_web.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
-from live_web.firefox_identity import DISPLAY_EARLY_FRAMES, EARLY_FRAMES_GATE
+from betake.firefox_driver import DRIVER_PREFS, GPU_PROCESS_PREF
+from betake.firefox_identity import DISPLAY_EARLY_FRAMES, EARLY_FRAMES_GATE
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPOSITORY / "engine" / "firefox"
 PROBE_DIR = Path(__file__).resolve().parent / "firefox_probe"
 FIXTURE_DIR = Path(__file__).resolve().parent / "firefox_fixtures"
-PROBE_ID = "firefox-probe@live-web.invalid"
-PATCHED_APP_ENV = "LIVE_WEB_FIREFOX_PATCHED_APP"
-MOZILLA_APP_ENV = "LIVE_WEB_FIREFOX_MOZILLA_APP"
+PROBE_ID = "firefox-probe@betake.invalid"
+PATCHED_APP_ENV = "BETAKE_FIREFOX_PATCHED_APP"
+MOZILLA_APP_ENV = "BETAKE_FIREFOX_MOZILLA_APP"
 LAUNCH_TIMEOUT_SECONDS = 90.0
 LOG_TAIL_CHARS = 4000
 STOP_TIMEOUT_SECONDS = 15.0
@@ -114,7 +114,7 @@ PROBE_PREFS: dict[str, object] = {
 
 def load_patchset() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "live_web_engine_patchset", ENGINE_DIR / "patchset.py"
+        "betake_engine_patchset", ENGINE_DIR / "patchset.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -339,7 +339,7 @@ def launch_prefs(
     }
     if steps is not None:
         prefs.update(PROBE_PREFS)
-        prefs["liveweb.probe.config"] = json.dumps(
+        prefs["betake.probe.config"] = json.dumps(
             {
                 **probe,
                 "server": base_url,
@@ -369,7 +369,7 @@ def run_browser(
     profile: Path | None = None,
     during: Callable[[RunningBrowser], object] | None = None,
 ) -> BrowserRun:
-    scratch = Path(tempfile.mkdtemp(prefix="live-web-firefox-"))
+    scratch = Path(tempfile.mkdtemp(prefix="betake-firefox-"))
     try:
         return _run_browser(
             scratch,

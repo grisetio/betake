@@ -4,8 +4,8 @@ import asyncio
 import unittest
 from typing import Final
 
-from live_web.firefox_driver import FirefoxDriver, find_app
-from live_web.firefox_private import PrivateFirefoxDriver
+from betake.firefox_driver import FirefoxDriver, find_app
+from betake.firefox_private import PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,

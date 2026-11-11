@@ -7,14 +7,14 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.capture_store import CaptureStore
-from live_web.driver import (
+from betake.broker import Broker
+from betake.capture_store import CaptureStore
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from live_web.journal import (
+from betake.journal import (
     CaptureEvent,
     CapturePhase,
     JournalEvent,

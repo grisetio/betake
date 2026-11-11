@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from live_web.driver import (
+from betake.driver import (
     DriverPoint,
     KeyPress,
     PathPoint,
@@ -14,7 +14,7 @@ from live_web.driver import (
     TextEntry,
     WheelTurn,
 )
-from live_web.handoff import (
+from betake.handoff import (
     FAST_POINTER_GAP_MS,
     MAX_PATH_POINTS,
     MAX_PATH_SPAN_MS,
@@ -25,7 +25,7 @@ from live_web.handoff import (
     parse_viewer_message,
     wheel_run,
 )
-from live_web.registry import POINTER_COORDINATE_LIMIT
+from betake.registry import POINTER_COORDINATE_LIMIT
 
 
 def moves(*points: tuple[float, float, float]) -> str:

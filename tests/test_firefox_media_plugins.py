@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.firefox_media_plugins import OPENH264, carry_media_plugins
+from betake.firefox_media_plugins import OPENH264, carry_media_plugins
 
 OPENH264_VERSION = "2.6.0"
 OPENH264_DIR = f"gmp-gmpopenh264/{OPENH264_VERSION}"

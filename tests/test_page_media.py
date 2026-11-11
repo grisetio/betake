@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from live_web.downloads import DOWNLOAD_MAX_BYTES
-from live_web.driver import DriverMediaBody, MediaKind
-from live_web.page_media import (
+from betake.downloads import DOWNLOAD_MAX_BYTES
+from betake.driver import DriverMediaBody, MediaKind
+from betake.page_media import (
     MediaResponses,
     SourceCandidate,
     data_url_body,

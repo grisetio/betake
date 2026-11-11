@@ -23,7 +23,7 @@ SOURCE_RAW_URL = (
     "https://raw.githubusercontent.com/mozilla-firefox/firefox/{ref}/{path}"
 )
 PRODUCT_DETAILS_URL = "https://product-details.mozilla.org/1.0/firefox_versions.json"
-MANIFEST_NAME = "live-web-patches.json"
+MANIFEST_NAME = "betake-patches.json"
 MANIFEST_FORMAT = 1
 LINUX_EXECUTABLE = "firefox"
 MACOS_BUNDLE_SUFFIX = ".app"
@@ -250,7 +250,7 @@ def fetch_from_directory(directory: Path) -> FetchSource:
 
 def check_ref(patch_set: PatchSet, ref: str, fetch: FetchSource) -> list[Outcome]:
     created = {path for patch in patch_set.patches for path in patch.created}
-    with tempfile.TemporaryDirectory(prefix="live-web-patches-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="betake-patches-") as scratch:
         base = Path(scratch) / "base"
         base.mkdir()
         missing: set[str] = set()

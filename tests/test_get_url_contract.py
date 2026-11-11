@@ -13,8 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 
-from live_web.broker import Broker, _peer_effective_uid
-from live_web.protocol import encode_frame
+from betake.broker import Broker, _peer_effective_uid
+from betake.protocol import encode_frame
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -136,7 +136,7 @@ class GetUrlContractTests(unittest.TestCase):
                 with self.subTest(arguments=completed.args):
                     self.assertEqual(1, completed.returncode)
                     self.assertEqual("", completed.stdout)
-                    self.assertTrue(completed.stderr.startswith("live-web: "))
+                    self.assertTrue(completed.stderr.startswith("betake: "))
                     self.assertIn("invalid_handshake", completed.stderr)
                     self.assertNotIn("Traceback", completed.stderr)
 

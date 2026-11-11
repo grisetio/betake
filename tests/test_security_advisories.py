@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from live_web.firefox_releases import FirefoxVersion, ReleaseLine
-from live_web.security_advisories import (
+from betake.firefox_releases import FirefoxVersion, ReleaseLine
+from betake.security_advisories import (
     AdvisoryError,
     advisory_file_url,
     parse_advisory,

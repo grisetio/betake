@@ -5,7 +5,7 @@ import unittest
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from live_web.firefox_releases import (
+from betake.firefox_releases import (
     DEFAULT_RELEASE_LINE,
     PRODUCT_DETAILS_URL,
     RELEASE_LINE_ENV,

@@ -9,15 +9,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
     FirefoxBuild,
     FirefoxDriverConfig,
     FirefoxRelease,
     plan_launch,
 )
-from live_web.protocol import ProtocolError
-from live_web.ublock_policy import (
+from betake.protocol import ProtocolError
+from betake.ublock_policy import (
     ASSETS_IN_ADDON,
     MAX_POLICY_INDEX,
     PHISHING_FILTER_LIST,

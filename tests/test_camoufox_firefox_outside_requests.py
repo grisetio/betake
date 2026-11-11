@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, cast
 
-from live_web.browser_processes import PsProcessTable
+from betake.browser_processes import PsProcessTable
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
 from tests.firefox_live_support import FIREFOX_ENGINES
@@ -27,7 +27,7 @@ APPLICATION_EXECUTABLE: Final = re.compile(
 )
 WATCH_POLL_SECONDS: Final = 0.05
 LATE_WINDOW_SECONDS: Final = 2.0
-UNKNOWN_SCHEME: Final = "x-live-web-unknown"
+UNKNOWN_SCHEME: Final = "x-betake-unknown"
 PRINT_ANSWER_MIN_MS: Final = 1000
 RECEIPT_NAME: Final = "receipt.txt"
 RECEIPT: Final = "receipt 42\n"
@@ -179,7 +179,7 @@ class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual(0, plain.returncode, plain.stderr)
             self.assertIn(
                 "the page asked another application to open a mailto: link; "
-                "live-web did not open it\n",
+                "betake did not open it\n",
                 plain.stdout,
             )
 
@@ -218,7 +218,7 @@ class FirefoxOutsideRequestTests(CamoufoxLiveHarness, unittest.TestCase):
             plain = self.cli(session, "click", receipt, "--tab", tab)
             self.assertEqual(0, plain.returncode, plain.stderr)
             self.assertIn(
-                "the page asked to print; live-web closed the print preview "
+                "the page asked to print; betake closed the print preview "
                 "without printing\n",
                 plain.stdout,
             )

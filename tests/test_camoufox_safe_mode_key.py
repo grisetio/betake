@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from live_web import camoufox_driver
-from live_web.camoufox_driver import (
+from betake import camoufox_driver
+from betake.camoufox_driver import (
     AsyncCamoufoxTransport,
     CamoufoxLaunch,
     create_or_load_identity,

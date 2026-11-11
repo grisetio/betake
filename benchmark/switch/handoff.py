@@ -27,7 +27,7 @@ from benchmark.switch.decision import Finding
 
 USER: Final = "ada@example.test"
 PASSWORD: Final = "correct horse battery"
-TOTP_SECRET: Final = base64.b32encode(b"live-web-381-totp").decode().rstrip("=")
+TOTP_SECRET: Final = base64.b32encode(b"betake-381-totp").decode().rstrip("=")
 TOTP_STEP: Final = 30
 TOTP_DIGITS: Final = 6
 REASON: Final = "Sign in with your password and the code from your authenticator"
@@ -373,7 +373,7 @@ def handoff_once(arm: Arm, repetition: int, executable_dir: Path) -> HandoffResu
         try:
             broker.start()
             client = Client(
-                executable_dir / "live-web", broker.agent_environment(), "handoff"
+                executable_dir / "betake", broker.agent_environment(), "handoff"
             )
             site = server.site
             client("tab", "new", server.base_url + "/sign-in")

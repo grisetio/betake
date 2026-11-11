@@ -11,15 +11,15 @@ from pathlib import Path
 from typing import Self
 from unittest import mock
 
-from live_web import security_watch
-from live_web.firefox_releases import (
+from betake import security_watch
+from betake.firefox_releases import (
     PRODUCT_DETAILS_URL,
     RELEASE_LINE_ENV,
     FirefoxVersion,
     ReleaseLine,
 )
-from live_web.security_advisories import ADVISORY_LISTING_URL, advisory_file_url
-from live_web.security_hold import (
+from betake.security_advisories import ADVISORY_LISTING_URL, advisory_file_url
+from betake.security_hold import (
     AdvisoryVerdict,
     PauseReason,
     WatchState,
@@ -27,7 +27,7 @@ from live_web.security_hold import (
     parse_watch_state,
     watch_state_path,
 )
-from live_web.security_watch import (
+from betake.security_watch import (
     USER_AGENT,
     FetchError,
     fetch_public,
@@ -293,7 +293,7 @@ class RunWatchTests(unittest.TestCase):
         self.assertEqual(state, parse_watch_state(path.read_bytes()))
 
     def test_the_entry_point_reads_the_data_directory_and_line(self) -> None:
-        environ = {"LIVE_WEB_DATA_DIR": str(self.data_dir), RELEASE_LINE_ENV: "esr"}
+        environ = {"BETAKE_DATA_DIR": str(self.data_dir), RELEASE_LINE_ENV: "esr"}
         with (
             mock.patch.object(security_watch, "fetch_public", mozilla()),
             mock.patch("sys.stdout", new_callable=io.StringIO) as out,
@@ -306,7 +306,7 @@ class RunWatchTests(unittest.TestCase):
         self.assertIn("newest 153.6", out.getvalue())
 
     def test_the_entry_point_fails_when_mozilla_is_unreachable(self) -> None:
-        environ = {"LIVE_WEB_DATA_DIR": str(self.data_dir)}
+        environ = {"BETAKE_DATA_DIR": str(self.data_dir)}
         with (
             mock.patch.object(security_watch, "fetch_public", FakeMozilla({})),
             mock.patch("sys.stdout", new_callable=io.StringIO),
@@ -344,7 +344,7 @@ class FetchTests(unittest.TestCase):
         request = sent[0]
         self.assertEqual([("User-agent", USER_AGENT)], request.header_items())
         self.assertIsNone(request.data)
-        self.assertEqual("live-web", USER_AGENT)
+        self.assertEqual("betake", USER_AGENT)
 
     def test_only_https_urls_are_fetched(self) -> None:
         with self.assertRaises(FetchError):

@@ -47,10 +47,8 @@ def require_account_home() -> Path:
     return home
 
 
-PUBLIC_ROOT: Final = (
-    account_home() / ".local" / "state" / "live-web-benchmark" / "public"
-)
-PRODUCT_DATA: Final = account_home() / ".local" / "share" / "live-web"
+PUBLIC_ROOT: Final = account_home() / ".local" / "state" / "betake-benchmark" / "public"
+PRODUCT_DATA: Final = account_home() / ".local" / "share" / "betake"
 LEDGER_FILE: Final = "public.jsonl"
 LOCK_FILE: Final = "public.lock"
 LOAD_BUDGET: Final = 300

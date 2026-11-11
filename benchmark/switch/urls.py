@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Final
 from urllib.parse import urlsplit, urlunsplit
 
-from live_web.page_classifier import LOOPBACK_SITE, registrable_site
+from betake.page_classifier import LOOPBACK_SITE, registrable_site
 
 SECURE_SCHEME: Final = "https"
 LOOPBACK_SCHEMES: Final = frozenset({"http", "https"})

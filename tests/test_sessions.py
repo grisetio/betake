@@ -8,15 +8,15 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from live_web.journal import OperationalJournal, SQLiteJournal
-from live_web.protocol import encode_frame
-from live_web.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
+from betake.journal import OperationalJournal, SQLiteJournal
+from betake.protocol import encode_frame
+from betake.session import DEFAULT_SESSION_ID, SESSION_ENVIRONMENT_VARIABLE
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
@@ -166,7 +166,7 @@ class SessionContractTests(unittest.TestCase):
         self.assertEqual(["tab-3"], named_tabs)
         self.assertEqual({"id": DEFAULT_SESSION_ID}, welcome["session"])
         self.assertEqual(DEFAULT_SESSION_ID, DEFAULT_WORKSPACE_ID)
-        self.assertEqual("LIVE_WEB_SESSION", SESSION_ENVIRONMENT_VARIABLE)
+        self.assertEqual("BETAKE_SESSION", SESSION_ENVIRONMENT_VARIABLE)
 
     def test_distinct_session_names_never_collide_with_the_default(self) -> None:
         identifiers = {workspace_id_for(name) for name in ("a", "b", "default")}

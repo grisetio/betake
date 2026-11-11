@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from live_web.protocol import Acceptance, ProtocolViolation, Request, TerminalResult
+from betake.protocol import Acceptance, ProtocolViolation, Request, TerminalResult
 
 
 class RequestMessageTests(unittest.TestCase):

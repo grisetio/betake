@@ -6,12 +6,12 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import cast
 
-from live_web.registry import SEARCH_ENGINES, SearchEngine
+from betake.registry import SEARCH_ENGINES, SearchEngine
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import public_target
 
-PUBLIC_ENV = "LIVE_WEB_PUBLIC_SEARCH"
+PUBLIC_ENV = "BETAKE_PUBLIC_SEARCH"
 QUERY = "python programming language"
 PUBLIC_CHECK_TIMEOUT = "90s"
 

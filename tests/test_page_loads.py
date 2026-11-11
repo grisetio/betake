@@ -11,10 +11,10 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
-from live_web.broker import Broker
-from live_web.challenges import ChallengeResolution
-from live_web.driver import DriverPageLoad, DriverTab, LoadState
-from live_web.journal import (
+from betake.broker import Broker
+from betake.challenges import ChallengeResolution
+from betake.driver import DriverPageLoad, DriverTab, LoadState
+from betake.journal import (
     UNKNOWN_LAUNCH_CONFIG,
     EventContext,
     EventScope,
@@ -24,14 +24,14 @@ from live_web.journal import (
     QueryScope,
     SQLiteJournal,
 )
-from live_web.page_classifier import (
+from betake.page_classifier import (
     AbckState,
     ChallengeOutcome,
     PageClass,
     PageSignals,
     classify,
 )
-from live_web.page_loads import (
+from betake.page_loads import (
     MAX_PENDING_LOADS_PER_TAB,
     PageLoadRecorder,
     PageLoadTracker,
@@ -40,7 +40,7 @@ from live_web.page_loads import (
     read_current_signals,
     read_page_signals,
 )
-from live_web.session import session_identity
+from betake.session import session_identity
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,

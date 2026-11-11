@@ -4,8 +4,8 @@ import asyncio
 import unittest
 from typing import cast
 
-from live_web.driver import LoadState
-from live_web.firefox_driver import FirefoxDriver
+from betake.driver import LoadState
+from betake.firefox_driver import FirefoxDriver
 from tests.addon_support import FIXTURE_PATH, NON_ESSENTIAL_CATEGORIES
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxAddonCase
 from tests.live_engines import engine_specific

@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverChildFrame,
     DriverControlMark,
@@ -16,8 +16,8 @@ from live_web.driver import (
     DriverSnapshotDocument,
     DriverTextChunk,
 )
-from live_web.output_bounds import render_page_text
-from live_web.registry import READ_REF_LIMIT
+from betake.output_bounds import render_page_text
+from betake.registry import READ_REF_LIMIT
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -465,7 +465,7 @@ class ReadRefContractTests(unittest.TestCase):
                 self.assertNotIn("controls unmarked", content)
                 self.assertTrue(
                     content.endswith(
-                        f"[{3 - marked_media} more media unmarked: live-web snapshot]"
+                        f"[{3 - marked_media} more media unmarked: betake snapshot]"
                     ),
                     content,
                 )

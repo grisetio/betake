@@ -42,7 +42,7 @@ from benchmark.efficiency.usage import (
     cpu_percent,
     parse_process_list,
 )
-from live_web.browser_processes import ProcessRecord
+from betake.browser_processes import ProcessRecord
 
 BROWSER_DIR = Path("/opt/browsers/camoufox")
 HARNESS_PID = 100

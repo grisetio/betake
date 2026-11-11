@@ -17,7 +17,7 @@ from tests.runtime_artifact_test_support import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-WHEEL_PATH = os.environ.get("LIVE_WEB_WHEEL")
+WHEEL_PATH = os.environ.get("BETAKE_WHEEL")
 UPSTREAM_LICENSES = ("camoufox-cli-MIT.txt", "readability-Apache-2.0.txt")
 
 
@@ -63,7 +63,7 @@ class WheelArtifact:
         inspection = (
             "import sys; "
             "sys.path.insert(0, sys.argv[1]); "
-            "from live_web.camoufox_driver import pinned_browser_build; "
+            "from betake.camoufox_driver import pinned_browser_build; "
             "print(pinned_browser_build())"
         )
         completed = subprocess.run(
@@ -86,7 +86,7 @@ class WheelArtifact:
         return completed.stdout.strip()
 
 
-@unittest.skipUnless(WHEEL_PATH, "LIVE_WEB_WHEEL is not set")
+@unittest.skipUnless(WHEEL_PATH, "BETAKE_WHEEL is not set")
 class WheelContractTests(unittest.TestCase):
     def setUp(self) -> None:
         assert WHEEL_PATH is not None
@@ -94,7 +94,7 @@ class WheelContractTests(unittest.TestCase):
         self.addCleanup(self.wheel.close)
 
     def test_wheel_exposes_client_and_broker_entry_points(self) -> None:
-        self.assertEqual("live-web", self.wheel.metadata["Name"])
+        self.assertEqual("betake", self.wheel.metadata["Name"])
 
         entry_points_name = self.wheel.member_ending_with(".dist-info/entry_points.txt")
         entry_points = configparser.ConfigParser()
@@ -102,9 +102,9 @@ class WheelContractTests(unittest.TestCase):
 
         self.assertEqual(
             {
-                "live-web": "live_web.cli:main",
-                "live-web-broker": "live_web.installation:serve_installation_from_environment",
-                "live-web-security-watch": "live_web.security_watch:entry",
+                "betake": "betake.cli:main",
+                "betake-broker": "betake.installation:serve_installation_from_environment",
+                "betake-security-watch": "betake.security_watch:entry",
             },
             dict(entry_points["console_scripts"]),
         )
@@ -146,7 +146,7 @@ class WheelContractTests(unittest.TestCase):
     ) -> None:
         package_files = {
             source.relative_to(PROJECT_ROOT / "src").as_posix(): source
-            for source in (PROJECT_ROOT / "src/live_web").rglob("*")
+            for source in (PROJECT_ROOT / "src/betake").rglob("*")
             if source.suffix in {".py", ".js", ".json"}
         }
         expected_files = set(package_files)

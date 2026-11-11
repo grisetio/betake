@@ -27,7 +27,7 @@ from benchmark.switch.reaper import Process, doomed
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.targets import Marker, MarkerKind, Role, Target
 from benchmark.switch.trace import breaker_holds
-from live_web.page_classifier import PageClass
+from betake.page_classifier import PageClass
 from tests.switch_journal import JournalLoad, write_journal
 
 NOW: Final = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)

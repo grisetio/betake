@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import parse_qs, urlsplit
 
-from live_web.ublock_policy import PHISHING_FILTER_LIST
+from betake.ublock_policy import PHISHING_FILTER_LIST
 from tests.addon_support import (
     PHISHING_LIST_PATH,
     UBLOCK_PATH_ENV,

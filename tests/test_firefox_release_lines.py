@@ -12,8 +12,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from live_web.firefox_releases import ReleaseLine
-from live_web.security_advisories import Advisory
+from betake.firefox_releases import ReleaseLine
+from betake.security_advisories import Advisory
 from tests.firefox_build_support import ENGINE_DIR
 from tests.test_firefox_patchset import SyntheticSource
 

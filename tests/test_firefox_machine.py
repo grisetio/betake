@@ -6,17 +6,17 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from live_web.firefox_channel import FirefoxChannel
-from live_web.firefox_driver import (
+from betake.firefox_channel import FirefoxChannel
+from betake.firefox_driver import (
     FirefoxBuild,
     FirefoxDriver,
     FirefoxDriverConfig,
     FirefoxRelease,
     reported_graphics,
 )
-from live_web.firefox_private import PrivateFirefoxDriver
-from live_web.machine_identity import Graphics, MachineIdentity
-from live_web.protocol import ProtocolError
+from betake.firefox_private import PrivateFirefoxDriver
+from betake.machine_identity import Graphics, MachineIdentity
+from betake.protocol import ProtocolError
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 MEASURED = dataclasses.replace(SYNTHETIC_IDENTITY, time_zone="UTC")

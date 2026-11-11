@@ -7,9 +7,9 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.deadlines import Deadline
-from live_web.driver import (
+from betake.broker import Broker
+from betake.deadlines import Deadline
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,

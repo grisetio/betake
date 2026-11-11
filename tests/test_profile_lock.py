@@ -11,17 +11,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from live_web import profile_lock
-from live_web.profile_lock import ProfileLock
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import PROFILE_IN_USE
+from betake import profile_lock
+from betake.profile_lock import ProfileLock
+from betake.protocol import ProtocolError
+from betake.protocol.errors import PROFILE_IN_USE
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _HOLDER_SCRIPT = (
     "import sys\n"
     "from pathlib import Path\n"
-    "from live_web.profile_lock import ProfileLock\n"
+    "from betake.profile_lock import ProfileLock\n"
     "lock = ProfileLock(Path(sys.argv[1]), Path(sys.argv[2]))\n"
     "lock.acquire()\n"
     "print('ready', flush=True)\n"
@@ -40,7 +40,7 @@ def _workspace(root: Path) -> tuple[Path, Path]:
 def _payload(profile: str, hostname: str, pid: int, process_start: str) -> bytes:
     document = {
         "version": 1,
-        "kind": "live-web-profile-authority",
+        "kind": "betake-profile-authority",
         "profile": profile,
         "hostname": hostname,
         "pid": pid,
@@ -111,7 +111,7 @@ class ProfileLockAuthorityTests(unittest.TestCase):
 
                 document = json.loads(authority_path.read_text(encoding="utf-8"))
                 self.assertEqual(1, document["version"])
-                self.assertEqual("live-web-profile-authority", document["kind"])
+                self.assertEqual("betake-profile-authority", document["kind"])
                 self.assertEqual(str(profile_dir.resolve()), document["profile"])
                 self.assertEqual(socket.gethostname(), document["hostname"])
                 self.assertEqual(os.getpid(), document["pid"])

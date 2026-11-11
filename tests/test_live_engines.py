@@ -203,10 +203,10 @@ class LiveSkipTests(unittest.TestCase):
         self.assertIsNone(skip_reason(self.camoufox_only, {ENGINE_ENV: "unknown"}))
 
     def test_public_targets_need_their_own_opt_in(self) -> None:
-        public = PublicTarget("LIVE_WEB_PUBLIC_FIXTURE")
+        public = PublicTarget("BETAKE_PUBLIC_FIXTURE")
         self.assertIsNotNone(skip_reason(public, {SMOKE_ENV: "1"}))
         self.assertIsNone(
-            skip_reason(public, {SMOKE_ENV: "1", "LIVE_WEB_PUBLIC_FIXTURE": "1"})
+            skip_reason(public, {SMOKE_ENV: "1", "BETAKE_PUBLIC_FIXTURE": "1"})
         )
 
 

@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import cast
 from unittest import mock
 
-from live_web.broker import Broker
-from live_web.camoufox_driver import (
+from betake.broker import Broker
+from betake.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxTransport,
 )
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     APPLICATION_INI_IN_APP,
     EXECUTABLE_IN_APP,
     PATCH_MANIFEST_IN_APP,
@@ -25,8 +25,8 @@ from live_web.firefox_driver import (
     FirefoxDriver,
     FirefoxDriverConfig,
 )
-from live_web.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
-from live_web.installation import (
+from betake.firefox_releases import RELEASE_LINE_ENV, ReleaseLine
+from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
@@ -44,14 +44,14 @@ from live_web.installation import (
     setup_firefox_installation,
     setup_installation,
 )
-from live_web.launch_failures import LaunchCheckError, LaunchFailureCause
-from live_web.machine_identity import IdentityField, load_machine_identity
-from live_web.machine_setup import MachineSetup
-from live_web.private_browsing import PrivateBrowsing
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import IDENTITY_INCOMPATIBLE
-from live_web.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
-from live_web.security_hold import watch_state_path
+from betake.launch_failures import LaunchCheckError, LaunchFailureCause
+from betake.machine_identity import IdentityField, load_machine_identity
+from betake.machine_setup import MachineSetup
+from betake.private_browsing import PrivateBrowsing
+from betake.protocol import ProtocolError
+from betake.protocol.errors import IDENTITY_INCOMPATIBLE
+from betake.registry import ACCOUNT_SITE_PACING, DEFAULT_SITE_PACING
+from betake.security_hold import watch_state_path
 from tests import live_engines
 from tests.broker_test_support import FakeDriver, RunningBroker, run_cli
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY, measured_as
@@ -124,16 +124,16 @@ class InstallationTests(unittest.TestCase):
 
     def environment(self, root: Path) -> dict[str, str]:
         return {
-            "LIVE_WEB_DATA_DIR": str(root / "data"),
-            "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
-            "LIVE_WEB_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
+            "BETAKE_DATA_DIR": str(root / "data"),
+            "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+            "BETAKE_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
         }
 
     def test_from_environment_parses_addon_disable_setting(self) -> None:
         for name in (DISABLE_ADDONS_ENV, CAMOUFOX_DISABLE_ADDONS_ENV):
             for value, expected in ((None, False), ("0", False), ("1", True)):
                 with self.subTest(name=name, value=value):
-                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment = self.environment(Path("/tmp/betake-installation"))
                     if value is not None:
                         environment[name] = value
                     self.assertIs(
@@ -143,7 +143,7 @@ class InstallationTests(unittest.TestCase):
 
             for value in ("", "true", "2"):
                 with self.subTest(name=name, value=value):
-                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment = self.environment(Path("/tmp/betake-installation"))
                     environment[name] = value
                     with self.assertRaisesRegex(
                         RuntimeError, f"{name} must be unset, '0', or '1'"
@@ -157,7 +157,7 @@ class InstallationTests(unittest.TestCase):
             ("/lists/phishing-filter.txt", Path("/lists/phishing-filter.txt")),
         ):
             with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
+                environment = self.environment(Path("/tmp/betake-installation"))
                 if value is not None:
                     environment[PHISHING_LIST_ENV] = value
                 self.assertEqual(
@@ -184,7 +184,7 @@ class InstallationTests(unittest.TestCase):
         for name in (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV):
             for value, expected in cases:
                 with self.subTest(name=name, value=value):
-                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment = self.environment(Path("/tmp/betake-installation"))
                     if value is not None:
                         environment[name] = value
                     self.assertEqual(
@@ -203,7 +203,7 @@ class InstallationTests(unittest.TestCase):
         for name in (ADDON_PATHS_ENV, CAMOUFOX_ADDON_PATH_ENV):
             for value, message in cases:
                 with self.subTest(name=name, value=value):
-                    environment = self.environment(Path("/tmp/live-web-installation"))
+                    environment = self.environment(Path("/tmp/betake-installation"))
                     environment[name] = value
                     with self.assertRaisesRegex(RuntimeError, f"{name} .*{message}"):
                         InstallationPaths.from_environment(environment)
@@ -213,7 +213,7 @@ class InstallationTests(unittest.TestCase):
     ) -> None:
         listed = os.pathsep.join(("/addons/ubo", "/addons/consent"))
         environment = {
-            **self.environment(Path("/tmp/live-web-installation")),
+            **self.environment(Path("/tmp/betake-installation")),
             ADDON_PATHS_ENV: listed,
             CAMOUFOX_ADDON_PATH_ENV: listed,
             DISABLE_ADDONS_ENV: "1",
@@ -243,7 +243,7 @@ class InstallationTests(unittest.TestCase):
         for name, value, legacy, legacy_value in cases:
             with self.subTest(name=name, value=value, legacy_value=legacy_value):
                 environment = {
-                    **self.environment(Path("/tmp/live-web-installation")),
+                    **self.environment(Path("/tmp/betake-installation")),
                     name: value,
                     legacy: legacy_value,
                 }
@@ -263,9 +263,9 @@ class InstallationTests(unittest.TestCase):
         )
         for value, expected in cases:
             with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
+                environment = self.environment(Path("/tmp/betake-installation"))
                 if value is not None:
-                    environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
+                    environment["BETAKE_ACCOUNT_TIER_SITES"] = value
                 self.assertEqual(
                     expected,
                     InstallationPaths.from_environment(environment).account_sites,
@@ -273,11 +273,9 @@ class InstallationTests(unittest.TestCase):
 
         for value in ("www.bank.example,", ",", "https://bank.example", "com", "a b"):
             with self.subTest(value=value):
-                environment = self.environment(Path("/tmp/live-web-installation"))
-                environment["LIVE_WEB_ACCOUNT_TIER_SITES"] = value
-                with self.assertRaisesRegex(
-                    RuntimeError, "LIVE_WEB_ACCOUNT_TIER_SITES"
-                ):
+                environment = self.environment(Path("/tmp/betake-installation"))
+                environment["BETAKE_ACCOUNT_TIER_SITES"] = value
+                with self.assertRaisesRegex(RuntimeError, "BETAKE_ACCOUNT_TIER_SITES"):
                     InstallationPaths.from_environment(environment)
 
     def test_production_broker_paces_configured_account_sites_strictly(self) -> None:
@@ -340,9 +338,9 @@ class InstallationTests(unittest.TestCase):
             )
 
             with (
-                mock.patch("live_web.installation.prepare_browser_artifacts"),
+                mock.patch("betake.installation.prepare_browser_artifacts"),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
             ):
@@ -367,13 +365,13 @@ class InstallationTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.installation._run_artifact_command",
+                    "betake.installation._run_artifact_command",
                     side_effect=AssertionError(
                         "packaged setup fetched browser artifacts"
                     ),
                 ),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
             ):
@@ -392,10 +390,10 @@ class InstallationTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.installation._run_artifact_command", side_effect=fetch
+                    "betake.installation._run_artifact_command", side_effect=fetch
                 ),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
             ):
@@ -424,11 +422,11 @@ class InstallationTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.installation._run_artifact_command",
+                    "betake.installation._run_artifact_command",
                     side_effect=AssertionError("packaged browser was fetched"),
                 ),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
                 RunningBroker(broker, start_browser=False),
@@ -461,11 +459,11 @@ class InstallationTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.installation.prepare_browser_artifacts",
+                    "betake.installation.prepare_browser_artifacts",
                     side_effect=RuntimeError("download interrupted"),
                 ),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
                 RunningBroker(broker, start_browser=False) as running,
@@ -484,11 +482,11 @@ class InstallationTests(unittest.TestCase):
             )
             with (
                 mock.patch(
-                    "live_web.installation.prepare_browser_artifacts",
+                    "betake.installation.prepare_browser_artifacts",
                     side_effect=lambda _path: make_browser_dir(root),
                 ),
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     side_effect=AssertionError("identity regenerated"),
                 ),
                 RunningBroker(broker),
@@ -548,7 +546,7 @@ class InstallationTests(unittest.TestCase):
 
             with (
                 mock.patch(
-                    "live_web.camoufox_driver._generate_identity",
+                    "betake.camoufox_driver._generate_identity",
                     return_value=VALID_IDENTITY,
                 ),
                 RunningBroker(broker) as running,
@@ -568,7 +566,7 @@ class InstallationTests(unittest.TestCase):
                 browser_dir=make_browser_dir(root),
             )
             with mock.patch(
-                "live_web.camoufox_driver._generate_identity",
+                "betake.camoufox_driver._generate_identity",
                 return_value=VALID_IDENTITY,
             ):
                 setup_installation(paths)
@@ -654,7 +652,7 @@ class InstallationTests(unittest.TestCase):
                 )
                 with (
                     mock.patch(
-                        "live_web.camoufox_driver._generate_identity",
+                        "betake.camoufox_driver._generate_identity",
                         return_value=VALID_IDENTITY,
                         side_effect=(
                             None
@@ -673,8 +671,8 @@ class InstallationTests(unittest.TestCase):
 class BrokerEngineEnvironmentTests(unittest.TestCase):
     def environment(self, **variables: str) -> dict[str, str]:
         return {
-            "LIVE_WEB_DATA_DIR": "/tmp/live-web-installation/data",
-            "LIVE_WEB_RUNTIME_DIR": "/tmp/live-web-installation/runtime",
+            "BETAKE_DATA_DIR": "/tmp/betake-installation/data",
+            "BETAKE_RUNTIME_DIR": "/tmp/betake-installation/runtime",
             **variables,
         }
 
@@ -682,7 +680,7 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         for value in (None, "", "camoufox"):
             with self.subTest(value=value):
                 environment = self.environment(
-                    LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox"
+                    BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox"
                 )
                 if value is not None:
                     environment[BROKER_ENGINE_ENV] = value
@@ -694,8 +692,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
     def test_camoufox_reads_no_firefox_variable(self) -> None:
         environment = self.environment(
-            LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
-            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
             **{RELEASE_LINE_ENV: "nightly"},
         )
 
@@ -706,8 +704,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
     def test_each_engine_needs_its_own_browser_directory(self) -> None:
         for engine, missing in (
-            (BrokerEngine.CAMOUFOX, "LIVE_WEB_CAMOUFOX_BROWSER_DIR"),
-            (BrokerEngine.FIREFOX_PATCHED, "LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR"),
+            (BrokerEngine.CAMOUFOX, "BETAKE_CAMOUFOX_BROWSER_DIR"),
+            (BrokerEngine.FIREFOX_PATCHED, "BETAKE_FIREFOX_PATCHED_BROWSER_DIR"),
         ):
             with self.subTest(engine=engine):
                 other = next(
@@ -723,8 +721,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
 
     def test_the_patched_build_is_launched_from_its_own_directory(self) -> None:
         environment = self.environment(
-            LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
-            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
             **{BROKER_ENGINE_ENV: "firefox-patched"},
         )
 
@@ -737,8 +735,8 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         for value in ("firefox-signed", "firefox", "Camoufox", "chromium"):
             with self.subTest(value=value):
                 environment = self.environment(
-                    LIVE_WEB_CAMOUFOX_BROWSER_DIR="/store/camoufox",
-                    LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                    BETAKE_CAMOUFOX_BROWSER_DIR="/store/camoufox",
+                    BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
                     **{BROKER_ENGINE_ENV: value},
                 )
                 with self.assertRaisesRegex(
@@ -752,7 +750,7 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
         for value, expected in ((None, ReleaseLine.RAPID), ("esr", ReleaseLine.ESR)):
             with self.subTest(value=value):
                 environment = self.environment(
-                    LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+                    BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
                     **{BROKER_ENGINE_ENV: "firefox-patched"},
                 )
                 if value is not None:
@@ -763,7 +761,7 @@ class BrokerEngineEnvironmentTests(unittest.TestCase):
                 self.assertIs(expected, paths.release_line)
 
         environment = self.environment(
-            LIVE_WEB_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
+            BETAKE_FIREFOX_PATCHED_BROWSER_DIR="/store/firefox",
             **{BROKER_ENGINE_ENV: "firefox-patched", RELEASE_LINE_ENV: "nightly"},
         )
         with self.assertRaisesRegex(RuntimeError, RELEASE_LINE_ENV):
@@ -986,7 +984,7 @@ class FirefoxInstallationTests(unittest.TestCase):
             self.setup()
 
         self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
-        self.assertIn("live-web setup", str(refused.exception))
+        self.assertIn("betake setup", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
         broker = self.broker()
@@ -1034,14 +1032,14 @@ class LeftoverCredentialTests(unittest.TestCase):
                 return 0
 
             environment = {
-                "LIVE_WEB_DATA_DIR": str(data_dir),
-                "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
-                "LIVE_WEB_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
-                "LIVE_WEB_SOCKET_PATH": str(root / "broker.sock"),
+                "BETAKE_DATA_DIR": str(data_dir),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
             }
             with (
                 mock.patch.dict(os.environ, environment, clear=True),
-                mock.patch("live_web.installation._serve_broker", side_effect=serve),
+                mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
                 self.assertEqual(0, serve_installation_from_environment())
 
@@ -1056,10 +1054,10 @@ class LeftoverCredentialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             environment = {
-                "LIVE_WEB_DATA_DIR": str(root / "data"),
-                "LIVE_WEB_RUNTIME_DIR": str(root / "runtime"),
-                "LIVE_WEB_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
-                "LIVE_WEB_SOCKET_PATH": str(root / "broker.sock"),
+                "BETAKE_DATA_DIR": str(root / "data"),
+                "BETAKE_RUNTIME_DIR": str(root / "runtime"),
+                "BETAKE_CAMOUFOX_BROWSER_DIR": str(root / "browser"),
+                "BETAKE_SOCKET_PATH": str(root / "broker.sock"),
             }
 
             async def serve(_broker: Broker) -> int:
@@ -1067,7 +1065,7 @@ class LeftoverCredentialTests(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, environment, clear=True),
-                mock.patch("live_web.installation._serve_broker", side_effect=serve),
+                mock.patch("betake.installation._serve_broker", side_effect=serve),
             ):
                 self.assertEqual(0, serve_installation_from_environment())
 

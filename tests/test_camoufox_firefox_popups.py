@@ -7,10 +7,10 @@ import unittest
 from collections.abc import Callable
 from typing import Final, cast
 
-from live_web.browser_processes import PsProcessTable
-from live_web.driver import DriverPageOpened
-from live_web.firefox_driver import FirefoxDriver
-from live_web.protocol import ProtocolError
+from betake.browser_processes import PsProcessTable
+from betake.driver import DriverPageOpened
+from betake.firefox_driver import FirefoxDriver
+from betake.protocol import ProtocolError
 from tests import test_camoufox_popup_windows as popup_windows
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness

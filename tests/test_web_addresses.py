@@ -4,8 +4,8 @@ import unittest
 from typing import Final
 from urllib.parse import urlsplit
 
-from live_web.page_classifier import LOOPBACK_SITE, registrable_site
-from live_web.web_addresses import (
+from betake.page_classifier import LOOPBACK_SITE, registrable_site
+from betake.web_addresses import (
     BACKSLASH,
     EMPTY_LABEL,
     HOST_CHARACTERS,

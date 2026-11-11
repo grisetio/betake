@@ -13,12 +13,12 @@ from types import ModuleType
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 ENGINE_DIR = REPOSITORY / "engine" / "playwright"
-REBUILD_ENV = "LIVE_WEB_PLAYWRIGHT_REBUILD"
+REBUILD_ENV = "BETAKE_PLAYWRIGHT_REBUILD"
 
 
 def load_rebuild() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "live_web_engine_playwright_rebuild", ENGINE_DIR / "rebuild.py"
+        "betake_engine_playwright_rebuild", ENGINE_DIR / "rebuild.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -33,7 +33,7 @@ rebuild = load_rebuild()
 class StripCommentsTests(unittest.TestCase):
     def test_drops_module_markers_argument_names_and_annotations(self) -> None:
         bundled = (
-            "var liveWebAria = (() => {\n"
+            "var betakeAria = (() => {\n"
             "  // packages/isomorphic/stringUtils.ts\n"
             "  var cache = /* @__PURE__ */ new Map();\n"
             "  name(\n"
@@ -44,7 +44,7 @@ class StripCommentsTests(unittest.TestCase):
             "})();\n"
         )
         self.assertEqual(
-            "var liveWebAria = (() => {\n"
+            "var betakeAria = (() => {\n"
             "  var cache = new Map();\n"
             "  name(\n"
             "    element,\n"

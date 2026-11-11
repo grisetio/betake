@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from benchmark.switch.arms import BASELINE, CANDIDATE
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 PI_TRIALS: Final = 3
 CLAUDE_TRIALS: Final = 1

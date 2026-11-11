@@ -362,9 +362,7 @@ render();
 """
 
 
-def editor_page(
-    path: str = EDITOR_PATH, *, promo_on_gesture: bool = False
-) -> str:
+def editor_page(path: str = EDITOR_PATH, *, promo_on_gesture: bool = False) -> str:
     backgrounds = "".join(
         f'<option value="{value}">{label}</option>'
         for value, label, _ in TILE_BACKGROUNDS

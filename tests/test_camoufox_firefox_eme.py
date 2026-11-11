@@ -7,14 +7,14 @@ import unittest
 from pathlib import Path
 from typing import Any, Final
 
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     PATCH_GATES,
     FirefoxDriver,
     FirefoxDriverConfig,
     find_app,
 )
-from live_web.firefox_media_plugins import OPENH264
-from live_web.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
+from betake.firefox_media_plugins import OPENH264
+from betake.firefox_private import PROFILE_NAME, PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,

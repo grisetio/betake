@@ -5,16 +5,16 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from live_web.challenges import (
+from betake.challenges import (
     CHALLENGE_DEADLINE_RESERVE_MS,
     ChallengeHandler,
     ChallengeNeedsHuman,
     ChallengeResolution,
     SettledPage,
 )
-from live_web.deadlines import Deadline, engine_deadline
-from live_web.driver import DriverPageLoad, DriverTab
-from live_web.page_classifier import (
+from betake.deadlines import Deadline, engine_deadline
+from betake.driver import DriverPageLoad, DriverTab
+from betake.page_classifier import (
     CONTENT_RULES,
     AbckState,
     ChallengeKind,
@@ -22,7 +22,7 @@ from live_web.page_classifier import (
     PageSignals,
     classify,
 )
-from live_web.registry import CHALLENGE_WAIT_SECONDS, CONSENT_WALL_WAIT_SECONDS
+from betake.registry import CHALLENGE_WAIT_SECONDS, CONSENT_WALL_WAIT_SECONDS
 from tests.broker_test_support import FakeDriver
 
 REOPENS_AT = int(datetime(2026, 1, 20, 12, 10, tzinfo=UTC).timestamp())

@@ -5,7 +5,7 @@ import ctypes
 import unittest
 from typing import Final
 
-from live_web.browser_processes import PsProcessTable
+from betake.browser_processes import PsProcessTable
 from tests.firefox_build_support import LAUNCH_TIMEOUT_SECONDS, FixtureServer
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.firefox_webgpu import STOCK_WINDOWED_ADAPTER, WEBGPU_PAGE, WEBGPU_REPORT

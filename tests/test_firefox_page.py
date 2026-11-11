@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Callable, Mapping
 from typing import Final
 
-from live_web.driver import DriverBox, DriverFailureError, ElementInspectionKind
-from live_web.firefox_page import (
+from betake.driver import DriverBox, DriverFailureError, ElementInspectionKind
+from betake.firefox_page import (
     CSS_PIXEL_SCALE,
     REPLACEMENT_POLL_SECONDS,
     SCALE_SOURCE,
@@ -15,15 +15,15 @@ from live_web.firefox_page import (
     FirefoxPageReads,
     FirefoxTarget,
 )
-from live_web.observation import (
+from betake.observation import (
     ObservationAdapterError,
     ObservationAdapterFailure,
     ObservationFrame,
     ObservationLookupKind,
     ObservationNode,
 )
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import OBSERVATION_FAILED, STALE_REF
+from betake.protocol import ProtocolError
+from betake.protocol.errors import OBSERVATION_FAILED, STALE_REF
 
 URL: Final = "http://127.0.0.1/page"
 FRAME_URL: Final = "http://127.0.0.1/frame"
@@ -331,7 +331,7 @@ class FirefoxReadFailureTests(unittest.IsolatedAsyncioTestCase):
         gone = FirefoxTarget(0, TOP_DOCUMENT, "2")
 
         def run(frame: int, source: str, arg: object, receiver: object) -> object:
-            if "liveWebPage.live" in source:
+            if "betakePage.live" in source:
                 return {"value": [True, False]}
             assert isinstance(arg, dict)
             if len(arg["elements"]) == 2:

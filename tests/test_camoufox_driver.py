@@ -18,8 +18,8 @@ from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest import mock
 
-from live_web import camoufox_driver
-from live_web.camoufox_driver import (
+from betake import camoufox_driver
+from betake.camoufox_driver import (
     MEDIA_PLUGIN_UPDATES_PREF,
     PINNED_BROWSER_BUILD,
     PINNED_CAMOUFOX_VERSION,
@@ -30,7 +30,7 @@ from live_web.camoufox_driver import (
     CamoufoxPage,
     CamoufoxProxy,
 )
-from live_web.driver import (
+from betake.driver import (
     BrowserMode,
     DriverMediaBody,
     DriverPageLoad,
@@ -38,14 +38,14 @@ from live_web.driver import (
     HistoryDirection,
     LoadState,
 )
-from live_web.protocol.errors import (
+from betake.protocol.errors import (
     BROWSER_CRASHED,
     IDENTITY_INCOMPATIBLE,
     NOT_FOUND,
     PROFILE_IN_USE,
     ProtocolError,
 )
-from live_web.tab_state import TabState
+from betake.tab_state import TabState
 from tests.camoufox_fakes import ContextStub, FrameStub, PageStub
 from tests.test_page_media import FakeResponse
 

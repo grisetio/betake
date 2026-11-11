@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import DriverElementMatch
-from live_web.observation import ObservationAdapterFailure, ObservationEngine
-from live_web.output_bounds import HARD_OUTPUT_BYTES
+from betake.broker import Broker
+from betake.driver import DriverElementMatch
+from betake.observation import ObservationAdapterFailure, ObservationEngine
+from betake.output_bounds import HARD_OUTPUT_BYTES
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FakeDriver,
@@ -71,9 +71,9 @@ class SemanticFindContractTests(unittest.TestCase):
             root = Path(directory)
             executable = str(project_cli())
             environment = os.environ.copy()
-            environment["LIVE_WEB_SOCKET_PATH"] = str(root / "broker.sock")
-            environment.pop("LIVE_WEB_CREDENTIAL_PATH", None)
-            environment.pop("LIVE_WEB_SESSION", None)
+            environment["BETAKE_SOCKET_PATH"] = str(root / "broker.sock")
+            environment.pop("BETAKE_CREDENTIAL_PATH", None)
+            environment.pop("BETAKE_SESSION", None)
             commands = (
                 f"{shlex.quote(executable)} open https://example.test/start --json",
                 f"{shlex.quote(executable)} scroll down 1 --json",
@@ -533,7 +533,7 @@ class SemanticFindContractTests(unittest.TestCase):
             'case; closest names: "Themes", "Theme 2", "Theme Dark", '
             '"Theme Light", "Theme Custom"\n'
             "Try:\n"
-            "  live-web snapshot -i\n",
+            "  betake snapshot -i\n",
             plain.stderr,
         )
         self.assertEqual(1, completed.returncode)
@@ -568,7 +568,7 @@ class SemanticFindContractTests(unittest.TestCase):
         for completed in (text, label):
             self.assertEqual(1, completed.returncode)
             self.assertEqual(
-                "not_found: no matches\nTry:\n  live-web snapshot -i\n",
+                "not_found: no matches\nTry:\n  betake snapshot -i\n",
                 completed.stderr,
             )
         self.assertEqual(

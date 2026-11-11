@@ -6,22 +6,22 @@ import unittest
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from live_web import camoufox_driver
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.deadlines import (
+from betake import camoufox_driver
+from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from betake.deadlines import (
     UNBOUND_ENGINE_TIMEOUT_MS,
     Deadline,
     DeadlineExpired,
     engine_deadline,
 )
-from live_web.diagnostics import DiagnosticStage, SanitizedCause
-from live_web.driver import (
+from betake.diagnostics import DiagnosticStage, SanitizedCause
+from betake.driver import (
     DriverFailureError,
     HistoryDirection,
     LoadState,
     NavigationFailureReason,
 )
-from live_web.protocol import ProtocolError
+from betake.protocol import ProtocolError
 from tests.playwright_fakes import (
     PlaywrightError,
     PlaywrightTargetClosedError,

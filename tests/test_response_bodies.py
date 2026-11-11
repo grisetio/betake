@@ -5,8 +5,8 @@ import json
 import unittest
 from types import SimpleNamespace
 
-from live_web.page_data import REDACTED
-from live_web.response_bodies import ResponseBodies
+from betake.page_data import REDACTED
+from betake.response_bodies import ResponseBodies
 
 PAGE = object()
 OTHER_PAGE = object()

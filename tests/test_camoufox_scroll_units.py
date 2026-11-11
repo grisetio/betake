@@ -8,17 +8,17 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
-from live_web import camoufox_driver, challenge_input
-from live_web.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
-from live_web.challenge_input import Point
-from live_web.driver import (
+from betake import camoufox_driver, challenge_input
+from betake.camoufox_driver import CamoufoxDriver, CamoufoxDriverConfig
+from betake.challenge_input import Point
+from betake.driver import (
     FIXED_OUT_OF_VIEW_DETAIL,
     UNROUTED_SCROLL_DETAIL,
     DriverScroll,
     ScrollDirection,
     ScrollStop,
 )
-from live_web.protocol import ProtocolError
+from betake.protocol import ProtocolError
 from tests.camoufox_fakes import ElementStub, HandleStub, MouseStub, PageStub
 
 FAST_TIMING = {
@@ -187,7 +187,7 @@ class FakeElement(ElementStub):
 
 
 def new_driver() -> CamoufoxDriver:
-    root = Path(tempfile.gettempdir()) / "live-web-camoufox-scroll-tests"
+    root = Path(tempfile.gettempdir()) / "betake-camoufox-scroll-tests"
     return CamoufoxDriver(
         CamoufoxDriverConfig(
             profile_dir=root / "profile",

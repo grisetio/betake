@@ -11,8 +11,8 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any, cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverPoint,
@@ -20,9 +20,9 @@ from live_web.driver import (
     DriverTab,
     VisibleInputMarker,
 )
-from live_web.observation import ObservationEngine
-from live_web.protocol import ProtocolError
-from live_web.supervision import SupervisionPolicy
+from betake.observation import ObservationEngine
+from betake.protocol import ProtocolError
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     DEFAULT_WORKSPACE_ID,
     FIRST_RESTART_ONLY,

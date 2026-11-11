@@ -7,15 +7,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverBox,
     DriverElementMatch,
     DriverGeometry,
     DriverPlacement,
     DriverPoint,
 )
-from live_web.told_apart import clip_words, page_look_scale, tell_apart
+from betake.told_apart import clip_words, page_look_scale, tell_apart
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

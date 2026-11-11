@@ -55,7 +55,7 @@ SAMPLE_EVENTS = [
     {"type": "message_update", "message": {"role": "assistant", "content": []}},
     assistant_end(
         [
-            tool_call("call-1", "live-web open 'http://127.0.0.1:1/'"),
+            tool_call("call-1", "betake open 'http://127.0.0.1:1/'"),
             tool_call("call-2", "curl -s http://127.0.0.1:1/"),
         ],
         {"input": 2000, "output": 40, "cacheRead": 0, "cacheWrite": 100},
@@ -94,7 +94,7 @@ class ParseEventsTests(unittest.TestCase):
 
         self.assertEqual(2, run.tool_calls)
         self.assertEqual(
-            ["live-web open 'http://127.0.0.1:1/'", "curl -s http://127.0.0.1:1/"],
+            ["betake open 'http://127.0.0.1:1/'", "curl -s http://127.0.0.1:1/"],
             [call.command for call in run.calls],
         )
         self.assertEqual([0, 7], [call.exit_code for call in run.calls])
@@ -103,10 +103,10 @@ class ParseEventsTests(unittest.TestCase):
     def test_flags_bypasses(self) -> None:
         run = self.parse()
 
-        self.assertEqual([None, "no_live_web"], [call.bypass for call in run.calls])
+        self.assertEqual([None, "no_betake"], [call.bypass for call in run.calls])
         self.assertEqual(1, len(run.bypasses))
 
-    def test_reading_a_live_web_file_or_the_skill_is_not_a_bypass(self) -> None:
+    def test_reading_a_betake_file_or_the_skill_is_not_a_bypass(self) -> None:
         def read_call(call_id: str, path: str) -> dict[str, object]:
             return {
                 "type": "toolCall",
@@ -121,7 +121,7 @@ class ParseEventsTests(unittest.TestCase):
                 assistant_end(
                     [
                         read_call("call-1", look),
-                        read_call("call-2", "/tmp/skill/live-web/SKILL.md"),
+                        read_call("call-2", "/tmp/skill/betake/SKILL.md"),
                         read_call("call-3", SAVED),
                         read_call("call-4", CAPTURED),
                         read_call("call-5", "/tmp/fixtures/configurator.json"),
@@ -133,11 +133,11 @@ class ParseEventsTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            [f"read {look}", "read /tmp/skill/live-web/SKILL.md"],
+            [f"read {look}", "read /tmp/skill/betake/SKILL.md"],
             [call.command for call in run.calls[:2]],
         )
         self.assertEqual(
-            [None, None, None, None, "no_live_web"],
+            [None, None, None, None, "no_betake"],
             [call.bypass for call in run.calls],
         )
 
@@ -179,40 +179,40 @@ class ParseEventsTests(unittest.TestCase):
 
 
 class ClassifyBypassTests(unittest.TestCase):
-    def test_live_web_invocations_are_not_bypasses(self) -> None:
+    def test_betake_invocations_are_not_bypasses(self) -> None:
         for command in (
-            "live-web read",
-            "env LIVE_WEB_CREDENTIAL_PATH=\"$P\" live-web open 'https://x.test'",
-            "set -euo pipefail\nenv A=b live-web admin status | jq -r .status",
-            "live-web find role link --limit 5 | head -20",
+            "betake read",
+            "env BETAKE_CREDENTIAL_PATH=\"$P\" betake open 'https://x.test'",
+            "set -euo pipefail\nenv A=b betake admin status | jq -r .status",
+            "betake find role link --limit 5 | head -20",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(classify_bypass(command))
 
-    def test_commands_without_live_web_are_bypasses(self) -> None:
+    def test_commands_without_betake_are_bypasses(self) -> None:
         for command in ("ls", "cat page.html", "python3 -c 'print(1)'"):
             with self.subTest(command=command):
                 self.assertIsNotNone(classify_bypass(command))
 
-    def test_fetchers_beside_live_web_are_bypasses(self) -> None:
+    def test_fetchers_beside_betake_are_bypasses(self) -> None:
         for command in (
-            "curl -s http://x.test/ && live-web read",
-            "wget http://x.test/; live-web read",
-            "python3 -c 'import urllib.request' | live-web read",
+            "curl -s http://x.test/ && betake read",
+            "wget http://x.test/; betake read",
+            "python3 -c 'import urllib.request' | betake read",
         ):
             with self.subTest(command=command):
                 self.assertEqual("direct_fetch", classify_bypass(command))
 
     def test_reading_the_skill_file_is_not_a_bypass(self) -> None:
         for command in (
-            "cat /skills/live-web/SKILL.md",
-            "sed -n '1,200p' /skills/live-web/SKILL.md",
+            "cat /skills/betake/SKILL.md",
+            "sed -n '1,200p' /skills/betake/SKILL.md",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(classify_bypass(command))
         self.assertIsNotNone(classify_bypass("cat SKILL.md; cat secrets"))
 
-    def test_shell_reads_of_live_web_files_are_not_bypasses(self) -> None:
+    def test_shell_reads_of_betake_files_are_not_bypasses(self) -> None:
         for command in (
             f"cat {SAVED}",
             f"sips -g pixelWidth -g pixelHeight '{SAVED}'",
@@ -223,7 +223,7 @@ class ClassifyBypassTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(classify_bypass(command))
 
-    def test_live_web_files_beside_the_network_or_other_paths_are_bypasses(
+    def test_betake_files_beside_the_network_or_other_paths_are_bypasses(
         self,
     ) -> None:
         for command in (
@@ -235,10 +235,10 @@ class ClassifyBypassTests(unittest.TestCase):
             "ls /tmp/lwb-x/data/downloads/",
         ):
             with self.subTest(command=command):
-                self.assertEqual("no_live_web", classify_bypass(command))
+                self.assertEqual("no_betake", classify_bypass(command))
 
-    def test_fetcher_names_inside_live_web_arguments_are_not_bypasses(self) -> None:
-        self.assertIsNone(classify_bypass("live-web open 'http://x.test/curl'"))
+    def test_fetcher_names_inside_betake_arguments_are_not_bypasses(self) -> None:
+        self.assertIsNone(classify_bypass("betake open 'http://x.test/curl'"))
 
 
 if __name__ == "__main__":

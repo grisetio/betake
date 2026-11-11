@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from live_web.driver import DriverDialog
-from live_web.held_dialogs import HeldDialogs
+from betake.driver import DriverDialog
+from betake.held_dialogs import HeldDialogs
 
 CONFIRM = DriverDialog("confirm", "Sure?")
 

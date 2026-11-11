@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from typing import Final
 
-from live_web.protocol.errors import BROWSER_PAGE
+from betake.protocol.errors import BROWSER_PAGE
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.firefox_live_support import FIREFOX_ENGINES

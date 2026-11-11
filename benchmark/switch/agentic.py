@@ -18,7 +18,7 @@ from benchmark.switch.plan import Unit
 from benchmark.switch.store import TRIALS_FILE, RunStore
 from benchmark.switch.trace import Attribution, Trace, attribute, read_rows, summarize
 from benchmark.tasks import Task
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 
 def trial_record(unit: Unit, result: Mapping[str, object]) -> dict[str, object]:

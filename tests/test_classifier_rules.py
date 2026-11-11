@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from urllib.parse import quote_plus
 
-from live_web.page_classifier import (
+from betake.page_classifier import (
     CLASS_PRECEDENCE,
     CONTENT_RULES,
     FLAG_NAMES,
@@ -404,7 +404,7 @@ class ClassifierRuleTests(unittest.TestCase):
         names = [rule.name for rule in CONTENT_RULES]
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(rule.vendor for rule in CONTENT_RULES))
-        self.assertNotIn("live_web", {rule.vendor for rule in CONTENT_RULES})
+        self.assertNotIn("betake", {rule.vendor for rule in CONTENT_RULES})
 
 
 EXPECTED_KINDS: dict[str, ChallengeKind] = {

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.handoff_notice import (
+from betake.handoff_notice import (
     HandoffNotice,
     MacAlert,
     alert_script,

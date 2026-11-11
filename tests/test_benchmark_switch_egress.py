@@ -10,8 +10,8 @@ from benchmark.switch.egress import EGRESS_WINDOW, egress_counts, record_egress
 from benchmark.switch.safety import SafetyError
 from benchmark.switch.store import EGRESS_FILE, RunStore
 from benchmark.switch.trace import breaker_holds, read_rows, summarize
-from live_web.page_classifier import PageClass
-from live_web.site_pacing import SiteBreaker
+from betake.page_classifier import PageClass
+from betake.site_pacing import SiteBreaker
 from tests.switch_journal import JournalLoad, write_journal
 
 NOW = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)

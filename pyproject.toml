@@ -1,5 +1,5 @@
 [project]
-name = "live-web"
+name = "betake"
 version = "0.1.0"
 description = "Local browser broker and command-line client"
 readme = "README.md"
@@ -23,9 +23,9 @@ camoufox = [
 ]
 
 [project.scripts]
-live-web = "live_web.cli:main"
-live-web-broker = "live_web.installation:serve_installation_from_environment"
-live-web-security-watch = "live_web.security_watch:entry"
+betake = "betake.cli:main"
+betake-broker = "betake.installation:serve_installation_from_environment"
+betake-security-watch = "betake.security_watch:entry"
 
 [build-system]
 requires = ["uv_build==0.12.5"]

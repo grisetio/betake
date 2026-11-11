@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from live_web.protected_fs import (
+from betake.protected_fs import (
     ProtectedPathError,
     ensure_private_directory,
     replace_keeping_backup,
@@ -105,9 +105,7 @@ class ProtectedWriteTests(unittest.TestCase):
                 Path(target).chmod(0o600)
                 raise FileExistsError
 
-            with mock.patch(
-                "live_web.protected_fs.os.link", side_effect=install_winner
-            ):
+            with mock.patch("betake.protected_fs.os.link", side_effect=install_winner):
                 installed = write_once(path, b"loser\n")
 
             self.assertFalse(installed)

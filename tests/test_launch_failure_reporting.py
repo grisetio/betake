@@ -7,8 +7,8 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.protocol.errors import BROWSER_CRASHED, ProtocolError
-from live_web.supervision import SupervisionPolicy
+from betake.protocol.errors import BROWSER_CRASHED, ProtocolError
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import FakeDriver, RunningBroker
 from tests.test_browser_supervision import (
     _ManualClock,
@@ -16,7 +16,7 @@ from tests.test_browser_supervision import (
 )
 
 SESSION = "launch-failure-session"
-PRIVATE_PATH = "/home/someone/.local/share/live-web/profile/fingerprint-model"
+PRIVATE_PATH = "/home/someone/.local/share/betake/profile/fingerprint-model"
 LAUNCH_FAILURE_POLICY = SupervisionPolicy(
     initial_delay=0.0,
     backoff_base=2.0,

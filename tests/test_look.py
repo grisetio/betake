@@ -10,8 +10,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverBox,
     DriverClickable,
@@ -26,7 +26,7 @@ from live_web.driver import (
     DriverView,
     VisibleInputMarker,
 )
-from live_web.look_image import (
+from betake.look_image import (
     PINNED_NUMPY_VERSION,
     PINNED_PILLOW_VERSION,
     scale_view,

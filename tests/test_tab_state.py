@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from live_web.driver import DriverPageOpened, DriverTab
-from live_web.protocol import ProtocolError
-from live_web.tab_state import TabLoad, TabState
+from betake.driver import DriverPageOpened, DriverTab
+from betake.protocol import ProtocolError
+from betake.tab_state import TabLoad, TabState
 from tests.broker_test_support import FakeDriver
 
 

@@ -4,7 +4,7 @@ import time
 import unittest
 from typing import Final, cast
 
-from live_web.registry import CHANGE_REPORT_LIMITS
+from betake.registry import CHANGE_REPORT_LIMITS
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness, snapshot_ref
 from tests.firefox_live_support import FIREFOX_ENGINES

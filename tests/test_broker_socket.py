@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.observation import ObservationEngine
+from betake.broker import Broker
+from betake.observation import ObservationEngine
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

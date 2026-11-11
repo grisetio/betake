@@ -20,7 +20,7 @@ from benchmark.isolation import (
     refuse_managed_paths,
     resolve_pi_executable,
 )
-from live_web.installation import (
+from betake.installation import (
     ADDON_PATHS_ENV,
     BROKER_ENGINE_ENV,
     BROWSER_DIR_ENVS,
@@ -28,13 +28,13 @@ from live_web.installation import (
     BrokerEngine,
     InstallationPaths,
 )
-from live_web.machine_identity import identity_path, load_machine_identity
+from betake.machine_identity import identity_path, load_machine_identity
 from tests.machine_identity_fixtures import SYNTHETIC_IDENTITY
 
 PATH_VARIABLES = (
-    "LIVE_WEB_DATA_DIR",
-    "LIVE_WEB_RUNTIME_DIR",
-    "LIVE_WEB_SOCKET_PATH",
+    "BETAKE_DATA_DIR",
+    "BETAKE_RUNTIME_DIR",
+    "BETAKE_SOCKET_PATH",
 )
 
 
@@ -44,8 +44,8 @@ class ManagedRootTests(unittest.TestCase):
 
         self.assertEqual(
             (
-                Path("/home/someone/.local/share/live-web"),
-                Path("/home/someone/Library/Caches/live-web"),
+                Path("/home/someone/.local/share/betake"),
+                Path("/home/someone/Library/Caches/betake"),
             ),
             roots,
         )
@@ -154,18 +154,18 @@ class ProcessEnvironmentTests(unittest.TestCase):
     inherited: ClassVar[dict[str, str]] = {
         "PATH": "/usr/bin",
         "HOME": "/home/someone",
-        "LIVE_WEB_SOCKET_PATH": "/managed/socket",
-        "LIVE_WEB_CREDENTIAL_PATH": "/managed/credential",
+        "BETAKE_SOCKET_PATH": "/managed/socket",
+        "BETAKE_CREDENTIAL_PATH": "/managed/credential",
     }
 
     def environment(self) -> dict[str, str]:
         variables = isolated_variables(Path("/tmp/lwb-x"), Path("/b"), None)
         return process_environment(self.inherited, variables, Path("/venv/bin"))
 
-    def test_inherited_live_web_variables_are_replaced_by_isolated_ones(self) -> None:
+    def test_inherited_betake_variables_are_replaced_by_isolated_ones(self) -> None:
         environment = self.environment()
 
-        self.assertEqual("/tmp/lwb-x/broker.sock", environment["LIVE_WEB_SOCKET_PATH"])
+        self.assertEqual("/tmp/lwb-x/broker.sock", environment["BETAKE_SOCKET_PATH"])
         self.assertEqual([], [name for name in environment if "CREDENTIAL" in name])
 
     def test_worktree_executables_come_first_on_path(self) -> None:
@@ -194,7 +194,7 @@ class PiExecutableTests(unittest.TestCase):
         self,
     ) -> None:
         for text in (
-            "#!/bin/bash\nexport LIVE_WEB_SOCKET_PATH=/x\nexec pi\n",
+            "#!/bin/bash\nexport BETAKE_SOCKET_PATH=/x\nexec pi\n",
             '#!/bin/bash\nexec pi --extension /x.ts "$@"\n',
             '#!/bin/bash\nexec pi --skill /x "$@"\n',
         ):
@@ -231,7 +231,7 @@ class IsolatedBrokerTests(unittest.TestCase):
                 machine_identity=SYNTHETIC_IDENTITY,
             )
             try:
-                stored = identity_path(Path(broker.variables["LIVE_WEB_DATA_DIR"]))
+                stored = identity_path(Path(broker.variables["BETAKE_DATA_DIR"]))
 
                 self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
                 self.assertEqual(0o600, stored.stat().st_mode & 0o777)
@@ -248,7 +248,7 @@ class IsolatedBrokerTests(unittest.TestCase):
                 machine_identity=SYNTHETIC_IDENTITY,
             )
             try:
-                stored = identity_path(Path(broker.variables["LIVE_WEB_DATA_DIR"]))
+                stored = identity_path(Path(broker.variables["BETAKE_DATA_DIR"]))
 
                 self.assertEqual(SYNTHETIC_IDENTITY, load_machine_identity(stored))
             finally:

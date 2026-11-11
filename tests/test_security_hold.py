@@ -7,9 +7,9 @@ import unittest
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from live_web.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
-from live_web.protocol.errors import SECURITY_UPDATE_PENDING
-from live_web.security_hold import (
+from betake.firefox_releases import FirefoxVersion, ReleaseLine, UpstreamRelease
+from betake.protocol.errors import SECURITY_UPDATE_PENDING
+from betake.security_hold import (
     RELEASES_STALE_AFTER,
     TOLERANCE,
     AdvisoryVerdict,

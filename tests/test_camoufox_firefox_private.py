@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from typing import cast
 
-from live_web.driver import DriverTab
-from live_web.firefox_driver import FirefoxDriver, experiment_path
-from live_web.firefox_private import PrivateFirefoxDriver
-from live_web.private_browsing import PrivateBrowsing, firefox_browsing
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
+from betake.driver import DriverTab
+from betake.firefox_driver import FirefoxDriver, experiment_path
+from betake.firefox_private import PrivateFirefoxDriver
+from betake.private_browsing import PrivateBrowsing, firefox_browsing
+from betake.protocol import ProtocolError
+from betake.protocol.errors import BROWSER_CRASHED, BROWSER_UNAVAILABLE
 from tests.addon_support import FIXTURE_PATH
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxAddonCase
 from tests.live_engines import engine_specific

@@ -9,21 +9,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from live_web.broker import Broker
-from live_web.driver import DriverPageLoad, DriverTab, LoadState
-from live_web.journal import (
+from betake.broker import Broker
+from betake.driver import DriverPageLoad, DriverTab, LoadState
+from betake.journal import (
     JournalQuery,
     PageLoadEvent,
     QueryScope,
     SQLiteJournal,
 )
-from live_web.page_classifier import (
+from betake.page_classifier import (
     AbckState,
     ChallengeOutcome,
     PageClass,
     PageSignals,
 )
-from live_web.site_pacing import SiteBreaker
+from betake.site_pacing import SiteBreaker
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,

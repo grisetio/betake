@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from dataclasses import replace
 
-from live_web.page_classifier import (
+from betake.page_classifier import (
     CONFIRMING_STATUSES,
     CONTENT_RULES,
     FLAG_NAMES,
@@ -21,7 +21,7 @@ from live_web.page_classifier import (
     classify,
     interstitial_shaped,
 )
-from live_web.site_pacing import opens_breaker
+from betake.site_pacing import opens_breaker
 from tests.interstitial_fixtures import INTERSTITIALS
 from tests.mention_corpus import (
     MENTION_WORDING,

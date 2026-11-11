@@ -16,19 +16,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Self, cast
 
-from live_web.challenge_input import Point
-from live_web.deadlines import (
+from betake.challenge_input import Point
+from betake.deadlines import (
     Deadline,
     DeadlineExpired,
     EventLoopClock,
     engine_deadline,
 )
-from live_web.driver import DriverPoint, LoadState, ScrollDirection
-from live_web.firefox_driver import FirefoxDriver
-from live_web.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
-from live_web.firefox_page import FirefoxTarget
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import INVALID_TARGET, STALE_REF
+from betake.driver import DriverPoint, LoadState, ScrollDirection
+from betake.firefox_driver import FirefoxDriver
+from betake.firefox_input import DOUBLE_CLICK_SECONDS, Plan, key_named
+from betake.firefox_page import FirefoxTarget
+from betake.protocol import ProtocolError
+from betake.protocol.errors import INVALID_TARGET, STALE_REF
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase
 from tests.live_engines import Engine, engine_specific
 from tests.macos_windows import OnScreenWindow, on_screen_windows

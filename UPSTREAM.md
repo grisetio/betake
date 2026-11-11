@@ -8,7 +8,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/Bin-Huang/camoufox-cli
 - License: MIT, copied at `licenses/camoufox-cli-MIT.txt` and included in the wheel
 - Pinned version: 0.7.3 (`src/camoufox_cli/identity.py`)
-- Local changes (adapted into `src/live_web/camoufox_driver.py`):
+- Local changes (adapted into `src/betake/camoufox_driver.py`):
   - Simplified from the CLI's profile/daemon plumbing into one driver-internal
     identity loader that returns a raw JSON mapping for the launch transport.
   - Frozen per-identity values extended: the identity stores the whole device
@@ -55,7 +55,7 @@ with its license, source repository, pinned version, and local changes.
 - Pinned version: the tag and commit in `engine/playwright/REVISION`, at first
   1.62.0 (`e3950d9c140d007bd52853b45813c6274b24e36f`), the release the
   Camoufox driver pins
-- Adapted: `src/live_web/firefox_experiment/aria.js` bundles
+- Adapted: `src/betake/firefox_experiment/aria.js` bundles
   `packages/injected/src/{ariaSnapshot,ariaSnapshotDistiller,roleUtils,domUtils,selectorUtils}.ts`
   and `packages/isomorphic/{stringUtils,cssTokenizer}.ts`.
   The Firefox driver runs it in the extension's isolated content-script world.
@@ -79,7 +79,7 @@ with its license, source repository, pinned version, and local changes.
 - Pinned version: 1.62.0, commit `e3950d9c140d007bd52853b45813c6274b24e36f`
 - Adapted: `filterCookies` and `isLocalHostname` from
   `packages/playwright-core/src/server/network.ts` as `sentTo` in
-  `src/live_web/firefox_experiment/signals_parent.js`, so the Firefox driver
+  `src/betake/firefox_experiment/signals_parent.js`, so the Firefox driver
   selects the cookies for a page the way the Camoufox driver's
   `context.cookies(url)` does.
 - Local changes:
@@ -118,7 +118,7 @@ with its license, source repository, pinned version, and local changes.
 - Source repository: https://github.com/mozilla/readability
 - License: Apache-2.0, copied at `licenses/readability-Apache-2.0.txt` and included in the wheel
 - Pinned version: `@mozilla/readability` 0.6.0, commit `4d5dd0bbe0bfbc44e219dc86865131e79639e30b`
-- Copied unchanged: `Readability.js` as `src/live_web/readability.js`, SHA-256
+- Copied unchanged: `Readability.js` as `src/betake/readability.js`, SHA-256
   `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`. Upstream
   comments stay so the file remains byte-identical to the pinned source.
 - The browser driver evaluates it inside the rendered page; no local changes.
@@ -131,7 +131,7 @@ with its license, source repository, pinned version, and local changes.
   (`9a2dc53c369c7ae5172018b35988e1d2ffeff402`),
   `devtools/shared/network-observer/NetworkObserver.sys.mjs` and
   `NetworkResponseListener.sys.mjs`
-- Followed, not copied: `src/live_web/firefox_experiment/data_parent.js`
+- Followed, not copied: `src/betake/firefox_experiment/data_parent.js`
   reads response bodies with the same interface sequence as the devtools
   network observer: `nsITraceableChannel.setNewListener` with an
   `nsIStreamListenerTee` that copies into an unbounded `nsIPipe`, and

@@ -8,8 +8,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import (
+from betake.broker import Broker
+from betake.driver import (
     DriverAccessibilityNode,
     DriverMedia,
     DriverMediaBody,
@@ -17,8 +17,8 @@ from live_web.driver import (
     DriverSnapshotDocument,
     MediaKind,
 )
-from live_web.journal import SQLiteJournal
-from live_web.page_data import REDACTED
+from betake.journal import SQLiteJournal
+from betake.page_data import REDACTED
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

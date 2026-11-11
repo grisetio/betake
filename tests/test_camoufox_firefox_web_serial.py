@@ -4,14 +4,14 @@ import asyncio
 import unittest
 from typing import Any, Final
 
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     SERIAL_BLOCKED_GATE,
     FirefoxDriver,
     find_app,
     read_patch_manifest,
 )
-from live_web.firefox_handoff import carries_gate
-from live_web.firefox_private import PrivateFirefoxDriver
+from betake.firefox_handoff import carries_gate
+from betake.firefox_private import PrivateFirefoxDriver
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     FixtureServer,

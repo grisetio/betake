@@ -32,7 +32,7 @@ from benchmark.switch.safety import (
 from benchmark.switch.store import MEASURES_FILE, RunStore
 from benchmark.switch.targets import Target
 from benchmark.switch.trace import breaker_holds, read_rows, summarize
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 PART: Final = "D"
 MEASURE: Final = "real_pages"
@@ -95,7 +95,7 @@ class BrowserSession:
     def __enter__(self) -> Self:
         self.broker.start()
         self.client = Client(
-            self.executable_dir / "live-web", self.broker.agent_environment(), SESSION
+            self.executable_dir / "betake", self.broker.agent_environment(), SESSION
         )
         return self
 
@@ -105,7 +105,7 @@ class BrowserSession:
 
     @property
     def data_dir(self) -> Path:
-        return Path(self.broker.variables["LIVE_WEB_DATA_DIR"])
+        return Path(self.broker.variables["BETAKE_DATA_DIR"])
 
     def command(self, *arguments: str) -> Reply:
         assert self.client is not None

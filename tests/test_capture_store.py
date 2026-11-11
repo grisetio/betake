@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from live_web.capture_store import CaptureStore, CaptureStoreError
+from betake.capture_store import CaptureStore, CaptureStoreError
 
 _NOW = datetime(2026, 9, 24, 12, tzinfo=UTC)
 
@@ -218,7 +218,7 @@ class CaptureStoreTests(unittest.TestCase):
                 with (
                     self.subTest(operation=operation),
                     mock.patch(
-                        f"live_web.capture_store.os.{operation}",
+                        f"betake.capture_store.os.{operation}",
                         side_effect=OSError("disk full"),
                     ),
                     self.assertRaises(CaptureStoreError),

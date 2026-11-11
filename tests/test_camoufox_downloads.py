@@ -23,7 +23,7 @@ from benchmark.studio_fixtures import (
     STATEMENTS_PATH,
 )
 from benchmark.tasks import KNOWN_TASKS
-from live_web.downloads import DOWNLOAD_MAX_BYTES
+from betake.downloads import DOWNLOAD_MAX_BYTES
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import (
     CamoufoxLiveHarness,

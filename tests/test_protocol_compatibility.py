@@ -3,12 +3,12 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from live_web.protocol import (
+from betake.protocol import (
     OPERATION_INTRODUCED_MINOR,
     ProtocolError,
     ensure_operation_available,
 )
-from live_web.registry import REGISTRY
+from betake.registry import REGISTRY
 
 
 class CompatibilityTests(unittest.TestCase):

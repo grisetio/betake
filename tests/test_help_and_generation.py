@@ -3,9 +3,9 @@ from __future__ import annotations
 import unittest
 from typing import ClassVar
 
-from live_web.cli import parse_command, render_help
-from live_web.reference import bounded_output_recovery, format_recovery
-from live_web.registry import (
+from betake.cli import parse_command, render_help
+from betake.reference import bounded_output_recovery, format_recovery
+from betake.registry import (
     COMMON_ARGUMENTS,
     FETCH_LIMITS,
     RECOVERY_RULES,
@@ -13,7 +13,7 @@ from live_web.registry import (
     SHARED_OPTION_SUMMARIES,
     Audience,
 )
-from live_web.skill import render_skill
+from betake.skill import render_skill
 
 MAINTENANCE_COMMANDS = tuple(
     command for command in REGISTRY if command.audience is Audience.MAINTENANCE
@@ -31,7 +31,7 @@ class HelpContractTests(unittest.TestCase):
         self.assertNotIn("Maintenance commands", help_text)
         for command in MAINTENANCE_COMMANDS:
             self.assertNotIn(command.syntax, help_text)
-            self.assertNotIn(f"  live-web {' '.join(command.path)}", help_text)
+            self.assertNotIn(f"  betake {' '.join(command.path)}", help_text)
 
     def test_agent_help_never_mentions_workspaces_or_credentials(self) -> None:
         topics = [()] + [
@@ -49,7 +49,7 @@ class HelpContractTests(unittest.TestCase):
                 help_text = render_help((root,))
                 self.assertIn("Maintenance commands:", help_text)
                 self.assertNotIn("\nCommands:", help_text)
-                self.assertNotIn("live-web open URL", help_text)
+                self.assertNotIn("betake open URL", help_text)
                 for command in MAINTENANCE_COMMANDS:
                     if command.path[0] == root:
                         self.assertIn(command.accepted_syntax(), help_text)
@@ -62,9 +62,9 @@ class HelpContractTests(unittest.TestCase):
             with self.subTest(command=command.path):
                 self.assertNotIn(command.syntax, skill)
         self.assertNotIn("Maintenance", skill)
-        self.assertNotIn("live-web diagnostics", skill)
-        self.assertNotIn("live-web detection", skill)
-        self.assertNotIn("live-web security", skill)
+        self.assertNotIn("betake diagnostics", skill)
+        self.assertNotIn("betake detection", skill)
+        self.assertNotIn("betake security", skill)
 
     def test_maintenance_commands_are_not_model_commands(self) -> None:
         self.assertEqual(
@@ -149,7 +149,7 @@ class RecoveryContractTests(unittest.TestCase):
     }
 
     def concrete(self, syntax: str) -> list[str]:
-        tokens = syntax.removeprefix("live-web ").split()
+        tokens = syntax.removeprefix("betake ").split()
         return [self.REPLACEMENTS.get(token, token) for token in tokens]
 
     def test_oversized_snapshot_recovery_is_narrower_and_registry_valid(self) -> None:
@@ -157,11 +157,11 @@ class RecoveryContractTests(unittest.TestCase):
             "output_too_large", "snapshot exceeded the 16 MiB ceiling", "page.snapshot"
         )
         self.assertTrue(text.startswith("output_too_large: snapshot exceeded"))
-        self.assertNotIn("live-web snapshot\n", text)
-        self.assertIn("live-web snapshot -i", text)
-        self.assertNotIn("live-web snapshot @REF", text)
+        self.assertNotIn("betake snapshot\n", text)
+        self.assertIn("betake snapshot -i", text)
+        self.assertNotIn("betake snapshot @REF", text)
         for line in text.splitlines():
-            if line.startswith("  live-web "):
+            if line.startswith("  betake "):
                 parse_command(self.concrete(line.strip()))
 
     def test_find_full_recovery_drops_mutually_exclusive_limit(self) -> None:
@@ -170,7 +170,7 @@ class RecoveryContractTests(unittest.TestCase):
             {"role": "link", "limit": 25, "with_url": True},
         )
 
-        self.assertEqual(("live-web find role ROLE --with-url --full",), commands)
+        self.assertEqual(("betake find role ROLE --with-url --full",), commands)
         parse_command(
             [
                 "find",
@@ -188,7 +188,7 @@ class RecoveryContractTests(unittest.TestCase):
         self.assertEqual(
             "unknown_outcome: the action may have started\n"
             "Try:\n"
-            "  live-web request status REQUEST_ID\n",
+            "  betake request status REQUEST_ID\n",
             text,
         )
 
@@ -201,7 +201,7 @@ class RecoveryContractTests(unittest.TestCase):
         self.assertEqual(
             "invalid_target: the drop point is outside the viewport; run look again\n"
             "Try:\n"
-            "  live-web look\n",
+            "  betake look\n",
             text,
         )
 
@@ -213,20 +213,20 @@ class RecoveryContractTests(unittest.TestCase):
         )
         self.assertEqual(
             "invalid_target: --region must lie inside the plain look image, "
-            "1280x724\nTry:\n  live-web look\n",
+            "1280x724\nTry:\n  betake look\n",
             text,
         )
 
     def test_typed_failures_have_registry_valid_continuations(self) -> None:
         expected = {
-            "navigation_failed": ("live-web get url",),
+            "navigation_failed": ("betake get url",),
             "invalid_target": (
-                "live-web snapshot -i",
-                "live-web find role ROLE",
-                "live-web find label LABEL",
-                "live-web find text TEXT",
+                "betake snapshot -i",
+                "betake find role ROLE",
+                "betake find label LABEL",
+                "betake find text TEXT",
             ),
-            "browser_unavailable": ("live-web get url", "live-web snapshot"),
+            "browser_unavailable": ("betake get url", "betake snapshot"),
         }
         for code, commands in expected.items():
             with self.subTest(code=code):
@@ -252,10 +252,10 @@ class RecoveryContractTests(unittest.TestCase):
         )
 
     def test_a_browser_page_offers_a_url_or_the_next_page(self) -> None:
-        detail = "this is a browser page that live-web cannot read or drive"
+        detail = "this is a browser page that betake cannot read or drive"
 
         self.assertEqual(
-            f"browser_page: {detail}\nTry:\n  live-web open URL\n  live-web forward\n",
+            f"browser_page: {detail}\nTry:\n  betake open URL\n  betake forward\n",
             format_recovery("browser_page", detail, "page.scroll"),
         )
 
@@ -288,14 +288,14 @@ class RecoveryContractTests(unittest.TestCase):
     def test_recovery_keeps_broker_failure_text_on_the_first_line(self) -> None:
         text = format_recovery(
             "stale_ref",
-            "element expired\nTry:\n  live-web diagnostics capture purge",
+            "element expired\nTry:\n  betake diagnostics capture purge",
             "page.click",
         )
         self.assertEqual(
-            "stale_ref: element expired Try: live-web diagnostics capture purge",
+            "stale_ref: element expired Try: betake diagnostics capture purge",
             text.splitlines()[0],
         )
-        self.assertNotIn("  live-web diagnostics", text)
+        self.assertNotIn("  betake diagnostics", text)
 
 
 if __name__ == "__main__":

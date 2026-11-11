@@ -51,7 +51,7 @@ READ_PROBE: Final = f"""
 import json
 found = {{}}
 for name, path in {{
-    "source": {str(REPOSITORY / "src" / "live_web" / "__init__.py")!r},
+    "source": {str(REPOSITORY / "src" / "betake" / "__init__.py")!r},
     "benchmark": {str(REPOSITORY / "benchmark" / "__init__.py")!r},
     "agents": {str(REPOSITORY / "AGENTS.md")!r},
 }}.items():
@@ -66,10 +66,10 @@ LONG_PATH_LAUNCHER: Final = """#!/bin/sh
 '''exec' '{python}' "$0" "$@"
 ' '''
 import sys
-from live_web.cli import main
+from betake.cli import main
 sys.exit(main())
 """
-PROBE_GREETING: Final = b"live-web-probe"
+PROBE_GREETING: Final = b"betake-probe"
 PROBE: Final = r"""
 import json, os, socket, subprocess, sys
 
@@ -94,11 +94,11 @@ def write(path):
 def unix(path):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
         client.connect(path)
-        client.sendall(b"live-web-probe")
+        client.sendall(b"betake-probe")
 
 def tcp(port):
     with socket.create_connection(("127.0.0.1", port), timeout=5) as client:
-        client.sendall(b"live-web-probe")
+        client.sendall(b"betake-probe")
 
 def udp(port):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
@@ -211,7 +211,7 @@ class SandboxEscapeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="lw381-sandbox-") as directory:
             root = real(Path(directory))
             home = root / "account"
-            reference = home / ".local" / "share" / "live-web" / "reference"
+            reference = home / ".local" / "share" / "betake" / "reference"
             secrets = home / ".config" / "sops-nix"
             ledger = root / "ledger"
             repository = root / "repository"
@@ -445,7 +445,7 @@ class ConfinedCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
             results, seen, refused = self.run_cli(
                 real(Path(directory)),
-                Path(sys.executable).parent / "live-web",
+                Path(sys.executable).parent / "betake",
                 READ_PROBE,
             )
 
@@ -463,7 +463,7 @@ class ConfinedCliTests(unittest.TestCase):
         python = Path(sys.executable).parent / "python"
         with tempfile.TemporaryDirectory(prefix="lw381-cli-") as directory:
             root = real(Path(directory))
-            launcher = root / "bin" / "live-web"
+            launcher = root / "bin" / "betake"
             launcher.parent.mkdir()
             launcher.write_text(LONG_PATH_LAUNCHER.format(python=python))
             launcher.chmod(0o755)
@@ -518,7 +518,7 @@ class ProfileTests(unittest.TestCase):
             root = real(Path(directory))
             for changes in (
                 {"readable": (root / "account",)},
-                {"readable": (root / "account" / ".local" / "share" / "live-web",)},
+                {"readable": (root / "account" / ".local" / "share" / "betake",)},
                 {"writable": (root / "ledger" / "nested",)},
                 {"writable": (root / "repository" / "src",)},
             ):
@@ -587,7 +587,7 @@ class AgentHomeTests(unittest.TestCase):
         )
 
         self.assertEqual("/tmp/h", environment["HOME"])
-        self.assertEqual("/tmp/f.sock", environment["LIVE_WEB_SOCKET_PATH"])
+        self.assertEqual("/tmp/f.sock", environment["BETAKE_SOCKET_PATH"])
         self.assertEqual("http://127.0.0.1:4242", environment["HTTPS_PROXY"])
         self.assertNotIn(os.environ.get("USER", "user-unset"), environment.values())
 

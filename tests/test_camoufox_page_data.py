@@ -18,7 +18,7 @@ from benchmark.visual_fixtures import (
     DEFAULT_TRIM,
     configuration_total,
 )
-from live_web.page_data import REDACTED
+from betake.page_data import REDACTED
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import engine_neutral

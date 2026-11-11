@@ -49,7 +49,7 @@ from benchmark.switch.stats import exact_mcnemar
 from benchmark.switch.store import VISITS_FILE, RunStore
 from benchmark.switch.targets import MarkerKind, Target
 from benchmark.switch.trace import breaker_holds, read_rows, summarize
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 PANEL_ROUNDS: Final = 4
 PANEL_SEED: Final = 381
@@ -187,9 +187,7 @@ def visit_page(
     )
     try:
         broker.start()
-        client = Client(
-            executable_dir / "live-web", broker.agent_environment(), "panel"
-        )
+        client = Client(executable_dir / "betake", broker.agent_environment(), "panel")
         opened = client("tab", "new", target.url)
         tab = str(opened.result.get("tab_id", ""))
         match = None
@@ -198,7 +196,7 @@ def visit_page(
             client("scroll", "down", SCROLL_PIXELS, "--tab", tab)
             match = marker_matches(target, client, tab)
             counts = ref_counts(client("snapshot", "-i", "--tab", tab))
-        data_dir = Path(broker.variables["LIVE_WEB_DATA_DIR"])
+        data_dir = Path(broker.variables["BETAKE_DATA_DIR"])
         loads = summarize(read_rows(data_dir), keep_loads=True).page_loads
         breakers = breaker_holds(data_dir)
         outcome, load = classify(loads, target, match)

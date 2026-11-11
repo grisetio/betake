@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.cli import OperationError, ParsedCommand, main, parse_command
-from live_web.client import ClientResult
-from live_web.diagnostics import (
+from betake.cli import OperationError, ParsedCommand, main, parse_command
+from betake.client import ClientResult
+from betake.diagnostics import (
     DebugEvent,
     DebugEventType,
     DebugOutcome,
@@ -363,7 +363,7 @@ class CliContractTests(unittest.TestCase):
         status, stdout, stderr, sent = self.run_cli(["click", "#submit"])
         self.assertEqual(2, status)
         self.assertEqual("", stdout)
-        self.assertIn("live-web: error:", stderr)
+        self.assertIn("betake: error:", stderr)
         self.assertEqual([], sent)
 
     def test_invalid_combination_exits_2_before_dispatch(self) -> None:
@@ -396,7 +396,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(
             "unknown_outcome: the click may have started\n"
             "Try:\n"
-            "  live-web request status REQUEST_ID\n",
+            "  betake request status REQUEST_ID\n",
             stderr.getvalue(),
         )
 
@@ -406,24 +406,24 @@ class CliContractTests(unittest.TestCase):
                 ["open", "http://localhost:1/"],
                 "navigation_failed",
                 "navigation failed: connection_refused",
-                "  live-web get url\n",
+                "  betake get url\n",
             ),
             (
                 ["select", "@e1", "US"],
                 "invalid_target",
                 "select requires a native <select> element",
                 (
-                    "  live-web snapshot -i\n"
-                    "  live-web find role ROLE\n"
-                    "  live-web find label LABEL\n"
-                    "  live-web find text TEXT\n"
+                    "  betake snapshot -i\n"
+                    "  betake find role ROLE\n"
+                    "  betake find label LABEL\n"
+                    "  betake find text TEXT\n"
                 ),
             ),
             (
                 ["read"],
                 "browser_unavailable",
                 "the browser is restarting; retry in about 5 seconds",
-                "  live-web get url\n  live-web snapshot\n",
+                "  betake get url\n  betake snapshot\n",
             ),
         )
         for argv, code, detail, continuation in cases:
@@ -466,8 +466,8 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(
             f"browser_restarted: {warning['detail']}\n"
             "Try:\n"
-            "  live-web get url\n"
-            "  live-web snapshot\n",
+            "  betake get url\n"
+            "  betake snapshot\n",
             stderr.getvalue(),
         )
 
@@ -674,7 +674,7 @@ class CliContractTests(unittest.TestCase):
             }
             if total > len(content):
                 fields["truncated"] = True
-                fields["continue"] = f"live-web fetch {url} --from {len(content)}"
+                fields["continue"] = f"betake fetch {url} --from {len(content)}"
             return fields
 
         result = ClientResult(
@@ -713,7 +713,7 @@ class CliContractTests(unittest.TestCase):
             "(no line matches, so this is the page itself; bytes 0-9 of 30)\n"
             "Page text\n"
             "truncated at byte 9 of 30; continue: "
-            "live-web fetch https://b.example/ --from 9\n",
+            "betake fetch https://b.example/ --from 9\n",
             stdout.getvalue(),
         )
 
@@ -734,7 +734,7 @@ class CliContractTests(unittest.TestCase):
                         "returned_bytes": 4,
                         "total_bytes": 9,
                         "truncated": True,
-                        "continue": "live-web fetch https://a.example/ --from 4",
+                        "continue": "betake fetch https://a.example/ --from 4",
                     },
                     {
                         "url": "https://b.example/",
@@ -756,7 +756,7 @@ class CliContractTests(unittest.TestCase):
             '== https://a.example/ => https://a.example/home "A" (bytes 0-4 of 9)\n'
             "body\n"
             "truncated at byte 4 of 9; continue: "
-            "live-web fetch https://a.example/ --from 4\n"
+            "betake fetch https://a.example/ --from 4\n"
             "== https://b.example/ failed: site_cooling_down: wait\n",
             stdout.getvalue(),
         )
@@ -850,7 +850,7 @@ class CliContractTests(unittest.TestCase):
                 "total_items": 101,
                 "returned_bytes": 6_181,
                 "total_bytes": 6_245,
-                "recovery": ["live-web find role button --full"],
+                "recovery": ["betake find role button --full"],
             },
         )
         stdout = io.StringIO()
@@ -871,7 +871,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(
             "output_truncated: returned 6181 of 6245 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web find role button --full\n",
+            "  betake find role button --full\n",
             stderr.getvalue(),
         )
 
@@ -885,7 +885,7 @@ class CliContractTests(unittest.TestCase):
                 "truncated": True,
                 "returned_bytes": 11,
                 "total_bytes": 20_000,
-                "recovery": ["live-web read --full"],
+                "recovery": ["betake read --full"],
             },
         )
         sent: list[ParsedCommand] = []
@@ -911,7 +911,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(
             "output_truncated: returned 11 of 20000 UTF-8 bytes\n"
             "Try:\n"
-            "  live-web read --full\n",
+            "  betake read --full\n",
             redirected_stderr,
         )
         self.assertEqual(1, len(sent))
@@ -1064,7 +1064,7 @@ class CliContractTests(unittest.TestCase):
                     }
                 ],
                 "next_before": 12,
-                "recovery": ["live-web logs --before 12"],
+                "recovery": ["betake logs --before 12"],
             },
         )
         stdout = io.StringIO()
@@ -1084,7 +1084,7 @@ class CliContractTests(unittest.TestCase):
             stdout.getvalue(),
         )
         self.assertEqual(
-            "More records:\n  live-web logs --before 12\n", stderr.getvalue()
+            "More records:\n  betake logs --before 12\n", stderr.getvalue()
         )
 
     def test_log_export_emits_json_lines_and_continuation(self) -> None:
@@ -1093,7 +1093,7 @@ class CliContractTests(unittest.TestCase):
             {
                 "content": '{"sequence":12,"event_type":"request.terminal"}\n',
                 "next_before": 12,
-                "recovery": ["live-web logs export --before 12"],
+                "recovery": ["betake logs export --before 12"],
             },
         )
         stdout = io.StringIO()
@@ -1112,7 +1112,7 @@ class CliContractTests(unittest.TestCase):
             stdout.getvalue(),
         )
         self.assertEqual(
-            "More records:\n  live-web logs export --before 12\n",
+            "More records:\n  betake logs export --before 12\n",
             stderr.getvalue(),
         )
 
@@ -1132,7 +1132,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(1, status)
         self.assertEqual("", stdout.getvalue())
         self.assertEqual(
-            "live-web: [Errno 2] No such file or directory: 'broker.sock'\n",
+            "betake: [Errno 2] No such file or directory: 'broker.sock'\n",
             stderr.getvalue(),
         )
 
@@ -1157,7 +1157,7 @@ class CliContractTests(unittest.TestCase):
     def test_help_never_dispatches(self) -> None:
         status, stdout, stderr, sent = self.run_cli(["--help"])
         self.assertEqual(0, status)
-        self.assertIn("live-web open URL", stdout)
+        self.assertIn("betake open URL", stdout)
         self.assertEqual("", stderr)
         self.assertEqual([], sent)
 
@@ -1194,7 +1194,7 @@ class CliContractTests(unittest.TestCase):
         for argv in (["help"], ["help", "read"], ["help", "diagnostics"]):
             with self.subTest(argv=argv):
                 _, stdout, _, _ = self.run_cli(argv)
-                self.assertIn("\n  live-web help [COMMAND...]\n", stdout)
+                self.assertIn("\n  betake help [COMMAND...]\n", stdout)
 
     def test_help_token_after_separator_is_dispatched_as_text(self) -> None:
         for text in ("-h", "--help"):

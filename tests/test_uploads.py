@@ -6,15 +6,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.cli import parse_command
-from live_web.driver import (
+from betake.broker import Broker
+from betake.cli import parse_command
+from betake.driver import (
     DriverAccessibilityNode,
     DriverPageSnapshot,
     DriverSnapshotDocument,
 )
-from live_web.journal import SQLiteJournal
-from live_web.uploads import UPLOAD_MAX_BYTES, UploadFile, is_upload, read_upload
+from betake.journal import SQLiteJournal
+from betake.uploads import UPLOAD_MAX_BYTES, UploadFile, is_upload, read_upload
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,

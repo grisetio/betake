@@ -36,7 +36,7 @@ from tests.live_engines import BROWSER_DIR_ENVS, Engine
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SIGNED_DIR_ENV = BROWSER_DIR_ENVS[Engine.FIREFOX_SIGNED]
-OUTPUT_DIRECTORY = "live-web-engine"
+OUTPUT_DIRECTORY = "betake-engine"
 
 
 class TrackedOutputError(ValueError):

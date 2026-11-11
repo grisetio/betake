@@ -6,14 +6,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live_web.machine_identity import (
+from betake.machine_identity import (
     Graphics,
     IdentityField,
     MachineIdentity,
     load_machine_identity,
 )
-from live_web.machine_measure import MeasuredDisplay, MeasuredMachine
-from live_web.machine_setup import MachineSetup, MachineSetupError
+from betake.machine_measure import MeasuredDisplay, MeasuredMachine
+from betake.machine_setup import MachineSetup, MachineSetupError
 from tests.test_machine_measure import MAC_IDENTITY
 
 SERVER = MeasuredMachine(
@@ -59,7 +59,7 @@ class MachineSetupTests(unittest.TestCase):
         assert notice is not None
         self.assertIn("set up this machine's identity: screen 1920x1080", notice)
         self.assertIn("built-in display", notice)
-        self.assertTrue(notice.endswith("live-web setup shows it"))
+        self.assertTrue(notice.endswith("betake setup shows it"))
         self.assertEqual((report,), setup.take_reports())
         self.assertEqual((), setup.take_reports())
 
@@ -172,7 +172,7 @@ class MachineSetupTests(unittest.TestCase):
             self.data_dir, measure=lambda: self.machine, repository=self.data_dir
         )
 
-        with self.assertRaisesRegex(MachineSetupError, "LIVE_WEB_DATA_DIR"):
+        with self.assertRaisesRegex(MachineSetupError, "BETAKE_DATA_DIR"):
             setup.apply()
 
 

@@ -11,12 +11,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from live_web import firefox_install
-from live_web.firefox_driver import (
+from betake import firefox_install
+from betake.firefox_driver import (
     POLICY_ARGUMENTS,
     SERIAL_POLICY_ARGUMENTS,
 )
-from live_web.firefox_install import (
+from betake.firefox_install import (
     LINUX,
     MACOS,
     app_copy,
@@ -24,7 +24,7 @@ from live_web.firefox_install import (
     policies_document,
     prepare_launch_install,
 )
-from live_web.ublock_policy import FILTER_LIST_POLICY
+from betake.ublock_policy import FILTER_LIST_POLICY
 
 
 class PlatformTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class PoliciesDocumentTests(unittest.TestCase):
                     "DisableAppUpdate": True,
                     "DefaultSerialGuardSetting": 3,
                     "ExtensionSettings": {
-                        "driver@live-web.invalid": {"updates_disabled": True},
+                        "driver@betake.invalid": {"updates_disabled": True},
                     },
                     "3rdparty": {
                         "Extensions": {

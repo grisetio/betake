@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from benchmark.synthetic_identity import SYNTHETIC_IDENTITY
-from live_web.machine_identity import MachineIdentity
+from betake.machine_identity import MachineIdentity
 
 
 def is_synthetic(identity: MachineIdentity | None) -> bool:

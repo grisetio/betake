@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from live_web.page_classifier import AbckState, PageClass, PageSignals
+from betake.page_classifier import AbckState, PageClass, PageSignals
 
 
 @dataclass(frozen=True, slots=True)

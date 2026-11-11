@@ -20,8 +20,8 @@ from benchmark.pick_fixtures import LAYOUT_SEED, PICKS_FIELD, wrong_picks
 from benchmark.server import FixtureServer
 from benchmark.switch.trace import read_rows, summarize
 from benchmark.tasks import Task
-from live_web.installation import BrokerEngine
-from live_web.machine_identity import MachineIdentity
+from betake.installation import BrokerEngine
+from betake.machine_identity import MachineIdentity
 
 DEFAULT_TIMEOUT_SECONDS = 900
 
@@ -120,7 +120,7 @@ def skill_revision(skill_dir: Path) -> str:
     if own is not None:
         return own
     generator = _git_head(Path(__file__).resolve().parent)
-    return "unknown" if generator is None else f"generated at live-web {generator}"
+    return "unknown" if generator is None else f"generated at betake {generator}"
 
 
 def _git_head(directory: Path) -> str | None:
@@ -197,7 +197,7 @@ def run_task(task: Task, config: RunConfig, server: FixtureServer) -> dict[str, 
                 broker.work_dir,
                 config.timeout_seconds,
             )
-        trace = summarize(read_rows(Path(broker.variables["LIVE_WEB_DATA_DIR"])))
+        trace = summarize(read_rows(Path(broker.variables["BETAKE_DATA_DIR"])))
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
     submissions, requests = server.site.snapshot()

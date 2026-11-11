@@ -7,7 +7,7 @@ from pathlib import Path
 from benchmark.cli import write_generated_skill
 from benchmark.report import markdown_table, render_summary
 from benchmark.runner import pi_command, skill_revision
-from live_web.skill import render_skill
+from betake.skill import render_skill
 
 
 def result(task: str, success: bool, calls: int, seconds: float) -> dict[str, object]:
@@ -63,20 +63,20 @@ class ReportTests(unittest.TestCase):
         document = {
             "model": "provider/model",
             "started_at": "2026-10-26T10:00:00+00:00",
-            "skill": {"path": "/skills/live-web", "revision": "abc123"},
+            "skill": {"path": "/skills/betake", "revision": "abc123"},
             "results": RESULTS,
         }
 
         summary = render_summary(document)
 
         self.assertIn("Model: provider/model", summary)
-        self.assertIn("/skills/live-web (abc123)", summary)
+        self.assertIn("/skills/betake (abc123)", summary)
         self.assertIn("| Task | Success |", summary)
 
 
 class PiCommandTests(unittest.TestCase):
     def test_restricts_pi_to_bash_read_and_the_named_skill(self) -> None:
-        command = pi_command("provider/model", Path("/skills/live-web"), "do it")
+        command = pi_command("provider/model", Path("/skills/betake"), "do it")
 
         self.assertEqual(["pi", "-p", "--mode", "json"], command[:4])
         for flag in (
@@ -87,7 +87,7 @@ class PiCommandTests(unittest.TestCase):
             "--no-prompt-templates",
         ):
             self.assertIn(flag, command)
-        self.assertEqual("/skills/live-web", command[command.index("--skill") + 1])
+        self.assertEqual("/skills/betake", command[command.index("--skill") + 1])
         self.assertEqual("bash,read", command[command.index("--tools") + 1])
         self.assertEqual("provider/model", command[command.index("--model") + 1])
         self.assertEqual("do it", command[-1])
@@ -102,13 +102,13 @@ class SkillRevisionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             revision = skill_revision(Path(directory))
 
-        self.assertTrue(revision.startswith("generated at live-web "))
+        self.assertTrue(revision.startswith("generated at betake "))
 
     def test_the_default_skill_is_the_generated_one(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             skill_dir = write_generated_skill(Path(directory))
 
-            self.assertEqual("live-web", skill_dir.name)
+            self.assertEqual("betake", skill_dir.name)
             self.assertEqual(
                 render_skill(), (skill_dir / "SKILL.md").read_text(encoding="utf-8")
             )

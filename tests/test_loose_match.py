@@ -7,15 +7,15 @@ import unittest
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from live_web.look_image import PixelBox
+from betake.look_image import PixelBox
 
 HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 if TYPE_CHECKING or HAS_NUMPY:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-    from live_web.image_measure import distinct_picks, ink_weight, loose_matches
-    from live_web.look_image import LooseMatch
+    from betake.image_measure import distinct_picks, ink_weight, loose_matches
+    from betake.look_image import LooseMatch
 
 LETTERS = "FGJKPQR47"
 PICTURE = PixelBox(20, 20, 320, 220)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from typing import cast
 
-from live_web.protocol import (
+from betake.protocol import (
     BROKER_PROTOCOL_RANGE,
     PROTOCOL_MAJOR,
     SUPPORTED_MINORS,

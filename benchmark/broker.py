@@ -18,9 +18,9 @@ from benchmark.isolation import (
     process_environment,
     refuse_managed_paths,
 )
-from live_web.installation import BrokerEngine
-from live_web.machine_identity import MachineIdentity, identity_path
-from live_web.protected_fs import ensure_private_directory, write_once
+from betake.installation import BrokerEngine
+from betake.machine_identity import MachineIdentity, identity_path
+from betake.protected_fs import ensure_private_directory, write_once
 
 SETUP_TIMEOUT_SECONDS = 120
 READY_TIMEOUT_SECONDS = 30
@@ -90,7 +90,7 @@ class IsolatedBroker:
         (self.root / "work").mkdir()
 
     def _import_identity(self, identity: MachineIdentity) -> None:
-        data_dir = Path(self.variables["LIVE_WEB_DATA_DIR"])
+        data_dir = Path(self.variables["BETAKE_DATA_DIR"])
         target = identity_path(data_dir)
         ensure_private_directory(data_dir)
         ensure_private_directory(target.parent)
@@ -128,7 +128,7 @@ class IsolatedBroker:
             self._process = subprocess.Popen(
                 list(
                     self._broker_command
-                    or (str(self._executable_dir / "live-web-broker"),)
+                    or (str(self._executable_dir / "betake-broker"),)
                 ),
                 env=environment,
                 cwd=REPOSITORY,
@@ -141,8 +141,8 @@ class IsolatedBroker:
             log.close()
         self._wait_until_listening()
         warmup = subprocess.run(
-            [str(self._executable_dir / "live-web"), "tab", "list"],
-            env={**environment, "LIVE_WEB_SESSION": WARMUP_SESSION},
+            [str(self._executable_dir / "betake"), "tab", "list"],
+            env={**environment, "BETAKE_SESSION": WARMUP_SESSION},
             capture_output=True,
             text=True,
             timeout=SETUP_TIMEOUT_SECONDS,
@@ -153,7 +153,7 @@ class IsolatedBroker:
 
     def _wait_until_listening(self) -> None:
         assert self._process is not None
-        socket_path = self.variables["LIVE_WEB_SOCKET_PATH"]
+        socket_path = self.variables["BETAKE_SOCKET_PATH"]
         deadline = time.monotonic() + READY_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             code = self._process.poll()

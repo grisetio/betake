@@ -4,7 +4,7 @@ import time
 import unittest
 from typing import NamedTuple, cast
 
-from live_web.date_keys import SEGMENT_PARTS, SEGMENTED_TYPES, segment_keys
+from betake.date_keys import SEGMENT_PARTS, SEGMENTED_TYPES, segment_keys
 from tests.broker_test_support import (
     RunningBroker,
     open_command_request,

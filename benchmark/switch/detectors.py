@@ -21,7 +21,7 @@ from benchmark.switch.detector_fixtures import DONE, FRAMES, DetectorServer
 from benchmark.switch.plan import pair_order
 from benchmark.switch.safety import results_outside_tree
 from benchmark.switch.store import RunStore
-from live_web.installation import BrokerEngine
+from betake.installation import BrokerEngine
 
 DETECTORS_FILE: Final = "detectors.jsonl"
 BUNDLE_MANIFEST: Final = "manifest.json"
@@ -761,12 +761,12 @@ def run_once(
             machine_identity=arm.machine_identity,
             phishing_list=arm.phishing_list,
         ) as broker:
-            environment = {**broker.agent_environment(), "LIVE_WEB_SESSION": SESSION}
+            environment = {**broker.agent_environment(), "BETAKE_SESSION": SESSION}
 
             def cli(arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
                 try:
                     return subprocess.run(
-                        [str(executable_dir / "live-web"), *arguments],
+                        [str(executable_dir / "betake"), *arguments],
                         env=environment,
                         cwd=broker.work_dir,
                         capture_output=True,

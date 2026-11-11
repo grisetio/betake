@@ -18,7 +18,7 @@ from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent
 REPOSITORY = ENGINE_DIR.parent.parent
-BUNDLE = REPOSITORY / "src" / "live_web" / "firefox_experiment" / "aria.js"
+BUNDLE = REPOSITORY / "src" / "betake" / "firefox_experiment" / "aria.js"
 SOURCE_URL = "https://github.com/microsoft/playwright.git"
 SOURCE_PATHS = ("/packages/injected/src/", "/packages/isomorphic/")
 ESBUILD_URL = (
@@ -26,8 +26,8 @@ ESBUILD_URL = (
 )
 ESBUILD_MEMBER = "package/bin/esbuild"
 ENTRY_NAME = "entry.ts"
-TSCONFIG_NAME = "live-web.tsconfig.json"
-GLOBAL_NAME = "liveWebAria"
+TSCONFIG_NAME = "betake.tsconfig.json"
+GLOBAL_NAME = "betakeAria"
 ESBUILD_FLAGS = (
     "--bundle",
     "--format=iife",

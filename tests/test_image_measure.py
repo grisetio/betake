@@ -5,14 +5,14 @@ import io
 import unittest
 from typing import TYPE_CHECKING
 
-from live_web.look_image import PixelBox
+from betake.look_image import PixelBox
 
 HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 if TYPE_CHECKING or HAS_NUMPY:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
 
-    from live_web.image_measure import (
+    from betake.image_measure import (
         change_across,
         change_between,
         change_of_pixels,

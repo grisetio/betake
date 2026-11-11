@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from live_web.browser_processes import ProcessRecord
+from betake.browser_processes import ProcessRecord
 
 RUSAGE_INFO_V2 = 2
 

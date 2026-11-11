@@ -6,11 +6,11 @@ import time
 import unittest
 from typing import Final
 
-from live_web.browser_processes import PsProcessTable
-from live_web.driver import LoadState
-from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig
-from live_web.firefox_install import launch_install
-from live_web.protocol.errors import ProtocolError
+from betake.browser_processes import PsProcessTable
+from betake.driver import LoadState
+from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from betake.firefox_install import launch_install
+from betake.protocol.errors import ProtocolError
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
 from tests.live_engines import engine_specific
 from tests.outside_state_support import (
@@ -66,7 +66,7 @@ class FirefoxOutsideWritesTests(FirefoxCase):
         reloaded = await driver.create_tab(url)
         self.assertEqual(url, reloaded.url)
 
-    async def test_a_content_crash_changes_nothing_outside_live_webs_state(
+    async def test_a_content_crash_changes_nothing_outside_betakes_state(
         self,
     ) -> None:
         config: FirefoxDriverConfig = self.config()
@@ -84,7 +84,7 @@ class FirefoxOutsideWritesTests(FirefoxCase):
         )
         self.assertTrue(
             any(directory.is_dir() for directory in redirected),
-            "Firefox kept its update directory in live-web's state",
+            "Firefox kept its update directory in betake's state",
         )
 
 

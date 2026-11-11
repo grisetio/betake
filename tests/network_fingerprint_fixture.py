@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Self
 
-from live_web.firefox_identity import firefox_presentation
-from live_web.protected_fs import ensure_private_directory
+from betake.firefox_identity import firefox_presentation
+from betake.protected_fs import ensure_private_directory
 from tests.firefox_build_support import (
     LAUNCH_TIMEOUT_SECONDS,
     LOG_TAIL_CHARS,
@@ -483,7 +483,7 @@ def connection_record(
 @contextlib.contextmanager
 def fingerprint_server() -> Iterator[FingerprintServer]:
     with (
-        tempfile.TemporaryDirectory(prefix="live-web-netfp-") as directory,
+        tempfile.TemporaryDirectory(prefix="betake-netfp-") as directory,
         FingerprintServer(throwaway_certificate(Path(directory))) as server,
     ):
         yield server
@@ -504,7 +504,7 @@ def reference_prefs() -> dict[str, object]:
 
 
 def undriven_capture(app: Path, prefs: Mapping[str, object] | None = None) -> Record:
-    scratch = Path(tempfile.mkdtemp(prefix="live-web-netfp-run-"))
+    scratch = Path(tempfile.mkdtemp(prefix="betake-netfp-run-"))
     try:
         with fingerprint_server() as server:
             profile = scratch / "profile"

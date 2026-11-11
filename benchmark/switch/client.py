@@ -83,7 +83,7 @@ class Client:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.executable = executable
-        self.environment = {**environment, "LIVE_WEB_SESSION": session}
+        self.environment = {**environment, "BETAKE_SESSION": session}
         self.runner = runner
         self.clock = clock
         self.replies: list[Reply] = []

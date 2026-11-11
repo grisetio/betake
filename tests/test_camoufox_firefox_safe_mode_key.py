@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Final
 from unittest import mock
 
-from live_web import firefox_driver
-from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig
-from live_web.launch_failures import LaunchFailureCause
+from betake import firefox_driver
+from betake.firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from betake.launch_failures import LaunchFailureCause
 from tests.firefox_live_support import FirefoxCase
 from tests.live_engines import Engine, LiveEngineSetupError, engine_specific
 

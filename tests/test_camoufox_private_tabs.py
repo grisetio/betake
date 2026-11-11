@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Final, cast
 from urllib.parse import parse_qs, urlparse
 
-from live_web.browser_processes import PsProcessTable
-from live_web.registry import SEARCH_ENGINES
+from betake.browser_processes import PsProcessTable
+from betake.registry import SEARCH_ENGINES
 from tests.broker_test_support import RunningBroker
 from tests.camoufox_live_support import CamoufoxLiveHarness
 from tests.live_engines import engine_neutral

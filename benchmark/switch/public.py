@@ -31,13 +31,13 @@ from benchmark.switch.safety import (
     vendored,
 )
 from benchmark.switch.targets import Target
-from live_web.page_classifier import (
+from betake.page_classifier import (
     LOOPBACK_SITE,
     PRIVATE_SITE,
     ChallengeOutcome,
     PageClass,
 )
-from live_web.registry import (
+from betake.registry import (
     ACCOUNT_SITE_PACING,
     ACCOUNT_TIER_SITES,
     DEFAULT_SITE_PACING,

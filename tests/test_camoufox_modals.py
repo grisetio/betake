@@ -259,7 +259,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                 'dialog "Join the waitlist" is open',
                 plain.stderr,
             )
-            self.assertIn("close it with: live-web click @e", plain.stderr)
+            self.assertIn("close it with: betake click @e", plain.stderr)
 
             closed = self.session_result(session, "click", str(snapshot_modal["close"]))
 
@@ -397,7 +397,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
                     detail = str(error["detail"])
                     self.assertIn(f'dialog "{title}" is open', detail)
                     self.assertIn(
-                        f"close it with: live-web click {modal['close']}", detail
+                        f"close it with: betake click {modal['close']}", detail
                     )
                     look = self.session_result(session, "look")
                     self.assertNotIn("modal_dismissed", look)
@@ -544,7 +544,7 @@ class CamoufoxModalTests(CamoufoxLiveHarness, unittest.TestCase):
             self.assertEqual("stale_ref", error["code"])
             self.assertLess(elapsed, 5.0)
             self.assertEqual(
-                'ref is stale: live-web dismissed dialog "Join our community", '
+                'ref is stale: betake dismissed dialog "Join our community", '
                 "which held it",
                 error["detail"],
             )

@@ -9,10 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.driver import DriverPageLoad, DriverTab, LoadState
-from live_web.journal import SQLiteJournal
-from live_web.page_classifier import AbckState, PageSignals
+from betake.broker import Broker
+from betake.driver import DriverPageLoad, DriverTab, LoadState
+from betake.journal import SQLiteJournal
+from betake.page_classifier import AbckState, PageSignals
 from tests.broker_test_support import (
     FIRST_RESTART_ONLY,
     FakeDriver,

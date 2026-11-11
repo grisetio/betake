@@ -2,7 +2,7 @@
 
 ## Repository
 
-Build the standalone `live-web` broker and CLI, including the agent skill generated from the command registry. Keep Pi configuration, Home Manager wiring, subagent policy, and deployment in `nix-hosts`.
+Build the standalone `betake` broker and CLI, including the agent skill generated from the command registry. Keep Pi configuration, Home Manager wiring, subagent policy, and deployment in `nix-hosts`.
 
 ## Authority
 

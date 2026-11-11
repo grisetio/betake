@@ -44,9 +44,9 @@ from benchmark.switch.trace import (
     read_rows,
     summarize,
 )
-from live_web.installation import BrokerEngine
-from live_web.page_classifier import registrable_site
-from live_web.session import DEFAULT_SESSION_ID
+from betake.installation import BrokerEngine
+from betake.page_classifier import registrable_site
+from betake.session import DEFAULT_SESSION_ID
 
 HARD_TASKS_FILE: Final = "hard-tasks.jsonl"
 HARD_TRIALS: Final = 2
@@ -376,7 +376,7 @@ def run_attempt(
     ) as agent:
         confined, watcher = agent.run(task.prompt(target.url))
         client = Client(
-            harness.executable_dir / "live-web",
+            harness.executable_dir / "betake",
             agent.broker.agent_environment(),
             DEFAULT_SESSION_ID,
         )

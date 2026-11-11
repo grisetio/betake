@@ -24,7 +24,7 @@ from typing import Any, Final
 
 from benchmark.efficiency.metrics import MIB
 from benchmark.efficiency.usage import MacUsageReader
-from live_web.firefox_driver import (
+from betake.firefox_driver import (
     AUTHENTICATION_BROKER_REFRESHED_ARGUMENTS,
     CHANNEL_ENV,
     FirefoxBuild,
@@ -37,23 +37,23 @@ from live_web.firefox_driver import (
     plan_launch,
     read_release,
 )
-from live_web.firefox_driver import launch_environment as driver_launch_environment
-from live_web.firefox_identity import WINDOW_ENV
-from live_web.firefox_install import launch_install, prepare_launch_install
-from live_web.machine_identity import (
+from betake.firefox_driver import launch_environment as driver_launch_environment
+from betake.firefox_identity import WINDOW_ENV
+from betake.firefox_install import launch_install, prepare_launch_install
+from betake.machine_identity import (
     HDR_QUERY,
     MachineIdentity,
     inside_repository,
     load_machine_identity,
     source_repository,
 )
-from live_web.machine_measure import (
+from betake.machine_measure import (
     DISPLAYS_COMMAND,
     LOCAL_TIME,
     main_display,
     zone_name,
 )
-from live_web.protocol import ProtocolError
+from betake.protocol import ProtocolError
 from tests.firefox_build_support import (
     LOG_TAIL_CHARS,
     LOOPBACK_ONLY_PREFS,
@@ -72,7 +72,7 @@ from tests.presented_device import offset_problems, window_problems
 
 RUN_LIMIT_SECONDS: Final = 90
 WATCHDOG_GRACE_SECONDS: Final = 10
-SCRATCH_PREFIX: Final = "live-web-windowed-"
+SCRATCH_PREFIX: Final = "betake-windowed-"
 RUNS_FILE: Final = "runs.jsonl"
 SUMMARY_FILE: Final = "summary.json"
 SCRATCH_TREE: Final = ".work"
@@ -103,7 +103,7 @@ done
 /usr/bin/pkill -KILL -g "$group" 2>/dev/null
 if ! /bin/kill -0 "$parent" 2>/dev/null; then
   case "$(/usr/bin/basename "$scratch")" in
-    live-web-windowed-*) /bin/chmod -RN "$scratch" 2>/dev/null; /bin/rm -rf "$scratch" ;;
+    betake-windowed-*) /bin/chmod -RN "$scratch" 2>/dev/null; /bin/rm -rf "$scratch" ;;
   esac
 fi
 """
@@ -372,7 +372,7 @@ def driver_config(
             **LOOPBACK_ONLY_PREFS,
             **PROBE_PREFS,
             **WINDOWED_PREFS,
-            "liveweb.probe.config": json.dumps(probe),
+            "betake.probe.config": json.dumps(probe),
         },
         refuse_nonlocal_connections=True,
         machine_identity=identity,
@@ -423,7 +423,7 @@ def start_watchdog(group: int, limit: float, scratch: Path) -> subprocess.Popen[
             "/bin/sh",
             "-c",
             WATCHDOG,
-            "live-web-windowed-watchdog",
+            "betake-windowed-watchdog",
             str(os.getpid()),
             str(group),
             str(math.ceil(limit + WATCHDOG_GRACE_SECONDS)),

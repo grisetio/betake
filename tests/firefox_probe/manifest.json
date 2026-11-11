@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "live-web Firefox build probe",
+  "name": "betake Firefox build probe",
   "version": "1.0",
   "browser_specific_settings": {
-    "gecko": { "id": "firefox-probe@live-web.invalid" }
+    "gecko": { "id": "firefox-probe@betake.invalid" }
   },
   "background": { "scripts": ["background.js"], "persistent": true },
   "permissions": ["<all_urls>", "tabs"],

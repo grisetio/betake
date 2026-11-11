@@ -8,16 +8,16 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from live_web.broker import Broker
-from live_web.camoufox_driver import (
+from betake.broker import Broker
+from betake.camoufox_driver import (
     CamoufoxDriver,
     CamoufoxDriverConfig,
     CamoufoxLaunch,
     executable_path,
 )
-from live_web.protocol import ProtocolError
-from live_web.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
-from live_web.supervision import SupervisionPolicy
+from betake.protocol import ProtocolError
+from betake.protocol.errors import BROWSER_CRASHED, PROFILE_IN_USE
+from betake.supervision import SupervisionPolicy
 from tests.broker_test_support import (
     RunningBroker,
 )

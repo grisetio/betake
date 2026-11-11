@@ -4,9 +4,17 @@ import io
 import json
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
-from betake.cli import OperationError, ParsedCommand, main, parse_command
+from betake.cli import (
+    FORMER_NAME_ENDS,
+    OperationError,
+    ParsedCommand,
+    former_name_main,
+    main,
+    parse_command,
+)
 from betake.client import ClientResult
 from betake.diagnostics import (
     DebugEvent,
@@ -1205,6 +1213,35 @@ class CliContractTests(unittest.TestCase):
                 self.assertEqual("", stderr)
                 self.assertEqual(1, len(sent))
                 self.assertEqual(text, sent[0].arguments["text"])
+
+
+class FormerNameTests(unittest.TestCase):
+    def run_former(self, today: date) -> tuple[int, str, list[ParsedCommand]]:
+        stderr = io.StringIO()
+        sent: list[ParsedCommand] = []
+        status = former_name_main(
+            ["scroll", "@e8", "down", "250"],
+            today=today,
+            dispatch=lambda command: sent.append(command) or 0,
+            stdout=io.StringIO(),
+            stderr=stderr,
+        )
+        return status, stderr.getvalue(), sent
+
+    def test_the_former_name_runs_the_command_and_says_when_it_stops(self) -> None:
+        status, stderr, sent = self.run_former(FORMER_NAME_ENDS - timedelta(days=1))
+
+        self.assertEqual(0, status)
+        self.assertEqual([parse_command(["scroll", "@e8", "down", "250"])], sent)
+        self.assertIn("run betake instead", stderr)
+        self.assertIn(FORMER_NAME_ENDS.isoformat(), stderr)
+
+    def test_the_former_name_refuses_from_its_end_date(self) -> None:
+        status, stderr, sent = self.run_former(FORMER_NAME_ENDS)
+
+        self.assertEqual(2, status)
+        self.assertEqual([], sent)
+        self.assertIn("run the same command with betake", stderr)
 
 
 if __name__ == "__main__":

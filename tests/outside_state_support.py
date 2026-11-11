@@ -28,8 +28,8 @@ def user_home() -> Path:
     return Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
-def update_directories(caches: Path, app: Path) -> frozenset[Path]:
-    keys = {str(app), os.path.realpath(app)}
+def update_directories(caches: Path, *apps: Path) -> frozenset[Path]:
+    keys = {key for app in apps for key in (str(app), os.path.realpath(app))}
     return frozenset(
         caches / "Mozilla" / "updates" / key.removesuffix(APP_SUFFIX).lstrip("/")
         for key in keys
@@ -75,12 +75,15 @@ def entries(root: Path, keep: Callable[[Path], bool]) -> Snapshot:
 
 
 def outside_state(
-    home: Path, app: Path, read_defaults: DefaultsReader = exported_defaults
+    home: Path,
+    app: Path,
+    read_defaults: DefaultsReader = exported_defaults,
+    installs: Iterable[Path] = (),
 ) -> Snapshot:
     library = home / "Library"
     caches = library / "Caches"
     updates = caches / "Mozilla" / "updates"
-    ours = update_directories(caches, app)
+    ours = update_directories(caches, app, *installs)
 
     def everything(path: Path) -> bool:
         return True

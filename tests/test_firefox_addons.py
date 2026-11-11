@@ -10,6 +10,7 @@ from betake.firefox_addons import addon_id, addon_policy_arguments
 from betake.firefox_driver import (
     EXECUTABLE_IN_APP,
     EXTENSION_ID,
+    FORMER_EXTENSION_IDS,
     POLICY_ARGUMENTS,
     FirefoxBuild,
     FirefoxDriver,
@@ -112,6 +113,20 @@ class FirefoxAddonTests(unittest.TestCase):
         self.assertEqual(
             plan_launch(self.config(), self.root / "channel", {}).arguments,
             plan_launch(config, self.root / "channel", {}).arguments,
+        )
+
+    def test_a_driver_left_under_a_former_name_is_removed(self) -> None:
+        config = self.config()
+        extensions = config.profile_dir / "extensions"
+        extensions.mkdir(parents=True)
+        for former in FORMER_EXTENSION_IDS:
+            (extensions / f"{former}.xpi").write_bytes(b"former driver")
+
+        self.prepared(config)
+
+        self.assertEqual(
+            {f"{EXTENSION_ID}.xpi", UBLOCK_ID, CONSENT_ID},
+            {entry.name for entry in extensions.iterdir()},
         )
 
     def test_an_unchanged_pointer_is_left_alone(self) -> None:

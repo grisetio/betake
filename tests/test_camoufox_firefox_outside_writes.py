@@ -9,6 +9,7 @@ from typing import Final
 from live_web.browser_processes import PsProcessTable
 from live_web.driver import LoadState
 from live_web.firefox_driver import FirefoxDriver, FirefoxDriverConfig
+from live_web.firefox_install import launch_install
 from live_web.protocol.errors import ProtocolError
 from tests.firefox_live_support import FIREFOX_ENGINES, FirefoxCase, FixtureServer
 from tests.live_engines import engine_specific
@@ -69,15 +70,17 @@ class FirefoxOutsideWritesTests(FirefoxCase):
         self,
     ) -> None:
         config: FirefoxDriverConfig = self.config()
-        before = outside_state(user_home(), config.app)
+        install = launch_install(config.browser_home)
+        before = outside_state(user_home(), config.app, installs=(install,))
         with FixtureServer() as server:
             driver = await self.started(FirefoxDriver(config))
             await self.crash_a_content_process(driver, server.url)
             await driver.stop()
 
-        self.assertEqual([], changes(before, outside_state(user_home(), config.app)))
+        after = outside_state(user_home(), config.app, installs=(install,))
+        self.assertEqual([], changes(before, after))
         redirected = update_directories(
-            config.browser_home / "Library" / "Caches", config.app
+            config.browser_home / "Library" / "Caches", install
         )
         self.assertTrue(
             any(directory.is_dir() for directory in redirected),

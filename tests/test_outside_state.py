@@ -57,6 +57,23 @@ class OutsideStateTests(unittest.TestCase):
         self.assertIn(f"{ours / '.parentlock'}: None", changed)
         self.assertIn(f"{self.updates}: Entry", changed)
 
+    def test_the_update_directory_of_the_install_firefox_runs_from_is_a_change(
+        self,
+    ) -> None:
+        install = Path(os.path.realpath(self.root)) / "profile-home" / "install"
+        (ours,) = update_directories(self.library / "Caches", install)
+        before = outside_state(
+            self.home, self.app, lambda domain: {}, installs=(install,)
+        )
+        (ours / ".parentlock").parent.mkdir(parents=True)
+        (ours / ".parentlock").write_bytes(b"x")
+        after = outside_state(
+            self.home, self.app, lambda domain: {}, installs=(install,)
+        )
+        self.assertIn(
+            f"{ours / '.parentlock'}: None", "\n".join(changes(before, after))
+        )
+
     def test_another_apps_update_directory_is_not_a_change(self) -> None:
         zen = self.updates / "Applications" / "Zen"
         self.assertEqual([], self.changed_by(zen / "active-update.xml"))

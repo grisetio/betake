@@ -27,12 +27,14 @@ from .driver import (
 from .firefox_channel import BinaryFrame
 from .firefox_input import (
     KEY_GAP,
+    MODIFIER_KEYS,
     FirefoxInputOperations,
     Key,
     Plan,
     View,
     admitted_ms,
     key_named,
+    page_safe,
 )
 
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
@@ -51,6 +53,8 @@ NATIVE_BUTTONS: Final[Mapping[PointerButton, int]] = {
 HANDOFF_KEYS: Final[Mapping[str, Key]] = {
     "CapsLock": Key("CapsLock", "CapsLock", 20),
 }
+SHORTCUT_MODIFIERS: Final = frozenset({"Meta", "Control"})
+ALT_GRAPH: Final = frozenset({"Control", "Alt"})
 
 
 def frame_of(frame: BinaryFrame) -> tuple[int, DriverFrame] | None:
@@ -95,6 +99,20 @@ def handoff_key(name: str) -> Key:
     return HANDOFF_KEYS.get(name) or key_named(name)
 
 
+def held_modifiers(held: Mapping[str, Key]) -> list[Key]:
+    return [key for key in held.values() if key.key in MODIFIER_KEYS]
+
+
+def browser_shortcut(held: Mapping[str, Key], key: Key) -> bool:
+    modifiers = held_modifiers(held)
+    names = frozenset(modifier.key for modifier in modifiers)
+    if key.key in MODIFIER_KEYS or not names & SHORTCUT_MODIFIERS:
+        return False
+    if names & SHORTCUT_MODIFIERS == {"Control"} and ALT_GRAPH <= names:
+        return False
+    return not page_safe((*modifiers, key))
+
+
 def typed_plans(text: str, plan: Plan, budget_ms: float) -> Iterator[Plan]:
     for character in text:
         if plan.steps:
@@ -122,11 +140,13 @@ class StreamState:
     handlers: dict[int, FrameHandler] = field(default_factory=dict)
     views: dict[str, View] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
+    keys: dict[str, dict[str, Key]] = field(default_factory=dict)
 
     def reset(self) -> None:
         self.handlers.clear()
         self.views.clear()
         self.sources.clear()
+        self.keys.clear()
 
 
 class FirefoxHandoffOperations(FirefoxInputOperations):
@@ -174,6 +194,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             self._streams.handlers.pop(stream, None)
             self._streams.views.pop(tab_id, None)
             self._streams.sources.pop(tab_id, None)
+            self._streams.keys.pop(tab_id, None)
             with contextlib.suppress(Exception):
                 await self._call("stream_stop", {"stream": stream})
             with contextlib.suppress(Exception):
@@ -189,13 +210,19 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
 
     async def forward_input(self, tab_id: str, event: ForwardedInput) -> None:
         plan = Plan(self._input.rng)
+        held = self._streams.keys.setdefault(tab_id, {})
         if isinstance(event, TextEntry):
-            budget_ms = engine_timeout_ms() * TYPED_BUDGET_SHARE
-            for typed in typed_plans(event.text, plan, budget_ms):
-                await self._forward(tab_id, typed)
+            await self._type(tab_id, event.text, plan, held)
             return
         if isinstance(event, KeyPress):
-            plan.key("keydown" if event.pressed else "keyup", handoff_key(event.key))
+            key = handoff_key(event.key)
+            if event.pressed and browser_shortcut(held, key):
+                return
+            if not event.pressed and held.pop(key.code, None) is None:
+                return
+            plan.key("keydown" if event.pressed else "keyup", key)
+            if event.pressed:
+                held[key.code] = key
         elif isinstance(event, PointerMove):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("move", x=point.x, y=point.y)
@@ -219,6 +246,22 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
             point = clamped(await self._stream_view(tab_id), event.point)
             plan.add("wheel", x=point.x, y=point.y, dx=event.delta.x, dy=event.delta.y)
         await self._forward(tab_id, plan)
+
+    async def _type(
+        self, tab_id: str, text: str, plan: Plan, held: Mapping[str, Key]
+    ) -> None:
+        modifiers = held_modifiers(held)
+        for modifier in reversed(modifiers):
+            plan.key("keyup", modifier)
+        budget_ms = engine_timeout_ms() * TYPED_BUDGET_SHARE
+        for typed in typed_plans(text, plan, budget_ms):
+            await self._forward(tab_id, typed)
+        if modifiers:
+            restored = Plan(self._input.rng)
+            restored.wait(KEY_GAP.sample(restored.rng))
+            for modifier in modifiers:
+                restored.key("keydown", modifier)
+            await self._forward(tab_id, restored)
 
     async def _forward(self, tab_id: str, plan: Plan) -> None:
         budget_ms = engine_timeout_ms()

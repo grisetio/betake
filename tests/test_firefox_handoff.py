@@ -331,6 +331,112 @@ class ForwardedInputTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("copy", [step["kind"] for step in steps])
 
+    async def test_pasted_text_is_typed_with_held_modifiers_lifted_then_restored(
+        self,
+    ) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=True))
+        await handoff.forward_input(TAB, TextEntry("wq"))
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=False))
+        await handoff.forward_input(TAB, KeyPress("Meta", pressed=False))
+
+        self.assertEqual(
+            [
+                ("keydown", "Meta"),
+                ("keydown", "Shift"),
+                ("keyup", "Shift"),
+                ("keyup", "Meta"),
+                ("keydown", "w"),
+                ("keyup", "w"),
+                ("keydown", "q"),
+                ("keyup", "q"),
+                ("keydown", "Meta"),
+                ("keydown", "Shift"),
+                ("keyup", "Shift"),
+                ("keyup", "Meta"),
+            ],
+            [(step["kind"], step["key"]) for step in handoff.steps()],
+        )
+
+    async def test_a_browser_shortcut_from_the_viewer_never_reaches_the_tab(
+        self,
+    ) -> None:
+        for modifiers, key in (
+            (("Meta",), "w"),
+            (("Meta",), "q"),
+            (("Meta",), "l"),
+            (("Control",), "w"),
+            (("Control",), "Tab"),
+            (("Meta", "Shift"), "A"),
+        ):
+            with self.subTest(modifiers=modifiers, key=key):
+                handoff = Handoff()
+                for modifier in modifiers:
+                    await handoff.forward_input(TAB, KeyPress(modifier, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=False))
+
+                self.assertEqual(
+                    list(modifiers),
+                    [step["key"] for step in handoff.steps()],
+                )
+
+    async def test_editing_chords_and_alt_graph_characters_reach_the_tab(
+        self,
+    ) -> None:
+        for modifiers, key in (
+            (("Meta",), "a"),
+            (("Meta",), "z"),
+            (("Meta", "Shift"), "Z"),
+            (("Control", "Alt"), "@"),
+            (("Alt",), "@"),
+        ):
+            with self.subTest(modifiers=modifiers, key=key):
+                handoff = Handoff()
+                for modifier in modifiers:
+                    await handoff.forward_input(TAB, KeyPress(modifier, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=True))
+                await handoff.forward_input(TAB, KeyPress(key, pressed=False))
+
+                self.assertEqual(
+                    [*modifiers, key, key],
+                    [step["key"] for step in handoff.steps()],
+                )
+
+    async def test_a_key_released_after_its_shift_still_comes_up(self) -> None:
+        handoff = Handoff()
+
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("A", pressed=True))
+        await handoff.forward_input(TAB, KeyPress("Shift", pressed=False))
+        await handoff.forward_input(TAB, KeyPress("a", pressed=False))
+        await handoff.forward_input(TAB, KeyPress("Enter", pressed=False))
+
+        self.assertEqual(
+            [("keydown", "KeyA"), ("keyup", "KeyA")],
+            [
+                (step["kind"], step["code"])
+                for step in handoff.steps()
+                if step["code"] == "KeyA"
+            ],
+        )
+        self.assertNotIn("Enter", [step["key"] for step in handoff.steps()])
+
+    async def test_a_new_stream_starts_with_no_keys_held(self) -> None:
+        handoff = Handoff()
+
+        async with handoff.stream_tab(TAB, lambda frame: None):
+            await handoff.forward_input(TAB, KeyPress("Meta", pressed=True))
+        async with handoff.stream_tab(TAB, lambda frame: None):
+            await handoff.forward_input(TAB, TextEntry("w"))
+
+        self.assertEqual(
+            [("keydown", "Meta"), ("keydown", "w"), ("keyup", "w")],
+            [(step["kind"], step["key"]) for step in handoff.steps()],
+        )
+
     async def test_long_text_is_typed_in_runs_that_fit_the_deadline(self) -> None:
         handoff = Handoff()
         text = "a" * 400

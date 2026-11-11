@@ -331,6 +331,42 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             self.assertNotEqual(stale, snapshot_ref(str(fresh["content"]), "Continue"))
             self.session_result(session, "tab", "select", tab_id)
 
+    def test_text_pasted_while_command_is_held_is_typed_into_the_open_tab(
+        self,
+    ) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, tab_id = self.opened_sign_in()
+            connection, url = self.begin_handoff(session)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+
+            self.click(viewer, 140, 55)
+            for modifier in ("Meta", "Control"):
+                with self.subTest(modifier=modifier):
+                    viewer.send({"type": "keydown", "key": modifier})
+                    viewer.send({"type": "text", "text": f"wq{modifier[0]}"})
+                    viewer.send({"type": "keyup", "key": modifier})
+            self.assert_event("input:true:wqMwqC")
+            viewer.send({"type": "keydown", "key": "Meta"})
+            viewer.send({"type": "keydown", "key": "w"})
+            viewer.send({"type": "keyup", "key": "w"})
+            viewer.send({"type": "keyup", "key": "Meta"})
+            viewer.send({"type": "text", "text": "!"})
+            self.assert_event("input:true:wqMwqC!")
+            viewer.send({"type": "done"})
+            self.assertEqual(
+                {"type": "ended", "outcome": "done"}, viewer.receive_message("ended")
+            )
+
+            self.assertEqual(
+                {"tab_id": tab_id, "outcome": "done"},
+                {
+                    name: value
+                    for name, value in result_of(receive_message(connection)).items()
+                    if name in {"tab_id", "outcome"}
+                },
+            )
+
     def test_cancel_and_timeout_return_the_tab_and_end_the_token(self) -> None:
         with RunningBroker(self.counted_broker(), start_browser=False):
             session, tab_id = self.opened_sign_in()

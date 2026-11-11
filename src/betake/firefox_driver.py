@@ -113,6 +113,7 @@ from .protocol.errors import (
 from .ublock_policy import installed_addons, ublock_policy_arguments
 
 EXTENSION_ID: Final = "driver@betake.invalid"
+FORMER_EXTENSION_IDS: Final = ("driver@live-web.invalid",)
 EXPERIMENT_PACKAGE: Final = "betake.firefox_experiment"
 EXPERIMENT_FILES: Final = (
     "manifest.json",
@@ -499,6 +500,8 @@ def prepare_profile(config: FirefoxDriverConfig, launch: FirefoxLaunch) -> None:
         ensure_private_directory(config.browser_home / name)
     experiment = experiment_path(config.profile_dir)
     ensure_private_directory(experiment.parent)
+    for former in FORMER_EXTENSION_IDS:
+        (experiment.parent / f"{former}.xpi").unlink(missing_ok=True)
     _write_if_changed(experiment, experiment_archive())
     install_addons(
         config.profile_dir,

@@ -35,6 +35,7 @@ from tests.broker_test_support import (
     RunningBroker,
     run_cli,
 )
+from tests.test_modals import waitlist
 
 SENTINEL = b"download-sentinel-4b9e21"
 NAME = "statement-sentinel.csv"
@@ -606,6 +607,21 @@ class BrokerDownloadTests(unittest.TestCase):
         self.assertEqual(1, stranger.returncode)
         self.assertEqual(0, owner.returncode, owner.stderr)
         self.assertEqual(1, len(json.loads(owner.stdout)["result"]["late_downloads"]))
+
+    def test_wait_download_does_not_name_a_modal_on_the_tab_a_tab_wait_names(
+        self,
+    ) -> None:
+        with self.running(driver=waitlist()):
+            text = run_cli(self.root, ("wait", "--text", "Absent", "--timeout", "1s"))
+            download, _ = self.waited("--timeout", "1s")
+
+        self.assertEqual(1, text.returncode)
+        self.assertRegex(text.stderr, r"\Await_timeout: .*Join the waitlist")
+        self.assertEqual(1, download.returncode)
+        self.assertEqual(
+            "wait_timeout: no late download was saved within the wait\n",
+            download.stderr,
+        )
 
     def test_a_click_whose_page_is_still_loading_says_so_and_not_unchanged(
         self,

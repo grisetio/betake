@@ -81,7 +81,9 @@ class MachineNoticeTests(_SupervisionTestCase):
 
         (notice,) = warnings_of(first)
         self.assertEqual(MACHINE_IDENTITY_SET_UP, notice["code"])
-        self.assertIn("betake setup shows it", cast("str", notice["detail"]))
+        self.assertIn(
+            "betake machine identity shows it", cast("str", notice["detail"])
+        )
         self.assertEqual([], warnings_of(other))
         self.assertEqual([], warnings_of(again))
         self.assertEqual(
@@ -156,4 +158,4 @@ class MachineNoticeTests(_SupervisionTestCase):
         for response in (refused, asked):
             self.assertEqual("identity_incompatible", self.error_code(response))
             self.assertIn("remove that file", self.error_detail(response))
-            self.assertIn("betake setup", self.error_detail(response))
+            self.assertIn("betake machine identity", self.error_detail(response))

@@ -59,7 +59,7 @@ class MachineSetupTests(unittest.TestCase):
         assert notice is not None
         self.assertIn("set up this machine's identity: screen 1920x1080", notice)
         self.assertIn("built-in display", notice)
-        self.assertTrue(notice.endswith("betake setup shows it"))
+        self.assertTrue(notice.endswith("betake machine identity shows it"))
         self.assertEqual((report,), setup.take_reports())
         self.assertEqual((), setup.take_reports())
 
@@ -164,7 +164,9 @@ class MachineSetupTests(unittest.TestCase):
         setup.apply()
         setup.path.write_text("{}")
 
-        with self.assertRaisesRegex(MachineSetupError, "remove that file.*setup"):
+        with self.assertRaisesRegex(
+            MachineSetupError, "remove that file.*betake machine identity"
+        ):
             self.setup().apply()
 
     def test_an_identity_inside_the_repository_is_refused(self) -> None:

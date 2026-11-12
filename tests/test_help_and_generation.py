@@ -75,6 +75,7 @@ class HelpContractTests(unittest.TestCase):
                 ("diagnostics", "capture", "status"),
                 ("diagnostics", "capture", "stop"),
                 ("diagnostics", "capture", "purge"),
+                ("machine", "identity"),
                 ("setup",),
             },
             {command.path for command in MAINTENANCE_COMMANDS},

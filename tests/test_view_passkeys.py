@@ -390,12 +390,37 @@ class SetupRefusalTests(unittest.TestCase):
                 self.assertIn(HARNESS_SESSION, err)
                 self.assertEqual([], dispatched)
 
-    def test_setup_at_a_terminal_reaches_the_view_steps(self) -> None:
+    def test_setup_at_a_terminal_goes_straight_to_the_view_steps(self) -> None:
         stdout = TTY()
         status, err, dispatched = self.run_setup(TTY("4\n"), stdout, {})
         self.assertEqual(0, status, err)
-        self.assertEqual("machine.setup", getattr(dispatched[0], "operation", None))
+        self.assertFalse(
+            any(
+                getattr(sent, "operation", None) == "machine.setup"
+                for sent in dispatched
+            )
+        )
         self.assertIn("Register this Mac's browser", stdout.getvalue())
+
+    def test_the_machine_identity_report_needs_no_terminal(self) -> None:
+        dispatched: list[object] = []
+        out = io.StringIO()
+        status = main(
+            ["machine", "identity"],
+            dispatch=lambda command: (
+                dispatched.append(command)
+                or ClientResult("machine identity", {"report": "Identity"})
+            ),
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=io.StringIO(),
+            environ={"LIVE_WEB_SESSION": "session-agent"},
+        )
+        self.assertEqual(0, status)
+        self.assertEqual(
+            ["machine.setup"], [getattr(sent, "operation", None) for sent in dispatched]
+        )
+        self.assertIn("Identity", out.getvalue())
 
     def test_tailnet_setup_runs_the_helper_on_the_terminal(self) -> None:
         with mock.patch.object(cli, "run_tailnet_setup", return_value=0) as helper:

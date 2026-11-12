@@ -73,6 +73,7 @@ AGENT_SYNTAXES = {
 MAINTENANCE_SYNTAXES = {
     "betake detection report [--since DURATION] [--by-launch] [--full]",
     "betake security status",
+    "betake machine identity",
     "betake setup",
     "betake diagnostics capture start --operation OPERATION --duration DURATION --next-failure",
     "betake diagnostics capture status",
@@ -87,6 +88,7 @@ MAINTENANCE_PATHS = {
     ("diagnostics", "capture", "status"),
     ("diagnostics", "capture", "stop"),
     ("diagnostics", "capture", "purge"),
+    ("machine", "identity"),
     ("setup",),
 }
 
@@ -133,6 +135,7 @@ class RegistryContractTests(unittest.TestCase):
             {
                 "detection.report",
                 "machine.setup",
+                "view.setup",
                 "security.status",
                 "diagnostics.capture.start",
                 "diagnostics.capture.status",
@@ -630,6 +633,7 @@ class RegistryContractTests(unittest.TestCase):
             "logs.export",
             "detection.report",
             "machine.setup",
+            "view.setup",
             "security.status",
             "diagnostics.capture.start",
             "diagnostics.capture.status",

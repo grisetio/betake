@@ -25,7 +25,7 @@ from .machine_identity import (
 HDR_COLOUR_DEPTH: Final = 30
 EXTENDED_RANGE_FLOOR: Final = 1.0
 COMMAND_TIMEOUT_SECONDS: Final = 20.0
-SETUP_COMMAND: Final = "betake setup"
+MACHINE_IDENTITY_COMMAND: Final = "betake machine identity"
 
 DISPLAYS_COMMAND: Final = ("/usr/sbin/system_profiler", "SPDisplaysDataType", "-json")
 LANGUAGES_COMMAND: Final = ("/usr/bin/defaults", "read", "-g", "AppleLanguages")
@@ -130,7 +130,7 @@ def run_output(command: tuple[str, ...]) -> str:
     if executable is None:
         raise MachineMeasureError(
             f"{command[0]} is not installed, so betake cannot measure this machine;"
-            f" install it, then run {SETUP_COMMAND}"
+            f" install it, then run {MACHINE_IDENTITY_COMMAND}"
         )
     try:
         completed = subprocess.run(
@@ -143,7 +143,7 @@ def run_output(command: tuple[str, ...]) -> str:
     except (OSError, subprocess.TimeoutExpired) as error:
         raise MachineMeasureError(
             f"{command[0]} did not answer, so betake cannot measure this machine;"
-            f" run {SETUP_COMMAND} again"
+            f" run {MACHINE_IDENTITY_COMMAND} again"
         ) from error
     return completed.stdout.strip()
 
@@ -221,13 +221,13 @@ def system_time_zone(
     except OSError as error:
         raise MachineMeasureError(
             f"the system time zone at {local_time} cannot be read; fix it, then run"
-            f" {SETUP_COMMAND}"
+            f" {MACHINE_IDENTITY_COMMAND}"
         ) from error
     zone = zone_name(target)
     if zone is None:
         raise MachineMeasureError(
             f"{local_time} names no time zone; set the system time zone, then run"
-            f" {SETUP_COMMAND}"
+            f" {MACHINE_IDENTITY_COMMAND}"
         )
     return zone
 
@@ -240,7 +240,7 @@ def _mac_display(run: Runner) -> MeasuredDisplay | None:
         screen = json.loads(run(SCREEN_COMMAND) or "{}")
     except json.JSONDecodeError as error:
         raise MachineMeasureError(
-            f"macOS did not describe the main display; run {SETUP_COMMAND} again"
+            f"macOS did not describe the main display; run {MACHINE_IDENTITY_COMMAND} again"
         ) from error
     visible = screen.get("visible")
     if display.get("refreshHz") is None or not (
@@ -248,7 +248,7 @@ def _mac_display(run: Runner) -> MeasuredDisplay | None:
     ):
         raise MachineMeasureError(
             "the main display's refresh rate or usable area is unknown; wake the"
-            f" display, then run {SETUP_COMMAND}"
+            f" display, then run {MACHINE_IDENTITY_COMMAND}"
         )
     points = display["points"]
     pixels = display["pixels"]
@@ -297,7 +297,7 @@ def xrandr_display(text: str, workarea: str) -> MeasuredDisplay | None:
     main = next((output for output in outputs if output.primary), outputs[0])
     if main.refresh_rate is None:
         raise MachineMeasureError(
-            f"the X display reports no refresh rate; run {SETUP_COMMAND} again"
+            f"the X display reports no refresh rate; run {MACHINE_IDENTITY_COMMAND} again"
         )
     screen = main.screen
     values = [int(value) for value in re.findall(r"\d+", workarea.partition("=")[2])]
@@ -343,7 +343,7 @@ def _linux_display(
         raise MachineMeasureError(
             "this machine has a display betake can only measure through an X"
             " display; start betake where DISPLAY reaches it, then run"
-            f" {SETUP_COMMAND}"
+            f" {MACHINE_IDENTITY_COMMAND}"
         )
     return None
 
@@ -368,7 +368,7 @@ def measure_machine(
     if not languages:
         raise MachineMeasureError(
             "the system names no language; set LANG to a locale such as"
-            f" en_US.UTF-8, then run {SETUP_COMMAND}"
+            f" en_US.UTF-8, then run {MACHINE_IDENTITY_COMMAND}"
         )
     return MeasuredMachine(
         display=display,
@@ -384,10 +384,10 @@ def _mac_fonts(run: Runner) -> tuple[str, ...]:
         families = json.loads(run(MAC_FONTS_COMMAND) or "[]")
     except json.JSONDecodeError as error:
         raise MachineMeasureError(
-            f"macOS did not list its fonts; run {SETUP_COMMAND} again"
+            f"macOS did not list its fonts; run {MACHINE_IDENTITY_COMMAND} again"
         ) from error
     if not isinstance(families, list):
         raise MachineMeasureError(
-            f"macOS did not list its fonts; run {SETUP_COMMAND} again"
+            f"macOS did not list its fonts; run {MACHINE_IDENTITY_COMMAND} again"
         )
     return font_families("\n".join(str(name) for name in families))

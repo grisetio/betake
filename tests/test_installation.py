@@ -984,7 +984,7 @@ class FirefoxInstallationTests(unittest.TestCase):
             self.setup()
 
         self.assertEqual(IDENTITY_INCOMPATIBLE, refused.exception.code)
-        self.assertIn("betake setup", str(refused.exception))
+        self.assertIn("betake machine identity", str(refused.exception))
 
     def test_a_launch_on_an_incomplete_build_fails_before_spawning(self) -> None:
         broker = self.broker()

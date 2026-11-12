@@ -25,6 +25,7 @@ from .registry import (
     COMMON_ARGUMENTS,
     REGISTRY,
     SHARED_OPTION_SUMMARIES,
+    VIEW_SETUP_OPERATION,
     Argument,
     ArgumentType,
     Audience,
@@ -1616,12 +1617,16 @@ def main(
     except ValueError as error:
         err.write(f"betake: error: {error}\n")
         return 2
-    setup = parsed.operation == "machine.setup"
-    if setup:
+    if parsed.operation == VIEW_SETUP_OPERATION:
         refusal = interactive_refusal(source.isatty(), out.isatty(), env)
         if refusal is not None:
             err.write(f"live-web: error: {refusal}\n")
             return 2
+        return _view_setup(
+            env,
+            Terminal(_reader(source), out),
+            _view_send if view_send is None else view_send,
+        )
 
     try:
         response = send(parsed)
@@ -1637,12 +1642,6 @@ def main(
         except RuntimeError as error:
             err.write(f"betake: {error}\n")
             return 1
-        if setup:
-            return _view_setup(
-                env,
-                Terminal(_reader(source), out),
-                _view_send if view_send is None else view_send,
-            )
         return 0
     return 0 if response is None else response
 

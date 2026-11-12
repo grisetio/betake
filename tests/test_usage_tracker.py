@@ -171,6 +171,23 @@ class UsageTrackerTests(unittest.TestCase):
             of(counts, UsageTable.FLAGS),
         )
 
+    def test_a_late_download_carried_by_wait_download_counts_against_its_action(
+        self,
+    ) -> None:
+        self.finish(step("page.click", result={"changed": True}))
+        waited, counts = self.finish(
+            step(
+                "page.wait_download",
+                tab_id=None,
+                result={LATE_DOWNLOADS_KEY: [{"tab_id": "tab-7", "after": "click"}]},
+            )
+        )
+        self.assertEqual(("page.click",), waited.late_download_after)
+        self.assertEqual(frozenset(), waited.flags)
+        self.assertEqual(
+            [("page.click", "late_download")], of(counts, UsageTable.FLAGS)
+        )
+
     def test_hint_followed_is_decided_by_the_next_command_on_the_tab(self) -> None:
         hinted = hinted_operations(BLOCKED, "page.click")
         self.assertTrue(hinted)

@@ -1027,7 +1027,7 @@ class Broker:
         self._observations.invalidate_all()
         self._dialog_baselines.clear()
         self._handed_back_tabs.clear()
-        self._claims.forget_commands()
+        self._claims.forget_actions()
         self._page_close_failures.clear()
 
     def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:
@@ -4521,14 +4521,17 @@ class Broker:
         except Exception:  # noqa: BLE001, S110
             pass
 
-    def _note_tab_command(
+    def _note_tab_action(
         self, workspace_id: str, command: Command, arguments: Mapping[str, object]
     ) -> None:
-        if CommonOption.TAB not in command.accepted_common_options:
+        if (
+            command.kind is not CommandKind.ACTION
+            or CommonOption.TAB not in command.accepted_common_options
+        ):
             return
         tab_id = arguments.get("tab_id") or self._tabs.current_tab_id(workspace_id)
         if tab_id is not None:
-            self._claims.noted(workspace_id, str(tab_id), " ".join(command.path))
+            self._claims.acted(workspace_id, str(tab_id), " ".join(command.path))
 
     def _collect_downloads_of(
         self, progress: _RequestProgress | None, tab_id: str
@@ -5091,7 +5094,7 @@ class Broker:
         ):
             raise self._browser_gate_error()
         self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
-        self._note_tab_command(caller.workspace_id, command, arguments)
+        self._note_tab_action(caller.workspace_id, command, arguments)
         if (
             Gate.BROWSER_RUNNING in command.gates
             and operation not in _DIALOG_OPERATIONS

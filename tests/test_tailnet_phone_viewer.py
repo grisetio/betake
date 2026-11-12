@@ -119,6 +119,24 @@ class TailnetPhoneViewerTests(PhoneBrowser, unittest.TestCase):
         travelled = sum(cast("float", pan["dy"]) for pan in pans)
         self.assertGreater(travelled, dragged * FRAME_WIDTH / self.stage()["width"])
 
+    def test_the_area_is_reported_on_connect_and_rotation_but_not_for_the_keyboard(
+        self,
+    ) -> None:
+        connected = self.wait_for("area")[0]
+        self.assertEqual(self.page.evaluate("innerWidth"), connected["width"])
+        self.assertEqual(
+            round(self.surface()["height"]), cast("int", connected["height"])
+        )
+        portrait = self.open_keyboard_resizing_the_page()
+        self.close_keyboard(portrait)
+        self.assertEqual(1, len(self.wait_for("area")))
+        self.rotate(portrait)
+        rotated = self.wait_for("area", 2)[1]
+        self.assertEqual(portrait["height"], rotated["width"])
+        self.assertLess(
+            cast("int", rotated["height"]), cast("int", connected["height"])
+        )
+
     def test_typing_and_field_reports_work_through_the_frames_view(self) -> None:
         self.page.click("#keyboard")
         self.assertTrue(self.keyboard_focused())

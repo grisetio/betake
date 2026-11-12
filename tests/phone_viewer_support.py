@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from tests.handoff_viewer_support import wait_until
 
 if TYPE_CHECKING:
-    from playwright.sync_api import CDPSession, Page
+    from playwright.sync_api import CDPSession, Page, ViewportSize
 
 PHONE = "Pixel 7"
 INPUT_TIMEOUT = 10.0
@@ -27,6 +27,11 @@ INPUT_EVENT_SCRIPT = """
 (inputType) => document.getElementById("keys").dispatchEvent(
   new InputEvent("beforeinput", {inputType, bubbles: true, cancelable: true})
 )
+"""
+KEYBOARD_SHARE = 0.4
+AREA_QUIET_MS = 800
+VISUAL_VIEWPORT_RESIZE_SCRIPT = """
+() => window.visualViewport.dispatchEvent(new Event("resize"))
 """
 DRAG_STEPS = 12
 DRAG_STEP_PIXELS = 20
@@ -107,6 +112,34 @@ class PhoneBrowser:
 
     def input_event(self, input_type: str) -> None:
         self.page.evaluate(INPUT_EVENT_SCRIPT, input_type)
+
+    def portrait(self) -> ViewportSize:
+        size = self.page.viewport_size
+        assert size is not None
+        return size
+
+    def open_keyboard_resizing_the_page(self) -> ViewportSize:
+        portrait = self.portrait()
+        self.page.click("#keyboard")
+        self.page.set_viewport_size(
+            {
+                "width": portrait["width"],
+                "height": round(portrait["height"] * (1 - KEYBOARD_SHARE)),
+            }
+        )
+        self.page.evaluate(VISUAL_VIEWPORT_RESIZE_SCRIPT)
+        self.page.wait_for_timeout(AREA_QUIET_MS)
+        return portrait
+
+    def close_keyboard(self, portrait: ViewportSize) -> None:
+        self.page.set_viewport_size(portrait)
+        self.page.evaluate("document.getElementById('keys').blur()")
+        self.page.wait_for_timeout(AREA_QUIET_MS)
+
+    def rotate(self, portrait: ViewportSize) -> None:
+        self.page.set_viewport_size(
+            {"width": portrait["height"], "height": portrait["width"]}
+        )
 
     def keyboard_focused(self) -> bool:
         return bool(self.page.evaluate("document.activeElement.id === 'keys'"))

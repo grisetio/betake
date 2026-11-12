@@ -89,7 +89,7 @@ func TestServeTheFramesViewToAPhoneBrowser(t *testing.T) {
 		case <-ticker.C:
 			f.media(handoffID, header, frame)
 		case message := <-f.broker.Messages:
-			if message["type"] == "input" {
+			if message["type"] == "input" || message["type"] == "report" {
 				_ = out.Encode(map[string]any{"type": "input", "message": json.RawMessage(message["message"].(string))})
 			}
 		case command, open := <-commands:

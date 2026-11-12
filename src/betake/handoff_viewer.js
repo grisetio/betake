@@ -35,6 +35,7 @@ const input = handoffInput({
     dismiss: document.getElementById("dismiss"),
   },
   send,
+  area: send,
   shown: () => ({ width: frameWidth, height: frameHeight }),
   toPage: (x, y) => ({ x, y }),
   toFrame: (x, y) => ({ x, y }),
@@ -71,6 +72,7 @@ socket.addEventListener("open", () => {
   doneButton.disabled = false;
   cancelButton.disabled = false;
   statusLine.textContent = "Connected";
+  input.announceArea();
 });
 
 socket.addEventListener("message", (event) => {

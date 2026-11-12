@@ -1,6 +1,6 @@
 "use strict";
 
-function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toFrame }) {
+function handoffInput({ surface, stage, keys, controls, send, area, shown, toPage, toFrame }) {
   const buttonNames = ["left", "middle", "right"];
   const wheelLinePixels = 16;
   const longPressMs = 500;
@@ -17,6 +17,7 @@ function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toF
   const textLinePx = 28;
   const fieldMarginPx = 12;
   const maxTypedChars = 2048;
+  const areaSettleMs = 250;
   const touchFirst = matchMedia("(pointer: coarse)");
   const strokes = {
     deleteContentBackward: "Backspace",
@@ -44,6 +45,8 @@ function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toF
   let rightArmed = false;
   let field = null;
   let composed = null;
+  let reportedArea = null;
+  let areaTimer = 0;
 
   function box() {
     return surface.getBoundingClientRect();
@@ -658,6 +661,7 @@ function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toF
   controls.dismiss.addEventListener("click", () => {
     controls.dismiss.closest(".limits").hidden = true;
     relayout();
+    areaChanged();
   });
 
   function resized() {
@@ -668,7 +672,35 @@ function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toF
     }
   }
 
+  function usableArea() {
+    const root = document.documentElement;
+    return {
+      width: Math.round(root.clientWidth),
+      height: Math.round(root.clientHeight - (box().top + window.scrollY)),
+    };
+  }
+
+  function sendArea(always) {
+    const now = usableArea();
+    if (now.width < 1 || now.height < 1) {
+      return;
+    }
+    if (!always && reportedArea !== null && now.width === reportedArea.width) {
+      if (now.height === reportedArea.height || (touchFirst.matches && keyboardOpen())) {
+        return;
+      }
+    }
+    reportedArea = now;
+    area({ type: "area", ...now });
+  }
+
+  function areaChanged() {
+    clearTimeout(areaTimer);
+    areaTimer = setTimeout(() => sendArea(false), areaSettleMs);
+  }
+
   window.addEventListener("resize", resized);
+  window.addEventListener("resize", areaChanged);
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", resized);
   }
@@ -681,5 +713,9 @@ function handoffInput({ surface, stage, keys, controls, send, shown, toPage, toF
     },
     report,
     refit,
+    announceArea() {
+      clearTimeout(areaTimer);
+      sendArea(true);
+    },
   };
 }

@@ -23,6 +23,8 @@ from betake.driver import (
     PointerButton,
     PointerTap,
     TextEntry,
+    WindowRoom,
+    WindowSize,
 )
 from betake.journal import SQLiteJournal
 from tests.broker_test_support import (
@@ -37,6 +39,7 @@ from tests.phone_viewer_support import INPUT_TIMEOUT, PhoneBrowser
 
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
+ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 
 
 def _jpeg() -> bytes:
@@ -59,6 +62,7 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
         root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
         self.driver = FakeDriver(url="https://accounts.example.com/login")
         self.driver.streamed_frame = DriverFrame(_jpeg(), FRAME_WIDTH, FRAME_HEIGHT)
+        self.driver.room = ROOM
         notifier = RecordingNotifier()
         broker = Broker(
             root / "broker.sock",
@@ -103,6 +107,20 @@ class PhoneViewerTests(PhoneBrowser, unittest.TestCase):
             self.assertTrue(self.page.is_visible(f"#{control}"), control)
         self.page.click("#dismiss")
         self.assertFalse(self.page.is_visible(".limits"))
+
+    def test_the_window_follows_the_phone_on_rotation_but_not_its_keyboard(
+        self,
+    ) -> None:
+        wait_until(lambda: len(self.driver.window_sizes) == 1, INPUT_TIMEOUT)
+        portrait = self.open_keyboard_resizing_the_page()
+        self.close_keyboard(portrait)
+        self.assertEqual(1, len(self.driver.window_sizes))
+        self.rotate(portrait)
+        wait_until(lambda: len(self.driver.window_sizes) == 2, INPUT_TIMEOUT)
+        upright, turned = (size for _, size in self.driver.window_sizes)
+        assert upright is not None and turned is not None
+        self.assertGreater(upright.height, upright.width)
+        self.assertGreater(turned.width, turned.height)
 
     def test_a_tap_clicks_without_raising_the_keyboard(self) -> None:
         self.tap_at(self.surface_point(0.5, 0.5))

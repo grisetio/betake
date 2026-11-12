@@ -55,6 +55,14 @@ function send(message) {
   }
 }
 
+function sendArea(message) {
+  if (mode === "websocket") {
+    signal({ type: "report", message });
+  } else if (controlChannel !== null && controlChannel.readyState === "open") {
+    controlChannel.send(JSON.stringify(message));
+  }
+}
+
 function showStatus() {
   statusLine.textContent = pathText ? `Connected, ${pathText}` : "Connected";
 }
@@ -111,6 +119,13 @@ function useFrames() {
 function fallBack(reason) {
   if (useFrames()) {
     signal({ type: "fallback", reason });
+    input.announceArea();
+  }
+}
+
+function framesFromServer() {
+  if (useFrames()) {
+    input.announceArea();
   }
 }
 
@@ -142,6 +157,7 @@ function startWebRTC() {
   const stills = peer.createDataChannel("still", { ordered: true });
   stills.binaryType = "arraybuffer";
   controlChannel.addEventListener("message", (event) => control(JSON.parse(event.data)));
+  controlChannel.addEventListener("open", () => input.announceArea());
   receiveStills(stills);
   inputChannel.addEventListener("open", ready);
   peer.addEventListener("track", (event) => {
@@ -187,7 +203,7 @@ function control(message) {
     if (geometries.length > 16) {
       geometries.shift();
     }
-    if (current === null) {
+    if (current === null || typeof video.requestVideoFrameCallback !== "function") {
       current = message;
       input.refit();
     }
@@ -347,12 +363,12 @@ socket.addEventListener("message", (event) => {
     connectMs = message.connect_ms;
     restartMs = message.restart_ms;
     if (message.frames) {
-      useFrames();
+      framesFromServer();
     } else {
       startWebRTC();
     }
   } else if (message.type === "frames") {
-    useFrames();
+    framesFromServer();
   } else if (message.type === "answer") {
     if (peer !== null) {
       peer.setRemoteDescription({ type: "answer", sdp: message.sdp }).catch(() => fallBack("ice_timeout"));
@@ -411,6 +427,7 @@ const input = handoffInput({
     dismiss: document.getElementById("dismiss"),
   },
   send,
+  area: sendArea,
   shown: shownSize,
   toPage,
   toFrame,

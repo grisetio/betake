@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import re
 import socket
 import threading
 import time
@@ -32,7 +33,7 @@ from betake.handoff import (
 )
 from betake.private_browsing import PrivateBrowsing
 from tests.broker_test_support import RunningBroker, receive_message, result_of
-from tests.camoufox_live_support import snapshot_ref
+from tests.camoufox_live_support import looked_refs, snapshot_ref
 from tests.firefox_live_support import FIREFOX_ENGINES
 from tests.handoff_live_support import (
     EVENT_TIMEOUT,
@@ -312,6 +313,7 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
                     "outcome": "done",
                     "url": self.sign_in_url,
                     "title": "Sign in",
+                    "recovery": [f"betake read --tab {tab_id}"],
                 },
                 result_of(terminal),
             )
@@ -330,6 +332,64 @@ class CamoufoxHandoffTests(HandoffLiveHarness, unittest.TestCase):
             fresh = self.session_result(session, "snapshot", "-i", "--tab", tab_id)
             self.assertNotEqual(stale, snapshot_ref(str(fresh["content"]), "Continue"))
             self.session_result(session, "tab", "select", tab_id)
+
+    def hand_back(self, session: str) -> dict[str, object]:
+        connection, url = self.begin_handoff(session)
+        viewer = self.viewer(url)
+        viewer.receive_message("handoff")
+        viewer.send({"type": "done"})
+        viewer.receive_message("ended")
+        return result_of(receive_message(connection))
+
+    def read_ref(self, session: str, needle: str) -> str:
+        content = str(self.session_result(session, "read")["content"])
+        for line in content.splitlines():
+            found = re.search(r"\[@?(?:ref=)?(e\d+)\]", line)
+            if needle in line and found is not None:
+                return "@" + found[1]
+        raise AssertionError(f"no ref for {needle!r} in {content!r}")
+
+    def test_after_a_handoff_fresh_refs_act_old_ones_are_stale_and_read_is_next(
+        self,
+    ) -> None:
+        with RunningBroker(self.counted_broker(), start_browser=False):
+            session, _ = self.opened_sign_in()
+            held = self.read_ref(session, "Continue")
+
+            def found_code() -> tuple[str, ...]:
+                matches = cast(
+                    "list[dict[str, object]]",
+                    self.session_result(session, "find", "label", "Code")["matches"],
+                )
+                return ("fill", str(matches[0]["ref"]), "4821")
+
+            def looked_continue() -> tuple[str, ...]:
+                looked = looked_refs(self.session_result(session, "look"))
+                ref = next(item["ref"] for item in looked if item["name"] == "Continue")
+                return ("click", ref)
+
+            for name, observed in (
+                ("read", lambda: ("click", self.read_ref(session, "Continue"))),
+                ("find", found_code),
+                ("look", looked_continue),
+            ):
+                with self.subTest(observation=name):
+                    self.assertEqual(
+                        ["betake read"], self.hand_back(session)["recovery"]
+                    )
+                    self.assertEqual(
+                        "stale_ref",
+                        self.session_error(session, "click", held)["code"],
+                    )
+                    refused = self.cli(session, "press", "Tab")
+                    self.assertEqual(1, refused.returncode, refused.stderr)
+                    self.assertRegex(
+                        refused.stderr,
+                        r"^browser_state_changed: .*\nTry:\n  betake read\n",
+                    )
+                    action = observed()
+                    self.session_result(session, *action)
+                    held = action[1]
 
     def test_text_pasted_while_command_is_held_is_typed_into_the_open_tab(
         self,

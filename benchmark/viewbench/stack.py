@@ -24,7 +24,9 @@ ENGINE_KEYS: Final = (
     "BETAKE_FIREFOX_PATCHED_BROWSER_DIR",
     "BETAKE_ADDON_PATHS",
 )
-DATA_DIR: Final = Path.home() / "Library" / "Caches" / "betake-viewbench" / "data"
+DATA_ROOT: Final = Path.home() / "Library" / "Caches" / "betake-viewbench"
+DATA_DIR: Final = DATA_ROOT / "data"
+STATE_DIR: Final = SCRATCH / "state"
 HELPER_TAGS: Final = "ts_omit_peerapiserver,ts_omit_portmapper,viewbench"
 BROKER_START_SECONDS: Final = 60.0
 HANDOFF_LINK_SECONDS: Final = 120.0
@@ -35,6 +37,22 @@ HANDOFF_TIMEOUT: Final = "60m"
 
 class StackError(Exception):
     pass
+
+
+def remove_tree(path: Path) -> bool:
+    if not path.exists() and not path.is_symlink():
+        return False
+    if path.is_dir() and not path.is_symlink():
+        for root, directories, _ in os.walk(path):
+            for name in directories:
+                child = Path(root) / name
+                if not child.is_symlink():
+                    child.chmod(0o700)
+        path.chmod(0o700)
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+    return True
 
 
 def private_dir(path: Path) -> Path:
@@ -88,7 +106,7 @@ class Stack:
         self.network = network
         self.run_dir = private_dir(run_dir)
         self.seed = seed
-        self.state = private_dir(SCRATCH / "state")
+        self.state = private_dir(STATE_DIR)
         self.control = private_dir(self.state / "control")
         self.data = private_dir(DATA_DIR)
         self.runtime = private_dir(self.state / "runtime")

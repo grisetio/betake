@@ -10,7 +10,14 @@ from typing import Any, Final
 
 from benchmark.viewbench import load, report, runner
 from benchmark.viewbench.profiles import DEFAULT_SEED, DEVICES, NETWORKS
-from benchmark.viewbench.stack import SCRATCH, build_helper, private_dir
+from benchmark.viewbench.stack import (
+    DATA_ROOT,
+    SCRATCH,
+    STATE_DIR,
+    build_helper,
+    private_dir,
+    remove_tree,
+)
 
 RESULTS: Final = SCRATCH / "results"
 HELPER: Final = SCRATCH / "bin" / "viewbench-helper"
@@ -181,6 +188,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "reanalyse", help="recompute result.json from raw.json.gz"
     )
     again.add_argument("label")
+    clean = commands.add_parser(
+        "clean",
+        help="remove the broker profile, cookies and runtime state the benchmark keeps outside its results",
+    )
+    clean.add_argument(
+        "--results", action="store_true", help="also remove every recorded result"
+    )
     args = parser.parse_args(argv)
 
     if args.command == "build":
@@ -252,5 +266,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = runner.reanalyse(raw.parent)
             runner.write_private(raw.parent / "summary.md", report.render_run(result))
         print(report.render_label(report.resolve(args.label, RESULTS)))
+        return 0
+    if args.command == "clean":
+        targets = [DATA_ROOT, STATE_DIR, *([RESULTS] if args.results else [])]
+        for target in targets:
+            print(f"{'removed' if remove_tree(target) else 'absent'}: {target}")
         return 0
     return 2

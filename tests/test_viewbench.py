@@ -12,7 +12,16 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
-from benchmark.viewbench import analysis, cli, load, recovery, report, sanity, strips
+from benchmark.viewbench import (
+    analysis,
+    cli,
+    load,
+    recovery,
+    report,
+    sanity,
+    stack,
+    strips,
+)
 from benchmark.viewbench.metrics import Frame, decode_levels, summary, wrapped_ms
 
 
@@ -451,6 +460,35 @@ class BaselineTests(unittest.TestCase):
         self.assertNotIn("fold-cover--mobile", kept)
         self.assertIn("desktop--wifi", kept)
         self.assertEqual(len(rerun), 5)
+
+
+class CleanTests(unittest.TestCase):
+    def test_clean_removes_read_only_profiles_and_keeps_results_unless_asked(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            data, state, results = root / "data", root / "state", root / "results"
+            locked = data / "profile" / "extensions"
+            locked.mkdir(parents=True)
+            (locked / "cookies.sqlite").write_text("x")
+            locked.chmod(0o500)
+            (data / "profile").chmod(0o500)
+            (state / "runtime").mkdir(parents=True)
+            results.mkdir()
+            with (
+                mock.patch.object(cli, "DATA_ROOT", data),
+                mock.patch.object(cli, "STATE_DIR", state),
+                mock.patch.object(cli, "RESULTS", results),
+                redirect_stdout(StringIO()),
+            ):
+                cli.main(["clean"])
+                self.assertFalse(data.exists())
+                self.assertFalse(state.exists())
+                self.assertTrue(results.exists())
+                cli.main(["clean", "--results"])
+            self.assertFalse(results.exists())
+            self.assertFalse(stack.remove_tree(data))
 
 
 if __name__ == "__main__":

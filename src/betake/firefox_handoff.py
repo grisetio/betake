@@ -13,6 +13,8 @@ from .challenge_input import Point
 from .deadlines import DeadlineExpired, engine_timeout_ms
 from .device_identity import SCREEN_HEIGHT, SCREEN_WIDTH
 from .driver import (
+    BITRATE_FLOOR_DETAIL,
+    MIN_ENCODED_BITRATE,
     UNSET,
     Crop,
     DriverFrame,
@@ -45,7 +47,7 @@ from .firefox_input import (
     key_named,
     page_safe,
 )
-from .protocol.errors import INVALID_TARGET, ProtocolError
+from .protocol.errors import INVALID_TARGET, UNSUPPORTED_OPERATION, ProtocolError
 
 STREAM_EXPERIMENT_FILES: Final = ("stream_schema.json", "stream_parent.js")
 STREAM_FRAMES_PER_SECOND: Final = 30
@@ -56,6 +58,13 @@ SNAPSHOT_SOURCE: Final = "snapshot"
 TYPED_BUDGET_SHARE: Final = 0.5
 NO_ENCODED_STREAM_DETAIL: Final = "no encoded stream runs on this tab"
 ENCODED_STREAM_RUNNING_DETAIL: Final = "an encoded stream already runs on this tab"
+
+
+def _refuse_below_floor(bitrate: int | None) -> None:
+    if bitrate is not None and bitrate < MIN_ENCODED_BITRATE:
+        raise ProtocolError(UNSUPPORTED_OPERATION, BITRATE_FLOOR_DETAIL)
+
+
 NATIVE_BUTTONS: Final[Mapping[PointerButton, int]] = {
     PointerButton.LEFT: 0,
     PointerButton.MIDDLE: 1,
@@ -202,6 +211,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         handle = self._handle(tab_id)
         if self._stream_source() != COMPOSITOR_SOURCE:
             raise UnsupportedCodecError
+        _refuse_below_floor(bitrate)
         if tab_id in self._streams.encoded:
             raise ProtocolError(INVALID_TARGET, ENCODED_STREAM_RUNNING_DETAIL)
         stream = next(self._streams.numbers)
@@ -257,6 +267,7 @@ class FirefoxHandoffOperations(FirefoxInputOperations):
         stream = self._streams.encoded.get(tab_id)
         if stream is None:
             raise ProtocolError(INVALID_TARGET, NO_ENCODED_STREAM_DETAIL)
+        _refuse_below_floor(bitrate)
         request: dict[str, object] = {
             name: value
             for name, value in (

@@ -4,6 +4,7 @@ import unittest
 from collections.abc import Mapping
 
 from live_web.driver import (
+    MIN_ENCODED_BITRATE,
     Crop,
     DriverFrame,
     EncodedCodec,
@@ -263,6 +264,32 @@ class EncodedStreamTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(INVALID_TARGET, raised.exception.code)
         self.assertNotIn("stream_control", handoff.methods())
+
+    async def test_bitrates_below_the_floor_are_refused_before_the_browser(
+        self,
+    ) -> None:
+        handoff = Handoff(source=COMPOSITOR_SOURCE)
+        below = MIN_ENCODED_BITRATE - 1
+
+        with self.assertRaises(ProtocolError) as started:
+            async with handoff.stream_encoded(
+                TAB, lambda message: None, codec=EncodedCodec.H264, bitrate=below
+            ):
+                pass
+        async with handoff.stream_encoded(
+            TAB, lambda message: None, codec=EncodedCodec.H264
+        ):
+            with self.assertRaises(ProtocolError) as controlled:
+                await handoff.stream_control(TAB, bitrate=below)
+            await handoff.stream_control(TAB, bitrate=MIN_ENCODED_BITRATE)
+
+        self.assertEqual(UNSUPPORTED_OPERATION, started.exception.code)
+        self.assertEqual(UNSUPPORTED_OPERATION, controlled.exception.code)
+        self.assertEqual(
+            [{"stream": 1, "bitrate": MIN_ENCODED_BITRATE}],
+            [params for method, params in handoff.calls if method == "stream_control"],
+        )
+        self.assertEqual(1, handoff.methods().count("stream_start"))
 
 
 if __name__ == "__main__":

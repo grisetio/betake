@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Final, Protocol
 
 from .driver import (
+    MIN_ENCODED_BITRATE,
     DriverFrame,
     EncodedCodec,
     EncodedMessage,
@@ -60,8 +61,10 @@ class BitrateCaps:
     maximum: int
 
     def __post_init__(self) -> None:
-        if not 0 < self.minimum <= self.initial <= self.maximum:
-            raise ValueError("bitrate caps need 0 < minimum <= initial <= maximum")
+        if not MIN_ENCODED_BITRATE <= self.minimum <= self.initial <= self.maximum:
+            raise ValueError(
+                f"bitrate caps need {MIN_ENCODED_BITRATE} <= minimum <= initial <= maximum"
+            )
 
     def message(self) -> dict[str, int]:
         return {"min": self.minimum, "initial": self.initial, "max": self.maximum}

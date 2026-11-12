@@ -223,6 +223,8 @@ class Unset(StrEnum):
 
 UNSET: Final = Unset.UNSET
 UNSUPPORTED_CODEC_DETAIL: Final = "the browser cannot encode this stream"
+MIN_ENCODED_BITRATE: Final = 100_000
+BITRATE_FLOOR_DETAIL: Final = f"the encoder takes at least {MIN_ENCODED_BITRATE} bit/s"
 
 
 class UnsupportedCodecError(ProtocolError):

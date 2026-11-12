@@ -154,6 +154,14 @@ class UsageTrackerTests(unittest.TestCase):
         )
         self.assertEqual(frozenset(), carrier.flags)
         self.assertEqual(
+            ("page.click", "page.click", NO_ACTION, NO_ACTION),
+            carrier.late_download_after,
+        )
+        self.assertEqual(
+            [(action, "late_download") for action in carrier.late_download_after],
+            of(counts, UsageTable.FLAGS),
+        )
+        self.assertEqual(
             [
                 ("page.click", "late_download"),
                 ("page.click", "late_download"),

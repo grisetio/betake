@@ -19,6 +19,7 @@ from .deadlines import Deadline, DeadlineClock, DeadlineExpired, EventLoopClock
 from .downloads import DownloadedFile
 from .driver import (
     DocumentChangedHandler,
+    DownloadStartedHandler,
     DriverBox,
     DriverDialog,
     DriverElementInspection,
@@ -481,6 +482,20 @@ class PrivateBrowsing:
         return await self._run(
             tab_id, lambda driver: driver.take_downloads(tab_id, timeout_ms=timeout_ms)
         )
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> bool:
+        return await self._run(
+            tab_id,
+            lambda driver: driver.await_download(
+                tab_id, since_ms=since_ms, timeout_ms=timeout_ms
+            ),
+        )
+
+    def set_download_started_handler(self, handler: DownloadStartedHandler) -> None:
+        self._main.set_download_started_handler(handler)
+        self._private.set_download_started_handler(handler)
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None:
         return await self._run(

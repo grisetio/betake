@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import stat
 import tempfile
@@ -21,6 +22,8 @@ from betake.driver import (
     LoadState,
 )
 from betake.journal import SQLiteJournal
+from betake.page_downloads import MAX_PENDING_DOWNLOADS_PER_TAB
+from betake.registry import DOWNLOAD_START_WAIT_MS
 from tests.broker_test_support import (
     FakeDriver,
     RunningBroker,
@@ -84,19 +87,31 @@ class BrokerDownloadTests(unittest.TestCase):
 
     @contextmanager
     def running(self) -> Iterator[None]:
-        broker = Broker(
+        self.broker = Broker(
             self.root / "broker.sock",
             driver=self.driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
         )
-        with RunningBroker(broker):
+        with RunningBroker(self.broker) as running:
+            self.loop = running.loop
             run_cli(self.root, ("snapshot", "-i"))
             yield
 
-    def result(self, *arguments: str) -> dict[str, object]:
-        completed = run_cli(self.root, (*arguments, "--json"))
+    def result(self, *arguments: str, session: str | None = None) -> dict[str, object]:
+        completed = run_cli(self.root, (*arguments, "--json"), session=session)
         self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
         return json.loads(completed.stdout)["result"]
+
+    def start_late(self, tab_id: str, *downloads: DownloadedFile) -> None:
+        async def start() -> None:
+            self.driver.start_download(tab_id, *downloads)
+            await asyncio.sleep(0)
+            await asyncio.gather(*self.broker._late_download_tasks)
+
+        asyncio.run_coroutine_threadsafe(start(), self.loop).result(5)
+
+    def late(self, report: dict[str, object]) -> list[dict[str, object]]:
+        return cast("list[dict[str, object]]", report.get("late_downloads", []))
 
     def pending(self, *downloads: DownloadedFile) -> None:
         self.driver.pending_downloads["tab-1"] = list(downloads)
@@ -268,6 +283,178 @@ class BrokerDownloadTests(unittest.TestCase):
         ((tab_id, timeout_ms),) = self.driver.download_waits
         self.assertEqual("tab-1", tab_id)
         self.assertTrue(3000 < timeout_ms <= 4000, timeout_ms)
+
+    def test_a_download_starting_while_the_click_waits_is_the_clicks_own(
+        self,
+    ) -> None:
+        with self.running():
+            self.driver.downloads_starting["tab-1"] = [
+                DownloadedFile(NAME, "text/csv", SENTINEL)
+            ]
+            clicked = self.result("click", "@e1")
+            next_click = self.result("click", "@e1")
+
+        (download,) = cast("list[dict[str, object]]", clicked["downloads"])
+        self.assertEqual(SENTINEL, Path(cast("str", download["path"])).read_bytes())
+        self.assertEqual(True, clicked["changed"])
+        self.assertNotIn("late_downloads", clicked)
+        self.assertNotIn("downloads", next_click)
+        self.assertNotIn("late_downloads", next_click)
+
+    def test_the_wait_for_a_download_to_start_is_bounded_and_measured_from_the_action(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("click", "@e1", "--timeout", "60s")
+            self.result("click", "@e1", "--timeout", "6s")
+
+        (_, since_long, wait_long), (_, since_short, wait_short) = (
+            self.driver.download_start_waits
+        )
+        self.assertEqual(DOWNLOAD_START_WAIT_MS, wait_long)
+        self.assertTrue(1500 < wait_short <= 2000, wait_short)
+        self.assertTrue(0 <= since_long < 5000, since_long)
+        self.assertTrue(0 <= since_short < 5000, since_short)
+
+    def test_a_download_starting_after_its_action_reported_arrives_late_once(
+        self,
+    ) -> None:
+        with self.running():
+            clicked = self.result("click", "@e1")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            stored = list((self.root / "downloads").iterdir())
+            read = self.result("read")
+            again = self.result("read")
+
+        self.assertNotIn("downloads", clicked)
+        (path,) = stored
+        self.assertEqual(SENTINEL, path.read_bytes())
+        self.assertEqual(
+            [
+                {
+                    "path": str(path),
+                    "name": NAME,
+                    "type": "text/csv",
+                    "size": len(SENTINEL),
+                    "tab_id": "tab-1",
+                    "after": "click",
+                }
+            ],
+            self.late(read),
+        )
+        self.assertNotIn("downloads", read)
+        self.assertNotIn("late_downloads", again)
+
+    def test_a_late_download_never_counts_as_the_next_actions_effect(self) -> None:
+        with self.running():
+            self.result("click", "@e1")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            clicked = self.result("click", "@e1")
+
+        self.assertEqual(1, len(self.late(clicked)))
+        self.assertNotIn("downloads", clicked)
+        self.assertEqual(False, clicked["changed"])
+
+    def test_a_late_download_comes_with_the_sessions_next_command_on_any_tab(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("get", "title")
+            other = cast("str", self.result("tab", "new")["tab_id"])
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            elsewhere = self.result("get", "url", "--tab", other)
+
+        ((tab_id, after),) = [
+            (entry["tab_id"], entry.get("after")) for entry in self.late(elsewhere)
+        ]
+        self.assertEqual("tab-1", tab_id)
+        self.assertEqual("get title", after)
+
+    def test_a_late_download_stays_with_the_session_that_owns_its_tab(self) -> None:
+        with self.running():
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            stranger = self.result("tab", "list", session="other-agent")
+            owner = self.result("tab", "list")
+
+        self.assertNotIn("late_downloads", stranger)
+        self.assertEqual(1, len(self.late(owner)))
+
+    def test_a_late_download_outlives_its_tab_and_keeps_the_per_tab_bound(
+        self,
+    ) -> None:
+        with self.running():
+            other = cast("str", self.result("tab", "new")["tab_id"])
+            self.start_late(
+                other,
+                *(
+                    DownloadedFile(f"part{index}.csv", "text/csv", SENTINEL)
+                    for index in range(MAX_PENDING_DOWNLOADS_PER_TAB + 2)
+                ),
+            )
+            asyncio.run_coroutine_threadsafe(
+                self.driver.emit_page_closed(other), self.loop
+            ).result(5)
+            listed = self.result("tab", "list")
+
+        self.assertNotIn(other, str(listed["tabs"]))
+        late = self.late(listed)
+        self.assertEqual(MAX_PENDING_DOWNLOADS_PER_TAB, len(late))
+        self.assertEqual({other}, {entry["tab_id"] for entry in late})
+        self.assertEqual(
+            MAX_PENDING_DOWNLOADS_PER_TAB,
+            len(list((self.root / "downloads").iterdir())),
+        )
+
+    def test_a_late_download_is_kept_when_the_command_carrying_it_fails(
+        self,
+    ) -> None:
+        with self.running():
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            failed = run_cli(self.root, ("click", "@e99", "--json"))
+            listed = self.result("tab", "list")
+
+        self.assertEqual(1, failed.returncode)
+        self.assertNotIn("late_downloads", failed.stdout)
+        self.assertEqual(1, len(self.late(listed)))
+
+    def test_plain_output_says_a_late_download_arrived_after_an_earlier_command(
+        self,
+    ) -> None:
+        with self.running():
+            self.result("click", "@e1")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            self.start_late(
+                "tab-1",
+                DownloadedFile(
+                    "big.bin",
+                    "application/octet-stream",
+                    failure=DownloadFailure.TOO_LARGE,
+                ),
+            )
+            completed = run_cli(self.root, ("get", "title"))
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertRegex(
+            completed.stderr,
+            rf"\Alate download on tab-1, started after an earlier click: "
+            rf'{self.root}/downloads/[0-9a-f]{{32}}-{NAME} "{NAME}" text/csv '
+            rf"{len(SENTINEL)} bytes\n"
+            r"late download on tab-1, started after an earlier click, failed: "
+            r'"big.bin" application/octet-stream: [^\n]+\n\Z',
+        )
+
+    def test_late_download_names_and_contents_stay_out_of_the_journal(self) -> None:
+        with self.running():
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            self.result("read")
+
+        journal = b"".join(
+            path.read_bytes()
+            for path in (self.root / "journal").rglob("*")
+            if path.is_file()
+        )
+        self.assertNotIn(SENTINEL, journal)
+        self.assertNotIn(NAME.encode(), journal)
 
 
 if __name__ == "__main__":

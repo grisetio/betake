@@ -222,6 +222,9 @@ class FakeDriver:
         self.requested_media_by_url: dict[str, DriverMediaBody] = {}
         self.media_calls: list[tuple[str, str, object]] = []
         self.download_waits: list[tuple[str, int]] = []
+        self.download_start_waits: list[tuple[str, int, int]] = []
+        self.downloads_starting: dict[str, list[DownloadedFile]] = {}
+        self.download_started_handler: Callable[[str], None] | None = None
         self.settle_calls: list[tuple[str, int, int]] = []
         self.script_calls: list[tuple[str, str, object | None]] = []
         self.script_results: (
@@ -297,6 +300,24 @@ class FakeDriver:
     ) -> tuple[DownloadedFile, ...]:
         self.download_waits.append((tab_id, timeout_ms))
         return tuple(self.pending_downloads.pop(tab_id, ()))
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> bool:
+        self.download_start_waits.append((tab_id, since_ms, timeout_ms))
+        starting = self.downloads_starting.pop(tab_id, ())
+        if starting:
+            self.start_download(tab_id, *starting)
+        return bool(self.pending_downloads.get(tab_id))
+
+    def set_download_started_handler(self, handler: Callable[[str], None]) -> None:
+        self.download_started_handler = handler
+
+    def start_download(self, tab_id: str, *downloads: DownloadedFile) -> None:
+        self.pending_downloads.setdefault(tab_id, []).extend(downloads)
+        if self.download_started_handler is not None:
+            for _ in downloads:
+                self.download_started_handler(tab_id)
 
     async def page_data(self, tab_id: str) -> DriverPageData:
         return self.page_data_by_tab.get(tab_id, DriverPageData((), ()))

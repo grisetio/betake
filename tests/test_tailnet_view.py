@@ -14,7 +14,14 @@ from pathlib import Path
 from typing import cast
 
 from betake.broker import Broker
-from betake.driver import MIN_ENCODED_BITRATE, EncodedMessage, KeyPress, TextEntry
+from betake.driver import (
+    MIN_ENCODED_BITRATE,
+    EncodedMessage,
+    KeyPress,
+    TextEntry,
+    WindowRoom,
+    WindowSize,
+)
 from betake.firefox_channel import (
     BinaryFrame,
     FrameDecoder,
@@ -54,6 +61,7 @@ GOLDEN_FRAMES = (
 )
 CAPS = BitrateCaps(150_000, 2_500_000, 8_000_000)
 SIGN_IN_URL = "https://accounts.example.com/login"
+ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
 
 
 class GoldenFrameTests(unittest.TestCase):
@@ -282,6 +290,55 @@ class TailnetHandoffTests(unittest.TestCase):
         )
         self.assertNotIn(str(token), completed.stdout + completed.stderr)
 
+    def test_the_viewers_reported_area_sizes_the_window_until_the_end(
+        self,
+    ) -> None:
+        self.driver.room = ROOM
+        connection, helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
+        helper.send(report_message(opening, {"type": "area", "width": 475}))
+        helper.send(
+            input_message(opening, {"type": "area", "width": 475, "height": 605})
+        )
+        helper.send(
+            report_message(opening, {"type": "area", "width": 475, "height": 605})
+        )
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        helper.send({"type": "viewer_gone", "handoff": token})
+        helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
+        helper.send(
+            report_message(opening, {"type": "area", "width": 840, "height": 700})
+        )
+        wait_until(lambda: len(self.driver.window_sizes) == 2)
+        helper.send(input_message(opening, {"type": "done"}))
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(
+            [
+                (self.tab_id, WindowSize(600, 880)),
+                (self.tab_id, WindowSize(840, 800)),
+                (self.tab_id, None),
+            ],
+            self.driver.window_sizes,
+        )
+        self.assertEqual([], self.driver.forwarded_inputs)
+
+    def test_broker_shutdown_restores_the_normal_window(self) -> None:
+        self.driver.room = ROOM
+        _, helper, opening = self.begin_handoff()
+        helper.send(
+            {"type": "viewer", "handoff": opening["handoff"], "transport": "webrtc"}
+        )
+        helper.send(
+            report_message(opening, {"type": "area", "width": 475, "height": 605})
+        )
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        self._stack.close()
+        self.assertEqual(
+            [(self.tab_id, WindowSize(600, 880)), (self.tab_id, None)],
+            self.driver.window_sizes,
+        )
+
     def test_helper_messages_for_another_handoff_are_ignored(self) -> None:
         connection, helper, opening = self.begin_handoff()
         helper.send({"type": "fallback", "handoff": "other", "reason": "ice_timeout"})
@@ -301,6 +358,12 @@ def input_message(
         "handoff": opening["handoff"],
         "message": json.dumps(message, separators=(",", ":")),
     }
+
+
+def report_message(
+    opening: Mapping[str, object], message: Mapping[str, object]
+) -> dict[str, object]:
+    return {**input_message(opening, message), "type": "report"}
 
 
 class TailnetViewTests(unittest.IsolatedAsyncioTestCase):

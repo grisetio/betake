@@ -40,6 +40,7 @@ from .handoff import (
     forward_viewer_input,
     parse_viewer_message,
 )
+from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
 from .protocol.errors import ProtocolError
 from .tailnet_node import (
     NODE_OFFLINE,
@@ -156,6 +157,7 @@ def _now() -> datetime:
 @dataclass(eq=False)
 class _Viewing:
     handoff: Handoff
+    fit: WindowFit
     link: str | None = None
     opened: asyncio.Future[str] | None = None
     pending: asyncio.Queue[ViewerEvent] = field(
@@ -176,8 +178,10 @@ class TailnetView:
         caps: BitrateCaps,
         profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
         clock: Callable[[], datetime] = _now,
+        grace_seconds: float = VIEWER_GRACE_SECONDS,
     ) -> None:
         self._driver = driver
+        self._grace_seconds = grace_seconds
         self._spawn = spawn
         self._caps = caps
         self._profile = profile
@@ -216,7 +220,9 @@ class TailnetView:
         self._supervisor = asyncio.ensure_future(self._supervise())
 
     async def admit(self, handoff: Handoff) -> str | None:
-        viewing = _Viewing(handoff)
+        viewing = _Viewing(
+            handoff, WindowFit(self._driver, handoff.tab_id, self._grace_seconds)
+        )
         self._viewings[handoff.name] = viewing
         self.start()
         if not self._ready:
@@ -283,12 +289,14 @@ class TailnetView:
                     ),
                 )
         await self._stop_viewing(viewing)
+        await viewing.fit.restore()
 
     async def close(self) -> None:
         self._closing = True
         for viewing in tuple(self._viewings.values()):
             viewing.handoff.finish(HandoffOutcome.CLOSED)
             await self._stop_viewing(viewing)
+            await viewing.fit.restore()
         self._viewings.clear()
         helper = self._helper
         if helper is not None:
@@ -324,6 +332,7 @@ class TailnetView:
             self._ready = False
             self._host = None
             for viewing in tuple(self._viewings.values()):
+                viewing.fit.viewer_gone()
                 await self._stop_viewing(viewing)
                 viewing.link = None
                 viewing.transports = asyncio.Queue()
@@ -462,17 +471,25 @@ class TailnetView:
                 viewing.opened.set_result(link)
         elif kind in {"input", "report"}:
             payload = message.get("message")
-            if kind == "input" and isinstance(payload, str):
+            if not isinstance(payload, str):
+                return
+            if kind == "input":
                 parsed = parse_viewer_message(payload)
                 if parsed is not None:
                     await viewing.pending.put(parsed)
+            else:
+                area = parse_viewer_report(payload)
+                if area is not None:
+                    viewing.fit.report(area)
         elif kind == "viewer":
             with contextlib.suppress(ValueError):
                 viewing.transports.put_nowait(
                     ViewTransport(str(message.get("transport")))
                 )
+                viewing.fit.viewer_present()
         elif kind == "viewer_gone":
             viewing.transports.put_nowait(None)
+            viewing.fit.viewer_gone()
         elif kind == "fallback":
             with contextlib.suppress(ValueError):
                 viewing.handoff.view_fallback = ViewFallback(

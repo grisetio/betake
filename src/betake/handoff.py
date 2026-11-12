@@ -37,6 +37,7 @@ from .driver import (
     TextEntry,
     WheelTurn,
 )
+from .handoff_window import VIEWER_GRACE_SECONDS, WindowFit, parse_viewer_report
 from .registry import POINTER_COORDINATE_LIMIT
 
 LOOPBACK_HOST: Final = "127.0.0.1"
@@ -580,11 +581,15 @@ class ViewEntry(NamedTuple):
 
 
 class HandoffServer:
-    def __init__(self, driver: SemanticDriver) -> None:
+    def __init__(
+        self, driver: SemanticDriver, grace_seconds: float = VIEWER_GRACE_SECONDS
+    ) -> None:
         self._driver = driver
+        self._grace_seconds = grace_seconds
         self._server: asyncio.Server | None = None
         self._port = 0
         self._handoffs: list[Handoff] = []
+        self._fits: dict[Handoff, WindowFit] = {}
         self._viewers: dict[Handoff, tuple[asyncio.Task[None], asyncio.Event]] = {}
         self._connections: set[asyncio.Task[None]] = set()
 
@@ -608,6 +613,9 @@ class HandoffServer:
             )
             self._port = self._server.sockets[0].getsockname()[1]
         self._handoffs.append(handoff)
+        self._fits[handoff] = WindowFit(
+            self._driver, handoff.tab_id, self._grace_seconds
+        )
         return self._link(handoff)
 
     def entry(self, handoff: Handoff) -> ViewEntry:
@@ -625,6 +633,9 @@ class HandoffServer:
             if not done:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+        fit = self._fits.pop(handoff, None)
+        if fit is not None:
+            await fit.restore()
         if not self._handoffs:
             await self.close()
 
@@ -639,6 +650,10 @@ class HandoffServer:
         for connection in connections:
             connection.cancel()
         await asyncio.gather(*connections, return_exceptions=True)
+        fits = tuple(self._fits.values())
+        self._fits.clear()
+        for fit in fits:
+            await fit.restore()
         if server is not None:
             await server.wait_closed()
 
@@ -779,10 +794,16 @@ class HandoffServer:
                     await socket.send_frame(latest.pop())
 
         pending: asyncio.Queue[ViewerEvent] = asyncio.Queue(PENDING_INPUTS)
+        fit = self._fits.get(handoff)
 
         async def read_input() -> None:
             with contextlib.suppress(OSError, EOFError):
                 while (payload := await socket.receive()) is not None:
+                    area = parse_viewer_report(payload)
+                    if area is not None:
+                        if fit is not None:
+                            fit.report(area)
+                        continue
                     parsed = parse_viewer_message(payload)
                     if parsed is not None:
                         await pending.put(parsed)
@@ -799,23 +820,31 @@ class HandoffServer:
                 "path_points": MAX_PATH_POINTS,
             }
         )
-        async with self._driver.stream_tab(handoff.tab_id, on_frame):
-            sender = asyncio.ensure_future(send_frames())
-            reader = asyncio.ensure_future(read_input())
-            forwarder = asyncio.ensure_future(
-                forward_viewer_input(self._driver, handoff, pending, socket.send_text)
-            )
-            superseded = asyncio.ensure_future(replaced.wait())
-            tasks = (sender, reader, forwarder, superseded)
-            try:
-                await asyncio.wait(
-                    {sender, forwarder, superseded, handoff.ending},
-                    return_when=asyncio.FIRST_COMPLETED,
+        if fit is not None:
+            fit.viewer_present()
+        try:
+            async with self._driver.stream_tab(handoff.tab_id, on_frame):
+                sender = asyncio.ensure_future(send_frames())
+                reader = asyncio.ensure_future(read_input())
+                forwarder = asyncio.ensure_future(
+                    forward_viewer_input(
+                        self._driver, handoff, pending, socket.send_text
+                    )
                 )
-            finally:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+                superseded = asyncio.ensure_future(replaced.wait())
+                tasks = (sender, reader, forwarder, superseded)
+                try:
+                    await asyncio.wait(
+                        {sender, forwarder, superseded, handoff.ending},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            if fit is not None:
+                fit.viewer_gone()
         if handoff.ending.done():
             with contextlib.suppress(ConnectionError, RuntimeError):
                 await socket.send_text(

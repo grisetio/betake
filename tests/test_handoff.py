@@ -32,6 +32,8 @@ from betake.driver import (
     PointerTap,
     TextEntry,
     WheelTurn,
+    WindowRoom,
+    WindowSize,
 )
 from betake.handoff import FAST_POINTER_GAP_MS, TOKEN_BYTES
 from betake.journal import SQLiteJournal
@@ -56,6 +58,9 @@ from tests.handoff_viewer_support import (
 )
 
 SIGN_IN_URL = "https://accounts.example.com/login"
+ROOM = WindowRoom(WindowSize(1440, 900), WindowSize(0, 86), 1004)
+FOLDED = {"type": "area", "width": 475, "height": 605}
+FOLDED_WINDOW = WindowSize(600, 880)
 
 
 class HandoffBrokerTests(unittest.TestCase):
@@ -545,6 +550,105 @@ class HandoffBrokerTests(unittest.TestCase):
         )
         for notice in self.notifier.notices:
             self.assertNotIn(notice.url.split("/")[-2].encode(), journal_bytes)
+
+    def test_the_viewers_area_sizes_the_window_until_the_handoff_ends(
+        self,
+    ) -> None:
+        self.driver.room = ROOM
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        viewer.send({"type": "area", "width": 470, "height": 600})
+        viewer.send({"type": "area", "width": 1e9, "height": 600})
+        viewer.send({"type": "tap", "x": 1, "y": 1})
+        wait_until(lambda: len(self.driver.forwarded_inputs) == 1)
+        self.assertEqual([(self.tab_id, FOLDED_WINDOW)], self.driver.window_sizes)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)],
+            self.driver.window_sizes,
+        )
+
+    def test_every_ending_restores_the_normal_window_before_the_result(
+        self,
+    ) -> None:
+        self.driver.room = ROOM
+
+        def resized(arguments: dict[str, object] | None = None) -> socket.socket:
+            connection, url = self.begin_handoff(arguments)
+            viewer = self.viewer(url)
+            viewer.receive_frame()
+            viewer.send(FOLDED)
+            wait_until(
+                lambda: self.driver.window_sizes[-1:] == [(self.tab_id, FOLDED_WINDOW)]
+            )
+            return connection
+
+        restored = [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)]
+        connection = resized()
+        self.viewer(self.notifier.notices[-1].url).send({"type": "cancel"})
+        self.assertEqual("cancelled", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(restored, self.driver.window_sizes)
+
+        self.driver.window_sizes.clear()
+        connection = resized({"timeout_ms": 2_500})
+        self.assertEqual("timed_out", result_of(receive_message(connection))["outcome"])
+        self.assertEqual(restored, self.driver.window_sizes)
+
+        self.driver.window_sizes.clear()
+        connection = resized()
+        handler = self.driver.page_closed_handler
+        assert handler is not None
+        self.running.loop.call_soon_threadsafe(handler, self.tab_id)
+        self.assertEqual(
+            "browser_state_changed", error_of(receive_message(connection))["code"]
+        )
+        self.assertEqual(restored, self.driver.window_sizes)
+
+    def test_a_viewer_that_leaves_keeps_the_size_for_a_reconnect(self) -> None:
+        self.driver.room = ROOM
+        connection, url = self.begin_handoff()
+        with self.viewer(url) as first:
+            first.receive_frame()
+            first.send(FOLDED)
+            wait_until(lambda: len(self.driver.window_sizes) == 1)
+        wait_until(lambda: ("stop", self.tab_id) in self.driver.stream_events)
+        second = self.viewer(url)
+        second.receive_frame()
+        second.send({"type": "area", "width": 840, "height": 700})
+        wait_until(lambda: len(self.driver.window_sizes) == 2)
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, WindowSize(840, 800))],
+            self.driver.window_sizes,
+        )
+        second.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual((self.tab_id, None), self.driver.window_sizes[-1])
+
+    def test_broker_shutdown_restores_the_normal_window(self) -> None:
+        self.driver.room = ROOM
+        _, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        wait_until(lambda: len(self.driver.window_sizes) == 1)
+        self._stack.close()
+        self.assertEqual(
+            [(self.tab_id, FOLDED_WINDOW), (self.tab_id, None)],
+            self.driver.window_sizes,
+        )
+
+    def test_a_browser_that_keeps_its_window_is_never_resized(self) -> None:
+        connection, url = self.begin_handoff()
+        viewer = self.viewer(url)
+        viewer.receive_frame()
+        viewer.send(FOLDED)
+        viewer.send({"type": "done"})
+        self.assertEqual("done", result_of(receive_message(connection))["outcome"])
+        self.assertEqual([], self.driver.window_sizes)
 
     def broker_serves(self, url: str) -> bool:
         try:

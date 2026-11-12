@@ -87,6 +87,7 @@ class PlainResult(Enum):
     SECURITY_STATUS = "security_status"
     TAB_LIST = "tab_list"
     DETECTION_REPORT = "detection_report"
+    USAGE_REPORT = "usage_report"
     SEARCH_RESULTS = "search_results"
     FETCH_PAGES = "fetch_pages"
     IMAGE = "image"
@@ -1541,6 +1542,27 @@ REGISTRY: Final[tuple[Command, ...]] = (
         output_bound=OutputBound.LIST,
         output_bound_field="rows",
         plain_result=PlainResult.DETECTION_REPORT,
+    ),
+    _maintenance(
+        ("report", "usage"),
+        "usage.report",
+        "Report how agents move between commands: retry loops, what follows "
+        "each error, late downloads, the first action after a handoff, and "
+        "which observation minted the refs used. Local only.",
+        OBS,
+        arguments=(
+            OPTION(
+                "since_ms",
+                "--since",
+                ArgumentType.DURATION,
+                "DURATION",
+                required=False,
+                default=7 * 86_400_000,
+                max_duration_ms=3_660 * 86_400_000,
+            ),
+        ),
+        declared_common_options=REPORT_OPTIONS,
+        plain_result=PlainResult.USAGE_REPORT,
     ),
     _maintenance(
         ("setup",),

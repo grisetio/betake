@@ -121,6 +121,7 @@ from .journal import (
     WarningKind,
     project_record,
     project_report,
+    project_usage_report,
 )
 from .launch_failures import LaunchFailure, classify_launch_failure
 from .look import look_at
@@ -5086,6 +5087,17 @@ class Broker:
             "newest_sequence": page.retained_range.newest_sequence,
         }
 
+    def _usage_report(self, arguments: Mapping[str, object]) -> Mapping[str, object]:
+        journal = self._journal
+        if journal is None or self._journal_failed:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
+        since_ms = cast("int", arguments["since_ms"])
+        try:
+            report = journal.usage_report(-(-since_ms // _MILLISECONDS_PER_DAY))
+        except JournalError:
+            raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL) from None
+        return project_usage_report(report)
+
     def _detection_report(
         self, arguments: Mapping[str, object]
     ) -> Mapping[str, object]:
@@ -5308,6 +5320,8 @@ class Broker:
             return {"purged": removed}
         if operation == "detection.report":
             return self._detection_report(arguments)
+        if operation == "usage.report":
+            return self._usage_report(arguments)
         if operation == "logs.list":
             return self._list_logs(caller, arguments)
         if operation == "logs.export":

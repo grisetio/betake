@@ -4,6 +4,7 @@ import hashlib
 import json
 import secrets
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from html import escape
@@ -281,6 +282,7 @@ class Visit:
     method: str
     path: str
     cookies: frozenset[str] = frozenset()
+    at: float = field(default=0.0, compare=False)
 
 
 def cookie_names(header: str) -> frozenset[str]:
@@ -930,7 +932,7 @@ class FixtureSite:
         cookies = cookie_names(sent.get("cookie", ""))
         with self._lock:
             self.requests.append(f"{method} {path}")
-            self.visits.append(Visit(method, path, cookies))
+            self.visits.append(Visit(method, path, cookies, time.time()))
         if is_mail_path(path):
             return self._mailbox(method, path, parse_qs(parts.query), body, cookies)
         if method == "POST":

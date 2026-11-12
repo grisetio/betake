@@ -1365,7 +1365,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
     _session(
         ("wait",),
         "page.wait_download",
-        "Wait until a late download is saved, on any of the session's tabs.",
+        "Wait for a download an earlier action started and print where it was saved.",
         OBS,
         after_handoff=AfterHandoff.NO_TAB,
         arguments=(

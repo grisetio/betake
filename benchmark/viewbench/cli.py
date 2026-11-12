@@ -225,9 +225,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "baseline":
         for label, network, device, scenario_set in plan(args.only, args.label):
-            if complete(run_dir(label, device, network, scenario_set)):
+            if complete(
+                run_dir(label, device, network, scenario_set), args.keep_loaded
+            ):
                 print(
-                    f"{device} {network} {scenario_set} ({label}): kept the quiet result",
+                    f"{device} {network} {scenario_set} ({label}): kept the finished result",
                     flush=True,
                 )
                 continue

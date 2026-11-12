@@ -6,10 +6,13 @@ import math
 import random
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from typing import Any, ClassVar
+from unittest import mock
 
-from benchmark.viewbench import analysis, load, recovery, report, sanity, strips
+from benchmark.viewbench import analysis, cli, load, recovery, report, sanity, strips
 from benchmark.viewbench.metrics import Frame, decode_levels, summary, wrapped_ms
 
 
@@ -410,6 +413,44 @@ class ReportTests(unittest.TestCase):
             "| B_video.glass_to_glass_ms | 90.0 / 90.0 (n=3) | 100.0 / 100.0 (n=3) |",
             rendered,
         )
+
+
+class BaselineTests(unittest.TestCase):
+    def baseline(self, root: Path, *flags: str) -> list[str]:
+        ran: list[str] = []
+
+        def run_one(*args: Any) -> dict[str, Any]:
+            ran.append(f"{args[3]}--{args[2]}")
+            return {}
+
+        with (
+            mock.patch.object(cli, "RESULTS", root),
+            mock.patch.object(cli, "run_one", run_one),
+            redirect_stdout(StringIO()),
+        ):
+            cli.main(["baseline", "--only", "recovery", "--no-load-gate", *flags])
+        return ran
+
+    def finish(self, root: Path, name: str, meta: dict[str, Any]) -> None:
+        run = root / "baseline" / f"{name}--recovery"
+        run.mkdir(parents=True)
+        (run / "result.json").write_text(json.dumps({"meta": meta}))
+
+    def test_the_baseline_reruns_loaded_results_unless_asked_to_keep_them(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            self.finish(root, "fold-cover--wifi", {"comparable": True})
+            self.finish(root, "fold-cover--mobile", {"comparable": False})
+            self.finish(root, "desktop--wifi", {"comparable": False, "error": "x"})
+            rerun = self.baseline(root)
+            kept = self.baseline(root, "--keep-loaded")
+        self.assertNotIn("fold-cover--wifi", rerun)
+        self.assertIn("fold-cover--mobile", rerun)
+        self.assertNotIn("fold-cover--mobile", kept)
+        self.assertIn("desktop--wifi", kept)
+        self.assertEqual(len(rerun), 5)
 
 
 if __name__ == "__main__":

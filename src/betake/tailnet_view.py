@@ -8,9 +8,15 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Final, Literal, Protocol
+from typing import Final, Protocol
 
-from .driver import DriverFrame, SemanticDriver
+from .driver import (
+    DriverFrame,
+    EncodedCodec,
+    EncodedMessage,
+    EncodedProfile,
+    SemanticDriver,
+)
 from .firefox_channel import (
     BinaryFrame,
     ChannelClosedError,
@@ -47,9 +53,6 @@ class ViewFallback(StrEnum):
     ICE_TIMEOUT = "ice_timeout"
 
 
-EncodedProfile = Literal["constrained-baseline", "constrained-high"]
-
-
 @dataclass(frozen=True)
 class BitrateCaps:
     minimum: int
@@ -62,31 +65,6 @@ class BitrateCaps:
 
     def message(self) -> dict[str, int]:
         return {"min": self.minimum, "initial": self.initial, "max": self.maximum}
-
-
-class EncodedMessage(Protocol):
-    @property
-    def header(self) -> Mapping[str, object]: ...
-
-    @property
-    def payload(self) -> bytes: ...
-
-
-class TailnetDriver(SemanticDriver, Protocol):
-    def stream_encoded(
-        self,
-        tab_id: str,
-        on_message: Callable[[EncodedMessage], None],
-        *,
-        codec: Literal["h264", "png"],
-        stills: bool = True,
-        profile: EncodedProfile = "constrained-baseline",
-        bitrate: int | None = None,
-    ) -> AbstractAsyncContextManager[None]: ...
-
-    async def stream_control(
-        self, tab_id: str, *, bitrate: int | None = None, keyframe: bool = False
-    ) -> Mapping[str, object]: ...
 
 
 class HelperRefusedError(Exception):
@@ -162,15 +140,15 @@ class _Viewing:
 class TailnetView:
     def __init__(
         self,
-        driver: TailnetDriver,
+        driver: SemanticDriver,
         spawn: HelperSpawner,
         caps: BitrateCaps,
-        profile: EncodedProfile = "constrained-baseline",
+        profile: EncodedProfile = EncodedProfile.CONSTRAINED_BASELINE,
     ) -> None:
         self._driver = driver
         self._spawn = spawn
         self._caps = caps
-        self._profile: EncodedProfile = profile
+        self._profile = profile
         self._helper: HelperConnection | None = None
         self._host: str | None = None
         self._reading: asyncio.Task[None] | None = None
@@ -424,7 +402,7 @@ class TailnetView:
                 stream = self._driver.stream_encoded(
                     tab_id,
                     on_encoded,
-                    codec="h264",
+                    codec=EncodedCodec.H264,
                     stills=True,
                     profile=self._profile,
                     bitrate=self._caps.initial,

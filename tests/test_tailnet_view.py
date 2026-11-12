@@ -8,15 +8,14 @@ import socket
 import sys
 import tempfile
 import unittest
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, asynccontextmanager
-from dataclasses import dataclass, field
+from contextlib import ExitStack
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from live_web.broker import Broker
-from live_web.driver import KeyPress, TextEntry
+from live_web.driver import EncodedMessage, KeyPress, TextEntry
 from live_web.firefox_channel import (
     BinaryFrame,
     FrameDecoder,
@@ -28,8 +27,6 @@ from live_web.handoff import Handoff
 from live_web.journal import SQLiteJournal
 from live_web.tailnet_view import (
     BitrateCaps,
-    EncodedMessage,
-    EncodedProfile,
     HelperConnection,
     HelperRefusedError,
     TailnetView,
@@ -69,46 +66,6 @@ class GoldenFrameTests(unittest.TestCase):
                     expected = MessageFrame(header)
                 self.assertEqual(golden["frame_hex"], encoded.hex())
                 self.assertEqual([expected], FrameDecoder().feed(encoded))
-
-
-@dataclass(frozen=True)
-class Encoded:
-    header: Mapping[str, object]
-    payload: bytes = field(repr=False)
-
-
-class EncodedFakeDriver(FakeDriver):
-    def __init__(self, url: str | None = None) -> None:
-        super().__init__(url)
-        self.encoded_messages: list[EncodedMessage] = []
-        self.encoded_requests: list[tuple[str, str, EncodedProfile, int | None]] = []
-        self.stream_controls: list[tuple[str, int | None, bool]] = []
-
-    @asynccontextmanager
-    async def stream_encoded(
-        self,
-        tab_id: str,
-        on_message: Callable[[EncodedMessage], None],
-        *,
-        codec: Literal["h264", "png"],
-        stills: bool = True,
-        profile: EncodedProfile = "constrained-baseline",
-        bitrate: int | None = None,
-    ) -> AsyncIterator[None]:
-        self.stream_events.append(("encoded-start", tab_id))
-        self.encoded_requests.append((tab_id, codec, profile, bitrate))
-        for message in self.encoded_messages:
-            on_message(message)
-        try:
-            yield
-        finally:
-            self.stream_events.append(("encoded-stop", tab_id))
-
-    async def stream_control(
-        self, tab_id: str, *, bitrate: int | None = None, keyframe: bool = False
-    ) -> Mapping[str, object]:
-        self.stream_controls.append((tab_id, bitrate, keyframe))
-        return {}
 
 
 class _Exited:
@@ -189,7 +146,7 @@ class TailnetHandoffTests(unittest.TestCase):
     def setUp(self) -> None:
         self._stack = ExitStack()
         self.root = Path(self._stack.enter_context(tempfile.TemporaryDirectory()))
-        self.driver = EncodedFakeDriver(url=SIGN_IN_URL)
+        self.driver = FakeDriver(url=SIGN_IN_URL)
         self.driver.title = "Sign in"
         self.notifier = RecordingNotifier()
         self.helpers = InProcessHelpers()
@@ -303,7 +260,7 @@ class TailnetHandoffTests(unittest.TestCase):
             self.assertNotIn("no_candidates", json.dumps(header))
 
     def test_webrtc_viewer_gets_encoded_units_and_drives_the_encoder(self) -> None:
-        unit = Encoded(
+        unit = EncodedMessage(
             {"type": "frame", "codec": "h264", "composite": 1, "key": True},
             b"\x00\x00\x00\x01\x67unit",
         )
@@ -392,7 +349,7 @@ def input_message(
 class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
     async def test_refused_open_raises_and_stops_the_helper(self) -> None:
         helpers = InProcessHelpers()
-        view = TailnetView(EncodedFakeDriver(), helpers.spawn, CAPS)
+        view = TailnetView(FakeDriver(), helpers.spawn, CAPS)
         handoff = Handoff("tab-1", "example.com", "Sign in")
         admitted = asyncio.ensure_future(view.admit(handoff))
         helper = await asyncio.to_thread(helpers.next)
@@ -428,7 +385,7 @@ class TailnetViewTests(unittest.IsolatedAsyncioTestCase):
             "    pass\n"
         )
         view = TailnetView(
-            EncodedFakeDriver(),
+            FakeDriver(),
             helper_spawner([sys.executable, "-I", "-c", script, "serve"]),
             CAPS,
         )

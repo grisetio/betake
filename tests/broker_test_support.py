@@ -248,6 +248,9 @@ class FakeDriver:
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
         self.encoded_messages: list[EncodedMessage] = []
+        self.encoded_requests: list[
+            tuple[str, EncodedCodec, EncodedProfile, int | None]
+        ] = []
         self.stream_controls: list[tuple[str, int | None, bool]] = []
         self.forwarded_inputs: list[tuple[str, ForwardedInput]] = []
         self.forwarding = threading.Event()
@@ -961,6 +964,7 @@ class FakeDriver:
         height: int | None = None,
     ) -> AsyncIterator[None]:
         self.stream_events.append(("encoded-start", tab_id))
+        self.encoded_requests.append((tab_id, codec, profile, bitrate))
         for message in self.encoded_messages:
             on_message(message)
         try:

@@ -11,6 +11,7 @@ from typing import Final, TextIO, cast
 from .client import ClientOperationError, ClientResult
 from .client import dispatch as dispatch_client
 from .diagnostics import DebugEventType, DebugTrace
+from .download_claims import LATE_DOWNLOADS_KEY
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadFailure
 from .driver import RELEASE_WATCH_SECONDS, ScrollStop
 from .reference import (
@@ -1053,22 +1054,36 @@ _DOWNLOAD_FAILURES = MappingProxyType(
 )
 
 
-def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
-    for download in _mappings(result, "downloads"):
-        name, kind = download.get("name"), download.get("type")
-        if not isinstance(name, str) or not isinstance(kind, str):
-            raise RuntimeError("broker returned an invalid download result")  # noqa: TRY004
-        error = download.get("error")
-        if error is not None:
-            if error not in _DOWNLOAD_FAILURES:
-                raise RuntimeError("broker returned an invalid download result")
-            reason = _DOWNLOAD_FAILURES[DownloadFailure(error)]
-            out.write(f"download failed:{_quoted(name)} {kind}: {reason}\n")
-            continue
-        path, size = download.get("path"), download.get("size")
-        if not isinstance(path, str) or type(size) is not int:
+def _download_line(download: Mapping[str, object], kept: str, failed: str) -> str:
+    name, kind = download.get("name"), download.get("type")
+    if not isinstance(name, str) or not isinstance(kind, str):
+        raise RuntimeError("broker returned an invalid download result")  # noqa: TRY004
+    error = download.get("error")
+    if error is not None:
+        if error not in _DOWNLOAD_FAILURES:
             raise RuntimeError("broker returned an invalid download result")
-        out.write(f"downloaded: {path}{_quoted(name)} {kind} {size} bytes\n")
+        reason = _DOWNLOAD_FAILURES[DownloadFailure(error)]
+        return f"{failed}:{_quoted(name)} {kind}: {reason}\n"
+    path, size = download.get("path"), download.get("size")
+    if not isinstance(path, str) or type(size) is not int:
+        raise RuntimeError("broker returned an invalid download result")
+    return f"{kept}: {path}{_quoted(name)} {kind} {size} bytes\n"
+
+
+def _render_downloads(result: Mapping[str, object], out: TextIO) -> None:
+    out.writelines(
+        _download_line(download, "downloaded", "download failed")
+        for download in _mappings(result, "downloads")
+    )
+
+
+def _render_late_downloads(result: Mapping[str, object], err: TextIO) -> None:
+    for download in _mappings(result, LATE_DOWNLOADS_KEY):
+        tab_id, after = download.get("tab_id"), download.get("after", "command")
+        if not isinstance(tab_id, str) or not isinstance(after, str):
+            raise RuntimeError("broker returned an invalid late download result")  # noqa: TRY004
+        arrival = f"late download on {tab_id}, started after an earlier {after}"
+        err.write(_download_line(download, arrival, f"{arrival}, failed"))
 
 
 def _render_action_changes(result: Mapping[str, object], out: TextIO) -> None:
@@ -1334,6 +1349,7 @@ def _render_success(
         out.write(json.dumps(document, separators=(",", ":")) + "\n")
         return
     err.writelines(_warning_message(warning) for warning in response.warnings)
+    _render_late_downloads(response.result, err)
     _render_truncation(response.result, err)
     if parsed.debug and response.debug is not None:
         _render_debug(response.debug, err)

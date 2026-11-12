@@ -605,6 +605,10 @@ class TabState:
                     )
             await asyncio.gather(*(asyncio.shield(task) for task in pending))
 
+    def owner_of(self, tab_id: str) -> str | None:
+        record = self._records.get(tab_id)
+        return record.owner if record is not None else None
+
     async def owner(self, tab_id: str) -> str | None:
         async with self._lock:
             record = self._records.get(tab_id)

@@ -419,6 +419,7 @@ PageOpenedHandler = Callable[[DriverPageOpened], Awaitable[None]]
 DocumentChangedHandler = Callable[[str], None]
 NavigationHandler = Callable[[str, str], None]
 PageClosedHandler = Callable[[str], None]
+DownloadStartedHandler = Callable[[str], None]
 VisibleInputMarker = Callable[[], None]
 FrameHandler = Callable[[DriverFrame], None]
 
@@ -533,6 +534,12 @@ class SemanticDriver(Protocol):
     async def take_downloads(
         self, tab_id: str, *, timeout_ms: int
     ) -> tuple[DownloadedFile, ...]: ...
+
+    async def await_download(
+        self, tab_id: str, *, since_ms: int, timeout_ms: int
+    ) -> bool: ...
+
+    def set_download_started_handler(self, handler: DownloadStartedHandler) -> None: ...
 
     async def settle(self, tab_id: str, *, quiet_ms: int, timeout_ms: int) -> None: ...
 

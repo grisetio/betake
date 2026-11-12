@@ -52,6 +52,7 @@ from .diagnostics import (
     DiagnosticStage,
     SanitizedCause,
 )
+from .download_claims import LATE_DOWNLOADS_KEY, DownloadClaims, Unclaimed
 from .downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from .driver import (
     PAGE_ORIGIN,
@@ -228,6 +229,8 @@ from .registry import (
     CHALLENGE_WAIT_SECONDS,
     CHANGE_REPORT_LIMITS,
     COMMON_ARGUMENTS,
+    DOWNLOAD_START_WAIT_MS,
+    LATE_DOWNLOAD_FINISH_MS,
     POINTER_COORDINATE_LIMIT,
     SEARCH_ENGINES,
     SESSION_FORGET_SECONDS,
@@ -499,6 +502,9 @@ class _RequestProgress:
     browser_generation: int | None = None
     dialogs_dismissed: tuple[Mapping[str, object], ...] = ()
     page_seen: WorkspaceTabKey | None = None
+    download_windows: contextlib.ExitStack = dataclasses.field(
+        default_factory=contextlib.ExitStack
+    )
 
 
 @dataclass
@@ -747,6 +753,10 @@ class Broker:
         self._challenges = ChallengeHandler(
             driver, self._clock, wait_seconds=challenge_wait_seconds
         )
+        self._claims = DownloadClaims(
+            driver, self._tabs.owner_of, self._collect_late_downloads
+        )
+        self._late_download_tasks: set[asyncio.Task[None]] = set()
         self._reader = WebReader(
             driver,
             self._tabs,
@@ -756,11 +766,13 @@ class Broker:
             self._paced_navigation,
             self._clear_challenge,
             self._store_download,
+            self._claims,
         )
         self._driver.set_page_opened_handler(self._page_opened)
         self._driver.set_document_changed_handler(self._document_changed)
         self._driver.set_navigation_handler(self._tabs.navigated)
         self._driver.set_page_closed_handler(self._page_closed)
+        self._driver.set_download_started_handler(self._claims.started)
 
     def _document_changed(self, tab_id: str) -> None:
         self._observations.invalidate_tab_id(tab_id)
@@ -1015,6 +1027,7 @@ class Broker:
         self._observations.invalidate_all()
         self._dialog_baselines.clear()
         self._handed_back_tabs.clear()
+        self._claims.forget_commands()
         self._page_close_failures.clear()
 
     def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:
@@ -1650,6 +1663,7 @@ class Broker:
         self._handed_back_tabs = {
             key for key in self._handed_back_tabs if key.workspace_id != session_id
         }
+        self._claims.forget_workspace(session_id)
         if self._session_activity.busy(session_id):
             return
         scope = f"session:{session_id}"
@@ -1851,6 +1865,14 @@ class Broker:
             retention_task.cancel()
             _, was_cancelled = await self._await_cleanup(
                 asyncio.gather(retention_task, return_exceptions=True)
+            )
+            cancelled = cancelled or was_cancelled
+        late_download_tasks = tuple(self._late_download_tasks)
+        for task in late_download_tasks:
+            task.cancel()
+        if late_download_tasks:
+            _, was_cancelled = await self._await_cleanup(
+                asyncio.gather(*late_download_tasks, return_exceptions=True)
             )
             cancelled = cancelled or was_cancelled
         server = self._server
@@ -2987,7 +3009,7 @@ class Broker:
             raise ProtocolError(JOURNAL_FAILED, _JOURNAL_FAILED_DETAIL)
         async with self._browser_request_turn(command, caller.workspace_id):
             progress.browser_generation = self._browser_generation
-            with engine_deadline(execution_deadline):
+            with engine_deadline(execution_deadline), progress.download_windows:
                 return await self._execute(
                     caller,
                     command.operation,
@@ -3476,6 +3498,13 @@ class Broker:
                 execution_deadline,
             )
         warnings = self._drain_warnings(caller.workspace_id)
+        late_downloads = (
+            self._claims.deliver(caller.workspace_id)
+            if result is not None and operation_error is None
+            else ()
+        )
+        if result is not None and late_downloads:
+            result = {**result, LATE_DOWNLOADS_KEY: list(late_downloads)}
         terminal = self._normalize_terminal(
             caller,
             TerminalResult(
@@ -3589,6 +3618,8 @@ class Broker:
             self._finish_request_journal(journal_request, terminal.terminal)
         if progress.page_seen is not None and terminal.terminal.succeeded:
             self._handed_back_tabs.discard(progress.page_seen)
+        if not terminal.terminal.succeeded:
+            self._claims.undeliver(caller.workspace_id, late_downloads)
         if browser_unhealthy:
             self._mark_browser_unhealthy(
                 event_context,
@@ -4442,10 +4473,12 @@ class Broker:
         measured: Callable[[], ActionBaseline],
     ) -> Mapping[str, object]:
         key = (action_target.key.workspace_id, action_target.tab.tab_id)
+        began = self._clock.time()
         with self._driver.holding_dialogs(action_target.tab.tab_id):
             await act()
             baseline = measured()
             report = await self._action_changes.finish(baseline)
+        await self._await_download(action_target.tab.tab_id, began)
         report = await self._with_downloads(
             action_target.tab.tab_id, report, action=True
         )
@@ -4476,12 +4509,67 @@ class Broker:
         shown["scroll"] = entry
         return shown
 
+    async def _await_download(self, tab_id: str, began: float) -> None:
+        try:
+            await self._driver.await_download(
+                tab_id,
+                since_ms=math.ceil((self._clock.time() - began) * 1000),
+                timeout_ms=min(DOWNLOAD_START_WAIT_MS, engine_timeout_ms() // 3),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    def _note_tab_command(
+        self, workspace_id: str, command: Command, arguments: Mapping[str, object]
+    ) -> None:
+        if CommonOption.TAB not in command.accepted_common_options:
+            return
+        tab_id = arguments.get("tab_id") or self._tabs.current_tab_id(workspace_id)
+        if tab_id is not None:
+            self._claims.noted(workspace_id, str(tab_id), " ".join(command.path))
+
+    def _collect_downloads_of(
+        self, progress: _RequestProgress | None, tab_id: str
+    ) -> None:
+        if progress is not None:
+            progress.download_windows.enter_context(self._claims.collecting(tab_id))
+
+    def _collect_late_downloads(self, unclaimed: Unclaimed) -> None:
+        task = asyncio.get_running_loop().create_task(
+            self._store_late_downloads(unclaimed)
+        )
+        self._late_download_tasks.add(task)
+        task.add_done_callback(self._late_download_tasks.discard)
+
+    async def _store_late_downloads(self, unclaimed: Unclaimed) -> None:
+        try:
+            downloads = await self._driver.take_downloads(
+                unclaimed.tab_id, timeout_ms=LATE_DOWNLOAD_FINISH_MS
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        workspace_id = unclaimed.workspace_id
+        if workspace_id is None:
+            return
+        for download in downloads:
+            if not self._claims.has_room(workspace_id, unclaimed.tab_id):
+                return
+            entry: dict[str, object] = {
+                **self._store_download(download),
+                "tab_id": unclaimed.tab_id,
+            }
+            if unclaimed.after is not None:
+                entry["after"] = unclaimed.after
+            self._claims.arrived(workspace_id, entry)
+
     async def _with_downloads(
         self, tab_id: str, result: Mapping[str, object], *, action: bool = False
     ) -> Mapping[str, object]:
-        downloads = await self._driver.take_downloads(
-            tab_id, timeout_ms=engine_timeout_ms() // 2
-        )
+        downloads = await self._claims.take(tab_id, timeout_ms=engine_timeout_ms() // 2)
         if not downloads:
             return result
         extra: dict[str, object] = {
@@ -5003,6 +5091,7 @@ class Broker:
         ):
             raise self._browser_gate_error()
         self._refuse_handed_over_tab(caller.workspace_id, command, arguments)
+        self._note_tab_command(caller.workspace_id, command, arguments)
         if (
             Gate.BROWSER_RUNNING in command.gates
             and operation not in _DIALOG_OPERATIONS
@@ -5024,6 +5113,7 @@ class Broker:
             self._note_page_seen(
                 progress, command, arguments, workspace_action_target.key
             )
+            self._collect_downloads_of(progress, workspace_action_target.tab.tab_id)
         if operation == "diagnostics.capture.start":
             selected = cast("str", arguments["operation"])
             duration = cast("int", arguments["duration_ms"])
@@ -5749,6 +5839,7 @@ class Broker:
             private = arguments.get("private") is True
             async with self._paced_navigation(url):
                 tab = await self._tabs.create(workspace.workspace_id, private=private)
+                self._collect_downloads_of(progress, tab.tab_id)
                 self._record_ownership(
                     OwnershipKind.TAB_OPENED,
                     event_context,

@@ -73,7 +73,7 @@ func startServing(t *testing.T, control *testcontrol.Server, port uint16, signed
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		defer helperEnd.Close()
-		s.done <- serveNode(ctx, node, dir, pipe.New(helperEnd), servePolicy{UDPPort: viewUDPPort, Poll: servePoll, Logf: log.Printf})
+		s.done <- serveNode(ctx, node, pipe.New(helperEnd), servePolicy{UDPPort: viewUDPPort, Poll: servePoll, Logf: log.Printf})
 	}()
 	t.Cleanup(func() {
 		cancel()

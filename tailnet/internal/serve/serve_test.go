@@ -26,7 +26,6 @@ import (
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
 
-	"betake/tailnet/internal/claim/claimtest"
 	"betake/tailnet/internal/media"
 	"betake/tailnet/internal/media/mediatest"
 	"betake/tailnet/internal/pipe"
@@ -181,7 +180,6 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 		t.Fatalf("helper host %q", helper.host)
 	}
 	cert, pool := certificate(t, helper.host)
-	claims := claimtest.New()
 	sources := &rtc.Sources{}
 	helperEnd, brokerEnd := net.Pipe()
 	helperConn := pipe.New(helperEnd)
@@ -202,7 +200,6 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 			Node:        helper.server,
 			Broker:      helperConn,
 			Frames:      fromBroker,
-			Claims:      claims,
 			Certificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert, nil },
 			UDPPort:     helperPort,
 			Sources:     sources,
@@ -218,11 +215,13 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	if opened := b.await(t, "opened"); opened["link"] != "https://"+helper.host+"/h/"+handoffID+"/" {
 		t.Fatalf("opened = %v", opened)
 	}
-	claims.Grant(handoffID, viewer.id, viewer.ip4)
 
-	var refused *viewtest.StatusError
-	if _, err := connect(t, other, helper, pool, rtctest.Options{}); !errors.As(err, &refused) || refused.Code != http.StatusForbidden {
-		t.Fatalf("an unclaimed node reached the view: %v", err)
+	earlier, err := connect(t, other, helper, pool, rtctest.Options{})
+	if err != nil {
+		t.Fatalf("the owner's laptop did not open the link: %v", err)
+	}
+	if earlier.Handoff["site"] != "bank.example" {
+		t.Fatalf("handoff = %v", earlier.Handoff)
 	}
 
 	packets, err := viewer.server.ListenPacket("udp4", netip.AddrPortFrom(viewer.ip4, viewerPort).String())
@@ -234,6 +233,7 @@ func TestViewerOnAnotherNodeWatchesAndTypesThroughTheHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	earlier.Await("replaced")
 	if transport := client.Start(false); transport != view.TransportWebRTC {
 		t.Fatalf("transport = %s, fallback %q", transport, client.Fallback)
 	}

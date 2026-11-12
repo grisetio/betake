@@ -3,8 +3,6 @@ package main
 import (
 	"bufio"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,11 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"tailscale.com/client/tailscale/apitype"
-	"tailscale.com/tailcfg"
-
-	"betake/tailnet/internal/claim"
-	"betake/tailnet/internal/passkey"
+	"betake/tailnet/internal/statedir"
 )
 
 func TestSetupRefusesWithoutTerminalsOrInsideAHarnessSession(t *testing.T) {
@@ -107,79 +101,56 @@ func TestSignInPrinterShowsOnlyTheLinkOnce(t *testing.T) {
 	}
 }
 
-func TestRegistrationOnlyServesRegistrationPathsToCheckedPeersOnTheNodeName(t *testing.T) {
-	reached := false
-	handler := registrationOnly("view.example.ts.net", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
-	peer := &apitype.WhoIsResponse{Node: &tailcfg.Node{StableID: "nPhone"}, UserProfile: &tailcfg.UserProfile{}}
-	cases := []struct {
-		host, path string
-		peer       *apitype.WhoIsResponse
-		status     int
-		reached    bool
-	}{
-		{"view.example.ts.net", "/register/token", peer, http.StatusOK, true},
-		{"rebound.example", "/register/token", peer, http.StatusMisdirectedRequest, false},
-		{"view.example.ts.net", "/register/token", nil, http.StatusForbidden, false},
-		{"view.example.ts.net", "/h/handoff/", peer, http.StatusNotFound, false},
-		{"view.example.ts.net", "/add", peer, http.StatusNotFound, false},
-	}
-	for _, c := range cases {
-		reached = false
-		request := httptest.NewRequest(http.MethodGet, "https://"+c.host+c.path, nil)
-		if c.peer != nil {
-			request = request.WithContext(claim.WithPeer(request.Context(), c.peer))
-		}
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		if recorder.Code != c.status || reached != c.reached {
-			t.Fatalf("%s%s = %d reached %v", c.host, c.path, recorder.Code, reached)
-		}
-		if recorder.Header().Get("X-Frame-Options") != "DENY" || recorder.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("headers = %v", recorder.Header())
-		}
-	}
-}
-
-func TestSettleStoresOnlyOnYes(t *testing.T) {
-	for _, c := range []struct {
-		input  string
-		stored string
-	}{
-		{"yes\n\n", "Bitwarden on iPhone"},
-		{"y\nphone\n", "phone"},
-		{"no\n", ""},
-		{"\n", ""},
-	} {
-		stored, refused := "", false
-		tty := terminal{in: bufio.NewReader(strings.NewReader(c.input)), out: &strings.Builder{}}
-		err := settle(tty, "ABC234", "Bitwarden on iPhone", func(label string) error { stored = label; return nil }, func() { refused = true })
-		if err != nil || stored != c.stored || refused == (c.stored != "") {
-			t.Fatalf("input %q: stored %q refused %v err %v", c.input, stored, refused, err)
-		}
-	}
-}
-
-func TestRemoveTakesEffectInTheStore(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
+func TestSetupRefusesWhileTheBrokersHelperHoldsTheNode(t *testing.T) {
+	dir, err := statedir.Prepare(filepath.Join(t.TempDir(), "tailnet"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := passkey.OpenStore(dir, "view.example.ts.net")
+	held, err := statedir.Lock(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"phone", "laptop"} {
-		if err := store.Add(passkey.Entry{ID: []byte(label), PublicKey: []byte{1}, Label: label}); err != nil {
+	if _, err := lockForSetup(dir); !errors.Is(err, errNodeHeld) {
+		t.Fatalf("lockForSetup = %v, want %v", err, errNodeHeld)
+	}
+	held()
+	release, err := lockForSetup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+func TestChooseNameOffersTheStoredName(t *testing.T) {
+	dir, err := statedir.Prepare(filepath.Join(t.TempDir(), "tailnet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(input string) string {
+		t.Helper()
+		var out strings.Builder
+		name, err := chooseName(terminal{in: bufio.NewReader(strings.NewReader(input)), out: &out}, dir)
+		if err != nil {
 			t.Fatal(err)
 		}
+		return name
 	}
-	var out strings.Builder
-	tty := terminal{in: bufio.NewReader(strings.NewReader("1\nyes\n")), out: &out}
-	if err := remove(tty, store); err != nil {
+	if name := ask("\n"); name != defaultHostname {
+		t.Fatalf("name = %q", name)
+	}
+	if err := statedir.SetName(dir, "screen"); err != nil {
 		t.Fatal(err)
 	}
-	record, _ := store.Load()
-	if len(record.Credentials) != 1 || record.Credentials[0].Label != "laptop" {
-		t.Fatalf("store = %+v\n%s", record.Credentials, out.String())
+	if name := ask("\n"); name != "screen" {
+		t.Fatalf("name = %q", name)
+	}
+	if name := ask("lamp\n"); name != "lamp" {
+		t.Fatalf("name = %q", name)
+	}
+	if name := nodeName(dir, ""); name != "screen" {
+		t.Fatalf("nodeName = %q", name)
+	}
+	if name := nodeName(dir, "flagged"); name != "flagged" {
+		t.Fatalf("nodeName = %q", name)
 	}
 }

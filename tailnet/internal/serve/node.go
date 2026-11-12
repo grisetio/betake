@@ -22,15 +22,14 @@ const (
 )
 
 type Node struct {
-	Type       string     `json:"type"`
-	State      NodeState  `json:"state"`
-	Tagged     bool       `json:"tagged"`
-	KeyExpiry  *time.Time `json:"key_expiry,omitempty"`
-	Registered bool       `json:"registered"`
+	Type      string     `json:"type"`
+	State     NodeState  `json:"state"`
+	Tagged    bool       `json:"tagged"`
+	KeyExpiry *time.Time `json:"key_expiry,omitempty"`
 }
 
-func NodeOf(status *ipnstate.Status, registered bool) Node {
-	report := Node{Type: "node", State: stateOf(status), Registered: registered}
+func NodeOf(status *ipnstate.Status) Node {
+	report := Node{Type: "node", State: stateOf(status)}
 	if status == nil || status.Self == nil {
 		return report
 	}
@@ -69,7 +68,7 @@ func (n Node) Serves() bool {
 }
 
 func (n Node) Same(other Node) bool {
-	if n.State != other.State || n.Tagged != other.Tagged || n.Registered != other.Registered {
+	if n.State != other.State || n.Tagged != other.Tagged {
 		return false
 	}
 	if n.KeyExpiry == nil || other.KeyExpiry == nil {
@@ -96,7 +95,7 @@ func AwaitNode(ctx context.Context, source StatusSource, broker *pipe.Conn, poll
 	for {
 		status, err := source.StatusWithoutPeers(ctx)
 		if err == nil {
-			report := NodeOf(status, false)
+			report := NodeOf(status)
 			if last == nil || !report.Same(*last) {
 				if err := broker.Send(report); err != nil {
 					return report, err

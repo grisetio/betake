@@ -17,7 +17,6 @@ import (
 	"tailscale.com/tsnet"
 
 	"betake/tailnet/internal/access"
-	"betake/tailnet/internal/claim"
 	"betake/tailnet/internal/pipe"
 	"betake/tailnet/internal/reach"
 	"betake/tailnet/internal/rtc"
@@ -34,8 +33,6 @@ type Config struct {
 	Node        *tsnet.Server
 	Broker      *pipe.Conn
 	Frames      <-chan pipe.Frame
-	Claims      claim.Claims
-	Registered  func() bool
 	Certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	UDPPort     uint16
 	Sources     *rtc.Sources
@@ -44,14 +41,8 @@ type Config struct {
 }
 
 func Run(ctx context.Context, config Config) error {
-	if config.Claims == nil {
-		return errors.New("serving needs a claim source")
-	}
 	if config.Broker == nil || config.Frames == nil {
 		return errors.New("serving needs the broker's pipe")
-	}
-	if config.Registered == nil {
-		config.Registered = func() bool { return false }
 	}
 	if config.Poll <= 0 {
 		config.Poll = statusInterval
@@ -72,7 +63,7 @@ func Run(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	report := NodeOf(status, config.Registered())
+	report := NodeOf(status)
 	if err := config.Broker.Send(report); err != nil {
 		return err
 	}
@@ -111,21 +102,12 @@ func Run(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	gate := access.Gate(listener, func() access.Node { return *self.Load() }, client.WhoIs,
-		func(verdict access.Verdict) { config.Logf("refused a connection: %v", verdict) })
-	secure := tls.NewListener(gate, &tls.Config{GetCertificate: config.Certificate, MinVersion: tls.VersionTLS12})
-
+	secure := Gated(listener, func() access.Node { return *self.Load() }, client.WhoIs, config.Certificate, config.Logf)
 	views := view.New(view.Config{
-		Host: host, Engine: engine, Claims: config.Claims, Broker: config.Broker,
+		Host: host, Engine: engine, Broker: config.Broker,
 		Path: PathFinder(client), Logf: config.Logf,
 	})
-	go views.Watch(ctx)
-	server := &http.Server{
-		Handler:           views,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ErrorLog:          log.New(io.Discard, "", 0),
-		ConnContext:       peerContext,
-	}
+	server := HTTPServer(views)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(secure) }()
 	defer func() {
@@ -169,7 +151,7 @@ func watchServing(ctx context.Context, client StatusSource, self *atomic.Pointer
 		if err != nil {
 			continue
 		}
-		report := NodeOf(status, config.Registered())
+		report := NodeOf(status)
 		if status.Self != nil {
 			next := access.NodeFromStatus(status.Self)
 			self.Store(&next)
@@ -189,10 +171,30 @@ func watchServing(ctx context.Context, client StatusSource, self *atomic.Pointer
 	}
 }
 
+func Gated(
+	listener net.Listener,
+	self func() access.Node,
+	whoIs access.WhoIs,
+	certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error),
+	logf func(string, ...any),
+) net.Listener {
+	gate := access.Gate(listener, self, whoIs, func(verdict access.Verdict) { logf("refused a connection: %v", verdict) })
+	return tls.NewListener(gate, &tls.Config{GetCertificate: certificate, MinVersion: tls.VersionTLS12})
+}
+
+func HTTPServer(views *view.Server) *http.Server {
+	return &http.Server{
+		Handler:           views,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ErrorLog:          log.New(io.Discard, "", 0),
+		ConnContext:       peerContext,
+	}
+}
+
 func peerContext(ctx context.Context, conn net.Conn) context.Context {
 	if tlsConn, ok := conn.(*tls.Conn); ok {
 		if checked, ok := tlsConn.NetConn().(*access.Conn); ok {
-			return claim.WithPeer(ctx, checked.Peer)
+			return view.WithPeer(ctx, checked.Peer)
 		}
 	}
 	return ctx

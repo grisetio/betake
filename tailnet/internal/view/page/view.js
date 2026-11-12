@@ -10,7 +10,6 @@ const keys = document.getElementById("keys");
 const statusLine = document.getElementById("status");
 const doneButton = document.getElementById("done");
 const cancelButton = document.getElementById("cancel");
-const releaseButton = document.getElementById("release");
 const buttonNames = ["left", "middle", "right"];
 const wheelLinePixels = 16;
 const placeholderAddresses = new Set(["0.0.0.0", "::", "[::]"]);
@@ -81,7 +80,6 @@ function finish(text) {
   ended = true;
   doneButton.disabled = true;
   cancelButton.disabled = true;
-  releaseButton.disabled = true;
   statusLine.textContent = text;
   clearTimeout(connectTimer);
   clearTimeout(restartTimer);
@@ -199,8 +197,8 @@ function control(message) {
     }
   } else if (message.type === "ended") {
     end(message.outcome);
-  } else if (message.type === "released") {
-    finish("Released. Reload to open the view on this device again.");
+  } else if (message.type === "replaced") {
+    finish("Opened in another tab or device. Reload to take it back here.");
   }
 }
 
@@ -532,16 +530,3 @@ window.addEventListener("blur", () => {
 
 doneButton.addEventListener("click", () => send({ type: "done" }));
 cancelButton.addEventListener("click", () => send({ type: "cancel" }));
-releaseButton.addEventListener("click", async () => {
-  releaseButton.disabled = true;
-  try {
-    await fetch("release", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-  } finally {
-    location.reload();
-  }
-});

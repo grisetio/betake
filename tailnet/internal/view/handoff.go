@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/pion/webrtc/v4"
 	"tailscale.com/client/tailscale/apitype"
 
-	"betake/tailnet/internal/claim"
 	"betake/tailnet/internal/media"
 	"betake/tailnet/internal/rtc"
 )
@@ -22,7 +22,6 @@ const (
 	unitHistory     = 240
 	stillLowWater   = 256 << 10
 	jpegFrameHeader = 8
-	closeReleased   = websocket.StatusCode(4001)
 	closeEnded      = websocket.StatusNormalClosure
 	closeReplaced   = websocket.StatusCode(4002)
 )
@@ -110,17 +109,7 @@ func (h *handoff) end(outcome string) {
 	}
 }
 
-func (h *handoff) release(reason string) {
-	if viewer := h.current(); viewer != nil {
-		viewer.finish(endedMessage{Type: reason}, closeReleased)
-	}
-}
-
-func (h *handoff) connect(w http.ResponseWriter, r *http.Request, viewer claim.Viewer) {
-	if h.busy() {
-		http.Error(w, "another viewer holds this handoff", http.StatusConflict)
-		return
-	}
+func (h *handoff) connect(w http.ResponseWriter, r *http.Request, peer *apitype.WhoIsResponse) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{h.server.config.Host}})
 	if err != nil {
 		return
@@ -128,16 +117,17 @@ func (h *handoff) connect(w http.ResponseWriter, r *http.Request, viewer claim.V
 	conn.SetReadLimit(signalBytes)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &session{
-		handoff: h, claimed: viewer, peer: claim.PeerFrom(r.Context()), ws: conn,
-		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1),
+		handoff: h, addresses: addressesOf(peer), peer: peer, ws: conn,
+		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
 	}
 	h.mu.Lock()
-	if h.ended || h.viewer != nil {
+	if h.ended {
 		h.mu.Unlock()
 		cancel()
-		conn.Close(closeReplaced, "")
+		conn.Close(closeEnded, "")
 		return
 	}
+	earlier := h.viewer
 	h.viewer = s
 	h.server.running.Add(1)
 	h.mu.Unlock()
@@ -149,13 +139,11 @@ func (h *handoff) connect(w http.ResponseWriter, r *http.Request, viewer claim.V
 		}
 		h.mu.Unlock()
 	}()
+	if earlier != nil {
+		earlier.finish(replacedMessage{Type: "replaced"}, closeReplaced)
+		<-earlier.done
+	}
 	s.run()
-}
-
-func (h *handoff) busy() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.ended || h.viewer != nil
 }
 
 type unitRecord struct {
@@ -182,12 +170,13 @@ type pendingJPEG struct {
 }
 
 type session struct {
-	handoff *handoff
-	claimed claim.Viewer
-	peer    *apitype.WhoIsResponse
-	ws      *websocket.Conn
-	ctx     context.Context
-	cancel  context.CancelFunc
+	handoff   *handoff
+	addresses []netip.Addr
+	peer      *apitype.WhoIsResponse
+	ws        *websocket.Conn
+	ctx       context.Context
+	cancel    context.CancelFunc
+	done      chan struct{}
 
 	mu         sync.Mutex
 	transport  string
@@ -205,6 +194,7 @@ type session struct {
 func (s *session) server() *Server { return s.handoff.server }
 
 func (s *session) run() {
+	defer close(s.done)
 	defer s.cancel()
 	defer s.teardown()
 	open := s.handoff.open
@@ -285,7 +275,7 @@ func (s *session) offer(sdp string) {
 	h.mu.Lock()
 	caps := h.caps.rtc()
 	h.mu.Unlock()
-	session, answer, err := s.server().config.Engine.Answer(ctx, description, s.claimed.Addresses, rtc.SessionOptions{
+	session, answer, err := s.server().config.Engine.Answer(ctx, description, s.addresses, rtc.SessionOptions{
 		OnChannel: s.channel,
 		Media: &rtc.Media{
 			Profile:    h.profile,

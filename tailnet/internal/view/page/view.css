@@ -100,10 +100,6 @@ main {
   display: none !important;
 }
 
-#devices {
-  color: #a9c4f5;
-}
-
 #keys {
   position: absolute;
   left: 0;

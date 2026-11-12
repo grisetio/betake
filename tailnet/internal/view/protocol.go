@@ -138,6 +138,10 @@ type answerMessage struct {
 	SDP  string `json:"sdp"`
 }
 
+type replacedMessage struct {
+	Type string `json:"type"`
+}
+
 type endedMessage struct {
 	Type    string `json:"type"`
 	Outcome string `json:"outcome"`

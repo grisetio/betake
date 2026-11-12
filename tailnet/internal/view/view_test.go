@@ -19,8 +19,6 @@ import (
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
-	"betake/tailnet/internal/claim"
-	"betake/tailnet/internal/claim/claimtest"
 	"betake/tailnet/internal/media"
 	"betake/tailnet/internal/media/mediatest"
 	"betake/tailnet/internal/pipe"
@@ -49,14 +47,13 @@ func peer(node tailcfg.StableNodeID) *apitype.WhoIsResponse {
 
 type fixture struct {
 	t      *testing.T
-	claims *claimtest.Fake
 	broker *viewtest.Broker
 	server *view.Server
 	http   *httptest.Server
 	node   tailcfg.StableNodeID
 }
 
-func start(t *testing.T, claims claim.Claims) *fixture {
+func start(t *testing.T) *fixture {
 	t.Helper()
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -65,17 +62,11 @@ func start(t *testing.T, claims claim.Claims) *fixture {
 	engine := rtc.NewEngine(conn, &rtc.Sources{}, rtc.Options{IncludeLoopback: true})
 	t.Cleanup(func() { engine.Close() })
 	f := &fixture{t: t, broker: viewtest.NewBroker(), node: viewerNode}
-	if fake, ok := claims.(*claimtest.Fake); ok {
-		f.claims = fake
-	}
-	f.server = view.New(view.Config{Host: host, Engine: engine, Claims: claims, Broker: f.broker})
-	ctx, cancel := context.WithCancel(context.Background())
-	go f.server.Watch(ctx)
+	f.server = view.New(view.Config{Host: host, Engine: engine, Broker: f.broker})
 	f.http = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.server.ServeHTTP(w, r.WithContext(claim.WithPeer(r.Context(), peer(f.node))))
+		f.server.ServeHTTP(w, r.WithContext(view.WithPeer(r.Context(), peer(f.node))))
 	}))
 	t.Cleanup(func() {
-		cancel()
 		f.server.Close()
 		f.http.Close()
 	})
@@ -107,7 +98,6 @@ func (f *fixture) open(id string) {
 	if opened["handoff"] != id || opened["link"] != "https://"+host+"/h/"+id+"/" {
 		f.t.Fatalf("opened = %v", opened)
 	}
-	f.claims.Grant(id, viewerNode, loopback)
 }
 
 func (f *fixture) media(id string, header json.RawMessage, payload []byte) {
@@ -139,18 +129,16 @@ func (f *fixture) request(method, path string, header http.Header) *httptest.Res
 		request.Header[key] = values
 	}
 	recorder := httptest.NewRecorder()
-	f.server.ServeHTTP(recorder, request.WithContext(claim.WithPeer(request.Context(), peer(f.node))))
+	f.server.ServeHTTP(recorder, request.WithContext(view.WithPeer(request.Context(), peer(f.node))))
 	return recorder
 }
 
-func TestRequestsAreRoutedByHostPeerAndClaim(t *testing.T) {
-	f := start(t, claimtest.New())
+func TestTheLinkOpensTheViewForACheckedPeerWithNoSecondFactor(t *testing.T) {
+	f := start(t)
 	f.open(handoffID)
-	f.handle(openMessage("h_unclaimed"), nil)
-	f.broker.Await(t, "opened")
 	wrongHost := httptest.NewRequest(http.MethodGet, "https://other.example.ts.net/h/"+handoffID+"/", nil)
 	recorder := httptest.NewRecorder()
-	f.server.ServeHTTP(recorder, wrongHost.WithContext(claim.WithPeer(wrongHost.Context(), peer(viewerNode))))
+	f.server.ServeHTTP(recorder, wrongHost.WithContext(view.WithPeer(wrongHost.Context(), peer(viewerNode))))
 	if recorder.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("wrong host: %d", recorder.Code)
 	}
@@ -160,15 +148,13 @@ func TestRequestsAreRoutedByHostPeerAndClaim(t *testing.T) {
 		t.Fatalf("no peer: %d", recorder.Code)
 	}
 	for _, check := range []struct {
-		path    string
-		origin  string
-		code    int
-		passkey bool
-		kind    string
+		path   string
+		origin string
+		code   int
+		kind   string
 	}{
-		{path: "/add", code: 200, passkey: true},
-		{path: "/add/abc", code: 200, passkey: true},
-		{path: "/register/token", code: 200, passkey: true},
+		{path: "/add", code: 404},
+		{path: "/register/token", code: 404},
 		{path: "/", code: 404},
 		{path: "/h/", code: 404},
 		{path: "/h/unknown/", code: 404},
@@ -178,13 +164,10 @@ func TestRequestsAreRoutedByHostPeerAndClaim(t *testing.T) {
 		{path: "/h/" + handoffID + "/view.js", code: 200, kind: "text/javascript; charset=utf-8"},
 		{path: "/h/" + handoffID + "/view.css", code: 200, kind: "text/css; charset=utf-8"},
 		{path: "/h/" + handoffID + "/offer", code: 404},
-		{path: "/h/" + handoffID + "/release", code: 200, passkey: true},
-		{path: "/h/" + handoffID + "/devices", code: 200, passkey: true},
+		{path: "/h/" + handoffID + "/release", code: 404},
+		{path: "/h/" + handoffID + "/devices", code: 404},
 		{path: "/h/" + handoffID + "/ws", code: 403},
 		{path: "/h/" + handoffID + "/ws", origin: "https://evil.example", code: 403},
-		{path: "/h/h_unclaimed/", code: 200, passkey: true},
-		{path: "/h/h_unclaimed/view.js", code: 403},
-		{path: "/h/h_unclaimed/ws", origin: origin, code: 403},
 	} {
 		header := http.Header{}
 		if check.origin != "" {
@@ -194,9 +177,6 @@ func TestRequestsAreRoutedByHostPeerAndClaim(t *testing.T) {
 		if recorder.Code != check.code {
 			t.Errorf("%s: %d, want %d", check.path, recorder.Code, check.code)
 		}
-		if got := recorder.Body.String() == claimtest.PasskeyPage; got != check.passkey {
-			t.Errorf("%s: passkey page %v, want %v", check.path, got, check.passkey)
-		}
 		if check.kind != "" && recorder.Header().Get("Content-Type") != check.kind {
 			t.Errorf("%s: content type %q", check.path, recorder.Header().Get("Content-Type"))
 		}
@@ -204,30 +184,22 @@ func TestRequestsAreRoutedByHostPeerAndClaim(t *testing.T) {
 		if !strings.Contains(policy, "connect-src 'self'") || !strings.Contains(policy, "default-src 'none'") {
 			t.Errorf("%s: policy %q", check.path, policy)
 		}
-	}
-	f.node = otherNode
-	if recorder := f.request(http.MethodGet, "/h/"+handoffID+"/view.js", nil); recorder.Code != http.StatusForbidden {
-		t.Fatalf("another node read the view: %d", recorder.Code)
-	}
-}
-
-func TestProductionClaimsRefuseEveryViewer(t *testing.T) {
-	f := start(t, claim.Refuse{})
-	f.handle(openMessage(handoffID), nil)
-	f.broker.Await(t, "opened")
-	for _, path := range []string{"/h/" + handoffID + "/", "/h/" + handoffID + "/view.js", "/add", "/register/x"} {
-		recorder := f.request(http.MethodGet, path, nil)
-		if recorder.Code == http.StatusOK {
-			t.Errorf("%s served under Refuse", path)
+		if recorder.Header().Get("Set-Cookie") != "" {
+			t.Errorf("%s: set a cookie", check.path)
 		}
 	}
-	if _, err := f.dial(handoffID, rtctest.Options{}); err == nil {
-		t.Fatal("a viewer connected under Refuse")
+	page := f.request(http.MethodGet, "/h/"+handoffID+"/", nil).Body.String()
+	if !strings.Contains(page, `src="view.js"`) || strings.Contains(page, "devices") || strings.Contains(page, "release") {
+		t.Fatalf("view page = %s", page)
+	}
+	client := watchedWebRTC(t, f)
+	if client.Handoff["site"] != "bank.example" {
+		t.Fatalf("handoff = %v", client.Handoff)
 	}
 }
 
 func TestOpenRefusesBadHandoffs(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	for _, open := range []view.Open{
 		func() view.Open { o := openMessage("../etc"); return o }(),
@@ -243,8 +215,8 @@ func TestOpenRefusesBadHandoffs(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"h_profile", "h_caps", "h_order"} {
-		if f.claims.Opened(id) {
-			t.Fatalf("%s was opened", id)
+		if recorder := f.request(http.MethodGet, "/h/"+id+"/", nil); recorder.Code != http.StatusNotFound {
+			t.Fatalf("%s was opened: %d", id, recorder.Code)
 		}
 	}
 }
@@ -290,7 +262,7 @@ func watchedWebRTC(t *testing.T, f *fixture) *viewtest.Client {
 }
 
 func TestWebRTCViewerReceivesUnitsStillsAndSendsInputInOrder(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := watchedWebRTC(t, f)
 	if client.Handoff["site"] != "bank.example" || client.Handoff["connect_ms"].(float64) != float64(view.ConnectBound.Milliseconds()) {
@@ -359,13 +331,13 @@ func TestWebRTCViewerReceivesUnitsStillsAndSendsInputInOrder(t *testing.T) {
 		t.Fatalf("close status %d", status)
 	}
 	f.broker.Await(t, "viewer_gone")
-	if f.claims.Opened(handoffID) {
-		t.Fatal("the claim stayed open after close")
+	if recorder := f.request(http.MethodGet, "/h/"+handoffID+"/", nil); recorder.Code != http.StatusNotFound {
+		t.Fatalf("the view stayed open after close: %d", recorder.Code)
 	}
 }
 
 func TestBlockedWebRTCFallsBackAndTellsOnlyTheBroker(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := f.connect(handoffID, rtctest.Options{NoCandidates: true})
 	if transport := client.Start(false); transport != view.TransportWebSocket {
@@ -404,7 +376,7 @@ func TestBlockedWebRTCFallsBackAndTellsOnlyTheBroker(t *testing.T) {
 }
 
 func TestICETimeoutIsAFallbackReason(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := f.connect(handoffID, rtctest.Options{})
 	client.Signal(map[string]string{"type": "fallback", "reason": "because"})
@@ -423,7 +395,7 @@ func TestICETimeoutIsAFallbackReason(t *testing.T) {
 }
 
 func TestABrowserWithoutH264MovesItsViewersToFramesAndTellsOnlyTheBroker(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := watchedWebRTC(t, f)
 	f.handle(view.Fallback{Type: "fallback", Handoff: handoffID, Reason: view.FallbackNoH264}, nil)
@@ -447,11 +419,9 @@ func TestABrowserWithoutH264MovesItsViewersToFramesAndTellsOnlyTheBroker(t *test
 	sendInputs(t, client, 5)
 	awaitInputs(t, f.broker, 5)
 
-	f.claims.Revoke(handoffID)
-	client.Await("released")
-	f.broker.Await(t, "viewer_gone")
-	f.claims.Grant(handoffID, viewerNode, loopback)
 	again := f.connect(handoffID, rtctest.Options{})
+	client.Await("replaced")
+	f.broker.Await(t, "viewer_gone")
 	if again.Handoff["frames"] != true {
 		t.Fatalf("handoff = %v", again.Handoff)
 	}
@@ -468,7 +438,7 @@ func TestABrowserWithoutH264MovesItsViewersToFramesAndTellsOnlyTheBroker(t *test
 }
 
 func TestOnlyTheMissingEncoderComesFromTheBroker(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := watchedWebRTC(t, f)
 	f.handle(view.Fallback{Type: "fallback", Handoff: handoffID, Reason: view.FallbackICETimeout}, nil)
@@ -485,36 +455,40 @@ func TestOnlyTheMissingEncoderComesFromTheBroker(t *testing.T) {
 	}
 }
 
-func TestRevokedClaimReleasesTheViewerAndKeepsTheHandoff(t *testing.T) {
-	f := start(t, claimtest.New())
+func TestANewerViewerReplacesTheEarlierOne(t *testing.T) {
+	f := start(t)
 	f.open(handoffID)
-	client := watchedWebRTC(t, f)
-	f.claims.Revoke(handoffID)
-	client.Await("released")
-	if status := client.Closed(t); status != 4001 {
+	earlier := watchedWebRTC(t, f)
+	newer := watchedWebRTC(t, f)
+	earlier.Await("replaced")
+	if status := earlier.Closed(t); status != 4002 {
 		t.Fatalf("close status %d", status)
 	}
-	f.broker.Await(t, "viewer_gone")
-	var refused *viewtest.StatusError
-	if _, err := f.dial(handoffID, rtctest.Options{}); !errors.As(err, &refused) || refused.Code != http.StatusForbidden {
-		t.Fatalf("a revoked viewer reconnected: %v", err)
+	sendInputs(t, newer, 5)
+	awaitInputs(t, f.broker, 5)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
+	if ended := newer.Await("ended"); ended["outcome"] != "done" {
+		t.Fatalf("ended = %v", ended)
 	}
-	f.claims.Grant(handoffID, viewerNode, loopback)
-	watchedWebRTC(t, f)
+	for _, message := range earlier.Seen() {
+		if message["type"] == "ended" {
+			t.Fatalf("the replaced viewer was told %v", message)
+		}
+	}
 }
 
-func TestSecondViewerIsRefusedWhileOneHoldsTheHandoff(t *testing.T) {
-	f := start(t, claimtest.New())
+func TestAViewerArrivingAfterTheEndIsTurnedAway(t *testing.T) {
+	f := start(t)
 	f.open(handoffID)
-	f.connect(handoffID, rtctest.Options{})
-	var conflict *viewtest.StatusError
-	if _, err := f.dial(handoffID, rtctest.Options{}); !errors.As(err, &conflict) || conflict.Code != http.StatusConflict {
-		t.Fatalf("second viewer: %v", err)
+	f.handle(view.Close{Type: "close", Handoff: handoffID, Outcome: "done"}, nil)
+	var gone *viewtest.StatusError
+	if _, err := f.dial(handoffID, rtctest.Options{}); !errors.As(err, &gone) || gone.Code != http.StatusNotFound {
+		t.Fatalf("a viewer reached an ended handoff: %v", err)
 	}
 }
 
 func TestICERestartKeepsTheSession(t *testing.T) {
-	f := start(t, claimtest.New())
+	f := start(t)
 	f.open(handoffID)
 	client := watchedWebRTC(t, f)
 	before := ufrag(client.RTC.Peer.RemoteDescription().SDP)

@@ -7,13 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
 	"tailscale.com/client/tailscale/apitype"
 
-	"betake/tailnet/internal/claim"
 	"betake/tailnet/internal/pipe"
 	"betake/tailnet/internal/reach"
 	"betake/tailnet/internal/rtc"
@@ -51,7 +49,6 @@ type Broker interface {
 type Config struct {
 	Host   string
 	Engine *rtc.Engine
-	Claims claim.Claims
 	Broker Broker
 	Path   func(context.Context, *apitype.WhoIsResponse) reach.Path
 	Logf   func(string, ...any)
@@ -91,32 +88,14 @@ func (s *Server) send(message any) {
 	}
 }
 
-func (s *Server) Watch(ctx context.Context) {
-	revoked := s.config.Claims.Revoked()
-	if revoked == nil {
-		return
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case id := <-revoked:
-			if h := s.handoff(id); h != nil {
-				h.release("released")
-			}
-		}
-	}
-}
-
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
 	handoffs := s.handoffs
 	s.handoffs = map[string]*handoff{}
 	s.mu.Unlock()
-	for id, h := range handoffs {
+	for _, h := range handoffs {
 		h.end("closed")
-		s.config.Claims.Close(id)
 	}
 	s.running.Wait()
 }
@@ -199,7 +178,6 @@ func (s *Server) open(open Open) {
 	h := &handoff{server: s, open: open, profile: profile, caps: open.Caps}
 	s.handoffs[open.Handoff] = h
 	s.mu.Unlock()
-	s.config.Claims.Open(open.Handoff)
 	s.send(Opened{Type: "opened", Handoff: open.Handoff, Link: s.Link(open.Handoff)})
 }
 
@@ -214,7 +192,6 @@ func (s *Server) close(message Close) {
 		return
 	}
 	h.end(message.Outcome)
-	s.config.Claims.Close(message.Handoff)
 }
 
 func SecurityHeaders(header http.Header) {
@@ -235,12 +212,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 		return
 	}
-	if claim.PeerFrom(r.Context()) == nil {
+	peer := PeerFrom(r.Context())
+	if peer == nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-	if r.URL.Path == "/add" || strings.HasPrefix(r.URL.Path, "/add/") || strings.HasPrefix(r.URL.Path, "/register/") {
-		s.config.Claims.ServeHTTP(w, r)
 		return
 	}
 	match := handoffPath.FindStringSubmatch(r.URL.Path)
@@ -250,21 +224,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, rest := match[1], match[2]
 	h := s.handoff(id)
-	if h == nil {
+	if h == nil || !reserved[rest] {
 		http.NotFound(w, r)
-		return
-	}
-	if !reserved[rest] {
-		s.config.Claims.ServeHTTP(w, r)
-		return
-	}
-	viewer, err := s.config.Claims.Viewer(r, id)
-	if err != nil {
-		if rest == "" {
-			s.config.Claims.ServeHTTP(w, r)
-		} else {
-			http.Error(w, "forbidden", http.StatusForbidden)
-		}
 		return
 	}
 	switch {
@@ -273,7 +234,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden origin", http.StatusForbidden)
 			return
 		}
-		h.connect(w, r, viewer)
+		h.connect(w, r, peer)
 	case rest == "offer":
 		http.NotFound(w, r)
 	case r.Method == http.MethodGet:

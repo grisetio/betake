@@ -27,7 +27,6 @@ import (
 	"tailscale.com/types/logger"
 
 	"betake/tailnet/internal/access"
-	"betake/tailnet/internal/passkey"
 	"betake/tailnet/internal/pipe"
 	"betake/tailnet/internal/reach"
 	"betake/tailnet/internal/rtc"
@@ -164,7 +163,7 @@ func runServe(state, hostname string, udpPort uint16, pipeFD int) error {
 
 	node := quietNode(dir, nodeName(dir, hostname))
 	defer node.Close()
-	return serveNode(ctx, node, dir, pipe.New(broker), servePolicy{UDPPort: udpPort, Logf: log.Printf})
+	return serveNode(ctx, node, pipe.New(broker), servePolicy{UDPPort: udpPort, Logf: log.Printf})
 }
 
 type servePolicy struct {
@@ -174,7 +173,7 @@ type servePolicy struct {
 	Logf        func(string, ...any)
 }
 
-func serveNode(ctx context.Context, node *tsnet.Server, dir string, broker *pipe.Conn, policy servePolicy) error {
+func serveNode(ctx context.Context, node *tsnet.Server, broker *pipe.Conn, policy servePolicy) error {
 	if policy.Poll <= 0 {
 		policy.Poll = signInPoll
 	}
@@ -202,26 +201,10 @@ func serveNode(ctx context.Context, node *tsnet.Server, dir string, broker *pipe
 	if err != nil || !report.Serves() {
 		return err
 	}
-	status, err := client.StatusWithoutPeers(ctx)
-	if err != nil {
-		return err
-	}
-	host := serve.HostOf(status)
-	store, err := passkey.OpenStore(dir, host)
-	if err != nil {
-		return err
-	}
-	gate, err := passkey.New(passkey.Config{Store: store, RPID: host, Origin: "https://" + host})
-	if err != nil {
-		return err
-	}
-	go gate.Watch(ctx)
 	return serve.Run(ctx, serve.Config{
 		Node:        node,
 		Broker:      broker,
 		Frames:      frames,
-		Claims:      gate,
-		Registered:  func() bool { return registered(store) },
 		Certificate: policy.Certificate,
 		UDPPort:     policy.UDPPort,
 		Poll:        policy.Poll,
@@ -231,11 +214,6 @@ func serveNode(ctx context.Context, node *tsnet.Server, dir string, broker *pipe
 
 func quietNode(dir, hostname string) *tsnet.Server {
 	return &tsnet.Server{Dir: dir, Hostname: hostname, Logf: logger.Discard, UserLogf: logger.Discard}
-}
-
-func registered(store *passkey.Store) bool {
-	record, err := store.Load()
-	return err == nil && len(record.Credentials) > 0
 }
 
 var signInVariables = []string{
@@ -255,9 +233,8 @@ func nodeName(dir, flagged string) string {
 	if flagged != "" {
 		return flagged
 	}
-	if rpID, err := passkey.StoredRPID(dir); err == nil && rpID != "" {
-		name, _, _ := strings.Cut(rpID, ".")
-		return name
+	if stored, err := statedir.Name(dir); err == nil && stored != "" {
+		return stored
 	}
 	return defaultHostname
 }

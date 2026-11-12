@@ -58,8 +58,8 @@ func TestNodeOfReportsStateTagsAndExpiryButNeverTheSignInLink(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			report := serve.NodeOf(c.status, true)
-			if report.Type != "node" || report.State != c.state || report.Tagged != c.tagged || !report.Registered {
+			report := serve.NodeOf(c.status)
+			if report.Type != "node" || report.State != c.state || report.Tagged != c.tagged {
 				t.Fatalf("report = %+v", report)
 			}
 			if report.Serves() != c.serves || report.Final() != c.final {
@@ -71,9 +71,9 @@ func TestNodeOfReportsStateTagsAndExpiryButNeverTheSignInLink(t *testing.T) {
 			}
 		})
 	}
-	report := serve.NodeOf(status(ipn.Running.String(), func(s *ipnstate.Status) { s.Self.KeyExpiry = &expiry }), false)
+	report := serve.NodeOf(status(ipn.Running.String(), func(s *ipnstate.Status) { s.Self.KeyExpiry = &expiry }))
 	encoded, _ := json.Marshal(report)
-	if want := `{"type":"node","state":"running","tagged":false,"key_expiry":"2026-11-26T08:30:15Z","registered":false}`; string(encoded) != want {
+	if want := `{"type":"node","state":"running","tagged":false,"key_expiry":"2026-11-26T08:30:15Z"}`; string(encoded) != want {
 		t.Fatalf("report = %s, want %s", encoded, want)
 	}
 	if serve.HostOf(status(ipn.Running.String(), nil)) != "view."+domain {

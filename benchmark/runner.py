@@ -25,6 +25,7 @@ from benchmark.server import FixtureServer
 from benchmark.switch.broker_main import broker_command
 from benchmark.switch.trace import read_rows, summarize
 from benchmark.tasks import Task
+from benchmark.timeline import timeline
 from betake.installation import BrokerEngine
 from betake.machine_identity import MachineIdentity
 
@@ -203,6 +204,7 @@ def run_task(
             task.person, server.site, Path(notices) / VIEWER_NOTICE
         ) as attendant,
     ):
+        started = time.time()
         prompt = task.render_prompt(server.base_url)
         for name, content in task.files:
             (broker.work_dir / name).write_bytes(content)
@@ -227,7 +229,8 @@ def run_task(
                 config.timeout_seconds,
                 transcript=transcript,
             )
-        trace = summarize(read_rows(Path(broker.variables["BETAKE_DATA_DIR"])))
+        rows = read_rows(Path(broker.variables["BETAKE_DATA_DIR"]))
+        trace = summarize(rows)
     if run.model_calls and not run.saw_usage:
         raise MissingUsageError(f"Pi reported no token usage for {task.id}")
     submissions, requests = server.site.snapshot()
@@ -258,6 +261,7 @@ def run_task(
         "friction": measure_friction(run.calls).to_json(),
         "person": None if attendant is None else attendant.record(),
         "transcript": None if transcript is None else str(transcript),
+        "timeline": timeline(rows, server.site.visit_log(), started),
     }
 
 

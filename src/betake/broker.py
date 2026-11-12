@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import ctypes
 import dataclasses
+import importlib.metadata
 import json
 import math
 import os
@@ -85,6 +86,7 @@ from .handoff_notice import HandoffNotice, HandoffNotifier
 from .journal import (
     MAX_QUERY_RECORDS,
     MAX_SQLITE_INTEGER,
+    UNKNOWN_VALUE,
     UNRECOGNIZED_OPERATION,
     BrokerEvent,
     BrokerPhase,
@@ -101,6 +103,7 @@ from .journal import (
     JournalError,
     JournalEvent,
     JournalQuery,
+    JournalValidationError,
     LaunchEvent,
     MachineIdentityEvent,
     OperationalJournal,
@@ -111,7 +114,9 @@ from .journal import (
     QueryScope,
     RequestEvent,
     RequestPhase,
+    RequestUsage,
     StateValue,
+    UsageCount,
     WarningEvent,
     WarningKind,
     project_record,
@@ -246,6 +251,7 @@ from .registry import (
     Gate,
     InputLane,
     OutputBound,
+    PlainResult,
     SearchEngine,
     command_for_operation,
 )
@@ -263,10 +269,20 @@ from .supervision import SupervisionPolicy
 from .tab_state import TabCloseResult, TabLoad, TabState, WorkspaceTabKey
 from .told_apart import tell_apart
 from .uploads import UploadFile, decode_upload, is_within
+from .usage import NO_CLIENT_USAGE, ClientUsage, CommandStep, UsageTracker
 from .web_addresses import UnsafeUrl, canonical_url
 from .web_reader import WebReader
 
 _READ_CHUNK_BYTES = 64 * 1024
+
+
+def _betake_version() -> str:
+    try:
+        return importlib.metadata.version("betake")
+    except importlib.metadata.PackageNotFoundError:
+        return UNKNOWN_VALUE
+
+
 _HANDOFF_RETURN_SECONDS = 2.0
 _MAX_WORKSPACE_TABS = 8
 _TAB_LOAD_BY_OPERATION = {
@@ -519,6 +535,10 @@ class _JournalRequest:
     journaled: bool
     execution_started_at: float | None = None
     queue_duration_us: int | None = None
+    command: Command | None = None
+    arguments: Mapping[str, object] = dataclasses.field(default_factory=dict)
+    client: ClientUsage = NO_CLIENT_USAGE
+    next_ref: int | None = None
 
 
 @dataclass
@@ -741,6 +761,7 @@ class Broker:
         self._supervisor_wake = asyncio.Event()
         self._probe_task: asyncio.Task[bool] | None = None
         self._handed_back_tabs: set[WorkspaceTabKey] = set()
+        self._usage = UsageTracker(_betake_version())
         self._handoffs: dict[WorkspaceTabKey, Handoff] = {}
         self._handoff_server = HandoffServer(driver)
         self._handoff_notifier = handoff_notifier
@@ -1663,6 +1684,7 @@ class Broker:
         self._workspace_warnings.pop(session_id, None)
         self._forget_dialog_baselines(lambda key: key[0] == session_id)
         self._observations.forget_workspace(session_id)
+        self._usage.forget(session_id)
         self._modals.forget_workspace(session_id)
         self._handed_back_tabs = {
             key for key in self._handed_back_tabs if key.workspace_id != session_id
@@ -2712,6 +2734,7 @@ class Broker:
         caller: SessionIdentity,
         request: Request,
         command: Command | None,
+        client: ClientUsage = NO_CLIENT_USAGE,
     ) -> _JournalRequest | None:
         journal = self._journal
         journaled = journal is not None and not self._journal_failed
@@ -2727,7 +2750,15 @@ class Broker:
             browser_generation=self._browser_generation,
         )
         operation = command.operation if command is not None else UNRECOGNIZED_OPERATION
-        journal_request = _JournalRequest(context, operation, started, journaled)
+        journal_request = _JournalRequest(
+            context,
+            operation,
+            started,
+            journaled,
+            command=command,
+            arguments=request.arguments if command is not None else {},
+            client=client,
+        )
         assert context.trace_id is not None
         self._debug_collectors[context.trace_id] = _DebugCollector(context.trace_id, [])
         accepted = RequestEvent(context, RequestPhase.ACCEPTED, operation)
@@ -2769,6 +2800,9 @@ class Broker:
                 self._latch_journal_failure()
                 return False
         self._collect_debug_event(event)
+        workspace_id = journal_request.context.scope.workspace_id
+        if workspace_id is not None:
+            journal_request.next_ref = self._observations.next_ref_number(workspace_id)
         journal_request.execution_started_at = started
         journal_request.queue_duration_us = queue_duration_us
         return True
@@ -2799,6 +2833,18 @@ class Broker:
             if journal_request.execution_started_at is None
             else EventOutcome.FAILED
         )
+        journaled = (
+            journal_request.journaled
+            and self._journal is not None
+            and not self._journal_failed
+        )
+        usage, counts = (
+            self._request_usage(
+                journal_request, terminal, outcome, error_code, finished
+            )
+            if journaled
+            else (None, ())
+        )
         event = RequestEvent(
             journal_request.context,
             RequestPhase.TERMINAL,
@@ -2807,18 +2853,77 @@ class Broker:
             error_code=error_code,
             queue_duration_us=queue_duration_us,
             execution_duration_us=execution_duration_us,
+            usage=usage,
         )
         self._collect_debug_event(event)
-        if (
-            not journal_request.journaled
-            or self._journal is None
-            or self._journal_failed
-        ):
+        if not journaled or self._journal is None:
             return
         try:
-            self._journal.append(event)
+            self._journal.append(event, usage=counts)
         except JournalError:
             self._latch_journal_failure()
+
+    def _request_usage(
+        self,
+        journal_request: _JournalRequest,
+        terminal: TerminalResult,
+        outcome: EventOutcome,
+        error_code: str | None,
+        finished: float,
+    ) -> tuple[RequestUsage | None, tuple[UsageCount, ...]]:
+        command = journal_request.command
+        workspace_id = journal_request.context.scope.workspace_id
+        if command is None or workspace_id is None:
+            return None, ()
+        arguments = journal_request.arguments
+        tab_id: str | None = None
+        site: str | None = None
+        if command.audience is Audience.MODEL:
+            requested = arguments.get("tab_id")
+            tab_id = (
+                requested
+                if isinstance(requested, str)
+                else self._tabs.current_tab_id(workspace_id)
+            )
+            site = (
+                self._page_loads.recorded_site(tab_id)
+                if tab_id is not None and self._tabs.is_public(workspace_id, tab_id)
+                else None
+            )
+        ref = arguments.get("ref")
+        minted = (
+            range(0)
+            if journal_request.next_ref is None
+            else range(
+                journal_request.next_ref,
+                self._observations.next_ref_number(workspace_id),
+            )
+        )
+        try:
+            return self._usage.finish(
+                CommandStep(
+                    session=workspace_id,
+                    operation=command.operation,
+                    kind=command.kind,
+                    outcome=outcome,
+                    error_code=error_code,
+                    tab_id=tab_id,
+                    site=site,
+                    hands_off=command.plain_result is PlainResult.HANDOFF,
+                    result=terminal.result,
+                    warning_codes=tuple(
+                        code
+                        for warning in terminal.warnings
+                        if isinstance(code := warning.get("code"), str)
+                    ),
+                    ref=ref if isinstance(ref, str) else None,
+                    minted=minted,
+                    client=journal_request.client,
+                ),
+                finished,
+            )
+        except JournalValidationError:
+            return None, ()
 
     def _session_for(self, handshake: Handshake) -> SessionIdentity:
         identity = session_identity(handshake.session)
@@ -2894,7 +2999,12 @@ class Broker:
                 )
                 queue_timeout_ms = cast("int", request.arguments["queue_timeout_ms"])
                 queue_deadline = Deadline(self._clock, queue_timeout_ms)
-            journal_request = self._begin_request_journal(caller, request, command)
+            journal_request = self._begin_request_journal(
+                caller,
+                request,
+                command,
+                ClientUsage(handshake.skill_hash, handshake.stderr_discarded),
+            )
             if queue_deadline is not None:
                 workspace_lock = self._workspace_command_lock(caller.workspace_id)
                 try:

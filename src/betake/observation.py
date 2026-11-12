@@ -1060,6 +1060,9 @@ class ObservationEngine:
     def active_refs(self, workspace_id: str, tab_id: str) -> Mapping[str, object]:
         return dict(self._active.get((workspace_id, tab_id), {}))
 
+    def next_ref_number(self, workspace_id: str) -> int:
+        return self._next_ref.get(workspace_id, 1)
+
     def generation(self, workspace_id: str, tab_id: str) -> int:
         return self._generation.get((workspace_id, tab_id), 0)
 

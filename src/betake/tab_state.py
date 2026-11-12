@@ -365,6 +365,12 @@ class TabState:
         if record is not None and record.loaded and not record.restoring:
             record.last_url = url
 
+    def is_public(self, workspace_id: str, tab_id: str) -> bool:
+        record = self._records.get(tab_id)
+        return (
+            record is not None and record.owner == workspace_id and not record.private
+        )
+
     def current_tab_id(self, workspace_id: str) -> str | None:
         return self._current_tabs.get(workspace_id)
 

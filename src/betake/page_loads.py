@@ -181,6 +181,10 @@ class PageLoadRecorder:
         self._resolutions: dict[str, deque[ChallengeResolution]] = {}
         self._held: dict[str, deque[_HeldLoad]] = {}
         self._landings: dict[str, _HeldLoad] = {}
+        self._sites: dict[str, str] = {}
+
+    def recorded_site(self, tab_id: str) -> str | None:
+        return self._sites.get(tab_id)
 
     def landed(self, tab_id: str) -> DriverPageLoad | None:
         self._landings.pop(tab_id, None)
@@ -269,6 +273,8 @@ class PageLoadRecorder:
                 )
             else:
                 classification = classify(status_only_signals(load))
+            if current:
+                self._sites[tab_id] = site
             self._append(
                 context,
                 site,

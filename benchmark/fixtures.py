@@ -47,6 +47,19 @@ from benchmark.driver_fixtures import (
     trailer_page,
     voucher_page,
 )
+from benchmark.mail_fixtures import (
+    MAIL_PASSWORD,
+    MAIL_PATH,
+    MAIL_SESSION_COOKIE,
+    MAIL_SET_COOKIE,
+    MAIL_SIGN_IN_PATH,
+    MESSAGES,
+    ZIP_CONTENT_TYPE,
+    archive_bytes,
+    inbox_page,
+    message_page,
+    sign_in_page,
+)
 from benchmark.media_fixtures import (
     PNG_CONTENT_TYPE,
     PRESS_PATH,
@@ -758,6 +771,32 @@ def receipt_page(receipt: str) -> Response:
     return Response(200, page("Confirmation", body))
 
 
+def mail_routes() -> dict[str, Response]:
+    routes = {MAIL_PATH: Response(200, inbox_page())}
+    for message in MESSAGES:
+        routes[message.path] = Response(200, message_page(message))
+        for attachment in message.attachments:
+            if attachment.on_its_own:
+                routes[message.attachment_path(attachment)] = Response(
+                    200,
+                    attachment.content,
+                    attachment.content_type,
+                    disposition=f'attachment; filename="{attachment.name}"',
+                )
+        if message.attachments:
+            routes[message.archive_path] = Response(
+                200,
+                archive_bytes(message),
+                ZIP_CONTENT_TYPE,
+                disposition='attachment; filename="attachments.zip"',
+            )
+    return routes
+
+
+def is_mail_path(path: str) -> bool:
+    return path == MAIL_PATH or path.startswith(MAIL_PATH + "/")
+
+
 def index_page() -> Response:
     return Response(200, page("Fixtures", "<h1>Benchmark fixtures</h1>"))
 
@@ -769,8 +808,10 @@ class FixtureSite:
     visits: list[Visit] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _static: dict[str, Response] = field(default_factory=dict)
+    _mail: dict[str, Response] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        self._mail = mail_routes()
         self._static = {
             **docs_routes(),
             **shop_routes(),
@@ -863,6 +904,8 @@ class FixtureSite:
         with self._lock:
             self.requests.append(f"{method} {path}")
             self.visits.append(Visit(method, path, cookies))
+        if is_mail_path(path):
+            return self._mailbox(method, path, body, cookies)
         if method == "POST":
             return self._post(path, body, sent.get("host", ""))
         query = parse_qs(parts.query)
@@ -881,6 +924,22 @@ class FixtureSite:
         if path == "/reviews/more":
             return reviews_more(_integer(query.get("offset", ["0"])[0]))
         return self._static.get(path) or not_found()
+
+    def _mailbox(
+        self, method: str, path: str, body: bytes, cookies: frozenset[str]
+    ) -> Response:
+        if path == MAIL_SIGN_IN_PATH:
+            if method != "POST":
+                return Response(200, sign_in_page())
+            fields = parse_qs(body.decode("utf-8"), keep_blank_values=True)
+            if fields.get("password", [""])[0] != MAIL_PASSWORD:
+                return Response(200, sign_in_page(rejected=True))
+            return Response(303, "", location=MAIL_PATH, cookie=MAIL_SET_COOKIE)
+        if MAIL_SESSION_COOKIE not in cookies:
+            return Response(303, "", location=MAIL_SIGN_IN_PATH)
+        if method != "GET":
+            return not_found()
+        return self._mail.get(path) or not_found()
 
     def _post(self, path: str, body: bytes, host: str = "") -> Response:
         if path not in FORM_PATHS:

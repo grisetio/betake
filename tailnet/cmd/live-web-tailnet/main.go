@@ -22,6 +22,7 @@ import (
 	"tailscale.com/client/local"
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/envknob"
+	"tailscale.com/ipn"
 	"tailscale.com/logtail"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"
@@ -37,7 +38,47 @@ const (
 	defaultUDPPort  = 41700
 	statusInterval  = 30 * time.Second
 	shutdownGrace   = 5 * time.Second
+	signInPoll      = 500 * time.Millisecond
+	signInTimeout   = time.Minute
 )
+
+var errNeedsSignIn = errors.New("this node needs sign-in: run reach from your own terminal, where the sign-in link is shown only to you")
+
+func signInState(backend string) (bool, error) {
+	switch backend {
+	case ipn.Running.String():
+		return true, nil
+	case ipn.NeedsLogin.String(), ipn.NeedsMachineAuth.String():
+		return false, errNeedsSignIn
+	}
+	return false, nil
+}
+
+func awaitSignedIn(ctx context.Context, node *tsnet.Server) error {
+	if err := node.Start(); err != nil {
+		return err
+	}
+	client, err := node.LocalClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, signInTimeout)
+	defer cancel()
+	ticker := time.NewTicker(signInPoll)
+	defer ticker.Stop()
+	for {
+		if status, err := client.StatusWithoutPeers(ctx); err == nil {
+			if ready, err := signInState(status.BackendState); ready || err != nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the node did not start: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
 
 func main() {
 	if len(os.Args) < 2 || os.Args[1] != "reach" {
@@ -58,8 +99,10 @@ func runReach(state, hostname string, udpPort uint16) error {
 	if state == "" {
 		return errors.New("-state is required")
 	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		return errors.New("run reach from your own terminal: Tailscale may print a sign-in link meant only for you")
+	interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	userLogf := logger.Logf(log.Printf)
+	if !interactive {
+		userLogf = logger.Discard
 	}
 	dir, err := statedir.Prepare(state)
 	if err != nil {
@@ -75,9 +118,14 @@ func runReach(state, hostname string, udpPort uint16) error {
 		Dir:      dir,
 		Hostname: hostname,
 		Logf:     logger.Discard,
-		UserLogf: log.Printf,
+		UserLogf: userLogf,
 	}
 	defer node.Close()
+	if !interactive {
+		if err := awaitSignedIn(ctx, node); err != nil {
+			return err
+		}
+	}
 	status, err := node.Up(ctx)
 	if err != nil {
 		return err

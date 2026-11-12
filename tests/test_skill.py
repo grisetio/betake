@@ -8,7 +8,7 @@ from betake.cli import render_help
 from betake.registry import HANDOFF_REASON_CHARS
 from betake.skill import SKILL_NAME, render_skill
 
-MAX_SKILL_BYTES = 9639
+MAX_SKILL_BYTES = 9717
 
 
 class GeneratedSkillTests(unittest.TestCase):
@@ -121,7 +121,10 @@ class GeneratedSkillTests(unittest.TestCase):
             "on the command that started it or as a late download on a later command",
             reading,
         )
-        self.assertIn("nothing to wait for or look up", reading)
+        self.assertIn(
+            "If an action's download is not reported, run wait --download", reading
+        )
+        self.assertNotIn("nothing to wait for", reading)
 
     def test_actions_go_through_refs_and_points_only_from_a_fresh_look(
         self,

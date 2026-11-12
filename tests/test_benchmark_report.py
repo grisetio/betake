@@ -89,6 +89,8 @@ class FrictionTableTests(unittest.TestCase):
                 download_listings_between=6,
                 point_clicks=7,
                 snapshots=8,
+                waits=9,
+                log_reads=10,
             ).to_json(),
             "trace": {"error_codes": {"browser_state_changed": 6, "stale_ref": 1}},
         }
@@ -97,7 +99,8 @@ class FrictionTableTests(unittest.TestCase):
 
         self.assertEqual(3, len(lines))
         self.assertEqual(
-            "| alpha | yes | 40 | 2/6 | 1/1 | 3 | 4 | 5 | 6 | 7 | 8 | 12.3 |", lines[2]
+            "| alpha | yes | 40 | 2/6 | 1/1 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 12.3 |",
+            lines[2],
         )
 
     def test_a_document_without_friction_has_no_friction_table(self) -> None:

@@ -159,6 +159,8 @@ class Friction:
     download_listings_between: int = 0
     point_clicks: int = 0
     snapshots: int = 0
+    waits: int = 0
+    log_reads: int = 0
 
     def to_json(self) -> dict[str, int]:
         return asdict(self)
@@ -173,7 +175,7 @@ def _betake_stages(pipeline: Sequence[Stage]) -> Iterator[tuple[int, list[str]]]
 
 def measure_friction(calls: Sequence[BashCall]) -> Friction:
     betake_calls = state_changed = stale = discarded = cut = 0
-    point_clicks = snapshots = 0
+    point_clicks = snapshots = waits = log_reads = 0
     steps: list[Step] = []
     for call in calls:
         state_changed += refusals(call.output, BROWSER_STATE_CHANGED)
@@ -186,6 +188,10 @@ def measure_friction(calls: Sequence[BashCall]) -> Friction:
                 name = subcommand(arguments)
                 if name == "snapshot":
                     snapshots += 1
+                if name == "wait":
+                    waits += 1
+                if name == "logs":
+                    log_reads += 1
                 if name == "click" and at_point(arguments):
                     point_clicks += 1
                 if DISCARDED_STDERR.search(pipeline[index].masked):
@@ -206,4 +212,6 @@ def measure_friction(calls: Sequence[BashCall]) -> Friction:
         download_listings_between=sum(1 for step in between if step is Step.LISTING),
         point_clicks=point_clicks,
         snapshots=snapshots,
+        waits=waits,
+        log_reads=log_reads,
     )

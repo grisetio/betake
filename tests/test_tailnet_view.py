@@ -296,6 +296,29 @@ class TailnetHandoffTests(unittest.TestCase):
             self.driver.stream_events,
         )
 
+    def test_a_browser_without_h264_moves_the_viewer_to_frames_and_tells_the_agent(
+        self,
+    ) -> None:
+        self.driver.encodes = False
+        connection, helper, opening = self.begin_handoff()
+        token = opening["handoff"]
+        helper.send({"type": "viewer", "handoff": token, "transport": "webrtc"})
+        self.assertEqual(
+            {"type": "fallback", "handoff": token, "reason": "no_h264"},
+            helper.expect_message("fallback"),
+        )
+        helper.send({"type": "fallback", "handoff": token, "reason": "no_h264"})
+        helper.send({"type": "viewer", "handoff": token, "transport": "websocket"})
+        media = helper.expect_media()
+        self.assertEqual(
+            "jpeg", cast("Mapping[str, object]", media.header["media"])["codec"]
+        )
+        helper.send(input_message(opening, {"type": "done"}))
+        result = result_of(receive_message(connection))
+        self.assertEqual("done", result["outcome"])
+        self.assertEqual("no_h264", result["view_fallback"])
+        self.assertEqual([], self.driver.encoded_requests)
+
     def test_the_cli_prints_the_fallback_for_the_agent(self) -> None:
         with ThreadPoolExecutor(1) as pool:
             done = pool.submit(

@@ -17,6 +17,7 @@ from .driver import (
     EncodedMessage,
     EncodedProfile,
     SemanticDriver,
+    UnsupportedCodecError,
 )
 from .firefox_channel import (
     BinaryFrame,
@@ -52,6 +53,7 @@ class ViewTransport(StrEnum):
 class ViewFallback(StrEnum):
     NO_CANDIDATES = "no_candidates"
     ICE_TIMEOUT = "ice_timeout"
+    NO_H264 = "no_h264"
 
 
 @dataclass(frozen=True)
@@ -417,8 +419,26 @@ class TailnetView:
                         transport = await viewing.transports.get()
                     finally:
                         viewing.encoded = False
+            except UnsupportedCodecError:
+                viewing.handoff.view_fallback = ViewFallback.NO_H264.value
+                await self._use_frames(viewing)
+                transport = await viewing.transports.get()
             except ProtocolError:
                 transport = await viewing.transports.get()
+
+    async def _use_frames(self, viewing: _Viewing) -> None:
+        helper = self._helper
+        if helper is not None:
+            await self._write(
+                helper,
+                encode_message(
+                    {
+                        "type": "fallback",
+                        "handoff": viewing.handoff.token,
+                        "reason": ViewFallback.NO_H264.value,
+                    }
+                ),
+            )
 
     async def _stop_viewing(self, viewing: _Viewing) -> None:
         if not viewing.opened.done():

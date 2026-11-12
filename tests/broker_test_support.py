@@ -68,6 +68,7 @@ from betake.driver import (
     PageOpenedHandler,
     ScrollDirection,
     Unset,
+    UnsupportedCodecError,
     VisibleInputMarker,
     parse_observation_lookup_kind,
 )
@@ -248,6 +249,7 @@ class FakeDriver:
         self.stream_events: list[tuple[str, str]] = []
         self.streamed_frame = DriverFrame(b"\xff\xd8frame\xff\xd9", 1440, 814)
         self.encoded_messages: list[EncodedMessage] = []
+        self.encodes = True
         self.encoded_requests: list[
             tuple[str, EncodedCodec, EncodedProfile, int | None]
         ] = []
@@ -963,6 +965,8 @@ class FakeDriver:
         width: int | None = None,
         height: int | None = None,
     ) -> AsyncIterator[None]:
+        if not self.encodes:
+            raise UnsupportedCodecError
         self.stream_events.append(("encoded-start", tab_id))
         self.encoded_requests.append((tab_id, codec, profile, bitrate))
         for message in self.encoded_messages:

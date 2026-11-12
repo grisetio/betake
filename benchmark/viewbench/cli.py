@@ -40,7 +40,7 @@ def policy_of(args: argparse.Namespace) -> load.LoadPolicy:
         load.Gate(
             args.scenario_load_threshold,
             load.SCENARIO_SETTLE_SECONDS,
-            load.SCENARIO_LIMIT_SECONDS,
+            args.scenario_load_wait,
             1.0,
         ),
     )
@@ -129,6 +129,12 @@ def add_run_options(parser: argparse.ArgumentParser) -> None:
         default=load.SCENARIO_THRESHOLD,
         help="the 1-minute load allowed before each scenario, with this run's own browsers running",
     )
+    parser.add_argument(
+        "--scenario-load-wait",
+        type=float,
+        default=load.SCENARIO_LIMIT_SECONDS,
+        help="seconds to wait before each scenario for the load to fall under its threshold",
+    )
     parser.add_argument("--no-load-gate", action="store_true")
 
 
@@ -179,6 +185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         profiles.write_text(
             json.dumps([profile.helper_json() for profile in NETWORKS.values()])
         )
+        load_start = load.load_average()
         completed = subprocess.run(
             [
                 str(HELPER),
@@ -192,9 +199,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             text=True,
             check=True,
         )
-        out = RESULTS / f"selfcheck-{stamp()}.json"
-        runner.write_private(out, completed.stdout)
-        print(report.render_selfcheck(json.loads(completed.stdout)))
+        checks = json.loads(completed.stdout)
+        recorded = {
+            "load_start": load_start,
+            "load_end": load.load_average(),
+            "checks": checks,
+        }
+        runner.write_private(
+            RESULTS / f"selfcheck-{stamp()}.json", json.dumps(recorded, indent=1)
+        )
+        print(f"load average {recorded['load_start']} → {recorded['load_end']}")
+        print(report.render_selfcheck(checks))
         return 0
     if args.command == "run":
         label = args.label or f"run-{stamp()}"

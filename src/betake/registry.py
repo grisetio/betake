@@ -357,6 +357,7 @@ class Command:
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = ()
     details: str = ""
     after_handoff: AfterHandoff | None = None
+    wait_timeout_detail: str | None = None
 
     def __post_init__(self) -> None:
         if (self.output_bound is OutputBound.NONE) != (self.output_bound_field is None):
@@ -373,6 +374,8 @@ class Command:
             self.after_handoff is not AfterHandoff.NEEDS_REF_OR_VIEW
         ):
             raise ValueError("input commands need a ref or a viewed page after handoff")
+        if self.wait_timeout_detail is not None and self.timeout_default_ms is None:
+            raise ValueError("a wait timeout detail needs a timeout")
 
     def lifts_handoff_block(self, arguments: Mapping[str, object]) -> bool:
         if self.after_handoff is AfterHandoff.REPLACES_PAGE:
@@ -743,6 +746,7 @@ def _session(
     targets_existing_tab: bool | None = None,
     mutually_exclusive_arguments: tuple[frozenset[str], ...] = (),
     details: str = "",
+    wait_timeout_detail: str | None = None,
 ) -> Command:
     return Command(
         path=path,
@@ -772,6 +776,7 @@ def _session(
         mutually_exclusive_arguments=mutually_exclusive_arguments,
         details=details,
         after_handoff=after_handoff,
+        wait_timeout_detail=wait_timeout_detail,
     )
 
 
@@ -1375,6 +1380,7 @@ REGISTRY: Final[tuple[Command, ...]] = (
         plain_result=PlainResult.LATE_DOWNLOADS,
         timeout_default_ms=30_000,
         gates=frozenset(),
+        wait_timeout_detail="no late download was saved within the wait",
     ),
     _session(
         ("get", "url"),

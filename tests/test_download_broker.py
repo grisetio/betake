@@ -8,12 +8,13 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
 from betake.broker import Broker
+from betake.deadlines import EventLoopClock
 from betake.downloads import DOWNLOAD_MAX_BYTES, DownloadedFile, DownloadFailure
 from betake.driver import (
     LOADING_KEY,
@@ -41,6 +42,23 @@ LOADING_URL = "http://127.0.0.1:9/slow"
 WRITING_SECONDS = 1.0
 FILE_URL = "https://example.test/statement.csv"
 PAGE_URL = "https://example.test/statements"
+RACED_WAIT_S = 1.0
+
+
+class ArrivalAtExpiry(EventLoopClock):
+    def __init__(self) -> None:
+        self.at_expiry: Callable[[], None] | None = None
+        self.fired = False
+
+    async def sleep_until(self, deadline: float) -> None:
+        raced = self.at_expiry is not None and (
+            abs(deadline - self.time() - RACED_WAIT_S) < RACED_WAIT_S / 2
+        )
+        await super().sleep_until(deadline)
+        if raced and self.at_expiry is not None:
+            at_expiry, self.at_expiry = self.at_expiry, None
+            at_expiry()
+            self.fired = True
 
 
 class FetchDownloadDriver(FakeDriver):
@@ -101,11 +119,14 @@ class BrokerDownloadTests(unittest.TestCase):
         self._temporary.cleanup()
 
     @contextmanager
-    def running(self) -> Iterator[None]:
+    def running(
+        self, clock: EventLoopClock | None = None, driver: FakeDriver | None = None
+    ) -> Iterator[None]:
         self.broker = Broker(
             self.root / "broker.sock",
-            driver=self.driver,
+            driver=self.driver if driver is None else driver,
             journal_factory=lambda: SQLiteJournal.open(self.root / "journal"),
+            clock=clock,
         )
         with RunningBroker(self.broker) as running:
             self.loop = running.loop
@@ -545,6 +566,31 @@ class BrokerDownloadTests(unittest.TestCase):
         self.assertRegex(
             plain.stderr,
             r"\Await_timeout: no late download was saved within the wait\n",
+        )
+
+    def test_wait_download_reports_an_arrival_racing_its_deadline_once(self) -> None:
+        clock = ArrivalAtExpiry()
+        with self.running(clock):
+            self.result("click", "@e1")
+            self.start_late("tab-1", DownloadedFile(NAME, "text/csv", SENTINEL))
+            claims = self.broker._claims
+            (workspace_id,) = tuple(claims._arrivals)
+            (stashed,) = claims.deliver(workspace_id)
+            clock.at_expiry = lambda: claims.arrived(workspace_id, stashed)
+            completed, _ = self.waited("--timeout", f"{RACED_WAIT_S:g}s", "--json")
+            after = self.result("get", "title")
+
+        self.assertTrue(clock.fired)
+        response = json.loads(completed.stdout)
+        returned = self.late(response.get("result") or {})
+        if not returned:
+            self.assertEqual(WAIT_TIMEOUT, response["error"]["code"])
+            self.assertEqual(
+                "no late download was saved within the wait",
+                response["error"]["detail"],
+            )
+        self.assertEqual(
+            [stashed["path"]], [entry["path"] for entry in returned + self.late(after)]
         )
 
     def test_wait_download_leaves_another_sessions_download_alone(self) -> None:

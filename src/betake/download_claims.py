@@ -86,10 +86,8 @@ class DownloadClaims:
     def deliver(self, workspace_id: str) -> tuple[Mapping[str, object], ...]:
         return tuple(self._arrivals.pop(workspace_id, ()))
 
-    async def next_arrivals(
-        self, workspace_id: str
-    ) -> tuple[Mapping[str, object], ...]:
-        while not (held := self.deliver(workspace_id)):
+    async def held(self, workspace_id: str) -> None:
+        while not self._arrivals.get(workspace_id):
             woken = asyncio.Event()
             waiters = self._waiters.setdefault(workspace_id, set())
             waiters.add(woken)
@@ -99,7 +97,6 @@ class DownloadClaims:
                 waiters.discard(woken)
                 if not waiters:
                     self._waiters.pop(workspace_id, None)
-        return held
 
     def undeliver(
         self, workspace_id: str, entries: tuple[Mapping[str, object], ...]

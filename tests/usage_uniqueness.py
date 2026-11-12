@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
+import sqlite3
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -208,6 +211,38 @@ def read_days(
         )
         for offset in range((last - first).days + 1)
     }
+
+
+def _snapshot(source: Path, target: Path) -> None:
+    target.mkdir(mode=0o700)
+    database = target / JOURNAL_FILE
+    os.close(
+        os.open(database, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    )
+    reader = sqlite3.connect(
+        f"{(source / JOURNAL_FILE).resolve().as_uri()}?mode=ro", uri=True
+    )
+    try:
+        writer = sqlite3.connect(database)
+        try:
+            reader.backup(writer)
+        finally:
+            writer.close()
+    finally:
+        reader.close()
+
+
+def snapshot_days(
+    source: Path, first: date, last: date
+) -> dict[date, Mapping[str, list[dict[str, object]]]]:
+    with tempfile.TemporaryDirectory(prefix="betake-uniqueness-") as scratch:
+        copy = Path(scratch) / "journal"
+        _snapshot(source, copy)
+        journal = SQLiteJournal.open(copy)
+        try:
+            return read_days(journal, first, last)
+        finally:
+            journal.close()
 
 
 def _day_counts(rollups: Mapping[str, list[dict[str, object]]]) -> Counter[Key]:
@@ -576,11 +611,7 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout) -> int:
         parser.error(f"the test needs at least {MIN_DAYS} consecutive days")
     if not (arguments.journal / JOURNAL_FILE).is_file():
         parser.error(f"{arguments.journal} holds no {JOURNAL_FILE}")
-    journal = SQLiteJournal.open(arguments.journal)
-    try:
-        days = read_days(journal, arguments.first, arguments.last)
-    finally:
-        journal.close()
+    days = snapshot_days(arguments.journal, arguments.first, arguments.last)
     analysis = analyse(
         days,
         Released(

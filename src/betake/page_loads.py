@@ -186,6 +186,12 @@ class PageLoadRecorder:
     def recorded_site(self, tab_id: str) -> str | None:
         return self._sites.get(tab_id)
 
+    def forget_site(self, tab_id: str) -> None:
+        self._sites.pop(tab_id, None)
+
+    def forget_sites(self) -> None:
+        self._sites.clear()
+
     def landed(self, tab_id: str) -> DriverPageLoad | None:
         self._landings.pop(tab_id, None)
         held = self._hold(tab_id, self._driver.take_page_loads(tab_id))

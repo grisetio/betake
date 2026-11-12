@@ -814,6 +814,7 @@ class Broker:
             del self._unchecked_holds[key]
 
     def _page_closed(self, tab_id: str) -> None:
+        self._page_loads.forget_site(tab_id)
         self._end_handoffs(lambda key: key.tab_id == tab_id)
         if (
             self._closing
@@ -1054,6 +1055,7 @@ class Broker:
         self._dialog_baselines.clear()
         self._handed_back_tabs.clear()
         self._claims.forget_actions()
+        self._page_loads.forget_sites()
         self._page_close_failures.clear()
 
     def _page_close_drain_done(self, task: asyncio.Task[BaseException | None]) -> None:

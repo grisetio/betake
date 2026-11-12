@@ -20,6 +20,7 @@ ZIP_CONTENT_TYPE: Final = "application/zip"
 TEXT_CONTENT_TYPE: Final = "text/plain; charset=utf-8"
 CSV_CONTENT_TYPE: Final = "text/csv; charset=utf-8"
 ARCHIVE_DATE: Final = (2026, 11, 3, 9, 0, 0)
+TICKET_FIELD: Final = "ticket"
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,10 @@ class Message:
     @property
     def archive_path(self) -> str:
         return f"{self.path}/attachments.zip"
+
+    @property
+    def ticket_path(self) -> str:
+        return f"{self.path}/attachments/ticket"
 
     def attachment_path(self, attachment: Attachment) -> str:
         return f"{self.path}/attachments/{attachment.name}"
@@ -226,6 +231,16 @@ def _attachment_row(message: Message, attachment: Attachment) -> str:
     )
 
 
+def archive_refused_page(message: Message) -> str:
+    return mail_page(
+        "Download unavailable",
+        "<main><h1>This download link has expired</h1>"
+        "<p>To get every attachment in one file, open the message and use "
+        f'Download all.</p><p><a href="{message.path}">'
+        f"{escape(message.subject)}</a></p></main>",
+    )
+
+
 def message_page(message: Message) -> str:
     attachments = ""
     script = ""
@@ -240,10 +255,14 @@ def message_page(message: Message) -> str:
         )
         script = (
             "const status=document.getElementById('archive-status');"
-            "document.getElementById('download-all').addEventListener('click',()=>{"
-            "status.textContent='Preparing attachments.zip';"
+            "document.getElementById('download-all').addEventListener('click',"
+            "async()=>{status.textContent='Preparing attachments.zip';"
+            f"const reply=await fetch({json.dumps(message.ticket_path)},"
+            "{method:'POST'});"
+            f"const ticket=(await reply.json()).{TICKET_FIELD};"
             "setTimeout(()=>{status.textContent='Your download has started';"
-            f"location.assign({json.dumps(message.archive_path)});}},"
+            f"location.assign({json.dumps(message.archive_path + '?' + TICKET_FIELD + '=')}"
+            "+encodeURIComponent(ticket));},"
             f"{int(ARCHIVE_DELAY_SECONDS * 1000)});}});"
         )
     return mail_page(

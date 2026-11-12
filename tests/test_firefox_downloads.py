@@ -108,6 +108,26 @@ class FirefoxDownloadTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(DownloadFailure.FAILED, taken.failure)
 
+    async def test_an_unreadable_download_is_reported_failed_and_dropped(
+        self,
+    ) -> None:
+        self.downloads.start("tab-1", "1")
+        self.downloads.start("tab-1", "2")
+        unreadable = str(self.downloads.profile / DOWNLOAD_FOLDER / "download-1\0")
+        self.downloads._on_download_finished({"download": "1", "path": unreadable})
+        self.downloads.finish("2")
+
+        taken = await self.downloads.take_downloads("tab-1", timeout_ms=1_000)
+
+        self.assertEqual(
+            (DownloadFailure.FAILED, None), tuple(item.failure for item in taken)
+        )
+        self.assertEqual(CONTENT, taken[1].content)
+        for handle in ("1", "2"):
+            self.assertIn(
+                ("download_discard", {"download": handle}), self.downloads.calls
+            )
+
     async def test_the_wait_asks_the_browser_only_when_nothing_has_started(
         self,
     ) -> None:

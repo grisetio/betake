@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 from typing import Final
 
 from .cli import render_help
 
 SKILL_NAME: Final[str] = "betake"
+SKILL_HASH_HEX: Final[int] = 16
 SKILL_DESCRIPTION: Final[str] = (
     "Use to search the internet, read pages, and act on sites that need the user's accounts."
 )
@@ -67,6 +69,10 @@ def render_skill() -> str:
         f"---\nname: {SKILL_NAME}\ndescription: {SKILL_DESCRIPTION}\n---\n\n"
         f"# Betake\n\n{GUIDANCE}\n\n```text\n{render_help()}```\n"
     )
+
+
+def skill_hash() -> str:
+    return hashlib.sha256(render_skill().encode("utf-8")).hexdigest()[:SKILL_HASH_HEX]
 
 
 def main() -> None:
